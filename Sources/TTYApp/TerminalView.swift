@@ -1,0 +1,322 @@
+import AppKit
+import Foundation
+import CoreGraphics
+import ImageIO
+import Metal
+import QuartzCore
+import UniformTypeIdentifiers
+import TTYPty
+import TTYRender
+import TTYSession
+import TTYVT
+
+/// A live terminal surface: a Metal layer, a display link, and keyboard input.
+///
+/// The frame loop is demand-driven rather than free-running. A terminal is
+/// idle almost all the time, and a pane redrawing at the display's rate while
+/// nothing changes is pure battery drain. Here a frame is drawn when output has arrived, when
+/// an effect is still animating, or when something structural changed.
+@MainActor
+public final class TerminalView: NSView {
+    public let session: TerminalSession
+    public private(set) var renderer: TerminalRenderer
+    private let renderState: RenderState
+    private let keyEncoder: KeyEncoder
+
+    private var displayLink: CADisplayLink?
+    private var fonts: FontStack
+    private let pointSize: CGFloat
+
+    /// Set from the pty's read queue when output has been applied, cleared on
+    /// the main thread when a frame is drawn.
+    private let outputPending = Flag()
+    /// When the last content change happened, so effects can keep animating
+    /// for their own duration after the terminal goes quiet.
+    private var lastChange = Date.distantPast
+    private var needsRedraw = true
+
+    /// How long to keep drawing after the last change when effects are on.
+    /// Past this the recency term has decayed to nothing and there is nothing
+    /// left to animate.
+    private var effectTail: TimeInterval {
+        guard renderer.options.effectsEnabled, renderer.options.glowStrength > 0
+        else { return 0 }
+        // exp(-decay * t) below ~1/255 is invisible at 8-bit colour.
+        return TimeInterval(5.6 / max(0.1, renderer.options.glowDecay))
+    }
+
+    private var metalLayer: CAMetalLayer {
+        layer as! CAMetalLayer
+    }
+
+    public init(
+        session: TerminalSession,
+        fonts: FontStack,
+        pointSize: CGFloat,
+        options: TerminalRenderer.Options
+    ) throws {
+        self.session = session
+        self.fonts = fonts
+        self.pointSize = pointSize
+        self.renderer = try TerminalRenderer(fonts: fonts, options: options)
+        self.renderState = try RenderState()
+        self.keyEncoder = try KeyEncoder()
+
+        let surface = renderer.surfaceSize(
+            columns: session.size.columns, rows: session.size.rows
+        )
+        super.init(frame: NSRect(
+            x: 0, y: 0,
+            width: Double(surface.width) / fonts.scale,
+            height: Double(surface.height) / fonts.scale
+        ))
+
+        wantsLayer = true
+        layerContentsRedrawPolicy = .duringViewResize
+
+        let pending = outputPending
+        session.setOutputAppliedHandler { pending.set() }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not supported") }
+
+    // MARK: - Layer
+
+    public override func makeBackingLayer() -> CALayer {
+        let layer = CAMetalLayer()
+        layer.device = renderer.device
+        layer.pixelFormat = .bgra8Unorm
+        // We only ever write the drawable, never read it back, which lets
+        // Metal skip preserving its contents between frames.
+        layer.framebufferOnly = true
+        layer.isOpaque = true
+        return layer
+    }
+
+    public override var wantsUpdateLayer: Bool { true }
+    public override var isFlipped: Bool { true }
+    public override var acceptsFirstResponder: Bool { true }
+
+    public override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        guard window != nil else {
+            displayLink?.invalidate()
+            displayLink = nil
+            return
+        }
+        updateScaleFactor()
+        synchronizeSize()
+
+        // CADisplayLink from the view, so the cadence follows whichever
+        // display the window is actually on.
+        let link = displayLink(target: self, selector: #selector(tick))
+        link.add(to: .main, forMode: .common)
+        displayLink = link
+    }
+
+    public override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        updateScaleFactor()
+    }
+
+    /// Rebuilds the font stack and renderer when the window moves between
+    /// displays with different scale factors. Glyphs are rasterized at device
+    /// pixels, so a stale atlas would be visibly soft on a Retina display and
+    /// chunky going the other way.
+    private func updateScaleFactor() {
+        guard let window else { return }
+        let scale = window.backingScaleFactor
+        metalLayer.contentsScale = scale
+        guard scale != fonts.scale else { return }
+
+        do {
+            let rebuilt = FontStack(
+                families: [fonts.familyName], pointSize: pointSize, scale: scale
+            )
+            let rebuiltRenderer = try TerminalRenderer(
+                fonts: rebuilt, options: renderer.options
+            )
+            fonts = rebuilt
+            renderer = rebuiltRenderer
+            synchronizeSize()
+        } catch {
+            // Keep the old renderer; a wrong scale factor is much better than
+            // no terminal.
+            NSLog("could not rebuild the renderer for scale \(scale): \(error)")
+        }
+    }
+
+    // MARK: - Sizing
+
+    public override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        synchronizeSize()
+    }
+
+    /// Matches the drawable, the terminal and the tty to the view's size.
+    private func synchronizeSize() {
+        guard let window else { return }
+        let scale = window.backingScaleFactor
+        let pixelWidth = max(1, Int((bounds.width * scale).rounded()))
+        let pixelHeight = max(1, Int((bounds.height * scale).rounded()))
+
+        let drawableSize = CGSize(width: pixelWidth, height: pixelHeight)
+        if metalLayer.drawableSize != drawableSize {
+            metalLayer.drawableSize = drawableSize
+        }
+
+        let grid = renderer.gridSize(width: pixelWidth, height: pixelHeight)
+        let metrics = fonts.metrics
+        let size = PtySize(
+            columns: grid.columns,
+            rows: grid.rows,
+            cellWidthPx: metrics.cellWidth,
+            cellHeightPx: metrics.cellHeight
+        )
+        if session.size != size {
+            do {
+                try session.resize(
+                    size,
+                    cellWidthPx: metrics.cellWidth,
+                    cellHeightPx: metrics.cellHeight
+                )
+            } catch {
+                NSLog("resize failed: \(error)")
+            }
+        }
+        needsRedraw = true
+    }
+
+    /// The window size that exactly fits the current grid, in points.
+    public func fittingSize(columns: Int, rows: Int) -> NSSize {
+        let surface = renderer.surfaceSize(columns: columns, rows: rows)
+        return NSSize(
+            width: Double(surface.width) / fonts.scale,
+            height: Double(surface.height) / fonts.scale
+        )
+    }
+
+    // MARK: - Frame loop
+
+    @objc private func tick() {
+        let hadOutput = outputPending.takeIfSet()
+        if hadOutput { lastChange = Date() }
+
+        let animating = Date().timeIntervalSince(lastChange) < effectTail
+        guard hadOutput || needsRedraw || animating else { return }
+        needsRedraw = false
+
+        do {
+            // The only part that needs the terminal. The pty's reader is
+            // blocked for exactly this long.
+            try session.withTerminal { try renderState.beginUpdate(from: $0) }
+            try renderState.endUpdate()
+
+            guard let drawable = metalLayer.nextDrawable() else { return }
+            try renderer.draw(renderState, into: drawable.texture, drawable: drawable)
+            try renderState.markClean()
+        } catch {
+            NSLog("frame failed: \(error)")
+        }
+    }
+
+    // MARK: - Input
+
+    public override func keyDown(with event: NSEvent) {
+        handle(event, action: event.isARepeat ? .repeatKey : .press)
+    }
+
+    public override func keyUp(with event: NSEvent) {
+        // Only reaches the program under the Kitty keyboard protocol; the
+        // encoder returns nothing otherwise.
+        handle(event, action: .release)
+    }
+
+    /// Encodes one key event and sends it to the program.
+    ///
+    /// Public so the input path can be exercised without a window: a test can
+    /// synthesize an NSEvent and assert what the program received, which is
+    /// the only way to check this end to end short of driving a real keyboard.
+    @discardableResult
+    public func handle(_ event: NSEvent, action: KeyEncoder.Action) -> Bool {
+        // Command combinations belong to the app's menus, not the terminal.
+        guard !event.modifierFlags.contains(.command) else { return false }
+
+        // Sync inside the lock: a program can switch application cursor mode
+        // between one keystroke and the next, and the encoding depends on it.
+        let bytes: [UInt8]? = session.withTerminal { terminal in
+            keyEncoder.sync(with: terminal)
+            return keyEncoder.encode(event, action: action)
+        }
+        guard let bytes, !bytes.isEmpty else { return false }
+
+        do {
+            // Straight to the pty. The program decides what gets echoed --
+            // painting keystrokes locally is how a terminal shows text that a
+            // password prompt meant to hide.
+            try session.send(bytes)
+            return true
+        } catch {
+            NSLog("could not send input: \(error)")
+            return false
+        }
+    }
+
+    /// Renders the current terminal contents to an image, offscreen.
+    ///
+    /// Not a screen capture: the app draws itself with the same renderer the
+    /// window uses, so this works with no screen-recording permission and
+    /// captures exactly the surface rather than whatever is composited over it.
+    public func captureImage() throws -> CGImage {
+        try session.withTerminal { try renderState.beginUpdate(from: $0) }
+        try renderState.endUpdate()
+        return try renderer.renderImage(renderState)
+    }
+
+    /// Writes ``captureImage()`` to a PNG.
+    public func capturePNG(to path: String) throws {
+        let image = try captureImage()
+        let url = URL(fileURLWithPath: path)
+        guard let destination = CGImageDestinationCreateWithURL(
+            url as CFURL, UTType.png.identifier as CFString, 1, nil
+        ) else { throw CaptureError.couldNotWrite(path) }
+        CGImageDestinationAddImage(destination, image, nil)
+        guard CGImageDestinationFinalize(destination) else {
+            throw CaptureError.couldNotWrite(path)
+        }
+    }
+
+    public enum CaptureError: Error {
+        case couldNotWrite(String)
+    }
+
+    public override func mouseDown(with event: NSEvent) {
+        window?.makeFirstResponder(self)
+    }
+}
+
+/// A one-shot flag settable from any thread.
+///
+/// The pty's read queue sets it; the display link clears it. An actor would
+/// need an await on the render path, and this carries no data -- only "there
+/// is something to draw".
+final class Flag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = false
+
+    func set() {
+        lock.lock()
+        value = true
+        lock.unlock()
+    }
+
+    /// Returns true if the flag was set, and clears it.
+    func takeIfSet() -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        guard value else { return false }
+        value = false
+        return true
+    }
+}

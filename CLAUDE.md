@@ -29,6 +29,9 @@ Every external pin — Zig version and checksums, ghostty commit — lives in
   project exists to own.
 - `Sources/ttyshot` — renders a frame to a PNG. Use it to *look* at renderer
   changes; a screenshot catches what a test does not think to assert.
+- `Sources/TTYApp` — everything AppKit: the view, the frame loop, key encoding,
+  the window. Keeps `TTYRender` a pure drawing library with no UI framework.
+- `Sources/ttyterm` — the app.
 - `vendor/ghostty` — pinned upstream checkout, gitignored, **read-only**. We
   track upstream unmodified; do not patch it. If a patch seems necessary,
   that is a design discussion, not an edit.
@@ -112,6 +115,30 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
 - The recency diff is keyed on the render state's row id, not viewport
   position. That is why those ids exist: an effect follows its content as the
   screen scrolls instead of staying pinned to a screen row.
+
+## Working with the window
+
+- **Key encoding goes through libghostty-vt, never a table here.** What a key
+  produces depends on terminal modes — application cursor keys, the Kitty
+  protocol, `modifyOtherKeys` — and only the terminal knows them. Re-sync the
+  encoder on every keystroke: a program can change modes between one and the
+  next.
+- **`ghostty_key_event_set_utf8` borrows its pointer, it does not copy.** The
+  bytes must outlive the `encode` call. A buffer scoped to the setter dangles,
+  and the symptom is oddly specific: every non-text key works and typed
+  characters arrive as garbage.
+- **The frame loop is demand-driven**, not free-running. Draw when output
+  arrived, when an effect is still animating, or when something structural
+  changed. Anything that makes the loop unconditional is a battery regression.
+- **Glyphs are rasterized at device pixels**, so a window moving between
+  displays with different scale factors needs the font stack and renderer
+  rebuilt, not a scaled bitmap.
+- **`screencapture` needs Screen Recording permission** and silently returns
+  just the wallpaper without it. Use `ttyterm --capture` instead: the app draws
+  itself through the renderer, which needs no permission and captures the
+  surface rather than what is composited over it.
+- Typed input goes to the pty and never to the terminal. Command-key
+  combinations belong to the menu bar and must not be forwarded.
 
 ## Conventions
 

@@ -115,22 +115,6 @@ block \u{2588}\u{2593}\u{2592}\u{2591}  shade \u{2596}\u{2597}\u{2598}\u{259d}  
 \u{1b}[38;2;130;170;255m~/projects/ttyerminal\u{1b}[0m \u{1b}[38;2;120;200;140mmain\u{1b}[0m $ 
 """
 
-// Offscreen target. `.renderTarget` to draw into it, `.shaderRead` so the
-// blit below can read it back.
-let surface = renderer.surfaceSize(columns: options.columns, rows: options.rows)
-let descriptor = MTLTextureDescriptor.texture2DDescriptor(
-    pixelFormat: .bgra8Unorm,
-    width: surface.width,
-    height: surface.height,
-    mipmapped: false
-)
-descriptor.usage = [.renderTarget, .shaderRead]
-descriptor.storageMode = .managed
-guard let target = renderer.device.makeTexture(descriptor: descriptor) else {
-    FileHandle.standardError.write(Data("could not allocate the render target\n".utf8))
-    exit(1)
-}
-
 var session: TerminalSession?
 
 if options.sample {
@@ -163,56 +147,31 @@ if options.sample {
     if options.glow > 0 {
         // The recency effect is a diff against the previous frame, and a cell
         // seen for the first time counts as settled -- otherwise the initial
-        // paint of a screen would flash in its entirety. So draw a baseline
+        // paint of a screen would flash in its entirety. So build a baseline
         // frame here, after the input has been echoed but before the output it
         // produces arrives. Whatever changes after this is what glows.
         //
-        // It has to be a *draw*, not just an update: the recency tracker is
-        // populated while a frame is built, so an update that is superseded
-        // before any draw leaves the tracker none the wiser.
+        // It has to be a real frame build, not just an update: the recency
+        // tracker is populated while a frame is built, so an update that is
+        // superseded before any draw leaves the tracker none the wiser.
         Thread.sleep(forTimeInterval: 0.15)
         try live.withTerminal { try state.update(from: $0) }
-        try renderer.draw(state, into: target)
+        _ = try renderer.renderImage(state)
     }
 
     Thread.sleep(forTimeInterval: options.settle)
     try live.withTerminal { try state.update(from: $0) }
 }
 
-try renderer.draw(state, into: target)
+let surface = renderer.surfaceSize(columns: options.columns, rows: options.rows)
 
-// Read the texture back. BGRA8 premultiplied is exactly what CoreGraphics
-// wants with byteOrder32Little, so no channel shuffling is needed.
-let bytesPerRow = surface.width * 4
-var pixels = [UInt8](repeating: 0, count: bytesPerRow * surface.height)
-pixels.withUnsafeMutableBytes { buffer in
-    target.getBytes(
-        buffer.baseAddress!,
-        bytesPerRow: bytesPerRow,
-        from: MTLRegionMake2D(0, 0, surface.width, surface.height),
-        mipmapLevel: 0
-    )
-}
-
-guard let provider = CGDataProvider(data: Data(pixels) as CFData),
-      let image = CGImage(
-        width: surface.width,
-        height: surface.height,
-        bitsPerComponent: 8,
-        bitsPerPixel: 32,
-        bytesPerRow: bytesPerRow,
-        space: CGColorSpaceCreateDeviceRGB(),
-        bitmapInfo: CGBitmapInfo(
-            rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue
-                | CGBitmapInfo.byteOrder32Little.rawValue
-        ),
-        provider: provider,
-        decode: nil,
-        shouldInterpolate: false,
-        intent: .defaultIntent
-      )
-else {
-    FileHandle.standardError.write(Data("could not build an image\n".utf8))
+// Draw and read back through the renderer's own capture path, which ttyterm
+// uses too -- one place where a frame becomes an image.
+let image: CGImage
+do {
+    image = try renderer.renderImage(state)
+} catch {
+    FileHandle.standardError.write(Data("render failed: \(error)\n".utf8))
     exit(1)
 }
 

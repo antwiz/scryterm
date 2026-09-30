@@ -1,3 +1,4 @@
+import CoreGraphics
 import CoreText
 import Foundation
 import GhosttyVt
@@ -153,10 +154,14 @@ public final class TerminalRenderer {
     /// Builds the frame from `state` and draws it into `target`.
     ///
     /// The caller must have completed a render-state update; this only reads.
+    /// - Parameter waitForCompletion: block until the GPU is done. Needed
+    ///   only when the target is about to be read back; a presented drawable
+    ///   must not stall the frame loop.
     public func draw(
         _ state: RenderState,
         into target: MTLTexture,
-        drawable: MTLDrawable? = nil
+        drawable: MTLDrawable? = nil,
+        waitForCompletion: Bool = false
     ) throws {
         // Build first, because building can exhaust the atlas and force a
         // reset-and-retry that must not span a half-issued command buffer.
@@ -232,7 +237,66 @@ public final class TerminalRenderer {
         encoder.endEncoding()
         if let drawable { commandBuffer.present(drawable) }
         commandBuffer.commit()
-        commandBuffer.waitUntilCompleted()
+        if waitForCompletion { commandBuffer.waitUntilCompleted() }
+    }
+
+    /// Draws a frame into an offscreen texture and returns it as an image.
+    ///
+    /// Useful for inspecting renderer output, and the only way to see a live
+    /// window's contents on a machine where screen recording is not permitted
+    /// -- the app photographs itself rather than the screen photographing it.
+    public func renderImage(_ state: RenderState) throws -> CGImage {
+        let surface = surfaceSize(
+            columns: max(1, state.columns), rows: max(1, state.rows)
+        )
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: .bgra8Unorm,
+            width: surface.width,
+            height: surface.height,
+            mipmapped: false
+        )
+        descriptor.usage = [.renderTarget, .shaderRead]
+        descriptor.storageMode = .managed
+        guard let target = device.makeTexture(descriptor: descriptor) else {
+            throw RendererError.textureAllocationFailed(
+                size: surface.width, format: .bgra8Unorm
+            )
+        }
+
+        try draw(state, into: target, waitForCompletion: true)
+
+        let bytesPerRow = surface.width * 4
+        var pixels = [UInt8](repeating: 0, count: bytesPerRow * surface.height)
+        pixels.withUnsafeMutableBytes { buffer in
+            target.getBytes(
+                buffer.baseAddress!,
+                bytesPerRow: bytesPerRow,
+                from: MTLRegionMake2D(0, 0, surface.width, surface.height),
+                mipmapLevel: 0
+            )
+        }
+
+        // BGRA8 premultiplied is exactly what CoreGraphics wants alongside
+        // byteOrder32Little, so nothing needs shuffling.
+        guard let provider = CGDataProvider(data: Data(pixels) as CFData),
+              let image = CGImage(
+                width: surface.width,
+                height: surface.height,
+                bitsPerComponent: 8,
+                bitsPerPixel: 32,
+                bytesPerRow: bytesPerRow,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGBitmapInfo(
+                    rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue
+                        | CGBitmapInfo.byteOrder32Little.rawValue
+                ),
+                provider: provider,
+                decode: nil,
+                shouldInterpolate: false,
+                intent: .defaultIntent
+              )
+        else { throw RendererError.bufferAllocationFailed(bytes: pixels.count) }
+        return image
     }
 
     // MARK: - Frame building

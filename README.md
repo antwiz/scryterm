@@ -25,13 +25,14 @@ tested; there is no renderer or app yet.
 | ✅ | `ttyrun` — runs vim, top, anything, and prints the frame it produced |
 | ✅ | `TTYRender` — CoreText glyph atlas + Metal cell passes |
 | ✅ | `ttyshot` — renders a frame to a PNG, no window needed |
-| ⬜ | Window, input encoding, display link |
+| ✅ | `TTYApp` / `ttyterm` — window, display link, key encoding |
+| ⬜ | Selection, mouse reporting, scrollback UI |
 | ⬜ | Panes, tabs, theme document, scripted overlay UI |
 
 ## Quick start
 
 ```bash
-./scripts/bootstrap.sh && swift test && swift run ttyvt-dump
+./scripts/bootstrap.sh && swift test && swift run ttyterm
 ```
 
 `bootstrap.sh` downloads a pinned Zig, fetches the pinned ghostty commit, and
@@ -50,6 +51,30 @@ swift run ttyrun -- vim               # or top, htop, less, anything
 swift run ttyrun --settle 1.5 --send $'ihello\x1b' -- vim -u NONE
 swift run ttyrun --rows 40 --columns 120 -- /bin/sh -c 'tty; tput cols'
 ```
+
+## Running it
+
+```bash
+swift run ttyterm                              # a terminal, in a window
+swift run ttyterm --font "SF Mono" --size 14
+swift run ttyterm --glow 1.2 -- vim
+```
+
+Input goes through libghostty-vt's key encoder rather than a table here. What a
+key produces is not fixed: application cursor mode changes what an arrow sends,
+the Kitty keyboard protocol changes the encoding of everything including key
+release. The encoder reads those modes off the terminal, so the answer stays
+right as programs change them — the view re-syncs on every keystroke, because a
+program can switch modes between one and the next.
+
+The frame loop is demand-driven. A terminal is idle almost all the time, and a
+pane redrawing at the display's rate while nothing changes is only battery
+drain. A frame is drawn when output arrives, when an effect is still animating,
+or when something structural changed.
+
+`ttyterm --capture out.png` makes the app photograph itself through the
+renderer's own path. That works with no screen-recording permission and
+captures the surface rather than whatever is composited over it.
 
 ## Rendering
 
@@ -92,6 +117,8 @@ Sources/ttyvt-dump/        render-state smoke test, canned input
 Sources/ttyrun/            render-state smoke test, real program on a real pty
 Sources/TTYRender/         CoreText atlas, Metal passes, box drawing
 Sources/ttyshot/           renders a frame to a PNG
+Sources/TTYApp/            Metal-backed view, frame loop, key encoding, window
+Sources/ttyterm/           the terminal, in a window
 Tests/                     one test target per source target
 scripts/versions.sh        every external pin lives here
 scripts/bootstrap.sh       one-command setup

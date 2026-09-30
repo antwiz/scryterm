@@ -34,7 +34,21 @@ public final class TerminalSession: @unchecked Sendable {
     /// Called after each batch of output has been applied to the terminal, on
     /// the pty's read queue. A renderer uses this to schedule a frame rather
     /// than polling.
-    private let onOutputApplied: (@Sendable () -> Void)?
+    ///
+    /// Settable because a view is built after its session: it needs the
+    /// session's size to lay itself out, so it cannot be handed to the
+    /// initializer.
+    private let handlerLock = NSLock()
+    private var _onOutputApplied: (@Sendable () -> Void)?
+    private var onOutputApplied: (@Sendable () -> Void)? {
+        handlerLock.withLock { _onOutputApplied }
+    }
+
+    /// Replaces the output-applied handler. Safe to call while output is
+    /// arriving.
+    public func setOutputAppliedHandler(_ handler: (@Sendable () -> Void)?) {
+        handlerLock.withLock { _onOutputApplied = handler }
+    }
 
     /// Starts `configuration` on a pty sized to `size`.
     ///
@@ -49,7 +63,7 @@ public final class TerminalSession: @unchecked Sendable {
     ) throws {
         self.terminal = try Terminal(columns: size.columns, rows: size.rows)
         self._size = size
-        self.onOutputApplied = onOutputApplied
+        self._onOutputApplied = onOutputApplied
 
         // The handlers below capture self before `process` is assigned, so
         // they must tolerate being called during init. They only touch the

@@ -1,0 +1,192 @@
+import AppKit
+import Carbon.HIToolbox
+import GhosttyVt
+import Testing
+import TTYVT
+@testable import TTYApp
+
+/// Builds a synthetic key event the way AppKit would deliver one.
+private func keyEvent(
+    keyCode: Int,
+    characters: String,
+    unmodified: String? = nil,
+    modifiers: NSEvent.ModifierFlags = []
+) -> NSEvent {
+    NSEvent.keyEvent(
+        with: .keyDown,
+        location: .zero,
+        modifierFlags: modifiers,
+        timestamp: 0,
+        windowNumber: 0,
+        context: nil,
+        characters: characters,
+        charactersIgnoringModifiers: unmodified ?? characters,
+        isARepeat: false,
+        keyCode: UInt16(keyCode)
+    )!
+}
+
+private func encode(
+    _ event: NSEvent,
+    terminal: Terminal,
+    action: KeyEncoder.Action = .press
+) throws -> [UInt8]? {
+    let encoder = try KeyEncoder()
+    encoder.sync(with: terminal)
+    return encoder.encode(event, action: action)
+}
+
+private func text(_ bytes: [UInt8]?) -> String {
+    String(decoding: bytes ?? [], as: UTF8.self)
+}
+
+@Test func ordinaryTypingProducesItsText() throws {
+    let terminal = try Terminal(columns: 20, rows: 5)
+    let bytes = try encode(keyEvent(keyCode: kVK_ANSI_A, characters: "a"), terminal: terminal)
+    #expect(text(bytes) == "a")
+}
+
+@Test func shiftedTypingProducesTheShiftedText() throws {
+    let terminal = try Terminal(columns: 20, rows: 5)
+    let bytes = try encode(
+        keyEvent(keyCode: kVK_ANSI_A, characters: "A", unmodified: "a", modifiers: .shift),
+        terminal: terminal
+    )
+    #expect(text(bytes) == "A")
+}
+
+@Test func controlCombinationsBecomeControlCodes() throws {
+    let terminal = try Terminal(columns: 20, rows: 5)
+    // Ctrl-C is how a terminal interrupts, and it has to be byte 0x03 --
+    // the kernel's line discipline turns that into SIGINT.
+    let interrupt = try encode(
+        keyEvent(keyCode: kVK_ANSI_C, characters: "\u{3}", unmodified: "c", modifiers: .control),
+        terminal: terminal
+    )
+    #expect(interrupt == [0x03])
+
+    let endOfFile = try encode(
+        keyEvent(keyCode: kVK_ANSI_D, characters: "\u{4}", unmodified: "d", modifiers: .control),
+        terminal: terminal
+    )
+    #expect(endOfFile == [0x04])
+}
+
+@Test func namedKeysProduceTheirBytes() throws {
+    let terminal = try Terminal(columns: 20, rows: 5)
+
+    // Carriage return, not newline: the tty's ONLCR turns it into both.
+    #expect(try encode(keyEvent(keyCode: kVK_Return, characters: "\r"), terminal: terminal) == [0x0D])
+    #expect(try encode(keyEvent(keyCode: kVK_Tab, characters: "\t"), terminal: terminal) == [0x09])
+    #expect(try encode(keyEvent(keyCode: kVK_Escape, characters: "\u{1b}"), terminal: terminal) == [0x1B])
+    // DEL, not BS: what a terminal's backspace has sent since the VT220.
+    #expect(try encode(keyEvent(keyCode: kVK_Delete, characters: "\u{8}"), terminal: terminal) == [0x7F])
+}
+
+@Test func arrowKeysFollowApplicationCursorMode() throws {
+    let terminal = try Terminal(columns: 20, rows: 5)
+    let up = keyEvent(keyCode: kVK_UpArrow, characters: "\u{F700}")
+
+    // Normal mode: CSI A.
+    #expect(text(try encode(up, terminal: terminal)) == "\u{1b}[A")
+
+    // DECCKM on. This is exactly why encoding goes through libghostty-vt
+    // rather than a table here: the same key now means something different,
+    // and only the terminal knows.
+    terminal.write("\u{1b}[?1h")
+    #expect(text(try encode(up, terminal: terminal)) == "\u{1b}OA")
+
+    terminal.write("\u{1b}[?1l")
+    #expect(text(try encode(up, terminal: terminal)) == "\u{1b}[A")
+}
+
+@Test func syncMustHappenAfterAModeChange() throws {
+    // An encoder synced before the mode change keeps the old answer, which is
+    // why the view syncs on every keystroke rather than once at startup.
+    let terminal = try Terminal(columns: 20, rows: 5)
+    let encoder = try KeyEncoder()
+    encoder.sync(with: terminal)
+
+    terminal.write("\u{1b}[?1h")
+    let stale = encoder.encode(keyEvent(keyCode: kVK_UpArrow, characters: "\u{F700}"))
+    #expect(text(stale) == "\u{1b}[A", "a stale encoder reports the old mode")
+
+    encoder.sync(with: terminal)
+    let fresh = encoder.encode(keyEvent(keyCode: kVK_UpArrow, characters: "\u{F700}"))
+    #expect(text(fresh) == "\u{1b}OA")
+}
+
+@Test func functionAndNavigationKeysEncode() throws {
+    let terminal = try Terminal(columns: 20, rows: 5)
+    for (keyCode, character) in [
+        (kVK_F1, "\u{F704}"), (kVK_PageUp, "\u{F72C}"),
+        (kVK_Home, "\u{F729}"), (kVK_ForwardDelete, "\u{F728}"),
+    ] {
+        let bytes = try encode(keyEvent(keyCode: keyCode, characters: character), terminal: terminal)
+        let encoded = try #require(bytes)
+        #expect(encoded.first == 0x1B, "should be an escape sequence")
+        #expect(encoded.count > 1)
+    }
+}
+
+@Test func keyReleaseIsSilentWithoutTheKittyProtocol() throws {
+    // Release events only reach a program that asked for them. Sending
+    // anything otherwise would inject garbage into every shell.
+    let terminal = try Terminal(columns: 20, rows: 5)
+    let bytes = try encode(
+        keyEvent(keyCode: kVK_ANSI_A, characters: "a"), terminal: terminal, action: .release
+    )
+    #expect(bytes == nil || bytes!.isEmpty)
+}
+
+@Test func keyReleaseReachesAProgramThatAsksForIt() throws {
+    let terminal = try Terminal(columns: 20, rows: 5)
+    // Kitty keyboard protocol, with report-event-types set.
+    terminal.write("\u{1b}[>3u")
+    let bytes = try encode(
+        keyEvent(keyCode: kVK_ANSI_A, characters: "a"), terminal: terminal, action: .release
+    )
+    #expect(bytes?.isEmpty == false, "release should encode once requested")
+}
+
+@Test func modifierFlagsTranslate() {
+    #expect(KeyEncoder.mods(from: []) == 0)
+    #expect(KeyEncoder.mods(from: .shift) == GhosttyMods(GHOSTTY_MODS_SHIFT))
+    #expect(KeyEncoder.mods(from: .control) == GhosttyMods(GHOSTTY_MODS_CTRL))
+    #expect(KeyEncoder.mods(from: .option) == GhosttyMods(GHOSTTY_MODS_ALT))
+    #expect(KeyEncoder.mods(from: .command) == GhosttyMods(GHOSTTY_MODS_SUPER))
+
+    let combined = KeyEncoder.mods(from: [.shift, .control])
+    #expect(combined == GhosttyMods(GHOSTTY_MODS_SHIFT | GHOSTTY_MODS_CTRL))
+}
+
+@Test func theKeyTableCoversWhatATerminalNeeds() {
+    // Physical positions, not characters: kVK_ANSI_A is the key where A sits
+    // on a US layout, whatever it types on the user's.
+    #expect(KeyEncoder.key(forVirtualKeyCode: UInt16(kVK_ANSI_A)) == GHOSTTY_KEY_A)
+    #expect(KeyEncoder.key(forVirtualKeyCode: UInt16(kVK_UpArrow)) == GHOSTTY_KEY_ARROW_UP)
+    #expect(KeyEncoder.key(forVirtualKeyCode: UInt16(kVK_Return)) == GHOSTTY_KEY_ENTER)
+    #expect(KeyEncoder.key(forVirtualKeyCode: UInt16(kVK_ANSI_KeypadEnter)) == GHOSTTY_KEY_NUMPAD_ENTER)
+    // A key we do not map returns nil rather than a wrong guess.
+    #expect(KeyEncoder.key(forVirtualKeyCode: 999) == nil)
+}
+
+@Test func everyLetterAndDigitIsMapped() {
+    let letters = [
+        kVK_ANSI_A, kVK_ANSI_B, kVK_ANSI_C, kVK_ANSI_D, kVK_ANSI_E, kVK_ANSI_F,
+        kVK_ANSI_G, kVK_ANSI_H, kVK_ANSI_I, kVK_ANSI_J, kVK_ANSI_K, kVK_ANSI_L,
+        kVK_ANSI_M, kVK_ANSI_N, kVK_ANSI_O, kVK_ANSI_P, kVK_ANSI_Q, kVK_ANSI_R,
+        kVK_ANSI_S, kVK_ANSI_T, kVK_ANSI_U, kVK_ANSI_V, kVK_ANSI_W, kVK_ANSI_X,
+        kVK_ANSI_Y, kVK_ANSI_Z,
+    ]
+    for code in letters {
+        #expect(KeyEncoder.key(forVirtualKeyCode: UInt16(code)) != nil, "unmapped letter \(code)")
+    }
+    let digits = [
+        kVK_ANSI_0, kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4,
+        kVK_ANSI_5, kVK_ANSI_6, kVK_ANSI_7, kVK_ANSI_8, kVK_ANSI_9,
+    ]
+    for code in digits {
+        #expect(KeyEncoder.key(forVirtualKeyCode: UInt16(code)) != nil, "unmapped digit \(code)")
+    }
+}
