@@ -138,6 +138,12 @@ swift run ttyterm --theme themes/cyberpunk.json
 swift run ttyshot --sample --theme themes/fantasy.json --out /tmp/f.png
 ```
 
+Themes hot-reload: `ttyterm --theme` watches the file and reapplies on save,
+including typography, which rebuilds the glyph atlas and re-derives the grid.
+A theme being edited is invalid a lot of the time, so a parse failure keeps the
+last good version and logs — a stray comma never blanks the terminal you are
+looking at. `--no-watch` turns it off.
+
 Two examples ship, deliberately far apart:
 [cyberpunk.json](themes/cyberpunk.json) is violet-black with a magenta prompt
 and a recency glow; [fantasy.json](themes/fantasy.json) is ink on vellum, lit

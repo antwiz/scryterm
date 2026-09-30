@@ -23,6 +23,8 @@ struct Options {
     /// Path to a theme document, which sets palette, typography, chrome and
     /// effects together.
     var theme: String?
+    /// Watch the theme file and reapply on save.
+    var watchTheme = true
     /// Write a PNG of the live window and exit. The app photographs itself,
     /// which needs no screen-recording permission and captures the surface
     /// rather than whatever is composited over it.
@@ -63,6 +65,7 @@ func parseOptions() -> Options {
         case "--size": options.pointSize = Double(value()) ?? options.pointSize
         case "--font": options.font = value()
         case "--theme": options.theme = value()
+        case "--no-watch": options.watchTheme = false
         case "--glow": options.glow = Float(value()) ?? options.glow
         case "--glow-decay": options.glowDecay = Float(value()) ?? options.glowDecay
         case "--min-contrast": options.minimumContrast = Double(value()) ?? 1
@@ -83,6 +86,7 @@ func parseOptions() -> Options {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let options: Options
     var terminal: TerminalWindow?
+    var themeWatcher: ThemeWatcher?
 
     init(options: Options) {
         self.options = options
@@ -178,6 +182,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             window.show()
             terminal = window
 
+            if let path = options.theme, options.watchTheme {
+                startWatching(path)
+            }
+
             NSApp.activate(ignoringOtherApps: true)
 
             if let path = options.capture {
@@ -198,6 +206,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             FileHandle.standardError.write(Data("could not start: \(error)\n".utf8))
             exit(1)
         }
+    }
+
+    /// Reapplies the theme whenever the file is saved.
+    ///
+    /// A file caught mid-save is usually invalid, and a theme being edited is
+    /// invalid a lot of the time. Keeping the last good version and logging
+    /// the failure means a stray comma never blanks the terminal you are
+    /// looking at.
+    private func startWatching(_ path: String) {
+        let watcher = ThemeWatcher(path: path) { result in
+            switch result {
+            case .success(let theme):
+                let resolved = theme.resolved()
+                Task { @MainActor in
+                    guard let window = NSApp.delegate as? AppDelegate else { return }
+                    window.terminal?.view.apply(resolved)
+                    window.terminal?.window.title = resolved.name
+                }
+            case .failure(let error):
+                FileHandle.standardError.write(
+                    Data("theme not reloaded: \(error)\n".utf8)
+                )
+            }
+        }
+        watcher.start()
+        themeWatcher = watcher
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {

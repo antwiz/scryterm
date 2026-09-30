@@ -192,6 +192,12 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
 - **Codable writes a dictionary as a JSON object only for String and Int keys.**
   A `[Role: RoleStyle]` would encode as a flat array, so roles are coded
   through `[String: RoleStyle]`.
+- **Watching a file means re-arming it.** Editors save atomically — write a
+  temp file, rename it over the original — which leaves the watched descriptor
+  on an inode nothing will write to again. Without a re-arm the watch goes
+  silent after the *first* save, so hot reload appears not to work at all.
+- A file caught mid-save is usually invalid. Debounce, and keep the last good
+  version on a parse failure rather than applying nothing.
 - `GhosttyCell` is a packed `uint64_t`, not a handle. Reading it into an
   optional silently yields nothing and every cell reads as plain output.
 

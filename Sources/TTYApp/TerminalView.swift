@@ -8,6 +8,7 @@ import UniformTypeIdentifiers
 import TTYPty
 import TTYRender
 import TTYSession
+import TTYTheme
 import TTYVT
 
 /// A live terminal surface: a Metal layer, a display link, and keyboard input.
@@ -34,7 +35,11 @@ public final class TerminalView: NSView {
     /// scale-factor rebuild unchanged.
     private var glyphs: any GlyphProvider
     private var fonts: FontStack
-    private let pointSize: CGFloat
+    private var pointSize: CGFloat
+    /// The typography the current atlas was built for. Rebuilding it is the
+    /// expensive half of applying a theme, so it only happens when the part
+    /// that actually determines glyph pixels changed.
+    private var appliedTypography: (family: String?, size: Double, pixel: Theme.Typography.Pixel)?
 
     /// Set from the pty's read queue when output has been applied, cleared on
     /// the main thread when a frame is drawn.
@@ -99,6 +104,7 @@ public final class TerminalView: NSView {
         self.keyEncoder = try KeyEncoder()
         self.mouseEncoder = try MouseEncoder()
         self.selectionGesture = try SelectionGesture()
+        self.appliedTypography = nil
         // Whether two clicks are a double click is the platform's decision,
         // and the user's: this follows the setting in System Settings.
         selectionGesture.repeatInterval =
@@ -346,6 +352,54 @@ public final class TerminalView: NSView {
 
     public enum CaptureError: Error {
         case couldNotWrite(String)
+    }
+
+    // MARK: - Themes
+
+    /// Applies a theme to everything it controls, live.
+    ///
+    /// Colours land on the terminal so a theme changes what "red" means;
+    /// padding, contrast, effects and role styles are renderer options; and
+    /// typography rebuilds the font stack and atlas. Any of those can change
+    /// the cell size, so the grid is re-derived afterwards and the program is
+    /// told about it.
+    public func apply(_ theme: ResolvedTheme) {
+        session.withTerminal { ThemeBridge.applyColors(theme, to: $0) }
+
+        let typography = (family: theme.fontFamily, size: theme.fontSize, pixel: theme.pixel)
+        let typographyChanged = appliedTypography.map {
+            $0.family != typography.family
+                || $0.size != typography.size
+                || $0.pixel != typography.pixel
+        } ?? true
+
+        if typographyChanged {
+            do {
+                let built = try ThemeBridge.glyphProvider(
+                    for: theme, displayScale: backingScale
+                )
+                let rebuilt = try TerminalRenderer(
+                    glyphs: built.glyphs,
+                    options: ThemeBridge.rendererOptions(for: theme)
+                )
+                glyphs = built.glyphs
+                fonts = built.fonts
+                pointSize = theme.fontSize
+                renderer = rebuilt
+                appliedTypography = typography
+            } catch {
+                // A theme with an unloadable font should not take the
+                // terminal down with it; keep rendering with what we have.
+                NSLog("could not apply typography from theme '\(theme.name)': \(error)")
+                renderer.options = ThemeBridge.rendererOptions(for: theme)
+            }
+        } else {
+            renderer.options = ThemeBridge.rendererOptions(for: theme)
+        }
+
+        synchronizeSize()
+        window?.contentResizeIncrements = cellSizeInPoints
+        needsRedraw = true
     }
 
     // MARK: - Mouse
