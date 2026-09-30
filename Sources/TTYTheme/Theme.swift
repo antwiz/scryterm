@@ -214,16 +214,44 @@ public struct Theme: Codable, Equatable, Sendable {
     public struct Chrome: Codable, Equatable, Sendable {
         /// Space between the grid and the surface edge, in points.
         public var padding: Int
+        /// The line between split panes.
+        public var dividerColor: ThemeColor?
+        public var dividerThickness: Int
+        /// Drawn around the pane that has focus, so it is obvious which one
+        /// the keyboard is talking to.
+        public var focusBorderColor: ThemeColor?
+        /// How much unfocused panes fade, 0-1. Zero leaves them untouched.
+        public var unfocusedDim: Double
 
-        public init(padding: Int = 8) {
+        public init(
+            padding: Int = 8,
+            dividerColor: ThemeColor? = nil,
+            dividerThickness: Int = 1,
+            focusBorderColor: ThemeColor? = nil,
+            unfocusedDim: Double = 0
+        ) {
             self.padding = padding
+            self.dividerColor = dividerColor
+            self.dividerThickness = dividerThickness
+            self.focusBorderColor = focusBorderColor
+            self.unfocusedDim = unfocusedDim
         }
 
-        private enum CodingKeys: String, CodingKey { case padding }
+        private enum CodingKeys: String, CodingKey {
+            case padding, dividerColor, dividerThickness, focusBorderColor, unfocusedDim
+        }
 
         public init(from decoder: any Decoder) throws {
             let container = try decoder.container(keyedBy: CodingKeys.self)
             padding = try container.decodeIfPresent(Int.self, forKey: .padding) ?? 8
+            dividerColor = try container.decodeIfPresent(
+                ThemeColor.self, forKey: .dividerColor)
+            dividerThickness = try container.decodeIfPresent(
+                Int.self, forKey: .dividerThickness) ?? 1
+            focusBorderColor = try container.decodeIfPresent(
+                ThemeColor.self, forKey: .focusBorderColor)
+            unfocusedDim = try container.decodeIfPresent(
+                Double.self, forKey: .unfocusedDim) ?? 0
         }
     }
 

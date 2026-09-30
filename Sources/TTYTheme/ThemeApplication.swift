@@ -24,6 +24,10 @@ public struct ResolvedTheme: Equatable, Sendable {
 
     // Chrome and effects.
     public var padding: Int
+    public var dividerColor: ThemeColor?
+    public var dividerThickness: Int
+    public var focusBorderColor: ThemeColor?
+    public var unfocusedDim: Double
     public var effectsEnabled: Bool
     public var minimumContrast: Double
     public var recencyStrength: Double
@@ -49,6 +53,10 @@ public struct ResolvedTheme: Equatable, Sendable {
         pixel = theme.typography.pixel
 
         padding = theme.chrome.padding
+        dividerColor = theme.chrome.dividerColor
+        dividerThickness = max(0, theme.chrome.dividerThickness)
+        focusBorderColor = theme.chrome.focusBorderColor
+        unfocusedDim = min(max(theme.chrome.unfocusedDim, 0), 1)
         effectsEnabled = theme.effects.enabled
         minimumContrast = theme.effects.minimumContrast
         recencyStrength = theme.effects.recency.strength

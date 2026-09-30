@@ -16,6 +16,7 @@ let package = Package(
         .library(name: "TTYRender", targets: ["TTYRender"]),
         .library(name: "TTYApp", targets: ["TTYApp"]),
         .library(name: "TTYTheme", targets: ["TTYTheme"]),
+        .library(name: "TTYPanes", targets: ["TTYPanes"]),
         .executable(name: "ttyvt-dump", targets: ["ttyvt-dump"]),
         .executable(name: "ttyrun", targets: ["ttyrun"]),
         .executable(name: "ttyshot", targets: ["ttyshot"]),
@@ -92,12 +93,20 @@ let package = Package(
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),
 
+        // The pane layout tree. Pure value logic with no AppKit, so
+        // splitting, collapsing, layout and directional focus are testable
+        // without a window or a process.
+        .target(
+            name: "TTYPanes",
+            swiftSettings: [.swiftLanguageMode(.v6)]
+        ),
+
         // AppKit surface: the Metal-backed view, the frame loop, key encoding,
         // and the window. Everything platform-specific lives here so the
         // renderer stays a pure drawing library.
         .target(
             name: "TTYApp",
-            dependencies: ["TTYRender", "TTYSession", "TTYTheme"],
+            dependencies: ["TTYRender", "TTYSession", "TTYTheme", "TTYPanes"],
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),
 
@@ -137,6 +146,12 @@ let package = Package(
         .testTarget(
             name: "TTYRenderTests",
             dependencies: ["TTYRender", "TTYSession"],
+            swiftSettings: [.swiftLanguageMode(.v6)]
+        ),
+
+        .testTarget(
+            name: "TTYPanesTests",
+            dependencies: ["TTYPanes"],
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),
 
