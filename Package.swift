@@ -15,6 +15,7 @@ let package = Package(
         .library(name: "TTYSession", targets: ["TTYSession"]),
         .library(name: "TTYRender", targets: ["TTYRender"]),
         .library(name: "TTYApp", targets: ["TTYApp"]),
+        .library(name: "TTYTheme", targets: ["TTYTheme"]),
         .executable(name: "ttyvt-dump", targets: ["ttyvt-dump"]),
         .executable(name: "ttyrun", targets: ["ttyrun"]),
         .executable(name: "ttyshot", targets: ["ttyshot"]),
@@ -83,12 +84,20 @@ let package = Package(
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),
 
+        // The theme document. Deliberately depends on nothing: a theme is a
+        // document, and keeping it free of Metal and AppKit means anything
+        // can parse and validate one.
+        .target(
+            name: "TTYTheme",
+            swiftSettings: [.swiftLanguageMode(.v6)]
+        ),
+
         // AppKit surface: the Metal-backed view, the frame loop, key encoding,
         // and the window. Everything platform-specific lives here so the
         // renderer stays a pure drawing library.
         .target(
             name: "TTYApp",
-            dependencies: ["TTYRender", "TTYSession"],
+            dependencies: ["TTYRender", "TTYSession", "TTYTheme"],
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),
 
@@ -96,7 +105,7 @@ let package = Package(
         // output gets inspected and regression-compared.
         .executableTarget(
             name: "ttyshot",
-            dependencies: ["TTYRender", "TTYSession"],
+            dependencies: ["TTYApp", "TTYRender", "TTYSession", "TTYTheme"],
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),
 
@@ -128,6 +137,12 @@ let package = Package(
         .testTarget(
             name: "TTYRenderTests",
             dependencies: ["TTYRender", "TTYSession"],
+            swiftSettings: [.swiftLanguageMode(.v6)]
+        ),
+
+        .testTarget(
+            name: "TTYThemeTests",
+            dependencies: ["TTYTheme"],
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),
 

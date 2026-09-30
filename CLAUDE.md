@@ -176,6 +176,25 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
 - A bitmap font has one true size. Do not re-rasterize it for a different
   scale factor — that is exactly the blurry enlargement pixel art avoids.
 
+## Working with themes
+
+- **`TTYTheme` depends on nothing.** A theme is a document; keeping it free of
+  Metal, CoreText and AppKit means a settings UI or a linter can parse one
+  without a graphics stack. `ThemeBridge` in `TTYApp` is the only place that
+  knows both sides.
+- **Colours go on the terminal, not the renderer.** That is what makes a theme
+  change what "red" means rather than overriding what a program chose.
+- **A role's tint applies only where the program left the colour undecided.**
+  Overriding an explicit colour breaks every tool that colours its own output.
+- **Synthesized Codable ignores member defaults and demands every key.** Every
+  theme struct therefore writes its own `init(from:)` using `decodeIfPresent`,
+  so a minimal theme is a name and the few things it changes.
+- **Codable writes a dictionary as a JSON object only for String and Int keys.**
+  A `[Role: RoleStyle]` would encode as a flat array, so roles are coded
+  through `[String: RoleStyle]`.
+- `GhosttyCell` is a packed `uint64_t`, not a handle. Reading it into an
+  optional silently yields nothing and every cell reads as plain output.
+
 ## Conventions
 
 - Swift 6 language mode, strict concurrency.

@@ -29,7 +29,8 @@ tested; there is no renderer or app yet.
 | ✅ | Pixel-art path — bitmap fonts, 1-bit glyphs, integer magnification |
 | ✅ | Scrollback and mouse reporting |
 | ✅ | Selection, clipboard, bracketed paste |
-| ⬜ | Panes, tabs, theme document, scripted overlay UI |
+| ✅ | Theme document — palette, typography, chrome and effects in one file |
+| ⬜ | Panes, tabs, scripted overlay UI |
 
 ## Quick start
 
@@ -125,6 +126,44 @@ swift run ttyshot --sample --out /tmp/sample.png          # reference frame
 swift run ttyshot --out /tmp/vim.png -- vim -u NONE       # a real program
 swift run ttyshot --glow 1.5 --glow-decay 1.2 --out /tmp/glow.png -- /bin/sh
 ```
+
+## Themes
+
+One document owns the palette, the typography, the chrome and the effect
+parameters. To someone
+designing a look these are one thing, so here they are one file.
+
+```bash
+swift run ttyterm --theme themes/cyberpunk.json
+swift run ttyshot --sample --theme themes/fantasy.json --out /tmp/f.png
+```
+
+Two examples ship, deliberately far apart:
+[cyberpunk.json](themes/cyberpunk.json) is violet-black with a magenta prompt
+and a recency glow; [fantasy.json](themes/fantasy.json) is ink on vellum, lit
+by one candle, and glows at nothing.
+
+Colours are set on the *terminal*, not overridden in the renderer, so a theme
+changes what `red` means. A program asking for palette index 1 gets the theme's
+red and every tool that colours its own output stays correct.
+
+**Roles** are the part that needs no cooperation from the shell's config. A cell
+knows whether it is a prompt, user input, command output or a hyperlink — from
+OSC 133 shell integration and OSC 8 — so a theme can style a prompt without the
+shell knowing a theme exists:
+
+```json
+"roles": {
+  "prompt": { "tint": "#ff2e88", "emphasis": 220, "glow": 0.45, "bold": true },
+  "hyperlink": { "tint": "#c264ff", "underline": true }
+}
+```
+
+A role's `tint` applies only where the program left the colour undecided. A
+program that chose a colour meant it, and repainting would break every tool
+that colours its own output — a theme decorates what was left undecided.
+Without shell integration every cell reads as `output`, which is why the
+examples leave `output` unstyled.
 
 ## Pixel art
 

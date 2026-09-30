@@ -359,6 +359,45 @@ extension RenderState {
             return value
         }
 
+        /// What the cell *means*, as opposed to how a program coloured it.
+        ///
+        /// Comes from OSC 133 shell integration. Without it every cell reads
+        /// as ``output``, which is why a theme that styles `output` will look
+        /// wrong on a shell that has no integration installed.
+        public enum SemanticRole: Sendable, Equatable {
+            case output
+            case input
+            case prompt
+        }
+
+        /// The cell's semantic role, and whether it carries a hyperlink.
+        ///
+        /// Both live on the raw cell rather than the render state's own
+        /// fields, so this materializes it -- worth doing only for renderers
+        /// that actually style by role.
+        public func semantics() -> (role: SemanticRole, hyperlink: Bool) {
+            // GhosttyCell is a packed uint64, not a handle: the raw cell is a
+            // value written into this storage, so an optional would never be
+            // populated and every cell would read as plain output.
+            var raw: GhosttyCell = 0
+            guard ghostty_render_state_row_cells_get(
+                cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_RAW, &raw
+            ) == GHOSTTY_SUCCESS else { return (.output, false) }
+
+            var semantic = GhosttyCellSemanticContent(rawValue: 0)
+            _ = ghostty_cell_get(raw, GHOSTTY_CELL_DATA_SEMANTIC_CONTENT, &semantic)
+
+            var hyperlink = false
+            _ = ghostty_cell_get(raw, GHOSTTY_CELL_DATA_HAS_HYPERLINK, &hyperlink)
+
+            let role: SemanticRole = switch semantic {
+            case GHOSTTY_CELL_SEMANTIC_INPUT: .input
+            case GHOSTTY_CELL_SEMANTIC_PROMPT: .prompt
+            default: .output
+            }
+            return (role, hyperlink)
+        }
+
         /// Whether this cell falls inside the current selection. Prefer
         /// ``Row/selection`` when drawing in spans.
         public var isSelected: Bool {

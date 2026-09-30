@@ -1,0 +1,52 @@
+{
+  "name": "Neon Sublevel",
+  "description": "Rain-slick chrome and magenta signage. Prompts burn hot, output stays cool, and anything that just happened still glows.",
+  "palette": {
+    "background": "#0a0812",
+    "foreground": "#c0caf5",
+    "cursor": "#ff2e88",
+    "cursorText": "#0a0812",
+    "selectionBackground": "#3b1a4d",
+    "selectionForeground": "#ffffff",
+    "ansi": [
+      "#1b1727", "#ff2e88", "#3ef39a", "#ffd166",
+      "#2e86ff", "#c264ff", "#22e0e0", "#a9b3d6",
+      "#443c5e", "#ff6bb0", "#7dffc4", "#ffe29a",
+      "#6fb0ff", "#dba2ff", "#7df9ff", "#e8edff"
+    ]
+  },
+  "typography": {
+    "family": "Menlo",
+    "size": 13,
+    "pixel": { "mode": "off" }
+  },
+  "chrome": {
+    "padding": 14
+  },
+  "effects": {
+    "enabled": true,
+    "minimumContrast": 2.0,
+    "recency": {
+      "strength": 0.9,
+      "decay": 9
+    },
+    "roles": {
+      "prompt": {
+        "tint": "#ff2e88",
+        "emphasis": 220,
+        "glow": 0.45,
+        "bold": true
+      },
+      "input": {
+        "tint": "#7df9ff",
+        "emphasis": 140,
+        "glow": 0.15
+      },
+      "hyperlink": {
+        "tint": "#c264ff",
+        "emphasis": 180,
+        "underline": true
+      }
+    }
+  }
+}

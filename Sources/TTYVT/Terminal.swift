@@ -158,6 +158,38 @@ public final class Terminal {
         return value == GHOSTTY_TERMINAL_SCREEN_ALTERNATE
     }
 
+    /// Replaces the terminal's default colours and its 256-colour palette.
+    ///
+    /// The palette is what a program addresses when it asks for "red", so
+    /// setting it here is what lets a theme change what red means without
+    /// overriding anything a program explicitly chose.
+    public func setDefaultColors(
+        background: GhosttyColorRgb,
+        foreground: GhosttyColorRgb,
+        cursor: GhosttyColorRgb?,
+        palette ansi: [GhosttyColorRgb]
+    ) {
+        var background = background
+        _ = ghostty_terminal_set(handle, GHOSTTY_TERMINAL_OPT_COLOR_BACKGROUND, &background)
+        var foreground = foreground
+        _ = ghostty_terminal_set(handle, GHOSTTY_TERMINAL_OPT_COLOR_FOREGROUND, &foreground)
+        if var cursor {
+            _ = ghostty_terminal_set(handle, GHOSTTY_TERMINAL_OPT_COLOR_CURSOR, &cursor)
+        }
+
+        guard !ansi.isEmpty else { return }
+        // The palette is set as a whole 256 entries; a theme names the first
+        // sixteen and the rest keep the standard cube and greyscale ramp.
+        var palette = [GhosttyColorRgb](repeating: GhosttyColorRgb(), count: 256)
+        ghostty_color_palette_default(&palette)
+        for (index, color) in ansi.prefix(16).enumerated() { palette[index] = color }
+        palette.withUnsafeMutableBufferPointer { buffer in
+            _ = ghostty_terminal_set(
+                handle, GHOSTTY_TERMINAL_OPT_COLOR_PALETTE, buffer.baseAddress
+            )
+        }
+    }
+
     /// Full reset (RIS).
     public func reset() { ghostty_terminal_reset(handle) }
 

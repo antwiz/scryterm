@@ -9,6 +9,7 @@ import TTYApp
 import TTYPty
 import TTYRender
 import TTYSession
+import TTYTheme
 
 struct Options {
     var columns = 96
@@ -19,6 +20,9 @@ struct Options {
     var glowDecay: Float = 12
     var minimumContrast: Double = 1.0
     var command: [String] = []
+    /// Path to a theme document, which sets palette, typography, chrome and
+    /// effects together.
+    var theme: String?
     /// Write a PNG of the live window and exit. The app photographs itself,
     /// which needs no screen-recording permission and captures the surface
     /// rather than whatever is composited over it.
@@ -58,6 +62,7 @@ func parseOptions() -> Options {
         case "--rows": options.rows = Int(value()) ?? options.rows
         case "--size": options.pointSize = Double(value()) ?? options.pointSize
         case "--font": options.font = value()
+        case "--theme": options.theme = value()
         case "--glow": options.glow = Float(value()) ?? options.glow
         case "--glow-decay": options.glowDecay = Float(value()) ?? options.glowDecay
         case "--min-contrast": options.minimumContrast = Double(value()) ?? 1
@@ -91,14 +96,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let scale = options.pixelize || options.bdf != nil
                 ? 1
                 : (NSScreen.main?.backingScaleFactor ?? 2)
-            let fonts = FontStack(
+            var fonts = FontStack(
                 families: options.font.map { [$0] } ?? FontStack.defaultFamilies,
                 pointSize: options.pointSize,
                 scale: scale
             )
 
+            // A theme configures palette, typography, chrome and effects
+            // together; the flags below stay as overrides for quick
+            // experiments without editing a document.
+            var resolvedTheme: ResolvedTheme?
+            if let path = options.theme {
+                resolvedTheme = try Theme.load(contentsOf: path).resolved()
+            }
+
             let glyphs: any GlyphProvider
-            if let bdf = options.bdf {
+            if let theme = resolvedTheme, options.bdf == nil, !options.pixelize {
+                let built = try ThemeBridge.glyphProvider(
+                    for: theme,
+                    displayScale: NSScreen.main?.backingScaleFactor ?? 2
+                )
+                glyphs = built.glyphs
+                fonts = built.fonts
+            } else if let bdf = options.bdf {
                 glyphs = try BitmapFont(bdf: bdf)
             } else if options.pixelize {
                 // Pixel-art text needs the glyph rasterized at its final size,
@@ -109,12 +129,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 glyphs = fonts
             }
 
-            var rendererOptions = TerminalRenderer.Options()
-            rendererOptions.glowStrength = options.glow
-            rendererOptions.glowDecay = options.glowDecay
-            rendererOptions.effectsEnabled = options.glow > 0
-            rendererOptions.minimumContrast = options.minimumContrast
-            rendererOptions.pixelScale = options.pixelScale
+            var rendererOptions = resolvedTheme.map(ThemeBridge.rendererOptions(for:))
+                ?? TerminalRenderer.Options()
+            if options.glow > 0 { rendererOptions.glowStrength = options.glow }
+            if options.glowDecay != 12 { rendererOptions.glowDecay = options.glowDecay }
+            if options.glow > 0 { rendererOptions.effectsEnabled = true }
+            if options.minimumContrast > 1 {
+                rendererOptions.minimumContrast = options.minimumContrast
+            }
+            if options.pixelScale > 1 { rendererOptions.pixelScale = options.pixelScale }
 
             let configuration: PtyProcess.Configuration =
                 if options.command.isEmpty {
@@ -137,8 +160,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             )
 
+            // Colours go on the terminal itself, so a theme changes what
+            // "red" means rather than overriding what a program chose.
+            if let theme = resolvedTheme {
+                session.withTerminal { ThemeBridge.applyColors(theme, to: $0) }
+            }
+
             let window = try TerminalWindow(
-                title: "ttyerminal",
+                title: resolvedTheme?.name ?? "ttyerminal",
                 session: session,
                 glyphs: glyphs,
                 fonts: fonts,

@@ -37,7 +37,41 @@ public final class TerminalRenderer {
         /// happily pick unreadable color pairs.
         public var minimumContrast: Double = 1.0
 
+        /// How each semantic role is styled. Empty means roles are read but
+        /// not acted on, which is the default.
+        public var roleStyles: [CellEffects.Role: RoleStyle] = [:]
+
         public init() {}
+
+        /// A theme's instructions for one role.
+        ///
+        /// `tint` and `background` apply only where a program left the colour
+        /// undecided: a program that chose a colour meant it, and repainting
+        /// it would break every tool that colours its own output.
+        public struct RoleStyle: Equatable, Sendable {
+            public var tint: SIMD4<UInt8>?
+            public var background: SIMD4<UInt8>?
+            public var emphasis: UInt8
+            public var glow: Float
+            public var bold: Bool
+            public var underline: Bool
+
+            public init(
+                tint: SIMD4<UInt8>? = nil,
+                background: SIMD4<UInt8>? = nil,
+                emphasis: UInt8 = 0,
+                glow: Float = 0,
+                bold: Bool = false,
+                underline: Bool = false
+            ) {
+                self.tint = tint
+                self.background = background
+                self.emphasis = emphasis
+                self.glow = glow
+                self.bold = bold
+                self.underline = underline
+            }
+        }
     }
 
     public let device: MTLDevice
@@ -517,6 +551,43 @@ public final class TerminalRenderer {
                 )
 
                 var effects = CellEffects()
+                var roleGlow: Float = 0
+                var forceBold = false
+                var forceUnderline = false
+
+                // Roles come from OSC 133 and OSC 8, so a theme can style a
+                // prompt differently from command output without the shell
+                // knowing anything about the theme.
+                if !options.roleStyles.isEmpty {
+                    let semantics = cell.semantics()
+                    let role: CellEffects.Role
+                    if semantics.hyperlink {
+                        role = .hyperlink
+                    } else {
+                        switch semantics.role {
+                        case .prompt: role = .prompt
+                        case .input: role = .input
+                        case .output: role = .output
+                        }
+                    }
+                    effects.role = role
+
+                    if let style = options.roleStyles[role] {
+                        effects.emphasis = style.emphasis
+                        roleGlow = style.glow
+                        forceBold = style.bold
+                        forceUnderline = style.underline
+                        // Only where the program left the colour undecided.
+                        if let tint = style.tint, cell.foregroundColor == nil {
+                            foreground = tint
+                        }
+                        if let roleBackground = style.background,
+                           cell.backgroundColor == nil {
+                            background = roleBackground
+                        }
+                    }
+                }
+
                 if options.effectsEnabled, rowKey.isValid {
                     var hasher = Hasher()
                     hasher.combine(text)
@@ -548,7 +619,7 @@ public final class TerminalRenderer {
 
                 if !text.isEmpty, text != " " {
                     var face = FontStack.Face()
-                    face.bold = style?.bold ?? false
+                    face.bold = (style?.bold ?? false) || forceBold
                     face.italic = style?.italic ?? false
 
                     if let placement = try atlas.placement(
@@ -564,9 +635,23 @@ public final class TerminalRenderer {
                             gridPosition: gridPosition,
                             color: foreground,
                             kind: placement.kind,
-                            effects: effects
+                            effects: effects,
+                            glow: roleGlow
                         ))
                     }
+                }
+
+                // A role can add an underline the program never asked for --
+                // how a theme marks hyperlinks without the program's help.
+                if forceUnderline, style?.underline == nil || style?.underline == 0 {
+                    textCells.append(Self.rule(
+                        at: gridPosition,
+                        top: metrics.underlinePosition,
+                        thickness: metrics.underlineThickness,
+                        width: metrics.cellWidth,
+                        color: foreground,
+                        effects: effects
+                    ))
                 }
 
                 // Decorations are solid rectangles; no glyph needed.

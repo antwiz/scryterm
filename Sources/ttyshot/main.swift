@@ -13,8 +13,10 @@ import Foundation
 import ImageIO
 import Metal
 import TTYPty
+import TTYApp
 import TTYRender
 import TTYSession
+import TTYTheme
 import TTYVT
 import UniformTypeIdentifiers
 
@@ -31,6 +33,9 @@ struct Options {
     var minimumContrast: Double = 1.0
     var output = "/tmp/ttyshot.png"
     var command: [String] = []
+    /// Path to a theme document, which sets palette, typography, chrome and
+    /// effects together.
+    var theme: String?
     /// Feed a canned VT stream instead of spawning anything, for a
     /// deterministic reference image.
     var sample = false
@@ -71,6 +76,7 @@ func parseOptions() -> Options {
         case "--size": options.pointSize = Double(value()) ?? options.pointSize
         case "--scale": options.scale = Double(value()) ?? options.scale
         case "--font": options.font = value()
+        case "--theme": options.theme = value()
         case "--settle": options.settle = Double(value()) ?? options.settle
         case "--send": options.send = value()
         case "--glow": options.glow = Float(value()) ?? options.glow
@@ -97,8 +103,25 @@ let fonts = FontStack(
     scale: options.scale
 )
 
+var resolvedTheme: ResolvedTheme?
+if let path = options.theme {
+    do {
+        resolvedTheme = try Theme.load(contentsOf: path).resolved()
+    } catch {
+        FileHandle.standardError.write(Data("\(error)\n".utf8))
+        exit(1)
+    }
+}
+
 let glyphs: any GlyphProvider
-if let bdf = options.bdf {
+if let theme = resolvedTheme, options.bdf == nil, !options.pixelize {
+    do {
+        glyphs = try ThemeBridge.glyphProvider(for: theme, displayScale: options.scale).glyphs
+    } catch {
+        FileHandle.standardError.write(Data("\(error)\n".utf8))
+        exit(1)
+    }
+} else if let bdf = options.bdf {
     do {
         glyphs = try BitmapFont(bdf: bdf)
     } catch {
@@ -111,12 +134,13 @@ if let bdf = options.bdf {
     glyphs = fonts
 }
 
-var rendererOptions = TerminalRenderer.Options()
-rendererOptions.glowStrength = options.glow
-rendererOptions.glowDecay = options.glowDecay
-rendererOptions.effectsEnabled = options.glow > 0
-rendererOptions.minimumContrast = options.minimumContrast
-rendererOptions.pixelScale = options.pixelScale
+var rendererOptions = resolvedTheme.map(ThemeBridge.rendererOptions(for:))
+    ?? TerminalRenderer.Options()
+if options.glow > 0 { rendererOptions.glowStrength = options.glow }
+if options.glowDecay != 12 { rendererOptions.glowDecay = options.glowDecay }
+if options.glow > 0 { rendererOptions.effectsEnabled = true }
+if options.minimumContrast > 1 { rendererOptions.minimumContrast = options.minimumContrast }
+if options.pixelScale > 1 { rendererOptions.pixelScale = options.pixelScale }
 
 let renderer = try TerminalRenderer(glyphs: glyphs, options: rendererOptions)
 let state = try RenderState()
@@ -145,6 +169,7 @@ var session: TerminalSession?
 
 if options.sample {
     let terminal = try Terminal(columns: options.columns, rows: options.rows)
+    if let theme = resolvedTheme { ThemeBridge.applyColors(theme, to: terminal) }
     terminal.write(sampleStream)
     try state.update(from: terminal)
 } else {
@@ -164,6 +189,9 @@ if options.sample {
         )
     )
     session = live
+    if let theme = resolvedTheme {
+        live.withTerminal { ThemeBridge.applyColors(theme, to: $0) }
+    }
     Thread.sleep(forTimeInterval: 0.35)
 
     if let input = options.send {
