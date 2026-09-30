@@ -1,0 +1,97 @@
+import GhosttyVt
+
+/// Tracks when each cell's content last changed, so effects can be a function
+/// of *what happened to this cell* rather than of screen position.
+///
+/// Keyed on the render state's row id rather than viewport position, which is
+/// the reason those ids exist: a row keeps its id as the screen scrolls, so a
+/// freshly printed line keeps glowing while it moves up instead of the glow
+/// staying pinned to a screen row.
+struct RecencyTracker {
+    /// A cheap content fingerprint per column. A hash rather than the text
+    /// itself: comparing 64 bits per cell is the whole cost of the diff, and a
+    /// collision means one missed glow, not a correctness problem.
+    private struct Row {
+        /// nil means this column has never been recorded, which is different
+        /// from "recorded as empty" -- a column seen for the first time must
+        /// not count as changed.
+        var hashes: [UInt64?] = []
+        /// When each column last changed. `-infinity` means "settled", either
+        /// because it has never changed or because it was seen for the first
+        /// time.
+        var changedAt: [Double] = []
+
+        mutating func grow(toInclude column: Int) {
+            guard column >= hashes.count else { return }
+            let additional = column + 1 - hashes.count
+            hashes.append(contentsOf: repeatElement(nil, count: additional))
+            changedAt.append(contentsOf:
+                repeatElement(-Double.greatestFiniteMagnitude, count: additional))
+        }
+    }
+
+    private var rows: [RowKey: Row] = [:]
+    /// Rows touched during the current frame, used to evict what scrolled away.
+    private var seen: Set<RowKey> = []
+
+    /// A hashable wrapper over the render state's opaque row id.
+    struct RowKey: Hashable {
+        let low: UInt64
+        let high: UInt64
+
+        init(_ id: GhosttyRenderStateRowId) {
+            self.low = id.bits.0
+            self.high = id.bits.1
+        }
+
+        /// A zeroed id is never a valid row.
+        var isValid: Bool { low != 0 || high != 0 }
+    }
+
+    mutating func beginFrame() {
+        seen.removeAll(keepingCapacity: true)
+    }
+
+    /// Records a cell's content and returns how long ago it last changed.
+    ///
+    /// A cell seen for the first time is reported as settled rather than new.
+    /// Otherwise the initial paint of a screen would flash in its entirety, and
+    /// a row scrolling back into view would flash again.
+    mutating func age(
+        key: RowKey,
+        column: Int,
+        hash: UInt64,
+        now: Double
+    ) -> Float {
+        seen.insert(key)
+
+        var row = rows[key] ?? Row()
+        row.grow(toInclude: column)
+
+        if row.hashes[column] == nil {
+            // First sighting: remember the content, but do not call it a change.
+            row.hashes[column] = hash
+        } else if row.hashes[column] != hash {
+            row.hashes[column] = hash
+            row.changedAt[column] = now
+        }
+
+        let changedAt = row.changedAt[column]
+        rows[key] = row
+
+        guard changedAt > -Double.greatestFiniteMagnitude else {
+            return .greatestFiniteMagnitude
+        }
+        return Float(max(0, now - changedAt))
+    }
+
+    /// Forgets rows that were not visited this frame, which is how scrollback
+    /// that left the viewport stops costing memory.
+    mutating func endFrame() {
+        guard rows.count > seen.count else { return }
+        rows = rows.filter { seen.contains($0.key) }
+    }
+
+    /// Number of rows currently tracked.
+    var trackedRows: Int { rows.count }
+}

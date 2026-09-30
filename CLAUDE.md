@@ -25,6 +25,10 @@ Every external pin — Zig version and checksums, ghostty commit — lives in
 - `Sources/TTYSession` — the pty/terminal binding and its locking discipline.
 - `Sources/ttyvt-dump` — smoke test on canned input.
 - `Sources/ttyrun` — smoke test on a real program; the renderer's corpus.
+- `Sources/TTYRender` — the glyph atlas and the Metal passes. The part this
+  project exists to own.
+- `Sources/ttyshot` — renders a frame to a PNG. Use it to *look* at renderer
+  changes; a screenshot catches what a test does not think to assert.
 - `vendor/ghostty` — pinned upstream checkout, gitignored, **read-only**. We
   track upstream unmodified; do not patch it. If a patch seems necessary,
   that is a design discussion, not an edit.
@@ -75,6 +79,39 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   equals its pid.
 - A child can exit with output still buffered in the tty, and the read and
   exit dispatch sources fire in no guaranteed order. Drain before reporting.
+
+## Working with the renderer
+
+- **A `CGBitmapContext`'s coordinate system has its origin bottom-left, but its
+  backing memory is top-down**: the first row of bytes is the top of the image.
+  Convert once, when filling, and read the buffer in order. Flipping in both
+  places silently inverts everything vertically.
+- **Box-drawing and block characters must be drawn, not taken from the font.**
+  They have to tile, and font glyphs are cut for the font's own advance and
+  line metrics. Anything added to `BoxDrawing` needs a tiling assertion at
+  several cell sizes, not just the one you developed against.
+- **The GPU structs in `CellBuffers.swift` and the ones in `Shaders.swift` are
+  kept in agreement by hand.** A mismatch is not a compile error, it is a frame
+  of garbage, so `gpuStructsMatchTheShaderLayout` pins the sizes. Change one
+  side and you must change the other.
+- **Whether a glyph is a colour glyph depends on the font CoreText
+  substituted**, not the one requested: a mono font has no emoji, so asking the
+  requested font always says "grayscale" and emoji come out as black boxes.
+  Inspect the line's runs.
+- **Subpixel (LCD) antialiasing is off for atlas glyphs.** It bakes the
+  display's pixel geometry and the background colour into the mask, which is
+  wrong for a texture that gets tinted and composited later.
+- **Blending is gamma-incorrect, deliberately**, because the attachment is a
+  non-sRGB format. That is what nearly every terminal does and what makes text
+  weight look normal; linear-space blending is more correct and looks thinner.
+  Both are defensible, so it will need to become a setting.
+- **A cell seen for the first time counts as settled, not changed**, or the
+  first paint of a screen flashes in its entirety and a row scrolling back into
+  view flashes again. `RecencyTracker` tracks this per column; getting it wrong
+  per *row* makes the whole screen glow.
+- The recency diff is keyed on the render state's row id, not viewport
+  position. That is why those ids exist: an effect follows its content as the
+  screen scrolls instead of staying pinned to a screen row.
 
 ## Conventions
 

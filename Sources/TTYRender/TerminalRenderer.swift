@@ -1,0 +1,644 @@
+import CoreText
+import Foundation
+import GhosttyVt
+import Metal
+import TTYVT
+import simd
+
+/// Draws a terminal's render state with Metal.
+///
+/// The pass structure: cell backgrounds first, then text on top, each an instanced quad draw. What
+/// differs is the vertex payload -- see ``CellEffects`` -- and that this
+/// renderer is ours to extend rather than a library boundary to work around.
+///
+/// Not thread-safe. One renderer per surface, driven from one thread.
+public final class TerminalRenderer {
+    public struct Options: Sendable {
+        /// Padding between the grid and the surface edge, in pixels.
+        public var padding: Int = 8
+        /// Multiplier on the recency effect; 0 disables it.
+        public var glowStrength: Float = 0
+        /// How fast the recency effect fades, in inverse seconds.
+        public var glowDecay: Float = 12
+        /// Master switch for the per-cell effect attributes.
+        public var effectsEnabled: Bool = false
+        /// Minimum contrast ratio between a cell's text and its background.
+        /// 1 disables the adjustment. Terminals need this because programs
+        /// happily pick unreadable color pairs.
+        public var minimumContrast: Double = 1.0
+
+        public init() {}
+    }
+
+    public let device: MTLDevice
+    public let fonts: FontStack
+    public let atlas: GlyphAtlas
+    public var options: Options
+
+    private let commandQueue: MTLCommandQueue
+    private let backgroundPipeline: MTLRenderPipelineState
+    private let textPipeline: MTLRenderPipelineState
+
+    private var backgroundBuffer: MTLBuffer?
+    private var textBuffer: MTLBuffer?
+    private var backgrounds: [CellBackground] = []
+    private var glyphs: [CellVertex] = []
+
+    private var recency = RecencyTracker()
+    private let startTime = Date()
+
+    /// Scratch space for reading one cell's grapheme cluster. Reused for the
+    /// whole frame rather than allocated per cell.
+    private let graphemeScratch = UnsafeMutableRawBufferPointer.allocate(
+        byteCount: 256, alignment: 1
+    )
+
+    public init(
+        device: MTLDevice? = nil,
+        fonts: FontStack,
+        options: Options = Options(),
+        pixelFormat: MTLPixelFormat = .bgra8Unorm
+    ) throws {
+        guard let device = device ?? MTLCreateSystemDefaultDevice() else {
+            throw RendererError.noMetalDevice
+        }
+        self.device = device
+        self.fonts = fonts
+        self.options = options
+        self.atlas = try GlyphAtlas(fonts: fonts, device: device)
+
+        guard let commandQueue = device.makeCommandQueue() else {
+            throw RendererError.noMetalDevice
+        }
+        self.commandQueue = commandQueue
+
+        let library: MTLLibrary
+        do {
+            library = try device.makeLibrary(source: Shaders.source, options: nil)
+        } catch {
+            throw RendererError.shaderCompilationFailed(String(describing: error))
+        }
+
+        self.backgroundPipeline = try Self.pipeline(
+            device: device,
+            library: library,
+            vertex: "cell_bg_vertex",
+            fragment: "cell_bg_fragment",
+            pixelFormat: pixelFormat
+        )
+        self.textPipeline = try Self.pipeline(
+            device: device,
+            library: library,
+            vertex: "cell_text_vertex",
+            fragment: "cell_text_fragment",
+            pixelFormat: pixelFormat
+        )
+    }
+
+    deinit { graphemeScratch.deallocate() }
+
+    private static func pipeline(
+        device: MTLDevice,
+        library: MTLLibrary,
+        vertex: String,
+        fragment: String,
+        pixelFormat: MTLPixelFormat
+    ) throws -> MTLRenderPipelineState {
+        let descriptor = MTLRenderPipelineDescriptor()
+        descriptor.vertexFunction = library.makeFunction(name: vertex)
+        descriptor.fragmentFunction = library.makeFunction(name: fragment)
+
+        let attachment = descriptor.colorAttachments[0]!
+        attachment.pixelFormat = pixelFormat
+        attachment.isBlendingEnabled = true
+        // Source-alpha blending in the attachment's own space. The attachment
+        // is a non-sRGB format, so no automatic conversion happens and text
+        // blends gamma-incorrectly -- which is what nearly every terminal does
+        // and what makes text weight look normal. Doing it in linear space is
+        // more correct and looks thinner; both are defensible, so it will need to become a setting.
+        attachment.sourceRGBBlendFactor = .sourceAlpha
+        attachment.destinationRGBBlendFactor = .oneMinusSourceAlpha
+        attachment.sourceAlphaBlendFactor = .one
+        attachment.destinationAlphaBlendFactor = .oneMinusSourceAlpha
+
+        do {
+            return try device.makeRenderPipelineState(descriptor: descriptor)
+        } catch {
+            throw RendererError.pipelineCreationFailed(String(describing: error))
+        }
+    }
+
+    // MARK: - Geometry
+
+    /// Surface size in pixels needed for a grid of `columns` x `rows`.
+    public func surfaceSize(columns: Int, rows: Int) -> (width: Int, height: Int) {
+        (
+            width: columns * fonts.metrics.cellWidth + options.padding * 2,
+            height: rows * fonts.metrics.cellHeight + options.padding * 2
+        )
+    }
+
+    /// The largest grid that fits in a surface of the given pixel size.
+    public func gridSize(width: Int, height: Int) -> (columns: Int, rows: Int) {
+        let usableWidth = max(0, width - options.padding * 2)
+        let usableHeight = max(0, height - options.padding * 2)
+        return (
+            columns: max(1, usableWidth / fonts.metrics.cellWidth),
+            rows: max(1, usableHeight / fonts.metrics.cellHeight)
+        )
+    }
+
+    // MARK: - Drawing
+
+    /// Builds the frame from `state` and draws it into `target`.
+    ///
+    /// The caller must have completed a render-state update; this only reads.
+    public func draw(
+        _ state: RenderState,
+        into target: MTLTexture,
+        drawable: MTLDrawable? = nil
+    ) throws {
+        // Build first, because building can exhaust the atlas and force a
+        // reset-and-retry that must not span a half-issued command buffer.
+        try buildFrame(state)
+
+        let metrics = fonts.metrics
+        let uniforms = Uniforms(
+            screenSize: SIMD2(Float(target.width), Float(target.height)),
+            cellSize: SIMD2(Float(metrics.cellWidth), Float(metrics.cellHeight)),
+            gridOrigin: SIMD2(Float(options.padding), Float(options.padding)),
+            atlasGrayscaleSize: SIMD2(
+                Float(atlas.grayscaleSize), Float(atlas.grayscaleSize)
+            ),
+            atlasColorSize: SIMD2(Float(atlas.colorSize), Float(atlas.colorSize)),
+            gridSize: SIMD2(UInt32(state.columns), UInt32(max(1, state.rows))),
+            time: Float(Date().timeIntervalSince(startTime)),
+            glowStrength: options.glowStrength,
+            glowDecay: options.glowDecay,
+            effectsEnabled: options.effectsEnabled
+        )
+
+        try upload()
+
+        guard let commandBuffer = commandQueue.makeCommandBuffer() else {
+            throw RendererError.noMetalDevice
+        }
+
+        let pass = MTLRenderPassDescriptor()
+        pass.colorAttachments[0].texture = target
+        pass.colorAttachments[0].loadAction = .clear
+        pass.colorAttachments[0].storeAction = .store
+        let background = defaultBackground(state)
+        pass.colorAttachments[0].clearColor = MTLClearColor(
+            red: Double(background.x) / 255.0,
+            green: Double(background.y) / 255.0,
+            blue: Double(background.z) / 255.0,
+            alpha: 1.0
+        )
+
+        guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: pass) else {
+            throw RendererError.noMetalDevice
+        }
+
+        var uniformsCopy = uniforms
+        let uniformsLength = MemoryLayout<Uniforms>.stride
+
+        if !backgrounds.isEmpty, let backgroundBuffer {
+            encoder.setRenderPipelineState(backgroundPipeline)
+            encoder.setVertexBytes(&uniformsCopy, length: uniformsLength, index: 0)
+            encoder.setVertexBuffer(backgroundBuffer, offset: 0, index: 1)
+            encoder.drawPrimitives(
+                type: .triangleStrip,
+                vertexStart: 0,
+                vertexCount: 4,
+                instanceCount: backgrounds.count
+            )
+        }
+
+        if !glyphs.isEmpty, let textBuffer {
+            encoder.setRenderPipelineState(textPipeline)
+            encoder.setVertexBytes(&uniformsCopy, length: uniformsLength, index: 0)
+            encoder.setVertexBuffer(textBuffer, offset: 0, index: 1)
+            encoder.setFragmentTexture(atlas.grayscaleTexture, index: 0)
+            encoder.setFragmentTexture(atlas.colorTexture, index: 1)
+            encoder.drawPrimitives(
+                type: .triangleStrip,
+                vertexStart: 0,
+                vertexCount: 4,
+                instanceCount: glyphs.count
+            )
+        }
+
+        encoder.endEncoding()
+        if let drawable { commandBuffer.present(drawable) }
+        commandBuffer.commit()
+        commandBuffer.waitUntilCompleted()
+    }
+
+    // MARK: - Frame building
+
+    /// Translates the render state into instance buffers.
+    ///
+    /// Retries once if the atlas fills mid-frame: reset drops every cached
+    /// glyph, and the retry re-rasterizes only what this frame needs.
+    private func buildFrame(_ state: RenderState) throws {
+        do {
+            try appendCells(state)
+        } catch is GlyphAtlas.Full {
+            atlas.reset()
+            try appendCells(state)
+        }
+    }
+
+    private func appendCells(_ state: RenderState) throws {
+        backgrounds.removeAll(keepingCapacity: true)
+        glyphs.removeAll(keepingCapacity: true)
+
+        let columns = state.columns
+        let rows = max(1, state.rows)
+        let colors = try state.colors()
+        let defaultBackground = SIMD4<UInt8>(
+            colors.background.r, colors.background.g, colors.background.b, 255
+        )
+        let defaultForeground = SIMD4<UInt8>(
+            colors.foreground.r, colors.foreground.g, colors.foreground.b, 255
+        )
+
+        // The background pass indexes cells by instance id, so it needs a dense
+        // grid. Text is sparse -- one instance per glyph that exists.
+        backgrounds = Array(
+            repeating: CellBackground(color: defaultBackground),
+            count: columns * rows
+        )
+
+        let now = Date().timeIntervalSince(startTime)
+        recency.beginFrame()
+        let metrics = fonts.metrics
+
+        try state.forEachRow { row in
+            let viewportY = row.viewportY
+            let rowKey = RecencyTracker.RowKey(row.id)
+            let selection = row.selection
+
+            try row.forEachCell { cell in
+                let column = cell.column
+                guard column < columns else { return }
+
+                let isSelected = selection?.contains(column) ?? false
+                let style = cell.hasStyling ? try cell.style() : nil
+
+                var foreground = cell.foregroundColor.map {
+                    SIMD4<UInt8>($0.r, $0.g, $0.b, 255)
+                } ?? defaultForeground
+                var background = cell.backgroundColor.map {
+                    SIMD4<UInt8>($0.r, $0.g, $0.b, 255)
+                } ?? defaultBackground
+
+                if style?.inverse == true { swap(&foreground, &background) }
+                if isSelected {
+                    // Selection has no configured colors yet, so invert. A real
+                    // theme will want explicit selection colors.
+                    swap(&foreground, &background)
+                }
+                if style?.faint == true {
+                    foreground = Self.blend(foreground, toward: background, amount: 0.5)
+                }
+                if options.minimumContrast > 1 {
+                    foreground = Self.enforceContrast(
+                        foreground, on: background, ratio: options.minimumContrast
+                    )
+                }
+
+                // Read the cell's text before the effect diff, since the
+                // fingerprint must cover content and styling together.
+                let length = try cell.graphemeUTF8(into: graphemeScratch)
+                let text: String = length == 0 ? "" : String(
+                    decoding: UnsafeRawBufferPointer(
+                        rebasing: graphemeScratch[0..<length]
+                    ),
+                    as: UTF8.self
+                )
+
+                var effects = CellEffects()
+                if options.effectsEnabled, rowKey.isValid {
+                    var hasher = Hasher()
+                    hasher.combine(text)
+                    hasher.combine(foreground)
+                    hasher.combine(background)
+                    effects.age = recency.age(
+                        key: rowKey,
+                        column: column,
+                        hash: UInt64(bitPattern: Int64(hasher.finalize())),
+                        now: now
+                    )
+                }
+
+                // Only viewport rows have a slot in the dense background array;
+                // overscan rows are text-only until the renderer draws shifted.
+                if viewportY >= 0, viewportY < rows, background != defaultBackground {
+                    backgrounds[viewportY * columns + column] = CellBackground(
+                        color: background, effects: effects
+                    )
+                } else if viewportY >= 0, viewportY < rows, effects.age < 1 {
+                    backgrounds[viewportY * columns + column] = CellBackground(
+                        color: defaultBackground, effects: effects
+                    )
+                }
+
+                let gridPosition = SIMD2<Int16>(
+                    Int16(clamping: column), Int16(clamping: viewportY)
+                )
+
+                if !text.isEmpty, text != " " {
+                    var face = FontStack.Face()
+                    face.bold = style?.bold ?? false
+                    face.italic = style?.italic ?? false
+
+                    if let placement = try atlas.placement(
+                        for: GlyphKey(text: text, face: face)
+                    ) {
+                        glyphs.append(CellVertex(
+                            atlasOrigin: SIMD2(placement.atlasX, placement.atlasY),
+                            atlasSize: SIMD2(placement.width, placement.height),
+                            bearing: SIMD2(
+                                placement.bearingX,
+                                Int16(clamping: Int(placement.bearingY) + metrics.baseline)
+                            ),
+                            gridPosition: gridPosition,
+                            color: foreground,
+                            kind: placement.kind,
+                            effects: effects
+                        ))
+                    }
+                }
+
+                // Decorations are solid rectangles; no glyph needed.
+                if let style {
+                    if style.underline != 0 {
+                        let color = style.underline_color.tag == GHOSTTY_STYLE_COLOR_RGB
+                            ? SIMD4<UInt8>(
+                                style.underline_color.value.rgb.r,
+                                style.underline_color.value.rgb.g,
+                                style.underline_color.value.rgb.b,
+                                255
+                              )
+                            : foreground
+                        glyphs.append(Self.rule(
+                            at: gridPosition,
+                            top: metrics.underlinePosition,
+                            thickness: metrics.underlineThickness,
+                            width: metrics.cellWidth,
+                            color: color,
+                            effects: effects
+                        ))
+                    }
+                    if style.strikethrough {
+                        glyphs.append(Self.rule(
+                            at: gridPosition,
+                            top: metrics.strikethroughPosition,
+                            thickness: metrics.underlineThickness,
+                            width: metrics.cellWidth,
+                            color: foreground,
+                            effects: effects
+                        ))
+                    }
+                    if style.overline {
+                        glyphs.append(Self.rule(
+                            at: gridPosition,
+                            top: 0,
+                            thickness: metrics.underlineThickness,
+                            width: metrics.cellWidth,
+                            color: foreground,
+                            effects: effects
+                        ))
+                    }
+                }
+            }
+        }
+        recency.endFrame()
+
+        try appendCursor(state, colors: colors, defaultBackground: defaultBackground)
+    }
+
+    private func appendCursor(
+        _ state: RenderState,
+        colors: GhosttyRenderStateColors,
+        defaultBackground: SIMD4<UInt8>
+    ) throws {
+        let cursor = try state.cursor()
+        guard cursor.visible, cursor.viewport_has_value else { return }
+
+        let metrics = fonts.metrics
+        let color = colors.cursor_has_value
+            ? SIMD4<UInt8>(colors.cursor.r, colors.cursor.g, colors.cursor.b, 255)
+            : SIMD4<UInt8>(colors.foreground.r, colors.foreground.g, colors.foreground.b, 255)
+        let position = SIMD2<Int16>(
+            Int16(clamping: Int(cursor.viewport_x)),
+            Int16(clamping: Int(cursor.viewport_y))
+        )
+
+        switch cursor.visual_style {
+        case GHOSTTY_RENDER_STATE_CURSOR_VISUAL_STYLE_BAR:
+            glyphs.append(Self.solid(
+                at: position,
+                offset: SIMD2(0, -metrics.baseline),
+                size: SIMD2(max(1, metrics.cellWidth / 8), metrics.cellHeight),
+                color: color
+            ))
+        case GHOSTTY_RENDER_STATE_CURSOR_VISUAL_STYLE_UNDERLINE:
+            glyphs.append(Self.rule(
+                at: position,
+                top: metrics.cellHeight - metrics.underlineThickness,
+                thickness: metrics.underlineThickness,
+                width: metrics.cellWidth,
+                color: color,
+                effects: .none
+            ))
+        case GHOSTTY_RENDER_STATE_CURSOR_VISUAL_STYLE_BLOCK_HOLLOW:
+            // Four rules rather than a rectangle-with-hole, which the solid
+            // path cannot express.
+            let thickness = max(1, metrics.underlineThickness)
+            for top in [0, metrics.cellHeight - thickness] {
+                glyphs.append(Self.rule(
+                    at: position, top: top, thickness: thickness,
+                    width: metrics.cellWidth, color: color, effects: .none
+                ))
+            }
+            for left in [0, metrics.cellWidth - thickness] {
+                glyphs.append(Self.solid(
+                    at: position,
+                    offset: SIMD2(left, -metrics.baseline),
+                    size: SIMD2(thickness, metrics.cellHeight),
+                    color: color
+                ))
+            }
+        default:
+            // Block. Drawn over the cell; the glyph beneath stays visible
+            // because this blends rather than replacing. Proper block cursors
+            // re-draw the glyph in the cursor-text color, which needs the
+            // cursor to be in the buffer before the text it covers.
+            glyphs.append(Self.solid(
+                at: position,
+                offset: SIMD2(0, -metrics.baseline),
+                size: SIMD2(
+                    metrics.cellWidth * (cursor.wide_tail ? 2 : 1),
+                    metrics.cellHeight
+                ),
+                color: SIMD4(color.x, color.y, color.z, 180)
+            ))
+        }
+    }
+
+    // MARK: - Instance helpers
+
+    private static func rule(
+        at position: SIMD2<Int16>,
+        top: Int,
+        thickness: Int,
+        width: Int,
+        color: SIMD4<UInt8>,
+        effects: CellEffects
+    ) -> CellVertex {
+        CellVertex(
+            atlasSize: SIMD2(UInt16(clamping: width), UInt16(clamping: max(1, thickness))),
+            // `top` is measured from the cell's top; bearings are measured from
+            // the baseline, so shift by it. The renderer does this conversion
+            // once here rather than teaching the shader about baselines.
+            bearing: SIMD2(0, Int16(clamping: top)),
+            gridPosition: position,
+            color: color,
+            flags: CellVertex.Flags.solid,
+            effects: effects
+        )
+    }
+
+    private static func solid(
+        at position: SIMD2<Int16>,
+        offset: SIMD2<Int>,
+        size: SIMD2<Int>,
+        color: SIMD4<UInt8>
+    ) -> CellVertex {
+        CellVertex(
+            atlasSize: SIMD2(UInt16(clamping: size.x), UInt16(clamping: size.y)),
+            bearing: SIMD2(Int16(clamping: offset.x), Int16(clamping: offset.y)),
+            gridPosition: position,
+            color: color,
+            flags: CellVertex.Flags.solid | CellVertex.Flags.cursor
+        )
+    }
+
+    // MARK: - Color
+
+    private func defaultBackground(_ state: RenderState) -> SIMD4<UInt8> {
+        guard let colors = try? state.colors() else { return SIMD4(0, 0, 0, 255) }
+        return SIMD4(colors.background.r, colors.background.g, colors.background.b, 255)
+    }
+
+    private static func blend(
+        _ color: SIMD4<UInt8>,
+        toward other: SIMD4<UInt8>,
+        amount: Double
+    ) -> SIMD4<UInt8> {
+        func mix(_ a: UInt8, _ b: UInt8) -> UInt8 {
+            UInt8(clamping: Int((Double(a) * (1 - amount) + Double(b) * amount).rounded()))
+        }
+        return SIMD4(
+            mix(color.x, other.x), mix(color.y, other.y), mix(color.z, other.z), color.w
+        )
+    }
+
+    /// Relative luminance per WCAG, on sRGB-encoded components.
+    static func luminance(_ color: SIMD4<UInt8>) -> Double {
+        func channel(_ value: UInt8) -> Double {
+            let normalized = Double(value) / 255.0
+            return normalized <= 0.03928
+                ? normalized / 12.92
+                : pow((normalized + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * channel(color.x)
+            + 0.7152 * channel(color.y)
+            + 0.0722 * channel(color.z)
+    }
+
+    static func contrast(_ a: SIMD4<UInt8>, _ b: SIMD4<UInt8>) -> Double {
+        let first = luminance(a)
+        let second = luminance(b)
+        return (max(first, second) + 0.05) / (min(first, second) + 0.05)
+    }
+
+    /// Pushes `foreground` toward black or white until it reaches `ratio`
+    /// against `background`.
+    ///
+    /// Terminals need this because programs pick color pairs without knowing
+    /// the theme -- dark grey comments on a dark background are the classic
+    /// case. Moving away from the background rather than to a fixed color keeps
+    /// the hue recognizable.
+    static func enforceContrast(
+        _ foreground: SIMD4<UInt8>,
+        on background: SIMD4<UInt8>,
+        ratio: Double
+    ) -> SIMD4<UInt8> {
+        guard contrast(foreground, background) < ratio else { return foreground }
+        let target: SIMD4<UInt8> = luminance(background) > 0.18
+            ? SIMD4(0, 0, 0, foreground.w)
+            : SIMD4(255, 255, 255, foreground.w)
+
+        var low = 0.0
+        var high = 1.0
+        var best = target
+        // Ten steps resolves the blend to better than one part in 1000, which
+        // is finer than 8-bit color can express.
+        for _ in 0..<10 {
+            let middle = (low + high) / 2
+            let candidate = blend(foreground, toward: target, amount: middle)
+            if contrast(candidate, background) >= ratio {
+                best = candidate
+                high = middle
+            } else {
+                low = middle
+            }
+        }
+        return best
+    }
+
+    // MARK: - Buffers
+
+    private func upload() throws {
+        backgroundBuffer = try ensure(
+            buffer: backgroundBuffer, holding: backgrounds, label: "cell backgrounds"
+        )
+        textBuffer = try ensure(
+            buffer: textBuffer, holding: glyphs, label: "cell glyphs"
+        )
+    }
+
+    /// Reuses the existing buffer when it is large enough, and grows with
+    /// headroom so a slowly widening window does not reallocate every frame.
+    private func ensure<T>(
+        buffer: MTLBuffer?,
+        holding contents: [T],
+        label: String
+    ) throws -> MTLBuffer? {
+        guard !contents.isEmpty else { return buffer }
+        let needed = contents.count * MemoryLayout<T>.stride
+
+        var target = buffer
+        if target == nil || target!.length < needed {
+            let capacity = max(needed * 2, 64 * 1024)
+            guard let fresh = device.makeBuffer(
+                length: capacity, options: .storageModeShared
+            ) else {
+                throw RendererError.bufferAllocationFailed(bytes: capacity)
+            }
+            fresh.label = label
+            target = fresh
+        }
+
+        contents.withUnsafeBytes { source in
+            target!.contents().copyMemory(
+                from: source.baseAddress!, byteCount: source.count
+            )
+        }
+        return target
+    }
+}

@@ -23,7 +23,9 @@ tested; there is no renderer or app yet.
 | ✅ | `TTYPty` — pty allocation, process spawning, read loop |
 | ✅ | `TTYSession` — pty bound to a terminal under one lock |
 | ✅ | `ttyrun` — runs vim, top, anything, and prints the frame it produced |
-| ⬜ | `TTYRender` — CoreText atlas + Metal cell pipeline |
+| ✅ | `TTYRender` — CoreText glyph atlas + Metal cell passes |
+| ✅ | `ttyshot` — renders a frame to a PNG, no window needed |
+| ⬜ | Window, input encoding, display link |
 | ⬜ | Panes, tabs, theme document, scripted overlay UI |
 
 ## Quick start
@@ -49,6 +51,35 @@ swift run ttyrun --settle 1.5 --send $'ihello\x1b' -- vim -u NONE
 swift run ttyrun --rows 40 --columns 120 -- /bin/sh -c 'tty; tput cols'
 ```
 
+## Rendering
+
+Two instanced passes -- cell backgrounds, then text. What differs is the vertex payload.
+
+Glyphs come from CoreText: one rasterization per distinct grapheme cluster and
+face, packed into a grayscale atlas for text and a colour atlas for emoji, with
+the choice made by the font CoreText *substituted*, not the one we asked for. A
+terminal grid removes the hardest part of text layout, since glyphs sit at
+integral cell origins and need no subpixel horizontal positioning.
+
+Box-drawing and block characters (U+2500-U+254B, U+2580-U+259F) are drawn as
+geometry instead of taken from the font. They are meant to tile, and a font's
+glyphs are designed for the font's advance rather than our cell, so at most
+cell sizes they land a pixel or two off and every table shows seams. Drawing
+them makes them exact at any size -- see [BoxDrawing.swift](Sources/TTYRender/BoxDrawing.swift).
+
+The cell vertex is 36 bytes, and what it carries is the point: it carries per-cell effect attributes (role, emphasis, age, depth). An
+effect can therefore be a function of *what a cell is* rather than of screen
+position, which is not reachable from a post-process shader over a finished
+frame. The recency glow demonstrates it end to end -- freshly changed cells
+light up and settle, following their content as the screen scrolls, because the
+diff is keyed on the render state's stable row ids.
+
+```bash
+swift run ttyshot --sample --out /tmp/sample.png          # reference frame
+swift run ttyshot --out /tmp/vim.png -- vim -u NONE       # a real program
+swift run ttyshot --glow 1.5 --glow-decay 1.2 --out /tmp/glow.png -- /bin/sh
+```
+
 ## Layout
 
 ```
@@ -59,6 +90,8 @@ Sources/TTYPty/            pty allocation, spawning, read loop
 Sources/TTYSession/        a pty bound to a terminal under one lock
 Sources/ttyvt-dump/        render-state smoke test, canned input
 Sources/ttyrun/            render-state smoke test, real program on a real pty
+Sources/TTYRender/         CoreText atlas, Metal passes, box drawing
+Sources/ttyshot/           renders a frame to a PNG
 Tests/                     one test target per source target
 scripts/versions.sh        every external pin lives here
 scripts/bootstrap.sh       one-command setup
