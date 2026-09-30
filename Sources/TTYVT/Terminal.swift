@@ -84,6 +84,32 @@ public final class Terminal {
         self.rows = rows
     }
 
+    /// Whether a program has asked to receive mouse events.
+    ///
+    /// When true, clicks and scrolling belong to the program -- that is how
+    /// vim's mouse mode and tmux's pane selection work -- and the terminal
+    /// must not interpret them as scrollback or selection.
+    public var isMouseTrackingEnabled: Bool {
+        var value = false
+        guard ghostty_terminal_get(
+            handle, GHOSTTY_TERMINAL_DATA_MOUSE_TRACKING, &value
+        ) == GHOSTTY_SUCCESS else { return false }
+        return value
+    }
+
+    /// Whether the alternate screen is active.
+    ///
+    /// The alternate screen has no scrollback, so a scroll gesture there is
+    /// conventionally translated into arrow keys for pagers that do not ask
+    /// for mouse events.
+    public var isAlternateScreen: Bool {
+        var value = GhosttyTerminalScreen(rawValue: 0)
+        guard ghostty_terminal_get(
+            handle, GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN, &value
+        ) == GHOSTTY_SUCCESS else { return false }
+        return value == GHOSTTY_TERMINAL_SCREEN_ALTERNATE
+    }
+
     /// Full reset (RIS).
     public func reset() { ghostty_terminal_reset(handle) }
 

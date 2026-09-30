@@ -27,7 +27,8 @@ tested; there is no renderer or app yet.
 | ✅ | `ttyshot` — renders a frame to a PNG, no window needed |
 | ✅ | `TTYApp` / `ttyterm` — window, display link, key encoding |
 | ✅ | Pixel-art path — bitmap fonts, 1-bit glyphs, integer magnification |
-| ⬜ | Selection, mouse reporting, scrollback UI |
+| ✅ | Scrollback and mouse reporting |
+| ⬜ | Selection and clipboard |
 | ⬜ | Panes, tabs, theme document, scripted overlay UI |
 
 ## Quick start
@@ -67,6 +68,12 @@ the Kitty keyboard protocol changes the encoding of everything including key
 release. The encoder reads those modes off the terminal, so the answer stays
 right as programs change them — the view re-syncs on every keystroke, because a
 program can switch modes between one and the next.
+
+Scrolling follows the same rule: a program that enabled mouse tracking owns
+the wheel, which is how vim scrolls its own buffer rather than the scrollback.
+On the alternate screen with no tracking, a wheel becomes arrow keys — the
+convention pagers like `less` rely on. Otherwise it moves the viewport through
+scrollback.
 
 The frame loop is demand-driven. A terminal is idle almost all the time, and a
 pane redrawing at the display's rate while nothing changes is only battery

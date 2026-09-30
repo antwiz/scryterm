@@ -22,6 +22,10 @@ public final class TerminalView: NSView {
     public private(set) var renderer: TerminalRenderer
     private let renderState: RenderState
     private let keyEncoder: KeyEncoder
+    private let mouseEncoder: MouseEncoder
+    /// Fractional scroll accumulated from a trackpad, which delivers motion
+    /// in pixels rather than lines.
+    private var scrollAccumulator: CGFloat = 0
 
     private var displayLink: CADisplayLink?
     /// Where glyphs come from. Kept alongside ``fonts`` because a bitmap or
@@ -78,6 +82,7 @@ public final class TerminalView: NSView {
         self.renderer = try TerminalRenderer(glyphs: glyphs, options: options)
         self.renderState = try RenderState()
         self.keyEncoder = try KeyEncoder()
+        self.mouseEncoder = try MouseEncoder()
 
         let surface = renderer.surfaceSize(
             columns: session.size.columns, rows: session.size.rows
@@ -323,8 +328,129 @@ public final class TerminalView: NSView {
         case couldNotWrite(String)
     }
 
+    // MARK: - Mouse
+
     public override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
+        sendMouse(event, action: .press, button: .left)
+    }
+
+    public override func mouseDragged(with event: NSEvent) {
+        sendMouse(event, action: .motion, button: .left)
+    }
+
+    public override func mouseUp(with event: NSEvent) {
+        sendMouse(event, action: .release, button: .left)
+    }
+
+    public override func rightMouseDown(with event: NSEvent) {
+        sendMouse(event, action: .press, button: .right)
+    }
+
+    public override func rightMouseUp(with event: NSEvent) {
+        sendMouse(event, action: .release, button: .right)
+    }
+
+    public override func otherMouseDown(with event: NSEvent) {
+        sendMouse(event, action: .press, button: .middle)
+    }
+
+    public override func otherMouseUp(with event: NSEvent) {
+        sendMouse(event, action: .release, button: .middle)
+    }
+
+    public override func scrollWheel(with event: NSEvent) {
+        // A trackpad reports pixels; a wheel reports lines. Accumulate either
+        // way and act on whole lines, so a slow trackpad drag still scrolls
+        // smoothly rather than not at all.
+        let delta: CGFloat = event.hasPreciseScrollingDeltas
+            ? event.scrollingDeltaY / max(1, CGFloat(renderer.scaledCellSize.height) / backingScale)
+            : event.scrollingDeltaY
+        scrollAccumulator += delta
+
+        let lines = Int(scrollAccumulator.rounded(.towardZero))
+        guard lines != 0 else { return }
+        scrollAccumulator -= CGFloat(lines)
+
+        let handled = session.withTerminal { terminal -> Bool in
+            // A program that asked for mouse events owns the wheel: that is
+            // how vim scrolls its own buffer rather than the scrollback.
+            if terminal.isMouseTrackingEnabled {
+                mouseEncoder.sync(with: terminal)
+                syncMouseGeometry()
+                let button: MouseEncoder.Button = lines > 0 ? .scrollUp : .scrollDown
+                var bytes: [UInt8] = []
+                for _ in 0..<abs(lines) {
+                    guard let encoded = mouseEncoder.encode(
+                        action: .press,
+                        button: button,
+                        position: surfacePosition(of: event),
+                        modifiers: event.modifierFlags
+                    ) else { break }
+                    bytes += encoded
+                }
+                guard !bytes.isEmpty else { return true }
+                try? session.send(bytes)
+                return true
+            }
+
+            // The alternate screen has no scrollback, so a wheel there is
+            // conventionally translated into arrow keys for pagers like less
+            // that never asked for mouse events.
+            if terminal.isAlternateScreen {
+                let sequence = lines > 0 ? "\u{1b}[A" : "\u{1b}[B"
+                let repeated = String(repeating: sequence, count: min(abs(lines), 10))
+                try? session.send(repeated)
+                return true
+            }
+
+            terminal.scrollViewport(.delta(-lines))
+            return false
+        }
+
+        // Scrolling the viewport changes what is visible without any output
+        // arriving, so the frame loop has to be told.
+        if !handled { needsRedraw = true }
+    }
+
+    /// An event's location in raw surface pixels.
+    ///
+    /// Just points to device pixels: padding and cell size are the encoder's
+    /// business, and it is given the magnified geometry so this needs no
+    /// further conversion.
+    private func surfacePosition(of event: NSEvent) -> CGPoint {
+        let local = convert(event.locationInWindow, from: nil)
+        return CGPoint(x: local.x * backingScale, y: local.y * backingScale)
+    }
+
+    /// Hands the mouse encoder the geometry it converts positions against.
+    private func syncMouseGeometry() {
+        let cell = renderer.scaledCellSize
+        mouseEncoder.setSurfaceGeometry(
+            screenWidth: Int(metalLayer.drawableSize.width),
+            screenHeight: Int(metalLayer.drawableSize.height),
+            cellWidth: cell.width,
+            cellHeight: cell.height,
+            padding: renderer.options.padding
+        )
+    }
+
+    private func sendMouse(_ event: NSEvent, action: MouseEncoder.Action, button: MouseEncoder.Button?) {
+        let bytes: [UInt8]? = session.withTerminal { terminal in
+            // Without tracking the program wants nothing, and these events
+            // will drive selection instead once that exists.
+            guard terminal.isMouseTrackingEnabled else { return nil }
+            mouseEncoder.sync(with: terminal)
+            syncMouseGeometry()
+            return mouseEncoder.encode(
+                action: action,
+                button: button,
+                position: surfacePosition(of: event),
+                modifiers: event.modifierFlags
+            )
+        }
+        guard let bytes, !bytes.isEmpty else { return }
+        try? session.send(bytes)
     }
 }
 

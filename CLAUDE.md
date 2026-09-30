@@ -139,6 +139,14 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   surface rather than what is composited over it.
 - Typed input goes to the pty and never to the terminal. Command-key
   combinations belong to the menu bar and must not be forwarded.
+- **`ghostty_mouse_encoder_setopt_from_terminal` does not set size**, and the
+  header says so explicitly. Without `OPT_SIZE` every encode silently returns
+  nothing, because the pixel-to-cell conversion divides by a zero cell size.
+  Give the encoder the *magnified* geometry and raw surface pixels; it
+  subtracts padding itself.
+- **A program with mouse tracking on owns the mouse**, wheel included. Only
+  when it is off does a wheel mean scrollback — or, on the alternate screen,
+  arrow keys, which is the convention pagers rely on.
 
 ## Working with glyph providers
 
