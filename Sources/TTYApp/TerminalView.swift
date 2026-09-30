@@ -24,6 +24,10 @@ public final class TerminalView: NSView {
     private let keyEncoder: KeyEncoder
 
     private var displayLink: CADisplayLink?
+    /// Where glyphs come from. Kept alongside ``fonts`` because a bitmap or
+    /// pixelized provider is not the CoreText stack and must survive a
+    /// scale-factor rebuild unchanged.
+    private var glyphs: any GlyphProvider
     private var fonts: FontStack
     private let pointSize: CGFloat
 
@@ -49,8 +53,20 @@ public final class TerminalView: NSView {
         layer as! CAMetalLayer
     }
 
+    /// Device pixels per point for the display this view is on.
+    ///
+    /// Not the font stack's scale: those agree for an outline font rasterized
+    /// for Retina, but a bitmap or pixelized provider rasterizes at 1x on
+    /// purpose and is magnified afterwards. Using the font's scale to convert
+    /// points then sizes the window as if the display were 1x, and the grid
+    /// comes out twice as wide as asked for.
+    private var backingScale: CGFloat {
+        window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
+    }
+
     public init(
         session: TerminalSession,
+        glyphs: any GlyphProvider,
         fonts: FontStack,
         pointSize: CGFloat,
         options: TerminalRenderer.Options
@@ -58,17 +74,19 @@ public final class TerminalView: NSView {
         self.session = session
         self.fonts = fonts
         self.pointSize = pointSize
-        self.renderer = try TerminalRenderer(fonts: fonts, options: options)
+        self.glyphs = glyphs
+        self.renderer = try TerminalRenderer(glyphs: glyphs, options: options)
         self.renderState = try RenderState()
         self.keyEncoder = try KeyEncoder()
 
         let surface = renderer.surfaceSize(
             columns: session.size.columns, rows: session.size.rows
         )
+        let scale = NSScreen.main?.backingScaleFactor ?? 2
         super.init(frame: NSRect(
             x: 0, y: 0,
-            width: Double(surface.width) / fonts.scale,
-            height: Double(surface.height) / fonts.scale
+            width: Double(surface.width) / scale,
+            height: Double(surface.height) / scale
         ))
 
         wantsLayer = true
@@ -124,20 +142,25 @@ public final class TerminalView: NSView {
     /// displays with different scale factors. Glyphs are rasterized at device
     /// pixels, so a stale atlas would be visibly soft on a Retina display and
     /// chunky going the other way.
+    ///
+    /// Only applies when glyphs come from the CoreText stack. A bitmap font
+    /// has one true size -- re-rasterizing it for a Retina display is exactly
+    /// the blurry enlargement pixel art exists to avoid.
     private func updateScaleFactor() {
         guard let window else { return }
         let scale = window.backingScaleFactor
         metalLayer.contentsScale = scale
-        guard scale != fonts.scale else { return }
+        guard glyphs === fonts, scale != fonts.scale else { return }
 
         do {
             let rebuilt = FontStack(
                 families: [fonts.familyName], pointSize: pointSize, scale: scale
             )
             let rebuiltRenderer = try TerminalRenderer(
-                fonts: rebuilt, options: renderer.options
+                glyphs: rebuilt, options: renderer.options
             )
             fonts = rebuilt
+            glyphs = rebuilt
             renderer = rebuiltRenderer
             synchronizeSize()
         } catch {
@@ -156,8 +179,8 @@ public final class TerminalView: NSView {
 
     /// Matches the drawable, the terminal and the tty to the view's size.
     private func synchronizeSize() {
-        guard let window else { return }
-        let scale = window.backingScaleFactor
+        guard window != nil else { return }
+        let scale = backingScale
         let pixelWidth = max(1, Int((bounds.width * scale).rounded()))
         let pixelHeight = max(1, Int((bounds.height * scale).rounded()))
 
@@ -167,7 +190,7 @@ public final class TerminalView: NSView {
         }
 
         let grid = renderer.gridSize(width: pixelWidth, height: pixelHeight)
-        let metrics = fonts.metrics
+        let metrics = glyphs.metrics
         let size = PtySize(
             columns: grid.columns,
             rows: grid.rows,
@@ -192,8 +215,17 @@ public final class TerminalView: NSView {
     public func fittingSize(columns: Int, rows: Int) -> NSSize {
         let surface = renderer.surfaceSize(columns: columns, rows: rows)
         return NSSize(
-            width: Double(surface.width) / fonts.scale,
-            height: Double(surface.height) / fonts.scale
+            width: Double(surface.width) / backingScale,
+            height: Double(surface.height) / backingScale
+        )
+    }
+
+    /// One cell's size in points, which is what the window snaps resizes to.
+    public var cellSizeInPoints: NSSize {
+        let cell = renderer.scaledCellSize
+        return NSSize(
+            width: Double(cell.width) / backingScale,
+            height: Double(cell.height) / backingScale
         )
     }
 

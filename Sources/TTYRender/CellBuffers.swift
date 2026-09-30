@@ -194,3 +194,23 @@ public struct Uniforms: Equatable, Sendable {
         self.glowDecay = glowDecay
     }
 }
+
+/// Constants for the upscale pass.
+public struct BlitUniforms: Equatable, Sendable {
+    public var screenSize: SIMD2<Float>
+    public var destinationOrigin: SIMD2<Float>
+    public var destinationSize: SIMD2<Float>
+    public var sourceSize: SIMD2<Float>
+
+    public init(
+        screenSize: SIMD2<Float>,
+        destinationOrigin: SIMD2<Float>,
+        destinationSize: SIMD2<Float>,
+        sourceSize: SIMD2<Float>
+    ) {
+        self.screenSize = screenSize
+        self.destinationOrigin = destinationOrigin
+        self.destinationSize = destinationSize
+        self.sourceSize = sourceSize
+    }
+}

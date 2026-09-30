@@ -19,12 +19,14 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
     public init(
         title: String,
         session: TerminalSession,
+        glyphs: any GlyphProvider,
         fonts: FontStack,
         pointSize: CGFloat,
         options: TerminalRenderer.Options
     ) throws {
         self.view = try TerminalView(
             session: session,
+            glyphs: glyphs,
             fonts: fonts,
             pointSize: pointSize,
             options: options
@@ -45,10 +47,7 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
         // The grid is whole cells, so a window that can be dragged to any size
         // just leaves a sliver of unused surface. Snapping to the cell size
         // keeps the padding even.
-        window.contentResizeIncrements = NSSize(
-            width: Double(fonts.metrics.cellWidth) / fonts.scale,
-            height: Double(fonts.metrics.cellHeight) / fonts.scale
-        )
+        window.contentResizeIncrements = view.cellSizeInPoints
 
         super.init()
         window.delegate = self

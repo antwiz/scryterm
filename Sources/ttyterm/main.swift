@@ -22,6 +22,12 @@ struct Options {
     /// Write a PNG of the live window and exit. The app photographs itself,
     /// which needs no screen-recording permission and captures the surface
     /// rather than whatever is composited over it.
+    /// Integer magnification of the grid, for pixel-art rendering.
+    var pixelScale = 1
+    /// Threshold glyph coverage to one bit.
+    var pixelize = false
+    /// Load a BDF bitmap font instead of an installed one.
+    var bdf: String?
     var capture: String?
     var captureAfter: Double = 1.5
 }
@@ -55,6 +61,9 @@ func parseOptions() -> Options {
         case "--glow": options.glow = Float(value()) ?? options.glow
         case "--glow-decay": options.glowDecay = Float(value()) ?? options.glowDecay
         case "--min-contrast": options.minimumContrast = Double(value()) ?? 1
+        case "--pixel-scale": options.pixelScale = Int(value()) ?? options.pixelScale
+        case "--pixelize": options.pixelize = true
+        case "--bdf": options.bdf = value()
         case "--capture": options.capture = value()
         case "--capture-after": options.captureAfter = Double(value()) ?? options.captureAfter
         default:
@@ -76,18 +85,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         do {
-            let scale = NSScreen.main?.backingScaleFactor ?? 2
+            // Pixel art rasterizes glyphs at their final resolution, so the
+            // font stack must not pre-scale for Retina: the magnification is
+            // the point and it has to be whole pixels.
+            let scale = options.pixelize || options.bdf != nil
+                ? 1
+                : (NSScreen.main?.backingScaleFactor ?? 2)
             let fonts = FontStack(
                 families: options.font.map { [$0] } ?? FontStack.defaultFamilies,
                 pointSize: options.pointSize,
                 scale: scale
             )
 
+            let glyphs: any GlyphProvider
+            if let bdf = options.bdf {
+                glyphs = try BitmapFont(bdf: bdf)
+            } else if options.pixelize {
+                // Pixel-art text needs the glyph rasterized at its final size,
+                // so the font stack stays at 1x and the grid is magnified
+                // afterwards instead.
+                glyphs = PixelizedFont(source: fonts)
+            } else {
+                glyphs = fonts
+            }
+
             var rendererOptions = TerminalRenderer.Options()
             rendererOptions.glowStrength = options.glow
             rendererOptions.glowDecay = options.glowDecay
             rendererOptions.effectsEnabled = options.glow > 0
             rendererOptions.minimumContrast = options.minimumContrast
+            rendererOptions.pixelScale = options.pixelScale
 
             let configuration: PtyProcess.Configuration =
                 if options.command.isEmpty {
@@ -101,8 +128,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 size: PtySize(
                     columns: options.columns,
                     rows: options.rows,
-                    cellWidthPx: fonts.metrics.cellWidth,
-                    cellHeightPx: fonts.metrics.cellHeight
+                    cellWidthPx: glyphs.metrics.cellWidth,
+                    cellHeightPx: glyphs.metrics.cellHeight
                 ),
                 onExit: { _ in
                     // A shell exiting is the user closing the terminal.
@@ -113,6 +140,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let window = try TerminalWindow(
                 title: "ttyerminal",
                 session: session,
+                glyphs: glyphs,
                 fonts: fonts,
                 pointSize: options.pointSize,
                 options: rendererOptions

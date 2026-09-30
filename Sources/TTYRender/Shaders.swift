@@ -111,6 +111,39 @@ enum Shaders {
         return float4(rgb, max(in.color.a, in.glow * 0.5));
     }
 
+    // -------------------------------------------------------------- upscale
+
+    struct BlitUniforms {
+        float2 screen_size;
+        float2 dest_origin;
+        float2 dest_size;
+        float2 source_size;
+    };
+
+    struct BlitOut {
+        float4 position [[position]];
+        float2 uv;
+    };
+
+    vertex BlitOut blit_vertex(uint vertex_id [[vertex_id]],
+                              constant BlitUniforms& u [[buffer(0)]]) {
+        float2 corner = quad_corner(vertex_id);
+        BlitOut out;
+        out.position = pixel_to_clip(u.dest_origin + corner * u.dest_size,
+                                     u.screen_size);
+        out.uv = corner;
+        return out;
+    }
+
+    fragment float4 blit_fragment(BlitOut in [[stage_in]],
+                                  texture2d<float> source [[texture(0)]]) {
+        // Nearest, and only ever an integer scale factor. Anything else
+        // resamples the grid and turns crisp pixels into mush -- which is the
+        // entire thing pixel art is about.
+        constexpr sampler nearest(filter::nearest, address::clamp_to_edge);
+        return source.sample(nearest, in.uv);
+    }
+
     // ---------------------------------------------------------------------- text
 
     struct TextOut {

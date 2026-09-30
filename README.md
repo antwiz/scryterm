@@ -26,6 +26,7 @@ tested; there is no renderer or app yet.
 | ✅ | `TTYRender` — CoreText glyph atlas + Metal cell passes |
 | ✅ | `ttyshot` — renders a frame to a PNG, no window needed |
 | ✅ | `TTYApp` / `ttyterm` — window, display link, key encoding |
+| ✅ | Pixel-art path — bitmap fonts, 1-bit glyphs, integer magnification |
 | ⬜ | Selection, mouse reporting, scrollback UI |
 | ⬜ | Panes, tabs, theme document, scripted overlay UI |
 
@@ -104,6 +105,37 @@ swift run ttyshot --sample --out /tmp/sample.png          # reference frame
 swift run ttyshot --out /tmp/vim.png -- vim -u NONE       # a real program
 swift run ttyshot --glow 1.5 --glow-decay 1.2 --out /tmp/glow.png -- /bin/sh
 ```
+
+## Pixel art
+
+A terminal renderer is already a tile engine: a grid of cells, each with a
+sprite index into an atlas, a tint, and per-cell attributes. Glyphs come
+through `GlyphProvider`, so where they come from is not the renderer's
+business.
+
+```bash
+swift run ttyterm --size 12 --pixelize --pixel-scale 2   # 1-bit from any font
+swift run ttyterm --bdf ~/fonts/cozette.bdf --pixel-scale 2
+swift run ttyshot --sample --size 12 --scale 1 --pixelize --pixel-scale 2 --out /tmp/pixel.png
+```
+
+- `BitmapFont` loads BDF, the format the classic terminal pixel fonts ship in
+  (Cozette, Creep, Tamzen, Terminus). Pixels, not outlines: the designer
+  already decided what every character looks like at this exact size.
+- `PixelizedFont` wraps any other provider and hard-thresholds its coverage to
+  one bit, so pixel-art text needs no font file. It is not a substitute for a
+  designed bitmap font — a threshold cannot recover what a designer decides at
+  6x11 — but it works with whatever is installed, for every codepoint.
+- `pixelScale` draws the grid at its native cell size into an offscreen
+  texture and magnifies it with nearest-neighbour sampling. Integers only:
+  any other factor resamples the grid, which is the one thing pixel art cannot
+  survive.
+
+Known limits: emoji pass through in colour and at full resolution, because
+thresholding them makes blobs; they look out of place, which is a design
+problem rather than one the renderer should decide. A bitmap font also maps
+codepoints rather than grapheme clusters, so combining marks fall back to the
+base character.
 
 ## Layout
 

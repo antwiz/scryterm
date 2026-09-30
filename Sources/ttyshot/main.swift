@@ -34,6 +34,14 @@ struct Options {
     /// Feed a canned VT stream instead of spawning anything, for a
     /// deterministic reference image.
     var sample = false
+    /// Integer magnification. Above 1 the grid renders at its native cell
+    /// size and is scaled up with nearest sampling.
+    var pixelScale = 1
+    /// Threshold glyph coverage to one bit, for pixel-art text from an
+    /// ordinary font.
+    var pixelize = false
+    /// Load a BDF bitmap font instead of an installed one.
+    var bdf: String?
 }
 
 func parseOptions() -> Options {
@@ -70,6 +78,9 @@ func parseOptions() -> Options {
         case "--min-contrast": options.minimumContrast = Double(value()) ?? 1
         case "--out": options.output = value()
         case "--sample": options.sample = true
+        case "--pixel-scale": options.pixelScale = Int(value()) ?? options.pixelScale
+        case "--pixelize": options.pixelize = true
+        case "--bdf": options.bdf = value()
         default:
             FileHandle.standardError.write(Data("unknown option \(first)\n".utf8))
             exit(2)
@@ -86,13 +97,28 @@ let fonts = FontStack(
     scale: options.scale
 )
 
+let glyphs: any GlyphProvider
+if let bdf = options.bdf {
+    do {
+        glyphs = try BitmapFont(bdf: bdf)
+    } catch {
+        FileHandle.standardError.write(Data("\(error)\n".utf8))
+        exit(1)
+    }
+} else if options.pixelize {
+    glyphs = PixelizedFont(source: fonts)
+} else {
+    glyphs = fonts
+}
+
 var rendererOptions = TerminalRenderer.Options()
 rendererOptions.glowStrength = options.glow
 rendererOptions.glowDecay = options.glowDecay
 rendererOptions.effectsEnabled = options.glow > 0
 rendererOptions.minimumContrast = options.minimumContrast
+rendererOptions.pixelScale = options.pixelScale
 
-let renderer = try TerminalRenderer(fonts: fonts, options: rendererOptions)
+let renderer = try TerminalRenderer(glyphs: glyphs, options: rendererOptions)
 let state = try RenderState()
 
 /// A canned stream covering the cases that break renderers, so the reference
@@ -133,8 +159,8 @@ if options.sample {
         size: PtySize(
             columns: options.columns,
             rows: options.rows,
-            cellWidthPx: fonts.metrics.cellWidth,
-            cellHeightPx: fonts.metrics.cellHeight
+            cellWidthPx: glyphs.metrics.cellWidth,
+            cellHeightPx: glyphs.metrics.cellHeight
         )
     )
     session = live
@@ -190,10 +216,10 @@ guard CGImageDestinationFinalize(destination) else {
 
 session?.terminate()
 
-let metrics = fonts.metrics
+let metrics = glyphs.metrics
 print("""
-font        \(fonts.familyName) \(options.pointSize)pt @\(options.scale)x
-cell        \(metrics.cellWidth)x\(metrics.cellHeight)px  baseline \(metrics.baseline)
+font        \(glyphs.displayName) \(options.pointSize)pt @\(options.scale)x
+cell        \(metrics.cellWidth)x\(metrics.cellHeight)px  baseline \(metrics.baseline)  scale \(options.pixelScale)x
 grid        \(options.columns)x\(options.rows)
 surface     \(surface.width)x\(surface.height)px
 glyphs      \(renderer.atlas.count) cached

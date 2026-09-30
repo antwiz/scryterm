@@ -23,6 +23,15 @@ public final class TerminalRenderer {
         public var glowDecay: Float = 12
         /// Master switch for the per-cell effect attributes.
         public var effectsEnabled: Bool = false
+        /// Integer factor the grid is magnified by.
+        ///
+        /// At 1 the renderer draws straight into the target. Above 1 it draws
+        /// the grid at its native cell size into an offscreen texture and
+        /// scales that up with nearest-neighbour sampling, which is what makes
+        /// pixel-art text read as pixels rather than as a blurry enlargement.
+        /// Only integers, because any other factor resamples the grid.
+        public var pixelScale: Int = 1
+
         /// Minimum contrast ratio between a cell's text and its background.
         /// 1 disables the adjustment. Terminals need this because programs
         /// happily pick unreadable color pairs.
@@ -32,18 +41,22 @@ public final class TerminalRenderer {
     }
 
     public let device: MTLDevice
-    public let fonts: FontStack
+    /// Where glyphs come from. Not necessarily a font -- see ``GlyphProvider``.
+    public let glyphs: any GlyphProvider
     public let atlas: GlyphAtlas
     public var options: Options
 
     private let commandQueue: MTLCommandQueue
     private let backgroundPipeline: MTLRenderPipelineState
     private let textPipeline: MTLRenderPipelineState
+    private let blitPipeline: MTLRenderPipelineState
+    /// Reused across frames; reallocated only when the grid changes size.
+    private var offscreen: MTLTexture?
 
     private var backgroundBuffer: MTLBuffer?
     private var textBuffer: MTLBuffer?
     private var backgrounds: [CellBackground] = []
-    private var glyphs: [CellVertex] = []
+    private var textCells: [CellVertex] = []
 
     private var recency = RecencyTracker()
     private let startTime = Date()
@@ -56,7 +69,7 @@ public final class TerminalRenderer {
 
     public init(
         device: MTLDevice? = nil,
-        fonts: FontStack,
+        glyphs: any GlyphProvider,
         options: Options = Options(),
         pixelFormat: MTLPixelFormat = .bgra8Unorm
     ) throws {
@@ -64,9 +77,9 @@ public final class TerminalRenderer {
             throw RendererError.noMetalDevice
         }
         self.device = device
-        self.fonts = fonts
+        self.glyphs = glyphs
         self.options = options
-        self.atlas = try GlyphAtlas(fonts: fonts, device: device)
+        self.atlas = try GlyphAtlas(provider: glyphs, device: device)
 
         guard let commandQueue = device.makeCommandQueue() else {
             throw RendererError.noMetalDevice
@@ -93,6 +106,23 @@ public final class TerminalRenderer {
             vertex: "cell_text_vertex",
             fragment: "cell_text_fragment",
             pixelFormat: pixelFormat
+        )
+        self.blitPipeline = try Self.pipeline(
+            device: device,
+            library: library,
+            vertex: "blit_vertex",
+            fragment: "blit_fragment",
+            pixelFormat: pixelFormat
+        )
+    }
+
+    /// The cell size as laid out on screen, which is the native cell size
+    /// magnified by ``Options/pixelScale``.
+    public var scaledCellSize: (width: Int, height: Int) {
+        let scale = max(1, options.pixelScale)
+        return (
+            width: glyphs.metrics.cellWidth * scale,
+            height: glyphs.metrics.cellHeight * scale
         )
     }
 
@@ -133,9 +163,10 @@ public final class TerminalRenderer {
 
     /// Surface size in pixels needed for a grid of `columns` x `rows`.
     public func surfaceSize(columns: Int, rows: Int) -> (width: Int, height: Int) {
-        (
-            width: columns * fonts.metrics.cellWidth + options.padding * 2,
-            height: rows * fonts.metrics.cellHeight + options.padding * 2
+        let cell = scaledCellSize
+        return (
+            width: columns * cell.width + options.padding * 2,
+            height: rows * cell.height + options.padding * 2
         )
     }
 
@@ -143,9 +174,10 @@ public final class TerminalRenderer {
     public func gridSize(width: Int, height: Int) -> (columns: Int, rows: Int) {
         let usableWidth = max(0, width - options.padding * 2)
         let usableHeight = max(0, height - options.padding * 2)
+        let cell = scaledCellSize
         return (
-            columns: max(1, usableWidth / fonts.metrics.cellWidth),
-            rows: max(1, usableHeight / fonts.metrics.cellHeight)
+            columns: max(1, usableWidth / cell.width),
+            rows: max(1, usableHeight / cell.height)
         )
     }
 
@@ -167,11 +199,31 @@ public final class TerminalRenderer {
         // reset-and-retry that must not span a half-issued command buffer.
         try buildFrame(state)
 
-        let metrics = fonts.metrics
+        let metrics = glyphs.metrics
+        let scale = max(1, options.pixelScale)
+
+        // When magnifying, the cell passes draw into an offscreen texture at
+        // the glyphs' native size with no padding, and a second pass scales
+        // that up into the real target. Drawing the cells large and sampling a
+        // magnified atlas would just produce big blurry glyphs; the point is
+        // that every source pixel really is one pixel.
+        let cellTarget: MTLTexture
+        if scale > 1 {
+            let width = max(1, state.columns * metrics.cellWidth)
+            let height = max(1, max(1, state.rows) * metrics.cellHeight)
+            cellTarget = try offscreenTexture(
+                width: width, height: height, pixelFormat: target.pixelFormat
+            )
+        } else {
+            cellTarget = target
+        }
+
         let uniforms = Uniforms(
-            screenSize: SIMD2(Float(target.width), Float(target.height)),
+            screenSize: SIMD2(Float(cellTarget.width), Float(cellTarget.height)),
             cellSize: SIMD2(Float(metrics.cellWidth), Float(metrics.cellHeight)),
-            gridOrigin: SIMD2(Float(options.padding), Float(options.padding)),
+            gridOrigin: scale > 1
+                ? SIMD2(0, 0)
+                : SIMD2(Float(options.padding), Float(options.padding)),
             atlasGrayscaleSize: SIMD2(
                 Float(atlas.grayscaleSize), Float(atlas.grayscaleSize)
             ),
@@ -190,7 +242,7 @@ public final class TerminalRenderer {
         }
 
         let pass = MTLRenderPassDescriptor()
-        pass.colorAttachments[0].texture = target
+        pass.colorAttachments[0].texture = cellTarget
         pass.colorAttachments[0].loadAction = .clear
         pass.colorAttachments[0].storeAction = .store
         let background = defaultBackground(state)
@@ -220,7 +272,7 @@ public final class TerminalRenderer {
             )
         }
 
-        if !glyphs.isEmpty, let textBuffer {
+        if !textCells.isEmpty, let textBuffer {
             encoder.setRenderPipelineState(textPipeline)
             encoder.setVertexBytes(&uniformsCopy, length: uniformsLength, index: 0)
             encoder.setVertexBuffer(textBuffer, offset: 0, index: 1)
@@ -230,11 +282,22 @@ public final class TerminalRenderer {
                 type: .triangleStrip,
                 vertexStart: 0,
                 vertexCount: 4,
-                instanceCount: glyphs.count
+                instanceCount: textCells.count
             )
         }
 
         encoder.endEncoding()
+
+        if scale > 1 {
+            try encodeUpscale(
+                from: cellTarget,
+                into: target,
+                scale: scale,
+                background: background,
+                commandBuffer: commandBuffer
+            )
+        }
+
         if let drawable { commandBuffer.present(drawable) }
         commandBuffer.commit()
         if waitForCompletion { commandBuffer.waitUntilCompleted() }
@@ -299,6 +362,76 @@ public final class TerminalRenderer {
         return image
     }
 
+    // MARK: - Upscaling
+
+    /// Scales the offscreen grid into the target with nearest sampling.
+    private func encodeUpscale(
+        from source: MTLTexture,
+        into target: MTLTexture,
+        scale: Int,
+        background: SIMD4<UInt8>,
+        commandBuffer: MTLCommandBuffer
+    ) throws {
+        let pass = MTLRenderPassDescriptor()
+        pass.colorAttachments[0].texture = target
+        pass.colorAttachments[0].loadAction = .clear
+        pass.colorAttachments[0].storeAction = .store
+        pass.colorAttachments[0].clearColor = MTLClearColor(
+            red: Double(background.x) / 255.0,
+            green: Double(background.y) / 255.0,
+            blue: Double(background.z) / 255.0,
+            alpha: 1.0
+        )
+
+        guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: pass) else {
+            throw RendererError.noMetalDevice
+        }
+        defer { encoder.endEncoding() }
+
+        var uniforms = BlitUniforms(
+            screenSize: SIMD2(Float(target.width), Float(target.height)),
+            destinationOrigin: SIMD2(Float(options.padding), Float(options.padding)),
+            destinationSize: SIMD2(
+                Float(source.width * scale), Float(source.height * scale)
+            ),
+            sourceSize: SIMD2(Float(source.width), Float(source.height))
+        )
+        encoder.setRenderPipelineState(blitPipeline)
+        encoder.setVertexBytes(
+            &uniforms, length: MemoryLayout<BlitUniforms>.stride, index: 0
+        )
+        encoder.setFragmentTexture(source, index: 0)
+        encoder.drawPrimitives(
+            type: .triangleStrip, vertexStart: 0, vertexCount: 4
+        )
+    }
+
+    /// Returns a reusable offscreen texture of the requested size.
+    private func offscreenTexture(
+        width: Int,
+        height: Int,
+        pixelFormat: MTLPixelFormat
+    ) throws -> MTLTexture {
+        if let existing = offscreen,
+           existing.width == width,
+           existing.height == height,
+           existing.pixelFormat == pixelFormat {
+            return existing
+        }
+
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: pixelFormat, width: width, height: height, mipmapped: false
+        )
+        descriptor.usage = [.renderTarget, .shaderRead]
+        descriptor.storageMode = .private
+        guard let texture = device.makeTexture(descriptor: descriptor) else {
+            throw RendererError.textureAllocationFailed(size: width, format: pixelFormat)
+        }
+        texture.label = "grid (pre-upscale)"
+        offscreen = texture
+        return texture
+    }
+
     // MARK: - Frame building
 
     /// Translates the render state into instance buffers.
@@ -316,7 +449,7 @@ public final class TerminalRenderer {
 
     private func appendCells(_ state: RenderState) throws {
         backgrounds.removeAll(keepingCapacity: true)
-        glyphs.removeAll(keepingCapacity: true)
+        textCells.removeAll(keepingCapacity: true)
 
         let columns = state.columns
         let rows = max(1, state.rows)
@@ -337,7 +470,7 @@ public final class TerminalRenderer {
 
         let now = Date().timeIntervalSince(startTime)
         recency.beginFrame()
-        let metrics = fonts.metrics
+        let metrics = glyphs.metrics
 
         try state.forEachRow { row in
             let viewportY = row.viewportY
@@ -421,7 +554,7 @@ public final class TerminalRenderer {
                     if let placement = try atlas.placement(
                         for: GlyphKey(text: text, face: face)
                     ) {
-                        glyphs.append(CellVertex(
+                        textCells.append(CellVertex(
                             atlasOrigin: SIMD2(placement.atlasX, placement.atlasY),
                             atlasSize: SIMD2(placement.width, placement.height),
                             bearing: SIMD2(
@@ -447,7 +580,7 @@ public final class TerminalRenderer {
                                 255
                               )
                             : foreground
-                        glyphs.append(Self.rule(
+                        textCells.append(Self.rule(
                             at: gridPosition,
                             top: metrics.underlinePosition,
                             thickness: metrics.underlineThickness,
@@ -457,7 +590,7 @@ public final class TerminalRenderer {
                         ))
                     }
                     if style.strikethrough {
-                        glyphs.append(Self.rule(
+                        textCells.append(Self.rule(
                             at: gridPosition,
                             top: metrics.strikethroughPosition,
                             thickness: metrics.underlineThickness,
@@ -467,7 +600,7 @@ public final class TerminalRenderer {
                         ))
                     }
                     if style.overline {
-                        glyphs.append(Self.rule(
+                        textCells.append(Self.rule(
                             at: gridPosition,
                             top: 0,
                             thickness: metrics.underlineThickness,
@@ -492,7 +625,7 @@ public final class TerminalRenderer {
         let cursor = try state.cursor()
         guard cursor.visible, cursor.viewport_has_value else { return }
 
-        let metrics = fonts.metrics
+        let metrics = glyphs.metrics
         let color = colors.cursor_has_value
             ? SIMD4<UInt8>(colors.cursor.r, colors.cursor.g, colors.cursor.b, 255)
             : SIMD4<UInt8>(colors.foreground.r, colors.foreground.g, colors.foreground.b, 255)
@@ -503,14 +636,14 @@ public final class TerminalRenderer {
 
         switch cursor.visual_style {
         case GHOSTTY_RENDER_STATE_CURSOR_VISUAL_STYLE_BAR:
-            glyphs.append(Self.solid(
+            textCells.append(Self.solid(
                 at: position,
                 offset: SIMD2(0, -metrics.baseline),
                 size: SIMD2(max(1, metrics.cellWidth / 8), metrics.cellHeight),
                 color: color
             ))
         case GHOSTTY_RENDER_STATE_CURSOR_VISUAL_STYLE_UNDERLINE:
-            glyphs.append(Self.rule(
+            textCells.append(Self.rule(
                 at: position,
                 top: metrics.cellHeight - metrics.underlineThickness,
                 thickness: metrics.underlineThickness,
@@ -523,13 +656,13 @@ public final class TerminalRenderer {
             // path cannot express.
             let thickness = max(1, metrics.underlineThickness)
             for top in [0, metrics.cellHeight - thickness] {
-                glyphs.append(Self.rule(
+                textCells.append(Self.rule(
                     at: position, top: top, thickness: thickness,
                     width: metrics.cellWidth, color: color, effects: .none
                 ))
             }
             for left in [0, metrics.cellWidth - thickness] {
-                glyphs.append(Self.solid(
+                textCells.append(Self.solid(
                     at: position,
                     offset: SIMD2(left, -metrics.baseline),
                     size: SIMD2(thickness, metrics.cellHeight),
@@ -541,7 +674,7 @@ public final class TerminalRenderer {
             // because this blends rather than replacing. Proper block cursors
             // re-draw the glyph in the cursor-text color, which needs the
             // cursor to be in the buffer before the text it covers.
-            glyphs.append(Self.solid(
+            textCells.append(Self.solid(
                 at: position,
                 offset: SIMD2(0, -metrics.baseline),
                 size: SIMD2(
@@ -672,7 +805,7 @@ public final class TerminalRenderer {
             buffer: backgroundBuffer, holding: backgrounds, label: "cell backgrounds"
         )
         textBuffer = try ensure(
-            buffer: textBuffer, holding: glyphs, label: "cell glyphs"
+            buffer: textBuffer, holding: textCells, label: "cell glyphs"
         )
     }
 

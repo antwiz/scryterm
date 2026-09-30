@@ -1,5 +1,4 @@
 import CoreGraphics
-import CoreText
 import Foundation
 import Metal
 
@@ -56,7 +55,9 @@ public final class GlyphAtlas {
     /// The renderer responds by resetting and retrying.
     public struct Full: Error {}
 
-    public let fonts: FontStack
+    /// Where glyphs come from. An outline font, a bitmap font, or eventually
+    /// a tileset -- the atlas only needs pixels and a cell size.
+    public let provider: any GlyphProvider
     public let device: MTLDevice
 
     /// Coverage masks, tinted at draw time. R8 -- one byte per pixel.
@@ -85,12 +86,12 @@ public final class GlyphAtlas {
     }
 
     public init(
-        fonts: FontStack,
+        provider: any GlyphProvider,
         device: MTLDevice,
         grayscaleSize: Int = 2048,
         colorSize: Int = 1024
     ) throws {
-        self.fonts = fonts
+        self.provider = provider
         self.device = device
         self.grayscaleSize = grayscaleSize
         self.colorSize = colorSize
@@ -139,7 +140,19 @@ public final class GlyphAtlas {
         if let placement = placements[key] { return placement }
         if blanks.contains(key) { return nil }
 
-        guard let raster = rasterize(key) else {
+        // Box-drawing and block characters are drawn as geometry rather than
+        // taken from whatever provides glyphs, so they tile exactly at any
+        // cell size. See BoxDrawing for why a font is the wrong source.
+        let raster: RasterGlyph?
+        if key.text.unicodeScalars.count == 1,
+           let scalar = key.text.unicodeScalars.first,
+           BoxDrawing.handles(scalar) {
+            raster = rasterizeBoxDrawing(scalar)
+        } else {
+            raster = provider.rasterize(key.text, face: key.face)
+        }
+
+        guard let raster, raster.width > 0, raster.height > 0 else {
             blanks.insert(key)
             return nil
         }
@@ -151,128 +164,11 @@ public final class GlyphAtlas {
 
     // MARK: - Rasterization
 
-    private struct Raster {
-        var kind: GlyphPlacement.Kind
-        var width: Int
-        var height: Int
-        /// Row-major, `width * bytesPerPixel` per row, no extra stride.
-        var pixels: [UInt8]
-        var bearingX: Int
-        var bearingY: Int
-    }
-
-    private func rasterize(_ key: GlyphKey) -> Raster? {
-        // Box-drawing and block characters are drawn as geometry rather than
-        // taken from the font, so they tile exactly at any cell size. See
-        // BoxDrawing for why a font is the wrong source for these.
-        if key.text.unicodeScalars.count == 1,
-           let scalar = key.text.unicodeScalars.first,
-           BoxDrawing.handles(scalar) {
-            return rasterizeBoxDrawing(scalar)
-        }
-
-        let font = fonts.font(for: key.face)
-        // CoreText's own attribute keys rather than NSAttributedString.Key,
-        // which lives in AppKit: the renderer stays free of any UI framework.
-        let attributes: [CFString: Any] = [
-            kCTFontAttributeName: font,
-            // Coverage is what we want; the mask is tinted at draw time. Ignored
-            // for color glyphs, which carry their own color.
-            kCTForegroundColorAttributeName: CGColor(gray: 1, alpha: 1),
-        ]
-        guard let attributed = CFAttributedStringCreate(
-            nil, key.text as CFString, attributes as CFDictionary
-        ) else { return nil }
-        let line = CTLineCreateWithAttributedString(attributed)
-
-        // Glyph path bounds rather than typographic bounds: we want the ink, so
-        // the atlas holds no empty margin and the bearings are exact.
-        let ink = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
-        guard ink.width > 0, ink.height > 0 else { return nil }
-
-        // CoreText may substitute a different font for codepoints the requested
-        // face lacks. Whether the *substituted* font is a color font is what
-        // decides the atlas, so ask the runs rather than the requested font.
-        let kind: GlyphPlacement.Kind = Self.usesColorGlyphs(line) ? .color : .grayscale
-
-        // Expand to whole pixels. The origin is relative to the pen position,
-        // with +Y up, which is the opposite of the bitmap's orientation.
-        let minX = Int(ink.minX.rounded(.down)) - padding
-        let maxX = Int(ink.maxX.rounded(.up)) + padding
-        let minY = Int(ink.minY.rounded(.down)) - padding
-        let maxY = Int(ink.maxY.rounded(.up)) + padding
-        let width = maxX - minX
-        let height = maxY - minY
-        guard width > 0, height > 0, width < 1 << 14, height < 1 << 14 else { return nil }
-
-        let bytesPerPixel = kind == .color ? 4 : 1
-        let bytesPerRow = width * bytesPerPixel
-        var pixels = [UInt8](repeating: 0, count: bytesPerRow * height)
-
-        let context: CGContext? = pixels.withUnsafeMutableBytes { buffer in
-            guard let base = buffer.baseAddress else { return nil }
-            switch kind {
-            case .grayscale:
-                // An alpha-only context with no color space is the classic
-                // glyph-mask target: the result is pure coverage.
-                return CGContext(
-                    data: base,
-                    width: width,
-                    height: height,
-                    bitsPerComponent: 8,
-                    bytesPerRow: bytesPerRow,
-                    space: CGColorSpaceCreateDeviceGray(),
-                    bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue
-                )
-            case .color:
-                return CGContext(
-                    data: base,
-                    width: width,
-                    height: height,
-                    bitsPerComponent: 8,
-                    bytesPerRow: bytesPerRow,
-                    space: CGColorSpaceCreateDeviceRGB(),
-                    bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue
-                        | CGBitmapInfo.byteOrder32Little.rawValue
-                )
-            }
-        }
-        guard let context else { return nil }
-
-        context.setShouldAntialias(true)
-        // Subpixel (LCD) antialiasing would bake the display's pixel geometry
-        // and the background color into the mask, which is wrong for a texture
-        // that gets tinted and composited later. Grayscale coverage only.
-        context.setShouldSmoothFonts(false)
-        context.setAllowsFontSmoothing(false)
-        // Glyphs land on whole cell origins in a terminal grid, so there is no
-        // subpixel horizontal positioning to preserve.
-        context.setShouldSubpixelPositionFonts(false)
-        context.setShouldSubpixelQuantizeFonts(false)
-        context.setFillColor(CGColor(gray: 1, alpha: 1))
-
-        // Place the pen so the ink lands inside the bitmap. CGContext's origin
-        // is bottom-left, so the pen's Y is measured from the bitmap's bottom.
-        context.textPosition = CGPoint(x: CGFloat(-minX), y: CGFloat(-minY))
-        CTLineDraw(line, context)
-
-        pixels = pixels.withUnsafeMutableBytes { Array($0) }
-
-        return Raster(
-            kind: kind,
-            width: width,
-            height: height,
-            pixels: pixels,
-            bearingX: minX,
-            // Bitmap top edge relative to the baseline, positive downward:
-            // a glyph rising above the baseline has a negative bearing.
-            bearingY: -maxY
-        )
-    }
+    // MARK: - Box drawing
 
     /// Draws a box-drawing or block character filling exactly one cell.
-    private func rasterizeBoxDrawing(_ scalar: Unicode.Scalar) -> Raster? {
-        let metrics = fonts.metrics
+    private func rasterizeBoxDrawing(_ scalar: Unicode.Scalar) -> RasterGlyph? {
+        let metrics = provider.metrics
         let width = metrics.cellWidth
         let height = metrics.cellHeight
         guard width > 0, height > 0 else { return nil }
@@ -291,8 +187,8 @@ public final class GlyphAtlas {
                     bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue
                   )
             else { return }
-            // Geometry here is axis-aligned rectangles on whole pixels, so
-            // antialiasing would only soften edges that are already exact.
+            // Axis-aligned rectangles on whole pixels: antialiasing would only
+            // soften edges that are already exact.
             context.setShouldAntialias(false)
             drew = BoxDrawing.draw(
                 scalar, into: context, cellWidth: width, cellHeight: height
@@ -300,8 +196,8 @@ public final class GlyphAtlas {
         }
         guard drew else { return nil }
 
-        return Raster(
-            kind: .grayscale,
+        return RasterGlyph(
+            isColor: false,
             width: width,
             height: height,
             pixels: pixels,
@@ -312,24 +208,12 @@ public final class GlyphAtlas {
         )
     }
 
-    /// True when any run in the line resolved to a font with color glyph
-    /// tables, which is how emoji arrive after fallback.
-    private static func usesColorGlyphs(_ line: CTLine) -> Bool {
-        guard let runs = CTLineGetGlyphRuns(line) as? [CTRun] else { return false }
-        for run in runs {
-            let attributes = CTRunGetAttributes(run) as NSDictionary
-            guard let font = attributes[kCTFontAttributeName as String] as! CTFont?
-            else { continue }
-            if CTFontGetSymbolicTraits(font).contains(.traitColorGlyphs) { return true }
-        }
-        return false
-    }
-
     // MARK: - Packing
 
-    private func pack(_ raster: Raster) throws -> GlyphPlacement {
-        let atlasSize = raster.kind == .color ? colorSize : grayscaleSize
-        var shelf = shelves[raster.kind] ?? Shelf()
+    private func pack(_ raster: RasterGlyph) throws -> GlyphPlacement {
+        let kind: GlyphPlacement.Kind = raster.isColor ? .color : .grayscale
+        let atlasSize = raster.isColor ? colorSize : grayscaleSize
+        var shelf = shelves[kind] ?? Shelf()
 
         if shelf.x + raster.width > atlasSize {
             // Next shelf.
@@ -343,10 +227,10 @@ public final class GlyphAtlas {
         let y = shelf.y
         shelf.x += raster.width
         shelf.rowHeight = max(shelf.rowHeight, raster.height)
-        shelves[raster.kind] = shelf
+        shelves[kind] = shelf
 
-        let texture = raster.kind == .color ? colorTexture : grayscaleTexture
-        let bytesPerPixel = raster.kind == .color ? 4 : 1
+        let texture = raster.isColor ? colorTexture : grayscaleTexture
+        let bytesPerPixel = raster.isColor ? 4 : 1
         raster.pixels.withUnsafeBytes { buffer in
             texture.replace(
                 region: MTLRegionMake2D(x, y, raster.width, raster.height),
@@ -357,7 +241,7 @@ public final class GlyphAtlas {
         }
 
         return GlyphPlacement(
-            kind: raster.kind,
+            kind: kind,
             atlasX: UInt16(x),
             atlasY: UInt16(y),
             width: UInt16(raster.width),

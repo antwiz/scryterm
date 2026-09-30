@@ -28,22 +28,34 @@ private func keyEvent(
 }
 
 @MainActor
-private func makeView(script: String, columns: Int = 40, rows: Int = 8) throws -> TerminalView {
-    let fonts = FontStack(families: ["Menlo"], pointSize: 13, scale: 2)
+private func makeView(
+    script: String,
+    columns: Int = 40,
+    rows: Int = 8,
+    pixelize: Bool = false,
+    pixelScale: Int = 1
+) throws -> TerminalView {
+    let fonts = FontStack(
+        families: ["Menlo"], pointSize: 13, scale: pixelize ? 1 : 2
+    )
+    let glyphs: any GlyphProvider = pixelize ? PixelizedFont(source: fonts) : fonts
+    var options = TerminalRenderer.Options()
+    options.pixelScale = pixelScale
     let session = try TerminalSession(
         .init(executable: "/bin/sh", arguments: ["/bin/sh", "-c", script]),
         size: PtySize(
             columns: columns,
             rows: rows,
-            cellWidthPx: fonts.metrics.cellWidth,
-            cellHeightPx: fonts.metrics.cellHeight
+            cellWidthPx: glyphs.metrics.cellWidth,
+            cellHeightPx: glyphs.metrics.cellHeight
         )
     )
     return try TerminalView(
         session: session,
+        glyphs: glyphs,
         fonts: fonts,
         pointSize: 13,
-        options: TerminalRenderer.Options()
+        options: options
     )
 }
 
@@ -183,4 +195,43 @@ private func waitForScreen(
     flag.set()
     #expect(flag.takeIfSet(), "repeated sets coalesce into one frame")
     #expect(!flag.takeIfSet())
+}
+
+
+@MainActor
+@Test func pointConversionUsesTheDisplayScaleNotTheFontScale() throws {
+    // A pixelized provider rasterizes at 1x on purpose and is magnified
+    // afterwards. Converting points with the *font's* scale then sizes the
+    // window as if the display were 1x, and the grid comes out twice as wide
+    // as asked for -- which is exactly what happened.
+    let view = try makeView(
+        script: "sleep 5", columns: 44, rows: 9, pixelize: true, pixelScale: 2
+    )
+    defer { view.session.terminate() }
+
+    let scale = NSScreen.main?.backingScaleFactor ?? 2
+    let surface = view.renderer.surfaceSize(columns: 44, rows: 9)
+    let fitting = view.fittingSize(columns: 44, rows: 9)
+
+    #expect(abs(fitting.width - Double(surface.width) / scale) < 0.5)
+    #expect(abs(fitting.height - Double(surface.height) / scale) < 0.5)
+
+    // And a window at that size must yield back the grid that was asked for.
+    let grid = view.renderer.gridSize(
+        width: Int((fitting.width * scale).rounded()),
+        height: Int((fitting.height * scale).rounded())
+    )
+    #expect(grid.columns == 44)
+    #expect(grid.rows == 9)
+}
+
+@MainActor
+@Test func magnifiedCellsAreLargerInPoints() throws {
+    let plain = try makeView(script: "sleep 5", pixelize: true, pixelScale: 1)
+    defer { plain.session.terminate() }
+    let magnified = try makeView(script: "sleep 5", pixelize: true, pixelScale: 3)
+    defer { magnified.session.terminate() }
+
+    #expect(magnified.cellSizeInPoints.width > plain.cellSizeInPoints.width * 2)
+    #expect(magnified.cellSizeInPoints.height > plain.cellSizeInPoints.height * 2)
 }

@@ -140,6 +140,24 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
 - Typed input goes to the pty and never to the terminal. Command-key
   combinations belong to the menu bar and must not be forwarded.
 
+## Working with glyph providers
+
+- **Glyphs reach the atlas through `GlyphProvider`.** `FontStack` (CoreText),
+  `BitmapFont` (BDF) and `PixelizedFont` (thresholds another provider) all
+  conform. The renderer needs a cell size and pixels; it must not learn where
+  they came from.
+- **Box drawing stays in the atlas, not in a provider.** It depends only on
+  cell metrics, and every provider needs it to tile.
+- **`pixelScale` must stay an integer.** The grid renders at native cell size
+  into an offscreen texture and is magnified with nearest sampling; any
+  non-integer factor resamples and destroys the thing pixel art is for.
+- **Convert points with the display's backing scale, never the font's.** They
+  agree for an outline font rasterized for Retina, but a bitmap or pixelized
+  provider rasterizes at 1x deliberately. Using the font's scale sized the
+  window as if the display were 1x and doubled the grid.
+- A bitmap font has one true size. Do not re-rasterize it for a different
+  scale factor — that is exactly the blurry enlargement pixel art avoids.
+
 ## Conventions
 
 - Swift 6 language mode, strict concurrency.

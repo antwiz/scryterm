@@ -135,7 +135,7 @@ import simd
 @Test func atlasCachesAndReportsPlacements() throws {
     guard let device = MTLCreateSystemDefaultDevice() else { return }
     let fonts = FontStack(families: ["Menlo"], pointSize: 13, scale: 2)
-    let atlas = try GlyphAtlas(fonts: fonts, device: device)
+    let atlas = try GlyphAtlas(provider: fonts, device: device)
 
     let key = GlyphKey(text: "A", face: .regular)
     let first = try #require(try atlas.placement(for: key))
@@ -156,7 +156,7 @@ import simd
 @Test func blankCellsProduceNoGlyph() throws {
     guard let device = MTLCreateSystemDefaultDevice() else { return }
     let fonts = FontStack(families: ["Menlo"], pointSize: 13, scale: 2)
-    let atlas = try GlyphAtlas(fonts: fonts, device: device)
+    let atlas = try GlyphAtlas(provider: fonts, device: device)
 
     // A space has no ink. Caching that fact matters: a mostly-empty screen
     // would otherwise attempt a rasterization per blank cell per frame.
@@ -168,7 +168,7 @@ import simd
 @Test func atlasPacksDistinctGlyphsWithoutOverlap() throws {
     guard let device = MTLCreateSystemDefaultDevice() else { return }
     let fonts = FontStack(families: ["Menlo"], pointSize: 13, scale: 2)
-    let atlas = try GlyphAtlas(fonts: fonts, device: device)
+    let atlas = try GlyphAtlas(provider: fonts, device: device)
 
     var boxes: [GlyphPlacement] = []
     for scalar in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789" {
@@ -192,7 +192,7 @@ import simd
 @Test func emojiGoToTheColorAtlas() throws {
     guard let device = MTLCreateSystemDefaultDevice() else { return }
     let fonts = FontStack(families: ["Menlo"], pointSize: 13, scale: 2)
-    let atlas = try GlyphAtlas(fonts: fonts, device: device)
+    let atlas = try GlyphAtlas(provider: fonts, device: device)
 
     // Menlo has no emoji, so this only lands in the color atlas if the
     // *substituted* font is inspected rather than the requested one.
@@ -206,7 +206,7 @@ import simd
 @Test func boxDrawingGlyphsFillExactlyOneCell() throws {
     guard let device = MTLCreateSystemDefaultDevice() else { return }
     let fonts = FontStack(families: ["Menlo"], pointSize: 13, scale: 2)
-    let atlas = try GlyphAtlas(fonts: fonts, device: device)
+    let atlas = try GlyphAtlas(provider: fonts, device: device)
 
     // Procedural glyphs are cell-sized by construction; that is what makes
     // them tile. A font-sourced glyph would be whatever the font decided.
@@ -220,7 +220,7 @@ import simd
 @Test func resetDropsEverything() throws {
     guard let device = MTLCreateSystemDefaultDevice() else { return }
     let fonts = FontStack(families: ["Menlo"], pointSize: 13, scale: 2)
-    let atlas = try GlyphAtlas(fonts: fonts, device: device)
+    let atlas = try GlyphAtlas(provider: fonts, device: device)
 
     _ = try atlas.placement(for: GlyphKey(text: "A", face: .regular))
     #expect(atlas.count == 1)
@@ -236,7 +236,7 @@ import simd
 @Test func gridAndSurfaceSizesRoundTrip() throws {
     guard MTLCreateSystemDefaultDevice() != nil else { return }
     let fonts = FontStack(families: ["Menlo"], pointSize: 13, scale: 2)
-    let renderer = try TerminalRenderer(fonts: fonts)
+    let renderer = try TerminalRenderer(glyphs: fonts)
 
     let surface = renderer.surfaceSize(columns: 80, rows: 24)
     let grid = renderer.gridSize(width: surface.width, height: surface.height)
@@ -247,7 +247,7 @@ import simd
 @Test func gridSizeNeverCollapsesToZero() throws {
     guard MTLCreateSystemDefaultDevice() != nil else { return }
     let fonts = FontStack(families: ["Menlo"], pointSize: 13, scale: 2)
-    let renderer = try TerminalRenderer(fonts: fonts)
+    let renderer = try TerminalRenderer(glyphs: fonts)
 
     // A window dragged smaller than one cell still has to produce a legal
     // terminal size; a zero-column terminal is a crash waiting to happen.
