@@ -1,0 +1,126 @@
+import GhosttyVt
+
+/// A live terminal: the VT parser plus all screen, scrollback, cursor, style,
+/// and mode state.
+///
+/// This owns no I/O. Bytes arrive via ``write(_:)`` from whatever is driving
+/// the terminal -- a local pty, a remote stream, a replay -- and a renderer
+/// reads the result through a ``RenderState``.
+///
+/// Not thread-safe. A renderer on another thread must hold the same lock the
+/// writer holds for the duration of `RenderState.beginUpdate(from:)`.
+public final class Terminal {
+    /// The underlying C handle. Escape hatch for APIs the wrapper does not
+    /// cover yet; prefer adding a method here over reaching for this.
+    public let handle: GhosttyTerminal
+
+    public private(set) var columns: Int
+    public private(set) var rows: Int
+
+    public init(columns: Int, rows: Int) throws {
+        precondition(columns > 0 && rows > 0, "terminal must have a non-empty grid")
+        precondition(
+            columns <= Int(UInt16.max) && rows <= Int(UInt16.max),
+            "grid dimensions are u16 in the C API"
+        )
+
+        var handle: GhosttyTerminal?
+        try check(ghostty_terminal_new(nil, &handle, UInt16(columns), UInt16(rows)))
+        guard let handle else { throw VTError.outOfMemory }
+
+        self.handle = handle
+        self.columns = columns
+        self.rows = rows
+    }
+
+    deinit { ghostty_terminal_free(handle) }
+
+    /// Feeds VT-encoded bytes through the parser.
+    ///
+    /// This cannot fail. Malformed input is logged inside the library and
+    /// otherwise ignored, because terminal input is untrusted by definition
+    /// and the priority is keeping state consistent.
+    public func write(_ bytes: UnsafeRawBufferPointer) {
+        guard let base = bytes.baseAddress, !bytes.isEmpty else { return }
+        ghostty_terminal_vt_write(
+            handle,
+            base.assumingMemoryBound(to: UInt8.self),
+            bytes.count
+        )
+    }
+
+    public func write(_ bytes: [UInt8]) {
+        bytes.withUnsafeBytes { write($0) }
+    }
+
+    /// Convenience for tests and scripted input. Real input paths should use
+    /// the byte overloads -- a pty read can split a UTF-8 sequence or an
+    /// escape sequence across chunks, and the parser is built to handle that.
+    public func write(_ string: String) {
+        var copy = string
+        copy.withUTF8 { write(UnsafeRawBufferPointer($0)) }
+    }
+
+    /// Resizes the grid, reflowing content.
+    ///
+    /// Cell pixel dimensions feed the in-band size reports (and `TIOCGWINSZ`
+    /// consumers) that programs use for pixel-accurate drawing; pass the
+    /// renderer's real cell metrics, not zeros.
+    public func resize(
+        columns: Int,
+        rows: Int,
+        cellWidthPx: Int,
+        cellHeightPx: Int
+    ) throws {
+        precondition(columns > 0 && rows > 0, "terminal must have a non-empty grid")
+        try check(ghostty_terminal_resize(
+            handle,
+            UInt16(columns),
+            UInt16(rows),
+            UInt32(cellWidthPx),
+            UInt32(cellHeightPx)
+        ))
+        self.columns = columns
+        self.rows = rows
+    }
+
+    /// Full reset (RIS).
+    public func reset() { ghostty_terminal_reset(handle) }
+
+    /// Where to move the viewport.
+    public enum Scroll: Sendable {
+        /// The top of the scrollback.
+        case top
+        /// The bottom, i.e. the active area.
+        case bottom
+        /// Relative, in rows. Negative scrolls back into scrollback.
+        case delta(Int)
+        /// An absolute row offset from the top of the scrollable area, in the
+        /// same row space as `GHOSTTY_TERMINAL_DATA_SCROLLBAR`'s offset, so a
+        /// scrollbar position round-trips through here.
+        case row(Int)
+
+        fileprivate var cValue: GhosttyTerminalScrollViewport {
+            var behavior = GhosttyTerminalScrollViewport()
+            switch self {
+            case .top:
+                behavior.tag = GHOSTTY_SCROLL_VIEWPORT_TOP
+            case .bottom:
+                behavior.tag = GHOSTTY_SCROLL_VIEWPORT_BOTTOM
+            case .delta(let rows):
+                behavior.tag = GHOSTTY_SCROLL_VIEWPORT_DELTA
+                behavior.value.delta = rows
+            case .row(let offset):
+                behavior.tag = GHOSTTY_SCROLL_VIEWPORT_ROW
+                behavior.value.row = offset
+            }
+            return behavior
+        }
+    }
+
+    /// Moves the viewport. A no-op on the alternate screen, which has no
+    /// scrollback to move through.
+    public func scrollViewport(_ scroll: Scroll) {
+        ghostty_terminal_scroll_viewport(handle, scroll.cValue)
+    }
+}

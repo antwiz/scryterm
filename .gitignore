@@ -1,0 +1,20 @@
+# Pinned toolchain, fetched by scripts/zig-toolchain.sh
+/.toolchain/
+
+# Vendored ghostty checkout and the libghostty-vt build products.
+# Both are reproducible from scripts/versions.sh; see docs/building.md.
+/vendor/ghostty/
+/vendor/artifacts/
+
+# Swift Package Manager
+/.build/
+/.swiftpm/
+Package.resolved
+
+# Xcode
+*.xcuserdatad
+/*.xcodeproj/project.xcworkspace/xcuserdata/
+DerivedData/
+
+# macOS
+.DS_Store
