@@ -20,7 +20,9 @@ tested; there is no renderer or app yet.
 | ✅ | Pinned toolchain, vendored ghostty, libghostty-vt XCFramework build |
 | ✅ | `TTYVT` — Swift wrapper over the terminal and render-state C APIs |
 | ✅ | `ttyvt-dump` — render-state smoke test, the data path minus the GPU |
-| ⬜ | `TTYPty` — pty spawn and read loop |
+| ✅ | `TTYPty` — pty allocation, process spawning, read loop |
+| ✅ | `TTYSession` — pty bound to a terminal under one lock |
+| ✅ | `ttyrun` — runs vim, top, anything, and prints the frame it produced |
 | ⬜ | `TTYRender` — CoreText atlas + Metal cell pipeline |
 | ⬜ | Panes, tabs, theme document, scripted overlay UI |
 
@@ -33,17 +35,31 @@ tested; there is no renderer or app yet.
 `bootstrap.sh` downloads a pinned Zig, fetches the pinned ghostty commit, and
 builds libghostty-vt. Details and knobs: [docs/building.md](docs/building.md).
 
-`ttyvt-dump` feeds VT bytes through a terminal and re-emits the resulting frame
-as ANSI, exercising styles, 24-bit and palette colors, wide characters,
+`ttyvt-dump` feeds a canned VT stream through a terminal and re-emits the
+frame as ANSI, exercising styles, 24-bit and palette colors, wide characters,
 combining marks and dirty tracking with no GPU involved.
+
+`ttyrun` does the same for a real program on a real pty, which is the corpus
+that matters for renderer work — full-screen redraws, alternate screen, cursor
+addressing, repaint-on-SIGWINCH:
+
+```bash
+swift run ttyrun -- vim               # or top, htop, less, anything
+swift run ttyrun --settle 1.5 --send $'ihello\x1b' -- vim -u NONE
+swift run ttyrun --rows 40 --columns 120 -- /bin/sh -c 'tty; tput cols'
+```
 
 ## Layout
 
 ```
 Package.swift              Swift PM root
 Sources/TTYVT/             Swift wrapper: Terminal, RenderState, errors
-Sources/ttyvt-dump/        render-state smoke test
-Tests/TTYVTTests/          wrapper + render-state behavior
+Sources/CTTYPty/           C shim for the pty ioctls, which are variadic
+Sources/TTYPty/            pty allocation, spawning, read loop
+Sources/TTYSession/        a pty bound to a terminal under one lock
+Sources/ttyvt-dump/        render-state smoke test, canned input
+Sources/ttyrun/            render-state smoke test, real program on a real pty
+Tests/                     one test target per source target
 scripts/versions.sh        every external pin lives here
 scripts/bootstrap.sh       one-command setup
 vendor/ghostty/            pinned upstream checkout (gitignored)
@@ -72,6 +88,10 @@ try state.forEachRow(dirtyOnly: true) { row in
 }
 try state.markClean()
 ```
+
+Input goes to the pty and never to the terminal. The program echoes what it
+wants echoed; pre-painting keystrokes locally is what makes a terminal display
+text that a password prompt meant to hide.
 
 What we own, and why it has to be ours:
 

@@ -1,0 +1,348 @@
+import CTTYPty
+import Darwin
+import Dispatch
+import Foundation
+
+/// A child process running on its own pty, with its output pumped to a handler.
+///
+/// The child is spawned with `posix_spawn` rather than `fork`/`exec`. In a
+/// process with threads -- which any app is -- only async-signal-safe calls are
+/// legal between `fork` and `exec`, and Swift offers no way to guarantee that
+/// for the allocations a spawn path naturally wants. `POSIX_SPAWN_SETSID` gives
+/// us the session leader that a controlling terminal requires without ever
+/// running Swift code in a forked child.
+public final class PtyProcess: @unchecked Sendable {
+    /// How the child was configured.
+    public struct Configuration: Sendable {
+        /// Program to run. Resolved against `PATH` when it has no slash.
+        public var executable: String
+        /// Full argument vector *including* argv[0].
+        public var arguments: [String]
+        /// Working directory, or nil to inherit this process's.
+        public var workingDirectory: String?
+        /// Extra or overriding environment variables, merged over the parent's.
+        public var environment: [String: String]
+        /// Value for `TERM`.
+        ///
+        /// `xterm-256color` because we do not ship a terminfo entry yet. It
+        /// understates what the emulator can do -- libghostty-vt supports far
+        /// more -- but it is universally present, so nothing breaks. Revisit
+        /// when we ship our own terminfo.
+        public var term: String
+
+        public init(
+            executable: String,
+            arguments: [String]? = nil,
+            workingDirectory: String? = nil,
+            environment: [String: String] = [:],
+            term: String = "xterm-256color"
+        ) {
+            self.executable = executable
+            self.arguments = arguments ?? [executable]
+            self.workingDirectory = workingDirectory
+            self.environment = environment
+            self.term = term
+        }
+
+        /// Runs the user's login shell interactively, which is what a terminal
+        /// does when opened with no command.
+        public static func loginShell(
+            workingDirectory: String? = nil,
+            environment: [String: String] = [:]
+        ) -> Configuration {
+            let shell = ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh"
+            // A leading '-' in argv[0] is the convention that marks a login
+            // shell, so profile files get sourced.
+            let name = shell.split(separator: "/").last.map(String.init) ?? shell
+            return Configuration(
+                executable: shell,
+                arguments: ["-\(name)"],
+                workingDirectory: workingDirectory,
+                environment: environment
+            )
+        }
+    }
+
+    /// Why the child stopped.
+    public enum Exit: Equatable, Sendable {
+        case exited(code: Int32)
+        case signaled(signal: Int32)
+    }
+
+    public let pty: Pty
+    public let pid: pid_t
+    public let configuration: Configuration
+
+    private let queue: DispatchQueue
+    private let lock = NSLock()
+    private var readSource: DispatchSourceRead?
+    private var exitSource: DispatchSourceProcess?
+    private var hasFinished = false
+
+    /// Spawns `configuration` on a fresh pty sized to `size`.
+    ///
+    /// Output is delivered to `onOutput` on a private serial queue, as a
+    /// borrowed buffer that must not escape the call -- it is reused for every
+    /// read so a terminal can consume bytes with no copy. `onExit` fires once,
+    /// after the final output has been delivered.
+    public init(
+        _ configuration: Configuration,
+        size: PtySize,
+        onOutput: @escaping @Sendable (UnsafeRawBufferPointer) -> Void,
+        onExit: @escaping @Sendable (Exit) -> Void
+    ) throws {
+        self.configuration = configuration
+        self.pty = try Pty(size: size)
+        self.queue = DispatchQueue(label: "dev.ttyerminal.pty.\(configuration.executable)")
+
+        do {
+            self.pid = try Self.spawn(configuration, slavePath: pty.slavePath)
+        } catch {
+            pty.releaseSlave()
+            pty.close()
+            throw error
+        }
+
+        // The child has the tty now. Dropping our slave descriptor is what
+        // lets the reader see end-of-file when the child exits; holding it
+        // would keep the tty alive forever. See Pty's documentation.
+        pty.releaseSlave()
+
+        startReading(onOutput: onOutput, onExit: onExit)
+    }
+
+    deinit {
+        readSource?.cancel()
+        exitSource?.cancel()
+    }
+
+    // MARK: - Spawning
+
+    private static func spawn(
+        _ configuration: Configuration,
+        slavePath: String
+    ) throws -> pid_t {
+        var attributes: posix_spawnattr_t?
+        try retryingSyscallStatus("posix_spawnattr_init") {
+            posix_spawnattr_init(&attributes)
+        }
+        defer { posix_spawnattr_destroy(&attributes) }
+
+        // Reset every signal disposition to default and unblock everything.
+        //
+        // This is not optional hygiene. A signal mask is per-thread and is
+        // inherited across spawn, and the Swift runtime and libdispatch block
+        // signals on their threads -- so without this a child inherits a mask
+        // in which SIGTERM, SIGINT and SIGWINCH are blocked. The symptom is a
+        // terminal where Ctrl-C does nothing and programs never notice a
+        // resize.
+        //
+        // Both attributes are inert unless their flag is set, which is the
+        // easy half of this bug to miss: the setters below succeed either way.
+        var allSignals = sigset_t()
+        sigfillset(&allSignals)
+        try retryingSyscallStatus("posix_spawnattr_setsigdefault") {
+            posix_spawnattr_setsigdefault(&attributes, &allSignals)
+        }
+        var noSignals = sigset_t()
+        sigemptyset(&noSignals)
+        try retryingSyscallStatus("posix_spawnattr_setsigmask") {
+            posix_spawnattr_setsigmask(&attributes, &noSignals)
+        }
+
+        // SETSID makes the child a session leader, so opening the slave below
+        // acquires it as the controlling terminal. CLOEXEC_DEFAULT closes every
+        // inherited descriptor -- including our pty master -- except the ones
+        // the file actions install. SETSIGDEF and SETSIGMASK arm the two
+        // attributes set above.
+        let flags = Int16(
+            POSIX_SPAWN_SETSID
+                | POSIX_SPAWN_CLOEXEC_DEFAULT
+                | POSIX_SPAWN_SETSIGDEF
+                | POSIX_SPAWN_SETSIGMASK
+        )
+        try retryingSyscallStatus("posix_spawnattr_setflags") {
+            posix_spawnattr_setflags(&attributes, flags)
+        }
+
+        var fileActions: posix_spawn_file_actions_t?
+        try retryingSyscallStatus("posix_spawn_file_actions_init") {
+            posix_spawn_file_actions_init(&fileActions)
+        }
+        defer { posix_spawn_file_actions_destroy(&fileActions) }
+
+        // The child opens the tty itself; see Pty's documentation for why this
+        // cannot be a dup of a descriptor opened here.
+        try retryingSyscallStatus("posix_spawn_file_actions_addopen") {
+            posix_spawn_file_actions_addopen(&fileActions, 0, slavePath, O_RDWR, 0)
+        }
+        for target in Int32(1)...Int32(2) {
+            try retryingSyscallStatus("posix_spawn_file_actions_adddup2") {
+                posix_spawn_file_actions_adddup2(&fileActions, 0, target)
+            }
+        }
+
+        if let directory = configuration.workingDirectory {
+            try retryingSyscallStatus("posix_spawn_file_actions_addchdir_np") {
+                posix_spawn_file_actions_addchdir_np(&fileActions, directory)
+            }
+        }
+
+        var environment = ProcessInfo.processInfo.environment
+        environment["TERM"] = configuration.term
+        // Stale geometry in the environment would contradict the real tty, and
+        // some programs trust it over TIOCGWINSZ.
+        environment.removeValue(forKey: "COLUMNS")
+        environment.removeValue(forKey: "LINES")
+        environment.merge(configuration.environment) { _, override in override }
+
+        var pid: pid_t = 0
+        let status = withCStringVector(configuration.arguments) { argv in
+            withCStringVector(environment.map { "\($0.key)=\($0.value)" }) { envp in
+                posix_spawnp(&pid, configuration.executable, &fileActions, &attributes, argv, envp)
+            }
+        }
+        // posix_spawn reports failure through its return value, not errno.
+        guard status == 0 else {
+            throw PtyError.system(call: "posix_spawnp", errno: status)
+        }
+        return pid
+    }
+
+    // MARK: - I/O
+
+    private func startReading(
+        onOutput: @escaping @Sendable (UnsafeRawBufferPointer) -> Void,
+        onExit: @escaping @Sendable (Exit) -> Void
+    ) {
+        // One buffer for the process's lifetime. 64 KiB comfortably exceeds a
+        // pty's own buffer, so a burst of output is usually a single read.
+        let capacity = 64 * 1024
+        // Shared by both dispatch sources, which run on the same serial
+        // queue, so reads into it never overlap. That invariant is what makes
+        // the unchecked capture safe; a raw buffer pointer cannot express it.
+        nonisolated(unsafe) let buffer = UnsafeMutableRawBufferPointer.allocate(
+            byteCount: capacity, alignment: 16
+        )
+
+        /// Reads until the tty has nothing more to give. Returns true once the
+        /// child has closed it. Both sources call this, and both run on the
+        /// same serial queue, so reads never overlap on the shared buffer.
+        let drain: @Sendable () -> Bool = { [weak self] in
+            guard let self else { return true }
+            while true {
+                let outcome: Pty.ReadOutcome
+                do {
+                    outcome = try self.pty.read(into: buffer)
+                } catch {
+                    return true
+                }
+                switch outcome {
+                case .bytes(let count):
+                    guard count > 0 else { return false }
+                    onOutput(UnsafeRawBufferPointer(rebasing: buffer[0..<count]))
+                case .wouldBlock:
+                    return false
+                case .endOfFile:
+                    return true
+                }
+            }
+        }
+
+        let readSource = DispatchSource.makeReadSource(
+            fileDescriptor: pty.masterFD, queue: queue
+        )
+        self.readSource = readSource
+        readSource.setEventHandler { [weak self] in
+            guard drain() else { return }
+            self?.finish(onExit: onExit)
+        }
+        readSource.setCancelHandler { buffer.deallocate() }
+
+        // A child can exit with output still sitting in the tty buffer, and
+        // the two sources fire in no guaranteed order. So the exit handler
+        // drains before reporting, and reports even without end-of-file: a
+        // surviving grandchild can hold the slave open forever, and the child
+        // is still gone.
+        let exitSource = DispatchSource.makeProcessSource(
+            identifier: pid, eventMask: .exit, queue: queue
+        )
+        self.exitSource = exitSource
+        exitSource.setEventHandler { [weak self] in
+            _ = drain()
+            self?.finish(onExit: onExit)
+        }
+
+        readSource.resume()
+        exitSource.resume()
+    }
+
+    /// Reaps the child and reports its exit, exactly once.
+    private func finish(onExit: @escaping @Sendable (Exit) -> Void) {
+        lock.lock()
+        if hasFinished {
+            lock.unlock()
+            return
+        }
+        hasFinished = true
+        lock.unlock()
+
+        readSource?.cancel()
+        exitSource?.cancel()
+
+        var exit = Exit.exited(code: 0)
+        var status: Int32 = 0
+        // The read source can report end-of-file before the child is
+        // reapable, so block here rather than spinning on WNOHANG.
+        if waitpid(pid, &status, 0) == pid {
+            if status & 0o177 == 0 {
+                exit = .exited(code: (status >> 8) & 0xFF)
+            } else {
+                exit = .signaled(signal: status & 0o177)
+            }
+        }
+
+        pty.close()
+        onExit(exit)
+    }
+
+    // MARK: - Control
+
+    /// Sends a signal to the child's process group, which is what a terminal
+    /// does: the signal reaches the whole foreground job, not just the shell.
+    public func signal(_ signal: Int32) {
+        // The child is a session leader, so its pgid equals its pid.
+        Darwin.kill(-pid, signal)
+    }
+
+    public func terminate() { signal(SIGTERM) }
+    public func interrupt() { signal(SIGINT) }
+    public func kill() { signal(SIGKILL) }
+
+    /// Reports a new grid size to the tty.
+    public func setSize(_ size: PtySize) throws {
+        try pty.setSize(size)
+    }
+}
+
+// MARK: - Helpers
+
+/// Wraps a call that returns an `errno` value directly instead of setting the
+/// global -- the `posix_spawn` family's convention.
+@discardableResult
+private func retryingSyscallStatus(_ name: String, _ body: () -> Int32) throws -> Int32 {
+    let status = body()
+    guard status == 0 else { throw PtyError.system(call: name, errno: status) }
+    return status
+}
+
+/// Builds a NULL-terminated `char *[]` valid for the duration of `body`.
+private func withCStringVector<T>(
+    _ strings: [String],
+    _ body: (UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>) -> T
+) -> T {
+    var pointers: [UnsafeMutablePointer<CChar>?] = strings.map { strdup($0) }
+    pointers.append(nil)
+    defer { for pointer in pointers where pointer != nil { free(pointer) } }
+    return pointers.withUnsafeMutableBufferPointer { body($0.baseAddress!) }
+}

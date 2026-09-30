@@ -18,3 +18,9 @@ DerivedData/
 
 # macOS
 .DS_Store
+
+# Editor state left behind by programs run under ttyrun, which inherits this
+# directory as its working directory.
+*.swp
+*.swo
+.netrwhist

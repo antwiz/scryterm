@@ -1,0 +1,191 @@
+import Dispatch
+import Foundation
+import Testing
+@testable import TTYPty
+
+/// Runs a shell command on a pty and returns everything it wrote plus how it
+/// exited. Waits on the exit signal rather than sleeping, so a fast command
+/// does not cost the timeout.
+private func run(
+    _ script: String,
+    size: PtySize = PtySize(columns: 80, rows: 24, cellWidthPx: 8, cellHeightPx: 17),
+    timeout: TimeInterval = 10,
+    beforeExit: (@Sendable (PtyProcess) -> Void)? = nil
+) throws -> (output: String, exit: PtyProcess.Exit?) {
+    let collected = Collected()
+    let finished = DispatchSemaphore(value: 0)
+
+    let process = try PtyProcess(
+        .init(executable: "/bin/sh", arguments: ["/bin/sh", "-c", script]),
+        size: size,
+        onOutput: { collected.append($0) },
+        onExit: { exit in
+            collected.setExit(exit)
+            finished.signal()
+        }
+    )
+
+    beforeExit?(process)
+    _ = finished.wait(timeout: .now() + timeout)
+    return (collected.text, collected.exit)
+}
+
+/// Accumulates output arriving on the pty's read queue.
+private final class Collected: @unchecked Sendable {
+    private let lock = NSLock()
+    private var bytes: [UInt8] = []
+    private var _exit: PtyProcess.Exit?
+
+    func append(_ buffer: UnsafeRawBufferPointer) {
+        lock.withLock { bytes.append(contentsOf: buffer) }
+    }
+
+    func setExit(_ exit: PtyProcess.Exit) {
+        lock.withLock { _exit = exit }
+    }
+
+    var text: String {
+        lock.withLock { String(decoding: bytes, as: UTF8.self) }
+    }
+
+    var exit: PtyProcess.Exit? {
+        lock.withLock { _exit }
+    }
+}
+
+@Test func ptyAllocatesWithTheRequestedSize() throws {
+    let pty = try Pty(size: PtySize(columns: 132, rows: 43, widthPx: 1056, heightPx: 731))
+    defer { pty.close() }
+
+    let size = try pty.size()
+    #expect(size.columns == 132)
+    #expect(size.rows == 43)
+    #expect(size.widthPx == 1056)
+    #expect(size.heightPx == 731)
+    #expect(pty.slavePath.hasPrefix("/dev/"))
+}
+
+@Test func ptyHoldsTheSlaveUntilReleased() throws {
+    // The window-size ioctls fail on a master with no slave open, so a pty
+    // that reports its size is a pty whose slave is still held here.
+    let pty = try Pty(size: PtySize(columns: 20, rows: 5))
+    defer { pty.close() }
+
+    #expect(pty.slaveFD != nil)
+    #expect(throws: Never.self) { _ = try pty.size() }
+
+    pty.releaseSlave()
+    #expect(pty.slaveFD == nil)
+    // Idempotent: a double release must not close an unrelated descriptor
+    // that the process has since been handed.
+    pty.releaseSlave()
+    #expect(pty.slaveFD == nil)
+}
+
+@Test func ptyResizeRoundTrips() throws {
+    let pty = try Pty(size: PtySize(columns: 80, rows: 24))
+    defer { pty.close() }
+
+    try pty.setSize(PtySize(columns: 100, rows: 30, cellWidthPx: 9, cellHeightPx: 18))
+    let size = try pty.size()
+    #expect(size.columns == 100)
+    #expect(size.rows == 30)
+    #expect(size.widthPx == 900)
+    #expect(size.heightPx == 540)
+}
+
+@Test func closedPtyRejectsUse() throws {
+    let pty = try Pty(size: PtySize(columns: 20, rows: 5))
+    pty.close()
+
+    #expect(throws: PtyError.closed) { try pty.setSize(PtySize(columns: 1, rows: 1)) }
+    #expect(throws: PtyError.closed) { try pty.write("x") }
+}
+
+@Test func childOutputIsDeliveredAndExitCodeCaptured() throws {
+    let result = try run("printf 'hello'; exit 7")
+    #expect(result.output.contains("hello"))
+    #expect(result.exit == .exited(code: 7))
+}
+
+@Test func childGetsAControllingTerminal() throws {
+    // `tty` prints the controlling terminal's path, and fails with "not a
+    // tty" when the process has none. This is the assertion that a session
+    // leader opening the slave by path actually acquired it -- inheriting a
+    // descriptor would not.
+    let result = try run("tty")
+    #expect(result.output.contains("/dev/ttys"))
+    #expect(result.exit == .exited(code: 0))
+}
+
+@Test func childSeesTheWindowSize() throws {
+    let result = try run(
+        "printf '%sx%s' \"$(tput cols)\" \"$(tput lines)\"",
+        size: PtySize(columns: 97, rows: 31, cellWidthPx: 8, cellHeightPx: 17)
+    )
+    #expect(result.output.contains("97x31"))
+}
+
+@Test func childSeesTermAndNoStaleGeometryInTheEnvironment() throws {
+    // COLUMNS and LINES are stripped because a stale value would contradict
+    // the real tty, and some programs trust the environment over the ioctl.
+    let result = try run("printf 'TERM=%s COLUMNS=[%s] LINES=[%s]' \"$TERM\" \"$COLUMNS\" \"$LINES\"")
+    #expect(result.output.contains("TERM=xterm-256color"))
+    #expect(result.output.contains("COLUMNS=[]"))
+    #expect(result.output.contains("LINES=[]"))
+}
+
+@Test func resizeDeliversSigwinchToTheChild() throws {
+    // The child reports the size it sees after being woken by SIGWINCH. This
+    // covers the whole path: ioctl on the master, signal to the foreground
+    // process group, ioctl by the child.
+    let result = try run(
+        """
+        trap 'printf "resized:%sx%s" "$(tput cols)" "$(tput lines)"; exit 0' WINCH
+        printf 'ready'
+        sleep 5 &
+        wait
+        """,
+        beforeExit: { process in
+            // Wait for the trap to be installed before signalling.
+            Thread.sleep(forTimeInterval: 0.5)
+            try? process.setSize(
+                PtySize(columns: 120, rows: 40, cellWidthPx: 8, cellHeightPx: 17)
+            )
+        }
+    )
+    #expect(result.output.contains("ready"))
+    #expect(result.output.contains("resized:120x40"))
+}
+
+@Test func signalReachesTheChildsProcessGroup() throws {
+    let result = try run(
+        "sleep 30",
+        beforeExit: { process in
+            Thread.sleep(forTimeInterval: 0.3)
+            process.terminate()
+        }
+    )
+    #expect(result.exit == .signaled(signal: SIGTERM))
+}
+
+@Test func inputWrittenToThePtyReachesTheChild() throws {
+    let result = try run(
+        "read line; printf 'got:%s' \"$line\"",
+        beforeExit: { process in
+            Thread.sleep(forTimeInterval: 0.3)
+            try? process.pty.write("ping\n")
+        }
+    )
+    #expect(result.output.contains("got:ping"))
+}
+
+@Test func largeOutputIsDeliveredWhole() throws {
+    // Exceeds both the pty buffer and the reader's 64 KiB buffer, so this
+    // covers the drain loop across many reads.
+    let count = 200_000
+    let result = try run("printf 'x%.0s' $(seq 1 \(count))", timeout: 30)
+    let xs = result.output.filter { $0 == "x" }.count
+    #expect(xs == count)
+    #expect(result.exit == .exited(code: 0))
+}

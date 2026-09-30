@@ -1,0 +1,171 @@
+import Dispatch
+import Foundation
+import Testing
+import TTYPty
+import TTYSession
+import TTYVT
+
+/// Reads the visible grid out of a session the way a renderer would.
+private func frame(_ session: TerminalSession) throws -> [String] {
+    let state = try RenderState()
+    try session.withTerminal { try state.update(from: $0) }
+
+    let scratch = UnsafeMutableRawBufferPointer.allocate(byteCount: 64, alignment: 1)
+    defer { scratch.deallocate() }
+
+    var lines: [String] = []
+    try state.forEachRow { row in
+        var line = ""
+        try row.forEachCell { cell in
+            guard cell.graphemeCount > 0 else {
+                line += " "
+                return
+            }
+            let length = try cell.graphemeUTF8(into: scratch)
+            line += String(
+                decoding: UnsafeRawBufferPointer(rebasing: scratch[0..<length]),
+                as: UTF8.self
+            )
+        }
+        lines.append(line)
+    }
+    return lines
+}
+
+/// Starts a session and waits until `condition` holds, polling the terminal.
+/// Returns false on timeout.
+@discardableResult
+private func wait(
+    upTo timeout: TimeInterval = 5,
+    for condition: () throws -> Bool
+) throws -> Bool {
+    let deadline = Date().addingTimeInterval(timeout)
+    while Date() < deadline {
+        if try condition() { return true }
+        Thread.sleep(forTimeInterval: 0.02)
+    }
+    return try condition()
+}
+
+private let size = PtySize(columns: 40, rows: 6, cellWidthPx: 8, cellHeightPx: 17)
+
+@Test func outputLandsInTheTerminal() throws {
+    let session = try TerminalSession(
+        .init(executable: "/bin/sh", arguments: ["/bin/sh", "-c", "printf 'in the grid'"]),
+        size: size
+    )
+    defer { session.terminate() }
+
+    #expect(try wait { try frame(session).first?.hasPrefix("in the grid") == true })
+}
+
+@Test func outputAppliedCallbackFires() throws {
+    let applied = DispatchSemaphore(value: 0)
+    let session = try TerminalSession(
+        .init(executable: "/bin/sh", arguments: ["/bin/sh", "-c", "printf hi"]),
+        size: size,
+        onOutputApplied: { applied.signal() }
+    )
+    defer { session.terminate() }
+
+    #expect(applied.wait(timeout: .now() + 5) == .success)
+    // The callback runs after the bytes are in the terminal, not before, so
+    // the grid is already readable when it fires.
+    #expect(try frame(session).first?.hasPrefix("hi") == true)
+}
+
+@Test func sendReachesTheProgramAndItsEchoLandsInTheGrid() throws {
+    let session = try TerminalSession(
+        .init(executable: "/bin/sh", arguments: ["/bin/sh", "-c", "read line; printf 'saw:%s' \"$line\""]),
+        size: size
+    )
+    defer { session.terminate() }
+
+    // Wait for the read to be pending, then type.
+    Thread.sleep(forTimeInterval: 0.3)
+    try session.send("pong\n")
+
+    #expect(try wait { try frame(session).contains { $0.contains("saw:pong") } })
+}
+
+@Test func sessionTracksItsExit() throws {
+    let exited = DispatchSemaphore(value: 0)
+    let session = try TerminalSession(
+        .init(executable: "/bin/sh", arguments: ["/bin/sh", "-c", "exit 5"]),
+        size: size,
+        onExit: { _ in exited.signal() }
+    )
+
+    #expect(exited.wait(timeout: .now() + 5) == .success)
+    #expect(session.exit == .exited(code: 5))
+}
+
+@Test func resizeUpdatesTheTerminalTheTtyAndTheReportedSize() throws {
+    let session = try TerminalSession(
+        .init(executable: "/bin/sh", arguments: ["/bin/sh", "-c", "sleep 10"]),
+        size: size
+    )
+    defer { session.terminate() }
+
+    let resized = PtySize(columns: 24, rows: 4, cellWidthPx: 9, cellHeightPx: 18)
+    try session.resize(resized, cellWidthPx: 9, cellHeightPx: 18)
+
+    #expect(session.size == resized)
+    session.withTerminal { terminal in
+        #expect(terminal.columns == 24)
+        #expect(terminal.rows == 4)
+    }
+    #expect(try session.process.pty.size().columns == 24)
+
+    let lines = try frame(session)
+    #expect(lines.count == 4)
+    #expect(lines.allSatisfy { $0.count == 24 })
+}
+
+@Test func programSeesTheResizedGrid() throws {
+    // The whole path: resize reflows the terminal, the tty reports the new
+    // geometry, SIGWINCH wakes the program, and what it then prints lands in
+    // a grid that is already the right shape.
+    let session = try TerminalSession(
+        .init(executable: "/bin/sh", arguments: ["/bin/sh", "-c", """
+            trap 'printf "now:%sx%s" "$(tput cols)" "$(tput lines)"' WINCH
+            sleep 10 &
+            wait
+            """]),
+        size: size
+    )
+    defer { session.terminate() }
+
+    Thread.sleep(forTimeInterval: 0.4)
+    try session.resize(
+        PtySize(columns: 31, rows: 5, cellWidthPx: 8, cellHeightPx: 17),
+        cellWidthPx: 8,
+        cellHeightPx: 17
+    )
+
+    #expect(try wait { try frame(session).contains { $0.contains("now:31x5") } })
+}
+
+@Test func concurrentReadsAndWritesDoNotCorruptTheTerminal() throws {
+    // A program writing continuously while a renderer snapshots as fast as it
+    // can. Any missing lock shows up here as a crash or malformed frame, not
+    // as a wrong assertion.
+    let session = try TerminalSession(
+        .init(executable: "/bin/sh", arguments: ["/bin/sh", "-c",
+            "i=0; while [ $i -lt 400 ]; do printf 'line %s\\r\\n' $i; i=$((i+1)); done"]),
+        size: PtySize(columns: 40, rows: 10, cellWidthPx: 8, cellHeightPx: 17)
+    )
+    defer { session.terminate() }
+
+    let state = try RenderState()
+    for _ in 0..<300 {
+        try session.withTerminal { try state.beginUpdate(from: $0) }
+        try state.endUpdate()
+        var rows = 0
+        try state.forEachRow { _ in rows += 1 }
+        #expect(rows == 10)
+        try state.markClean()
+    }
+
+    #expect(try wait { try frame(session).contains { $0.contains("line 399") } })
+}

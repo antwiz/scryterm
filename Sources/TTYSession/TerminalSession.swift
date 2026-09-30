@@ -1,0 +1,129 @@
+import Dispatch
+import Foundation
+import TTYPty
+import TTYVT
+
+/// A running program, its pty, and the terminal state its output produces.
+///
+/// This exists to own one piece of discipline: the terminal is mutated by the
+/// pty's read queue and read by a renderer on another thread, so every access
+/// goes through a lock. ``withTerminal(_:)`` is the only way in, which makes
+/// the rule impossible to forget.
+///
+/// A renderer's frame looks like this, holding the lock only for the half of
+/// the update that needs the terminal:
+///
+/// ```swift
+/// try session.withTerminal { try renderState.beginUpdate(from: $0) }
+/// try renderState.endUpdate()   // no lock held; the reader may run again
+/// ```
+public final class TerminalSession: @unchecked Sendable {
+    /// Guards `terminal`. An unfair lock is the right shape here: hold times
+    /// are microseconds and there is no waiting on I/O inside the critical
+    /// section.
+    private let terminalLock = NSLock()
+    private let terminal: Terminal
+
+    /// The child process and its pty.
+    public private(set) var process: PtyProcess!
+
+    private let stateLock = NSLock()
+    private var _size: PtySize
+    private var _exit: PtyProcess.Exit?
+
+    /// Called after each batch of output has been applied to the terminal, on
+    /// the pty's read queue. A renderer uses this to schedule a frame rather
+    /// than polling.
+    private let onOutputApplied: (@Sendable () -> Void)?
+
+    /// Starts `configuration` on a pty sized to `size`.
+    ///
+    /// - Parameter onOutputApplied: invoked on the read queue once output has
+    ///   been written into the terminal. Do minimal work here -- set a flag,
+    ///   signal a display link -- because it runs on the I/O path.
+    public init(
+        _ configuration: PtyProcess.Configuration,
+        size: PtySize,
+        onOutputApplied: (@Sendable () -> Void)? = nil,
+        onExit: (@Sendable (PtyProcess.Exit) -> Void)? = nil
+    ) throws {
+        self.terminal = try Terminal(columns: size.columns, rows: size.rows)
+        self._size = size
+        self.onOutputApplied = onOutputApplied
+
+        // The handlers below capture self before `process` is assigned, so
+        // they must tolerate being called during init. They only touch the
+        // terminal and the locks, both of which are already live.
+        self.process = try PtyProcess(
+            configuration,
+            size: size,
+            onOutput: { [weak self] bytes in
+                guard let self else { return }
+                self.terminalLock.lock()
+                self.terminal.write(bytes)
+                self.terminalLock.unlock()
+                self.onOutputApplied?()
+            },
+            onExit: { [weak self] exit in
+                self?.stateLock.withLock { self?._exit = exit }
+                onExit?(exit)
+            }
+        )
+    }
+
+    /// Runs `body` with exclusive access to the terminal.
+    ///
+    /// Keep it short: the pty's reader blocks for the duration, so a slow body
+    /// applies backpressure to the program's output.
+    public func withTerminal<T>(_ body: (Terminal) throws -> T) rethrows -> T {
+        terminalLock.lock()
+        defer { terminalLock.unlock() }
+        return try body(terminal)
+    }
+
+    /// Sends bytes to the program, as typing would.
+    ///
+    /// Input goes to the pty, never to the terminal: the program echoes what
+    /// it wants echoed, and pre-painting keystrokes locally is what makes a
+    /// terminal show text that a password prompt meant to hide.
+    public func send(_ bytes: [UInt8]) throws {
+        try process.pty.write(bytes)
+    }
+
+    public func send(_ string: String) throws {
+        try process.pty.write(string)
+    }
+
+    /// The size last applied to both the tty and the terminal.
+    public var size: PtySize {
+        stateLock.withLock { _size }
+    }
+
+    /// How the child exited, or nil while it is still running.
+    public var exit: PtyProcess.Exit? {
+        stateLock.withLock { _exit }
+    }
+
+    /// Resizes the terminal and the tty together.
+    ///
+    /// Order matters. The terminal reflows first, then the tty reports the new
+    /// geometry and SIGWINCH goes out; a program that redraws on that signal
+    /// then draws into a grid that is already the right shape.
+    public func resize(_ size: PtySize, cellWidthPx: Int, cellHeightPx: Int) throws {
+        try withTerminal { terminal in
+            try terminal.resize(
+                columns: size.columns,
+                rows: size.rows,
+                cellWidthPx: cellWidthPx,
+                cellHeightPx: cellHeightPx
+            )
+        }
+        try process.setSize(size)
+        stateLock.withLock { _size = size }
+    }
+
+    /// Asks the program to stop, then stops caring.
+    public func terminate() {
+        process.terminate()
+    }
+}
