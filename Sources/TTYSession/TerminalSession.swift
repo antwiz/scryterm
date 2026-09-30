@@ -65,6 +65,16 @@ public final class TerminalSession: @unchecked Sendable {
         self._size = size
         self._onOutputApplied = onOutputApplied
 
+        // Replies the terminal generates -- cursor position reports, device
+        // attributes, paste -- go straight back to the program. Without this
+        // anything that probes the terminal at startup hangs or degrades.
+        //
+        // Set before the process starts: a shell can query on its first line.
+        let ptyBox = PtyBox()
+        terminal.setWritePTYHandler { bytes in
+            ptyBox.write(bytes)
+        }
+
         // The handlers below capture self before `process` is assigned, so
         // they must tolerate being called during init. They only touch the
         // terminal and the locks, both of which are already live.
@@ -83,6 +93,44 @@ public final class TerminalSession: @unchecked Sendable {
                 onExit?(exit)
             }
         )
+        ptyBox.attach(process.pty)
+    }
+
+    /// Holds the pty for the write-pty callback, which is installed before
+    /// the process exists.
+    private final class PtyBox: @unchecked Sendable {
+        private let lock = NSLock()
+        private var pty: Pty?
+
+        func attach(_ pty: Pty) {
+            lock.withLock { self.pty = pty }
+        }
+
+        func write(_ bytes: [UInt8]) {
+            let pty = lock.withLock { self.pty }
+            try? pty?.write(bytes)
+        }
+    }
+
+    /// Copies the current selection's text, or nil when nothing is selected.
+    public func selectedText() -> String? {
+        withTerminal { try? $0.selectedText() }
+    }
+
+    /// Pastes text as the program expects it: wrapped in bracketed-paste
+    /// markers when it asked for them, with bytes that are never safe removed.
+    ///
+    /// - Parameter allowUnsafe: text containing a newline would be *run* by a
+    ///   shell rather than left on the command line, which is the classic way
+    ///   a command gets hidden in something that looks like one copied line.
+    ///   Callers confirm with the user before passing true.
+    /// - Returns: false when the text was rejected as unsafe.
+    @discardableResult
+    public func paste(_ text: String, allowUnsafe: Bool = false) throws -> Bool {
+        guard allowUnsafe || Paste.isSafe(text) else { return false }
+        let bracketed = withTerminal { $0.isBracketedPasteEnabled }
+        try send(Paste.encode(text, bracketed: bracketed))
+        return true
     }
 
     /// Runs `body` with exclusive access to the terminal.

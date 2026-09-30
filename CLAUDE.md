@@ -144,6 +144,16 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   nothing, because the pixel-to-cell conversion divides by a zero cell size.
   Give the encoder the *magnified* geometry and raw surface pixels; it
   subtracts padding itself.
+- **Selection goes through `SelectionGesture`, never reimplemented.** Click
+  counting, word and line boundaries and drag semantics all live in
+  libghostty-vt. Each gesture event type accepts a *different* option set and
+  rejects the others outright: geometry is drag-only, and a release carries
+  neither position nor geometry.
+- **The gesture has no default repeat interval**, so with none set no press
+  ever counts as a second click and a double click never selects a word. The
+  platform owns that value (`NSEvent.doubleClickInterval`).
+- **`setWritePTYHandler` is not optional.** Programs ask the terminal questions
+  and block on the answer; without it the replies are generated and dropped.
 - **A program with mouse tracking on owns the mouse**, wheel included. Only
   when it is off does a wheel mean scrollback — or, on the alternate screen,
   arrow keys, which is the convention pagers rely on.

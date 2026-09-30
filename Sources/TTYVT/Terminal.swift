@@ -33,7 +33,55 @@ public final class Terminal {
         self.rows = rows
     }
 
-    deinit { ghostty_terminal_free(handle) }
+    /// Retained box for the write-pty callback's userdata.
+    private var writeHandlerBox: Unmanaged<WriteHandlerBox>?
+
+    private final class WriteHandlerBox {
+        let handler: ([UInt8]) -> Void
+        init(_ handler: @escaping ([UInt8]) -> Void) { self.handler = handler }
+    }
+
+    deinit {
+        ghostty_terminal_free(handle)
+        writeHandlerBox?.release()
+    }
+
+    /// Installs the callback that receives bytes the terminal needs to send
+    /// back to the program.
+    ///
+    /// This is not optional polish. Programs *ask* terminals questions --
+    /// cursor position, device attributes, supported features, the current
+    /// palette -- and block waiting for the answer. Without this callback the
+    /// replies are generated and dropped, and anything that probes the
+    /// terminal at startup either hangs or falls back to its dumbest mode.
+    /// Pasting also streams through here.
+    public func setWritePTYHandler(_ handler: (([UInt8]) -> Void)?) {
+        writeHandlerBox?.release()
+        writeHandlerBox = nil
+
+        guard let handler else {
+            _ = ghostty_terminal_set(handle, GHOSTTY_TERMINAL_OPT_WRITE_PTY, nil)
+            _ = ghostty_terminal_set(handle, GHOSTTY_TERMINAL_OPT_USERDATA, nil)
+            return
+        }
+
+        let box = Unmanaged.passRetained(WriteHandlerBox(handler))
+        writeHandlerBox = box
+        _ = ghostty_terminal_set(
+            handle, GHOSTTY_TERMINAL_OPT_USERDATA, box.toOpaque()
+        )
+
+        let callback: GhosttyTerminalWritePtyFn = { _, userdata, data, length in
+            guard let userdata, let data, length > 0 else { return }
+            let box = Unmanaged<WriteHandlerBox>.fromOpaque(userdata).takeUnretainedValue()
+            box.handler(Array(UnsafeBufferPointer(start: data, count: length)))
+        }
+        _ = ghostty_terminal_set(
+            handle,
+            GHOSTTY_TERMINAL_OPT_WRITE_PTY,
+            unsafeBitCast(callback, to: UnsafeRawPointer.self)
+        )
+    }
 
     /// Feeds VT-encoded bytes through the parser.
     ///

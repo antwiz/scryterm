@@ -235,3 +235,93 @@ private func waitForScreen(
     #expect(magnified.cellSizeInPoints.width > plain.cellSizeInPoints.width * 2)
     #expect(magnified.cellSizeInPoints.height > plain.cellSizeInPoints.height * 2)
 }
+
+@MainActor
+@Test func draggingSelectsTextAndCopiesIt() throws {
+    let view = try makeView(script: "printf 'copy this line'; sleep 5", columns: 40, rows: 6)
+    defer { view.session.terminate() }
+
+    #expect(try waitForScreen(view) { $0.contains("copy this line") })
+
+    // Drag across "copy" -- press at column 0, drag to column 4.
+    // AppKit reports a location in window coordinates, origin bottom-left;
+    // the view is flipped, so converting into it inverts y. Build the point
+    // the way AppKit would rather than in view space.
+    let cell = view.renderer.scaledCellSize
+    let scale = NSScreen.main?.backingScaleFactor ?? 2
+    let padding = CGFloat(view.renderer.options.padding)
+    func point(column: Int) -> NSPoint {
+        let viewX = (padding + CGFloat(column) * CGFloat(cell.width) + 2) / scale
+        let viewY = (padding + 2) / scale
+        return NSPoint(x: viewX, y: view.bounds.height - viewY)
+    }
+
+    view.mouseDown(with: mouseEvent(type: .leftMouseDown, at: point(column: 0)))
+    view.mouseDragged(with: mouseEvent(type: .leftMouseDragged, at: point(column: 4)))
+    view.mouseUp(with: mouseEvent(type: .leftMouseUp, at: point(column: 4)))
+
+    let selected = try #require(view.session.selectedText())
+    #expect(selected.hasPrefix("copy"))
+
+    NSPasteboard.general.clearContents()
+    #expect(view.copySelection())
+    #expect(NSPasteboard.general.string(forType: .string)?.hasPrefix("copy") == true)
+}
+
+@MainActor
+@Test func copyingWithNoSelectionDoesNothing() throws {
+    let view = try makeView(script: "sleep 5")
+    defer { view.session.terminate() }
+    #expect(!view.copySelection(), "nothing selected means nothing to copy")
+}
+
+@MainActor
+@Test func selectAllReachesTheWholeBuffer() throws {
+    let view = try makeView(script: "printf 'alpha\\nbeta\\n'; sleep 5", columns: 30, rows: 6)
+    defer { view.session.terminate() }
+
+    #expect(try waitForScreen(view) { $0.contains("beta") })
+    view.selectAll()
+
+    let text = try #require(view.session.selectedText())
+    #expect(text.contains("alpha"))
+    #expect(text.contains("beta"))
+}
+
+@MainActor
+@Test func safePasteReachesTheProgramWithoutConfirmation() throws {
+    let view = try makeView(script: "read line; printf 'pasted:%s' \"$line\"", columns: 40, rows: 6)
+    defer { view.session.terminate() }
+
+    Thread.sleep(forTimeInterval: 0.3)
+    // One line, so no newline to run: safe, and no prompt.
+    #expect(try view.session.paste("hello"))
+    try view.session.send("\r")
+
+    #expect(try waitForScreen(view) { $0.contains("pasted:hello") })
+}
+
+@MainActor
+@Test func multilinePasteIsRefusedUntilAllowed() throws {
+    let view = try makeView(script: "sleep 5")
+    defer { view.session.terminate() }
+
+    // A newline would make the shell *run* the text rather than leave it on
+    // the command line, so it needs confirmation.
+    #expect(try view.session.paste("first\nsecond") == false)
+    #expect(try view.session.paste("first\nsecond", allowUnsafe: true))
+}
+
+private func mouseEvent(type: NSEvent.EventType, at point: NSPoint) -> NSEvent {
+    NSEvent.mouseEvent(
+        with: type,
+        location: point,
+        modifierFlags: [],
+        timestamp: ProcessInfo.processInfo.systemUptime,
+        windowNumber: 0,
+        context: nil,
+        eventNumber: 0,
+        clickCount: 1,
+        pressure: 1
+    )!
+}

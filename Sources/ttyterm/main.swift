@@ -182,6 +182,7 @@ application.setActivationPolicy(.regular)
 // A minimal menu, mostly so Cmd-Q works: without a main menu AppKit gives the
 // app no standard key equivalents at all.
 let mainMenu = NSMenu()
+
 let appMenuItem = NSMenuItem()
 let appMenu = NSMenu()
 appMenu.addItem(
@@ -189,6 +190,24 @@ appMenu.addItem(
 )
 appMenuItem.submenu = appMenu
 mainMenu.addItem(appMenuItem)
+
+// Edit menu with nil targets, so Cmd-C/V/A travel the responder chain to the
+// terminal view. Without these AppKit never dispatches them at all -- the
+// view's copy(_:) would simply never be called.
+let editMenuItem = NSMenuItem()
+let editMenu = NSMenu(title: "Edit")
+editMenu.addItem(
+    withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c"
+)
+editMenu.addItem(
+    withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v"
+)
+editMenu.addItem(
+    withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a"
+)
+editMenuItem.submenu = editMenu
+mainMenu.addItem(editMenuItem)
+
 application.mainMenu = mainMenu
 
 let delegate = AppDelegate(options: parseOptions())

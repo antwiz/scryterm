@@ -23,6 +23,7 @@ public final class TerminalView: NSView {
     private let renderState: RenderState
     private let keyEncoder: KeyEncoder
     private let mouseEncoder: MouseEncoder
+    private let selectionGesture: SelectionGesture
     /// Fractional scroll accumulated from a trackpad, which delivers motion
     /// in pixels rather than lines.
     private var scrollAccumulator: CGFloat = 0
@@ -57,6 +58,20 @@ public final class TerminalView: NSView {
         layer as! CAMetalLayer
     }
 
+    /// The surface's size in device pixels.
+    ///
+    /// Falls back to the view's own bounds, because the layer has no drawable
+    /// size until the view is in a window -- and a click can be handled before
+    /// that, which would otherwise hand the selection gesture a zero-height
+    /// surface and get nothing back.
+    private var surfaceSizeInPixels: CGSize {
+        let drawable = metalLayer.drawableSize
+        if drawable.width > 0, drawable.height > 0 { return drawable }
+        return CGSize(
+            width: bounds.width * backingScale, height: bounds.height * backingScale
+        )
+    }
+
     /// Device pixels per point for the display this view is on.
     ///
     /// Not the font stack's scale: those agree for an outline font rasterized
@@ -83,6 +98,11 @@ public final class TerminalView: NSView {
         self.renderState = try RenderState()
         self.keyEncoder = try KeyEncoder()
         self.mouseEncoder = try MouseEncoder()
+        self.selectionGesture = try SelectionGesture()
+        // Whether two clicks are a double click is the platform's decision,
+        // and the user's: this follows the setting in System Settings.
+        selectionGesture.repeatInterval =
+            UInt64(NSEvent.doubleClickInterval * 1_000_000_000)
 
         let surface = renderer.surfaceSize(
             columns: session.size.columns, rows: session.size.rows
@@ -332,16 +352,117 @@ public final class TerminalView: NSView {
 
     public override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
-        sendMouse(event, action: .press, button: .left)
+        guard !sendMouse(event, action: .press, button: .left) else { return }
+        handleSelection(event, phase: .press)
     }
 
     public override func mouseDragged(with event: NSEvent) {
-        sendMouse(event, action: .motion, button: .left)
+        guard !sendMouse(event, action: .motion, button: .left) else { return }
+        handleSelection(event, phase: .drag)
     }
 
     public override func mouseUp(with event: NSEvent) {
-        sendMouse(event, action: .release, button: .left)
+        guard !sendMouse(event, action: .release, button: .left) else { return }
+        handleSelection(event, phase: .release)
     }
+
+    // MARK: - Selection
+
+    /// Drives the selection gesture, which owns click counting, word and line
+    /// boundaries, and drag semantics.
+    private func handleSelection(_ event: NSEvent, phase: SelectionGesture.Phase) {
+        let position = surfacePosition(of: event)
+        let cell = renderer.scaledCellSize
+        let padding = renderer.options.padding
+        let column = Int((position.x - CGFloat(padding)) / CGFloat(cell.width))
+        let row = Int((position.y - CGFloat(padding)) / CGFloat(cell.height))
+
+        // NSEvent timestamps are seconds since boot; the gesture wants
+        // nanoseconds, and uses them to tell a double click from two clicks.
+        let time = UInt64(max(0, event.timestamp) * 1_000_000_000)
+
+        let geometry = SelectionGesture.Geometry(
+            columns: session.size.columns,
+            cellWidth: cell.width,
+            paddingLeft: padding,
+            screenHeight: Int(surfaceSizeInPixels.height)
+        )
+
+        session.withTerminal { terminal in
+            // A plain press with no drag clears whatever was selected, the
+            // way clicking in any text view does.
+            if phase == .press, terminal.hasSelection {
+                terminal.clearSelection()
+            }
+
+            let selection = try? selectionGesture.handle(
+                phase,
+                terminal: terminal,
+                column: max(0, column),
+                row: max(0, row),
+                position: (x: Double(position.x), y: Double(position.y)),
+                geometry: geometry,
+                time: time
+            )
+            if let selection {
+                terminal.selection = selection
+            }
+        }
+        needsRedraw = true
+    }
+
+    /// Copies the selection, or does nothing when there is none.
+    @discardableResult
+    public func copySelection() -> Bool {
+        guard let text = session.selectedText(), !text.isEmpty else { return false }
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(text, forType: .string)
+        return true
+    }
+
+    /// Pastes the clipboard into the program.
+    ///
+    /// Text containing a newline would be *run* by a shell rather than left on
+    /// the command line, so it is confirmed first -- that is the classic way a
+    /// command gets hidden inside something that looks like one copied line.
+    public func paste() {
+        guard let text = NSPasteboard.general.string(forType: .string),
+              !text.isEmpty
+        else { return }
+
+        do {
+            if try session.paste(text) { return }
+        } catch {
+            NSLog("paste failed: \(error)")
+            return
+        }
+
+        let alert = NSAlert()
+        alert.messageText = "Paste this text?"
+        alert.informativeText = """
+            It contains a line break, so the shell will run it immediately \
+            rather than leaving it for you to review.
+            """
+        alert.addButton(withTitle: "Paste")
+        alert.addButton(withTitle: "Cancel")
+        alert.alertStyle = .warning
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        try? session.paste(text, allowUnsafe: true)
+    }
+
+    public func selectAll() {
+        session.withTerminal { terminal in
+            if let selection = try? terminal.selectAll() {
+                terminal.selection = selection
+            }
+        }
+        needsRedraw = true
+    }
+
+    @objc public func copy(_ sender: Any?) { copySelection() }
+    @objc public func paste(_ sender: Any?) { paste() }
+    @objc public override func selectAll(_ sender: Any?) { selectAll() }
 
     public override func rightMouseDown(with event: NSEvent) {
         sendMouse(event, action: .press, button: .right)
@@ -427,18 +548,26 @@ public final class TerminalView: NSView {
     private func syncMouseGeometry() {
         let cell = renderer.scaledCellSize
         mouseEncoder.setSurfaceGeometry(
-            screenWidth: Int(metalLayer.drawableSize.width),
-            screenHeight: Int(metalLayer.drawableSize.height),
+            screenWidth: Int(surfaceSizeInPixels.width),
+            screenHeight: Int(surfaceSizeInPixels.height),
             cellWidth: cell.width,
             cellHeight: cell.height,
             padding: renderer.options.padding
         )
     }
 
-    private func sendMouse(_ event: NSEvent, action: MouseEncoder.Action, button: MouseEncoder.Button?) {
+    /// Sends a mouse event to the program, and reports whether it took it.
+    ///
+    /// Shift overrides tracking, which is the long-standing convention for
+    /// selecting text inside a program that has grabbed the mouse.
+    @discardableResult
+    private func sendMouse(
+        _ event: NSEvent,
+        action: MouseEncoder.Action,
+        button: MouseEncoder.Button?
+    ) -> Bool {
+        guard !event.modifierFlags.contains(.shift) else { return false }
         let bytes: [UInt8]? = session.withTerminal { terminal in
-            // Without tracking the program wants nothing, and these events
-            // will drive selection instead once that exists.
             guard terminal.isMouseTrackingEnabled else { return nil }
             mouseEncoder.sync(with: terminal)
             syncMouseGeometry()
@@ -449,8 +578,9 @@ public final class TerminalView: NSView {
                 modifiers: event.modifierFlags
             )
         }
-        guard let bytes, !bytes.isEmpty else { return }
+        guard let bytes, !bytes.isEmpty else { return false }
         try? session.send(bytes)
+        return true
     }
 }
 

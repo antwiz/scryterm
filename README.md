@@ -28,7 +28,7 @@ tested; there is no renderer or app yet.
 | ✅ | `TTYApp` / `ttyterm` — window, display link, key encoding |
 | ✅ | Pixel-art path — bitmap fonts, 1-bit glyphs, integer magnification |
 | ✅ | Scrollback and mouse reporting |
-| ⬜ | Selection and clipboard |
+| ✅ | Selection, clipboard, bracketed paste |
 | ⬜ | Panes, tabs, theme document, scripted overlay UI |
 
 ## Quick start
@@ -68,6 +68,19 @@ the Kitty keyboard protocol changes the encoding of everything including key
 release. The encoder reads those modes off the terminal, so the answer stays
 right as programs change them — the view re-syncs on every keystroke, because a
 program can switch modes between one and the next.
+
+Selection runs through libghostty-vt's gesture state machine, which owns click
+counting, word and line boundaries, and drag semantics — a double click selects
+a word, a triple click a line. Shift overrides mouse tracking, the long-standing
+convention for selecting inside a program that grabbed the mouse. Cmd-C copies;
+Cmd-V pastes, wrapped in bracketed-paste markers when the program asked for
+them, and text containing a newline is confirmed first because a shell would
+*run* it rather than leave it on the command line.
+
+The terminal also answers device queries now — cursor position, device
+attributes, feature probes. Programs block waiting on those, so without the
+`write_pty` callback anything that probes at startup hangs or falls back to its
+dumbest mode.
 
 Scrolling follows the same rule: a program that enabled mouse tracking owns
 the wheel, which is how vim scrolls its own buffer rather than the scrollback.
