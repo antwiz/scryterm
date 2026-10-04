@@ -132,6 +132,37 @@ public final class Terminal {
         self.rows = rows
     }
 
+    /// The title a program set with OSC 0 or OSC 2, or nil if none.
+    ///
+    /// This is what a shell's prompt integration puts the running command or
+    /// working directory into, so it is the right label for a tab. The string
+    /// is borrowed and only valid until the next mutating call, so it is
+    /// copied out immediately.
+    public var title: String? {
+        var value = GhosttyString()
+        guard ghostty_terminal_get(
+            handle, GHOSTTY_TERMINAL_DATA_TITLE, &value
+        ) == GHOSTTY_SUCCESS, let pointer = value.ptr, value.len > 0
+        else { return nil }
+        return String(
+            decoding: UnsafeRawBufferPointer(start: pointer, count: value.len),
+            as: UTF8.self
+        )
+    }
+
+    /// The working directory a program reported with OSC 7, or nil.
+    public var workingDirectory: String? {
+        var value = GhosttyString()
+        guard ghostty_terminal_get(
+            handle, GHOSTTY_TERMINAL_DATA_PWD, &value
+        ) == GHOSTTY_SUCCESS, let pointer = value.ptr, value.len > 0
+        else { return nil }
+        return String(
+            decoding: UnsafeRawBufferPointer(start: pointer, count: value.len),
+            as: UTF8.self
+        )
+    }
+
     /// Whether a program has asked to receive mouse events.
     ///
     /// When true, clicks and scrolling belong to the program -- that is how

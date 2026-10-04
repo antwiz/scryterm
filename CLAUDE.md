@@ -200,6 +200,25 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
 - `contentResizeIncrements` only makes sense with one pane: a whole cell in one
   pane is not a whole cell in another.
 
+## Working with tabs
+
+- **A tab's panes stay alive while it is hidden.** Switching back must find
+  the splits, scrollback and running programs as they were; rebuilding them
+  would be cheaper and wrong.
+- **Detach a tab's `onEmpty` before tearing it down**, or the container
+  reports emptiness mid-teardown and the tab is closed twice.
+- **The bar is drawn, not built from controls.** A theme decides its placement,
+  thickness, corner radius and indicator style, and a stack of NSButtons would
+  make each of those a fight with a control's own idea of how it looks.
+- `size` is the bar's thickness; `tabSize` is a vertical tab's height. Deriving
+  the latter from the former gives 160pt-tall tabs on a wide sidebar.
+- Titles are polled, not pushed: a title arrives as an OSC the terminal absorbs
+  silently, and a callback per change would fire on every prompt redraw in
+  every pane.
+- `window.apply(theme)` is what hands the chrome its theme. Renderer options
+  are built separately, so forgetting it leaves a correctly coloured terminal
+  inside a system-coloured tab bar.
+
 ## Working with themes
 
 - **`TTYTheme` depends on nothing.** A theme is a document; keeping it free of
@@ -224,6 +243,14 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   version on a parse failure rather than applying nothing.
 - `GhosttyCell` is a packed `uint64_t`, not a handle. Reading it into an
   optional silently yields nothing and every cell reads as plain output.
+
+## Build gotchas
+
+- **A SIGBUS inside an "outlined init with copy of …" helper means a stale
+  incremental build, not a bad pointer in your code.** Adding a stored
+  property to a type that crosses module boundaries can leave a copy helper
+  compiled against the old layout, which then retains garbage. `rm -rf .build`
+  before chasing it any further.
 
 ## Conventions
 

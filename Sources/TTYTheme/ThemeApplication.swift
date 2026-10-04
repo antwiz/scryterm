@@ -28,6 +28,7 @@ public struct ResolvedTheme: Equatable, Sendable {
     public var dividerThickness: Int
     public var focusBorderColor: ThemeColor?
     public var unfocusedDim: Double
+    public var tabs: Theme.Chrome.TabBar
     public var effectsEnabled: Bool
     public var minimumContrast: Double
     public var recencyStrength: Double
@@ -57,6 +58,7 @@ public struct ResolvedTheme: Equatable, Sendable {
         dividerThickness = max(0, theme.chrome.dividerThickness)
         focusBorderColor = theme.chrome.focusBorderColor
         unfocusedDim = min(max(theme.chrome.unfocusedDim, 0), 1)
+        tabs = theme.chrome.tabs
         effectsEnabled = theme.effects.enabled
         minimumContrast = theme.effects.minimumContrast
         recencyStrength = theme.effects.recency.strength

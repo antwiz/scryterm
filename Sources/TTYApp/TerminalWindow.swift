@@ -8,14 +8,18 @@ import TTYSession
 import TTYTheme
 import UniformTypeIdentifiers
 
-/// A window holding a tree of terminal panes.
+/// A window of tabs, each a tree of panes.
 ///
-/// Still thin: it owns the window and the shortcuts, and everything about how
-/// panes are arranged lives in ``PaneContainerView`` and the tree beneath it.
+/// Still thin: it owns the window and routes commands. How tabs are arranged
+/// lives in ``TabbedPaneHost``, how panes are arranged in ``PaneContainerView``
+/// and the tree beneath it.
 @MainActor
 public final class TerminalWindow: NSObject, NSWindowDelegate {
     public let window: NSWindow
-    public let panes: PaneContainerView
+    public let host: TabbedPaneHost
+
+    /// The active tab's panes.
+    public var panes: PaneContainerView { host.activePanes ?? firstPanes }
 
     /// The pane the keyboard is talking to.
     public var view: TerminalView {
@@ -23,6 +27,8 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
     }
 
     private let firstView: TerminalView
+    private let firstPanes: PaneContainerView
+    private var themeName: String
 
     /// Called when the window closes or the program exits, whichever is first.
     public var onClose: (() -> Void)?
@@ -47,7 +53,14 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
             options: options
         )
         self.firstView = first
-        self.panes = PaneContainerView(first: first) { _ in try makePane() }
+        let panes = PaneContainerView(first: first) { _ in try makePane() }
+        self.firstPanes = panes
+        self.themeName = title
+        // A new tab is a fresh pane tree that splits the same way this one
+        // does -- tabs and splits share one notion of what a terminal is.
+        self.host = TabbedPaneHost(first: panes) {
+            PaneContainerView(first: try makePane()) { _ in try makePane() }
+        }
 
         let size = first.fittingSize(
             columns: session.size.columns, rows: session.size.rows
@@ -59,8 +72,8 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
             defer: false
         )
         window.title = title
-        window.contentView = panes
-        panes.frame = NSRect(origin: .zero, size: size)
+        window.contentView = host
+        host.frame = NSRect(origin: .zero, size: size)
         window.center()
         // The grid is whole cells, so a window that can be dragged to any size
         // just leaves a sliver of unused surface. Snapping to the cell size
@@ -73,8 +86,26 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
         window.delegate = self
         window.makeFirstResponder(first)
 
-        panes.onEmpty = { [weak self] in self?.window.close() }
+        host.onEmpty = { [weak self] in self?.window.close() }
+        host.onActiveChanged = { [weak self] title in
+            guard let self else { return }
+            // A program's own title wins; the theme's name is the fallback,
+            // which is what a shell with no title integration leaves you.
+            self.window.title = title ?? self.themeName
+        }
     }
+
+    // MARK: - Tabs
+
+    public func newTab() {
+        host.newTab()
+        updateResizeIncrements()
+    }
+
+    public func closeTab() { host.closeActiveTab() }
+    public func nextTab() { host.selectNext() }
+    public func previousTab() { host.selectPrevious() }
+    public func selectTab(ordinal: Int) { host.selectOrdinal(ordinal) }
 
     // MARK: - Panes
 
@@ -83,12 +114,20 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
 
     private func split(axis: SplitTree<PaneContainerView.PaneID>.Axis) {
         panes.splitFocused(axis: axis)
-        // Cell snapping only makes sense for a single pane.
-        window.contentResizeIncrements = panes.paneCount == 1
+        updateResizeIncrements()
+    }
+
+    /// Cell snapping only makes sense for a single pane in a single tab: a
+    /// whole cell in one pane is not a whole cell in another, and a tab bar
+    /// takes a non-cell slice of the window besides.
+    private func updateResizeIncrements() {
+        let single = host.tabCount == 1 && panes.paneCount == 1
+        window.contentResizeIncrements = single
             ? view.cellSizeInPoints
             : NSSize(width: 1, height: 1)
     }
 
+    /// Closes the focused pane, and the tab with it when it was the last one.
     public func closeFocusedPane() { panes.closeFocused() }
 
     public func moveFocus(_ direction: SplitTree<PaneContainerView.PaneID>.Direction) {
@@ -105,7 +144,7 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
     public func capturePNG(to path: String) throws {
         let scale = window.backingScaleFactor
         let size = CGSize(
-            width: panes.bounds.width * scale, height: panes.bounds.height * scale
+            width: host.bounds.width * scale, height: host.bounds.height * scale
         )
         guard size.width > 0, size.height > 0,
               let context = CGContext(
@@ -121,6 +160,29 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
         context.setFillColor(NSColor.black.cgColor)
         context.fill(CGRect(origin: .zero, size: size))
 
+        /// The host is flipped and CGContext is not, so a subview's y is
+        /// measured from the bottom here.
+        func flipped(_ frame: CGRect) -> CGRect {
+            CGRect(
+                x: frame.minX * scale,
+                y: (host.bounds.height - frame.maxY) * scale,
+                width: frame.width * scale,
+                height: frame.height * scale
+            )
+        }
+
+        // The tab bar draws with CoreGraphics, so it can be cached into a
+        // bitmap. The panes cannot: they are Metal-backed, and only the
+        // renderer knows how to produce their pixels.
+        let panes = self.panes
+        if !host.tabBar.isHidden, host.tabBar.bounds.width > 0,
+           let rep = host.tabBar.bitmapImageRepForCachingDisplay(in: host.tabBar.bounds) {
+            host.tabBar.cacheDisplay(in: host.tabBar.bounds, to: rep)
+            if let image = rep.cgImage {
+                context.draw(image, in: flipped(host.tabBar.frame))
+            }
+        }
+
         for leaf in panes.tree.leaves {
             guard let view = panes.view(for: leaf) else { continue }
             let image = try view.captureImage()
@@ -128,16 +190,12 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
             // renderer never sees -- so the capture has to apply it, or it
             // would show every pane equally lit and disagree with the screen.
             context.setAlpha(view.alphaValue)
-            // The container is flipped; CGContext is not, so a pane's y is
-            // measured from the bottom here.
-            let frame = view.frame
-            context.draw(image, in: CGRect(
-                x: frame.minX * scale,
-                y: (panes.bounds.height - frame.maxY) * scale,
-                width: frame.width * scale,
-                height: frame.height * scale
-            ))
+            // A pane's frame is relative to its container, which itself sits
+            // below or beside the bar.
+            let frame = view.frame.offsetBy(dx: panes.frame.minX, dy: panes.frame.minY)
+            context.draw(image, in: flipped(frame))
         }
+        context.setAlpha(1)
 
         guard let image = context.makeImage(),
               let destination = CGImageDestinationCreateWithURL(
@@ -152,8 +210,10 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
     }
 
     public func apply(_ theme: ResolvedTheme) {
-        panes.apply(theme)
-        window.title = theme.name
+        themeName = theme.name
+        host.apply(theme)
+        window.title = host.activeTitle ?? theme.name
+        updateResizeIncrements()
     }
 
     public func show() {
@@ -161,8 +221,10 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
     }
 
     public func windowWillClose(_ notification: Notification) {
-        for leaf in panes.tree.leaves {
-            panes.view(for: leaf)?.session.terminate()
+        for panes in host.allPanes {
+            for leaf in panes.tree.leaves {
+                panes.view(for: leaf)?.session.terminate()
+            }
         }
         onClose?()
     }

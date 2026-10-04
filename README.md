@@ -31,7 +31,8 @@ tested; there is no renderer or app yet.
 | ✅ | Selection, clipboard, bracketed paste |
 | ✅ | Theme document — palette, typography, chrome and effects in one file |
 | ✅ | Split panes — layout tree, dividers, directional focus |
-| ⬜ | Tabs, scripted overlay UI |
+| ✅ | Tabs — themeable bar, placement, indicators |
+| ⬜ | Scripted overlay UI |
 
 ## Quick start
 
@@ -127,6 +128,41 @@ swift run ttyshot --sample --out /tmp/sample.png          # reference frame
 swift run ttyshot --out /tmp/vim.png -- vim -u NONE       # a real program
 swift run ttyshot --glow 1.5 --glow-decay 1.2 --out /tmp/glow.png -- /bin/sh
 ```
+
+## Tabs
+
+| Shortcut | |
+| --- | --- |
+| `Cmd-T` | new tab |
+| `Cmd-Shift-W` | close tab |
+| `Cmd-Shift-[` / `Cmd-Shift-]` | previous / next |
+| `Cmd-1` … `Cmd-9` | jump to a tab |
+
+Each tab is its own tree of panes, kept alive while hidden, so switching back
+finds the splits, scrollback and running programs as they were. Tab labels come
+from the terminal's own title (OSC 0/2), which is what a shell's prompt
+integration puts the running command or directory into.
+
+The bar is **drawn**, not assembled from controls, because the point is that a
+theme decides its shape:
+
+```json
+"tabs": {
+  "position": "bottom",          // top | bottom | left | hidden
+  "size": 34, "tabSize": 40,     // bar thickness; per-tab height when vertical
+  "indicator": "glow",           // none | underline | pill | glow
+  "indicatorColor": "#ff2e88",
+  "activeBackground": "#2a0d1f",
+  "cornerRadius": 6, "gap": 6, "padding": 12,
+  "fontSize": 11, "showWithSingleTab": false, "maxTitleLength": 22
+}
+```
+
+The two examples disagree about what a tab bar *is*, which is the point:
+cyberpunk puts a row of glowing magenta pills along the bottom, the
+scriptorium a quiet column of labels down the left with a gold inner rule. A
+theme that says nothing about tabs still gets a bar that belongs to it,
+because the fallbacks come from the terminal palette rather than the system.
 
 ## Panes
 

@@ -67,3 +67,25 @@ private func roles(_ state: RenderState, row targetRow: Int) throws -> [RenderSt
     #expect(linked.prefix(5).allSatisfy { $0 }, "the linked run should be marked")
     #expect(linked[6] == false, "text outside the link should not be")
 }
+
+
+@Test func titlesComeFromOSC0And2() throws {
+    let terminal = try Terminal(columns: 20, rows: 3)
+    #expect(terminal.title == nil)
+
+    // OSC 2 sets the window title; OSC 0 sets both icon and window title.
+    terminal.write("\u{1b}]2;build — ~/projects\u{7}")
+    #expect(terminal.title == "build — ~/projects")
+
+    terminal.write("\u{1b}]0;vim\u{7}")
+    #expect(terminal.title == "vim")
+}
+
+@Test func theWorkingDirectoryComesFromOSC7() throws {
+    let terminal = try Terminal(columns: 20, rows: 3)
+    #expect(terminal.workingDirectory == nil)
+
+    terminal.write("\u{1b}]7;file://localhost/Users/me/projects\u{7}")
+    let pwd = try #require(terminal.workingDirectory)
+    #expect(pwd.contains("projects"))
+}

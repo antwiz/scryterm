@@ -222,23 +222,27 @@ public struct Theme: Codable, Equatable, Sendable {
         public var focusBorderColor: ThemeColor?
         /// How much unfocused panes fade, 0-1. Zero leaves them untouched.
         public var unfocusedDim: Double
+        public var tabs: TabBar
 
         public init(
             padding: Int = 8,
             dividerColor: ThemeColor? = nil,
             dividerThickness: Int = 1,
             focusBorderColor: ThemeColor? = nil,
-            unfocusedDim: Double = 0
+            unfocusedDim: Double = 0,
+            tabs: TabBar = TabBar()
         ) {
             self.padding = padding
             self.dividerColor = dividerColor
             self.dividerThickness = dividerThickness
             self.focusBorderColor = focusBorderColor
             self.unfocusedDim = unfocusedDim
+            self.tabs = tabs
         }
 
         private enum CodingKeys: String, CodingKey {
-            case padding, dividerColor, dividerThickness, focusBorderColor, unfocusedDim
+            case padding, dividerColor, dividerThickness, focusBorderColor
+            case unfocusedDim, tabs
         }
 
         public init(from decoder: any Decoder) throws {
@@ -252,6 +256,144 @@ public struct Theme: Codable, Equatable, Sendable {
                 ThemeColor.self, forKey: .focusBorderColor)
             unfocusedDim = try container.decodeIfPresent(
                 Double.self, forKey: .unfocusedDim) ?? 0
+            tabs = try container.decodeIfPresent(TabBar.self, forKey: .tabs) ?? TabBar()
+        }
+
+        /// The tab bar.
+        ///
+        /// The first chrome with enough surface area to really be designed, so
+        /// it exposes shape and placement rather than only colour -- a theme
+        /// should be able to make this a row of neon pills along the bottom or
+        /// a quiet column of labels down the side, not just recolour one
+        /// fixed widget.
+        public struct TabBar: Codable, Equatable, Sendable {
+            public enum Position: String, Codable, Sendable {
+                case top, bottom, left, hidden
+            }
+
+            /// How the active tab is marked, on top of its background.
+            public enum Indicator: String, Codable, Sendable {
+                case none
+                /// A line along the bar's inner edge.
+                case underline
+                /// The whole tab becomes a filled, rounded shape.
+                case pill
+                /// A pill plus an outer halo.
+                case glow
+            }
+
+            public var position: Position
+            /// Height of a horizontal bar, or width of a vertical one, in points.
+            public var size: Int
+            /// Height of each tab in a vertical bar, in points.
+            ///
+            /// Only meaningful when the bar runs down a side. A horizontal bar
+            /// shares its width between tabs instead, and deriving a vertical
+            /// tab's height from the bar's width gives 160pt-tall tabs.
+            public var tabSize: Int
+            public var background: ThemeColor?
+            public var activeBackground: ThemeColor?
+            public var activeForeground: ThemeColor?
+            public var inactiveForeground: ThemeColor?
+            public var borderColor: ThemeColor?
+            public var indicator: Indicator
+            public var indicatorColor: ThemeColor?
+            public var indicatorThickness: Int
+            public var cornerRadius: Int
+            /// Space between tabs.
+            public var gap: Int
+            /// Space inside a tab, around its label.
+            public var padding: Int
+            public var fontSize: Double
+            /// Whether to show the bar when there is only one tab.
+            public var showWithSingleTab: Bool
+            /// Longest a tab label may be before it is truncated.
+            public var maxTitleLength: Int
+
+            public init(
+                position: Position = .top,
+                size: Int = 28,
+                tabSize: Int = 30,
+                background: ThemeColor? = nil,
+                activeBackground: ThemeColor? = nil,
+                activeForeground: ThemeColor? = nil,
+                inactiveForeground: ThemeColor? = nil,
+                borderColor: ThemeColor? = nil,
+                indicator: Indicator = .underline,
+                indicatorColor: ThemeColor? = nil,
+                indicatorThickness: Int = 2,
+                cornerRadius: Int = 0,
+                gap: Int = 1,
+                padding: Int = 10,
+                fontSize: Double = 11,
+                showWithSingleTab: Bool = false,
+                maxTitleLength: Int = 24
+            ) {
+                self.position = position
+                self.size = size
+                self.tabSize = tabSize
+                self.background = background
+                self.activeBackground = activeBackground
+                self.activeForeground = activeForeground
+                self.inactiveForeground = inactiveForeground
+                self.borderColor = borderColor
+                self.indicator = indicator
+                self.indicatorColor = indicatorColor
+                self.indicatorThickness = indicatorThickness
+                self.cornerRadius = cornerRadius
+                self.gap = gap
+                self.padding = padding
+                self.fontSize = fontSize
+                self.showWithSingleTab = showWithSingleTab
+                self.maxTitleLength = maxTitleLength
+            }
+
+            private enum CodingKeys: String, CodingKey {
+                case position, size, tabSize, background, activeBackground, activeForeground
+                case inactiveForeground, borderColor, indicator, indicatorColor
+                case indicatorThickness, cornerRadius, gap, padding, fontSize
+                case showWithSingleTab, maxTitleLength
+            }
+
+            public init(from decoder: any Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                let defaults = TabBar()
+                position = try container.decodeIfPresent(
+                    Position.self, forKey: .position) ?? defaults.position
+                size = try container.decodeIfPresent(Int.self, forKey: .size) ?? defaults.size
+                tabSize = try container.decodeIfPresent(
+                    Int.self, forKey: .tabSize) ?? defaults.tabSize
+                background = try container.decodeIfPresent(
+                    ThemeColor.self, forKey: .background)
+                activeBackground = try container.decodeIfPresent(
+                    ThemeColor.self, forKey: .activeBackground)
+                activeForeground = try container.decodeIfPresent(
+                    ThemeColor.self, forKey: .activeForeground)
+                inactiveForeground = try container.decodeIfPresent(
+                    ThemeColor.self, forKey: .inactiveForeground)
+                borderColor = try container.decodeIfPresent(
+                    ThemeColor.self, forKey: .borderColor)
+                indicator = try container.decodeIfPresent(
+                    Indicator.self, forKey: .indicator) ?? defaults.indicator
+                indicatorColor = try container.decodeIfPresent(
+                    ThemeColor.self, forKey: .indicatorColor)
+                indicatorThickness = try container.decodeIfPresent(
+                    Int.self, forKey: .indicatorThickness) ?? defaults.indicatorThickness
+                cornerRadius = try container.decodeIfPresent(
+                    Int.self, forKey: .cornerRadius) ?? defaults.cornerRadius
+                gap = try container.decodeIfPresent(Int.self, forKey: .gap) ?? defaults.gap
+                padding = try container.decodeIfPresent(
+                    Int.self, forKey: .padding) ?? defaults.padding
+                fontSize = try container.decodeIfPresent(
+                    Double.self, forKey: .fontSize) ?? defaults.fontSize
+                showWithSingleTab = try container.decodeIfPresent(
+                    Bool.self, forKey: .showWithSingleTab) ?? defaults.showWithSingleTab
+                maxTitleLength = try container.decodeIfPresent(
+                    Int.self, forKey: .maxTitleLength) ?? defaults.maxTitleLength
+            }
+
+            /// Whether the bar runs down a side rather than across.
+            public var isVertical: Bool { position == .left }
         }
     }
 

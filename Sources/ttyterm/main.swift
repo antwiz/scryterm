@@ -40,6 +40,8 @@ struct Options {
     /// Split the window before capturing, to inspect the pane layout.
     /// Comma-separated: "right", "down".
     var splits: [String] = []
+    /// Open this many extra tabs before capturing.
+    var extraTabs = 0
 }
 
 func parseOptions() -> Options {
@@ -79,6 +81,7 @@ func parseOptions() -> Options {
         case "--capture": options.capture = value()
         case "--capture-after": options.captureAfter = Double(value()) ?? options.captureAfter
         case "--split": options.splits = value().split(separator: ",").map(String.init)
+        case "--tabs": options.extraTabs = Int(value()) ?? 0
         default:
             FileHandle.standardError.write(Data("unknown option \(first)\n".utf8))
             exit(2)
@@ -213,6 +216,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     )
                 }
             )
+            // The renderer options were built from the theme, but the chrome
+            // -- tab bar, dividers, dimming -- only learns about it here.
+            // Leaving this to the hot-reload path meant a theme's tab bar
+            // appeared only if you saved the file.
+            if let theme = resolvedTheme { window.apply(theme) }
+
             window.onClose = { NSApp.terminate(nil) }
             window.show()
             terminal = window
@@ -223,12 +232,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
             NSApp.activate(ignoringOtherApps: true)
 
-            if !options.splits.isEmpty {
+            if !options.splits.isEmpty || options.extraTabs > 0 {
                 Task { @MainActor in
                     try? await Task.sleep(for: .milliseconds(600))
                     for split in options.splits {
                         if split == "down" { window.splitDown() } else { window.splitRight() }
                         try? await Task.sleep(for: .milliseconds(400))
+                    }
+                    for _ in 0..<options.extraTabs {
+                        window.newTab()
+                        try? await Task.sleep(for: .milliseconds(500))
                     }
                 }
             }
@@ -305,6 +318,17 @@ final class PaneCommands: NSObject {
     @objc func focusDown(_ sender: Any?) { window?.moveFocus(.down) }
     @objc func cycleForward(_ sender: Any?) { window?.cycleFocus() }
     @objc func cycleBack(_ sender: Any?) { window?.cycleFocus(reversed: true) }
+
+    @objc func newTab(_ sender: Any?) { window?.newTab() }
+    @objc func closeTab(_ sender: Any?) { window?.closeTab() }
+    @objc func nextTab(_ sender: Any?) { window?.nextTab() }
+    @objc func previousTab(_ sender: Any?) { window?.previousTab() }
+    @objc func selectTab(_ sender: Any?) {
+        // The ordinal is carried on the menu item rather than in nine
+        // selectors, so Cmd-1 through Cmd-9 are one code path.
+        guard let item = sender as? NSMenuItem else { return }
+        window?.selectTab(ordinal: item.tag)
+    }
 }
 
 // A minimal menu, mostly so Cmd-Q works: without a main menu AppKit gives the
@@ -372,6 +396,40 @@ addPaneItem("Previous Pane", #selector(PaneCommands.cycleBack(_:)), "[")
 
 paneMenuItem.submenu = paneMenu
 mainMenu.addItem(paneMenuItem)
+
+let tabMenuItem = NSMenuItem()
+let tabMenu = NSMenu(title: "Tabs")
+
+@MainActor
+func addTabItem(
+    _ title: String,
+    _ action: Selector,
+    _ key: String,
+    _ modifiers: NSEvent.ModifierFlags = .command,
+    tag: Int = 0
+) {
+    let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
+    item.keyEquivalentModifierMask = modifiers
+    item.target = commands
+    item.tag = tag
+    tabMenu.addItem(item)
+}
+
+addTabItem("New Tab", #selector(PaneCommands.newTab(_:)), "t")
+addTabItem("Close Tab", #selector(PaneCommands.closeTab(_:)), "w", [.command, .shift])
+tabMenu.addItem(.separator())
+addTabItem("Next Tab", #selector(PaneCommands.nextTab(_:)), "}", [.command, .shift])
+addTabItem("Previous Tab", #selector(PaneCommands.previousTab(_:)), "{", [.command, .shift])
+tabMenu.addItem(.separator())
+for ordinal in 1...9 {
+    addTabItem(
+        "Tab \(ordinal)", #selector(PaneCommands.selectTab(_:)),
+        String(ordinal), .command, tag: ordinal
+    )
+}
+
+tabMenuItem.submenu = tabMenu
+mainMenu.addItem(tabMenuItem)
 
 application.mainMenu = mainMenu
 

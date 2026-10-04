@@ -233,3 +233,109 @@ func shippedThemesLoad(_ name: String) throws {
     defer { try? FileManager.default.removeItem(atPath: path) }
     #expect(throws: (any Error).self) { try Theme.load(contentsOf: path) }
 }
+
+// MARK: - Tab bar
+
+@Test func theTabBarDefaultsToSomethingReasonable() throws {
+    let theme = try decode(#"{"name":"x"}"#)
+    let tabs = theme.chrome.tabs
+    #expect(tabs.position == .top)
+    #expect(!tabs.showWithSingleTab, "a terminal that was never tabbed needs no chrome")
+    #expect(tabs.indicator == .underline)
+    #expect(!tabs.isVertical)
+}
+
+@Test func theTabBarDecodesEveryKnob() throws {
+    let theme = try decode(#"""
+        {
+          "name": "Tabbed",
+          "chrome": {
+            "tabs": {
+              "position": "bottom",
+              "size": 34,
+              "tabSize": 40,
+              "background": "#07060e",
+              "activeBackground": "#2a0d1f",
+              "activeForeground": "#ffffff",
+              "inactiveForeground": "#6c6487",
+              "borderColor": "#2a1f3d",
+              "indicator": "glow",
+              "indicatorColor": "#ff2e88",
+              "indicatorThickness": 3,
+              "cornerRadius": 6,
+              "gap": 6,
+              "padding": 12,
+              "fontSize": 13,
+              "showWithSingleTab": true,
+              "maxTitleLength": 18
+            }
+          }
+        }
+        """#)
+    let tabs = theme.chrome.tabs
+    #expect(tabs.position == .bottom)
+    #expect(tabs.size == 34)
+    #expect(tabs.tabSize == 40)
+    #expect(tabs.indicator == .glow)
+    #expect(tabs.indicatorColor == ThemeColor(hex: "#ff2e88"))
+    #expect(tabs.cornerRadius == 6)
+    #expect(tabs.showWithSingleTab)
+    #expect(tabs.maxTitleLength == 18)
+}
+
+@Test func aVerticalBarIsRecognised() throws {
+    let theme = try decode(#"{"name":"x","chrome":{"tabs":{"position":"left"}}}"#)
+    #expect(theme.chrome.tabs.isVertical)
+}
+
+@Test func anUnknownTabPositionIsRejected() {
+    #expect(throws: (any Error).self) {
+        try decode(#"{"name":"x","chrome":{"tabs":{"position":"floating"}}}"#)
+    }
+    #expect(throws: (any Error).self) {
+        try decode(#"{"name":"x","chrome":{"tabs":{"indicator":"sparkles"}}}"#)
+    }
+}
+
+@Test func paneAndTabChromeResolveTogether() throws {
+    let theme = try decode(#"""
+        {
+          "name": "Chrome",
+          "chrome": {
+            "padding": 12, "dividerColor": "#333333", "dividerThickness": 2,
+            "focusBorderColor": "#ff0000", "unfocusedDim": 0.4,
+            "tabs": { "position": "left", "size": 160 }
+          }
+        }
+        """#)
+    let resolved = theme.resolved()
+    #expect(resolved.padding == 12)
+    #expect(resolved.dividerThickness == 2)
+    #expect(resolved.unfocusedDim == 0.4)
+    #expect(resolved.tabs.position == .left)
+    #expect(resolved.tabs.size == 160)
+}
+
+@Test func unfocusedDimIsClampedToASensibleRange() throws {
+    var theme = Theme(name: "x")
+    theme.chrome.unfocusedDim = 5
+    #expect(theme.resolved().unfocusedDim == 1)
+    theme.chrome.unfocusedDim = -2
+    #expect(theme.resolved().unfocusedDim == 0)
+}
+
+@Test func theTwoExamplesStyleTheirTabBarsDifferently() throws {
+    let directory = FileManager.default.currentDirectoryPath + "/themes/"
+    guard FileManager.default.fileExists(atPath: directory + "cyberpunk.json") else { return }
+
+    let cyber = try Theme.load(contentsOf: directory + "cyberpunk.json").chrome.tabs
+    let fantasy = try Theme.load(contentsOf: directory + "fantasy.json").chrome.tabs
+
+    // The point of the tab bar carrying shape and placement rather than only
+    // colour: two themes should be able to disagree about what one *is*.
+    #expect(cyber.position != fantasy.position)
+    #expect(cyber.indicator != fantasy.indicator)
+    #expect(cyber.background != fantasy.background)
+    #expect(fantasy.isVertical)
+    #expect(!cyber.isVertical)
+}

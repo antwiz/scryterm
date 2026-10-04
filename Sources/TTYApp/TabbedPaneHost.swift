@@ -1,0 +1,277 @@
+import AppKit
+import TTYPanes
+import TTYTheme
+
+/// A window's tabs: a bar, and one pane tree per tab.
+///
+/// Each tab keeps its own ``PaneContainerView`` alive while hidden, so
+/// switching back finds the splits, scrollback and running programs exactly as
+/// they were. Tearing a tab's views down and rebuilding them would be cheaper
+/// in memory and wrong in every way that matters.
+@MainActor
+public final class TabbedPaneHost: NSView {
+    public struct TabID: Hashable, Sendable {
+        private let raw = UUID()
+        public init() {}
+    }
+
+    private struct Tab {
+        let id: TabID
+        let panes: PaneContainerView
+        /// What the program last called itself, if anything.
+        var title: String?
+    }
+
+    private var tabs: [Tab] = []
+    private var activeIndex = 0
+    /// Exposed so a window capture can include it.
+    public let tabBar = TabBarView()
+    private var theme: ResolvedTheme?
+
+    private let makeTab: () throws -> PaneContainerView
+
+    /// Called when the last tab closes.
+    public var onEmpty: (() -> Void)?
+    /// Called when the active tab or its title changes, so a window can
+    /// retitle itself.
+    public var onActiveChanged: ((String?) -> Void)?
+
+    public init(first: PaneContainerView, makeTab: @escaping () throws -> PaneContainerView) {
+        self.makeTab = makeTab
+        super.init(frame: .zero)
+
+        addSubview(tabBar)
+        adopt(first)
+
+        tabBar.onSelect = { [weak self] index in self?.select(index) }
+        tabBar.onClose = { [weak self] index in self?.closeTab(at: index) }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not supported") }
+
+    public override var isFlipped: Bool { true }
+
+    public var tabCount: Int { tabs.count }
+    public var activePanes: PaneContainerView? {
+        tabs.indices.contains(activeIndex) ? tabs[activeIndex].panes : nil
+    }
+    public var activeTitle: String? {
+        tabs.indices.contains(activeIndex) ? tabs[activeIndex].title : nil
+    }
+    /// Every tab's panes, for a window that needs to shut them all down.
+    public var allPanes: [PaneContainerView] { tabs.map(\.panes) }
+
+    // MARK: - Tabs
+
+    private func adopt(_ panes: PaneContainerView) {
+        let id = TabID()
+        tabs.append(Tab(id: id, panes: panes, title: nil))
+        addSubview(panes)
+
+        panes.onEmpty = { [weak self] in
+            guard let self, let index = self.tabs.firstIndex(where: { $0.id == id })
+            else { return }
+            self.closeTab(at: index)
+        }
+        panes.onFocusChanged = { [weak self] _ in self?.refreshTitles() }
+    }
+
+    @discardableResult
+    public func newTab() -> Bool {
+        do {
+            let panes = try makeTab()
+            if let theme { panes.apply(theme) }
+            adopt(panes)
+            select(tabs.count - 1)
+            return true
+        } catch {
+            NSLog("could not open a tab: \(error)")
+            return false
+        }
+    }
+
+    public func closeTab(at index: Int) {
+        guard tabs.indices.contains(index) else { return }
+
+        let tab = tabs.remove(at: index)
+        // Detach first: the container reports emptiness as it tears down, and
+        // that callback would otherwise try to close this tab a second time.
+        tab.panes.onEmpty = nil
+        for leaf in tab.panes.tree.leaves {
+            tab.panes.view(for: leaf)?.session.terminate()
+        }
+        tab.panes.removeFromSuperview()
+
+        guard !tabs.isEmpty else {
+            onEmpty?()
+            return
+        }
+        select(min(index, tabs.count - 1))
+    }
+
+    public func closeActiveTab() { closeTab(at: activeIndex) }
+
+    public func select(_ index: Int) {
+        guard tabs.indices.contains(index) else { return }
+        activeIndex = index
+        for (position, tab) in tabs.enumerated() {
+            tab.panes.isHidden = position != index
+        }
+        if let focused = tabs[index].panes.focusedView {
+            window?.makeFirstResponder(focused)
+        }
+        refreshTitles()
+        // Even when no title changed, the *active* one did.
+        onActiveChanged?(activeTitle)
+        needsLayout = true
+        layoutContents()
+    }
+
+    public func selectNext() {
+        guard !tabs.isEmpty else { return }
+        select((activeIndex + 1) % tabs.count)
+    }
+
+    public func selectPrevious() {
+        guard !tabs.isEmpty else { return }
+        select((activeIndex - 1 + tabs.count) % tabs.count)
+    }
+
+    /// Selects by position, as Cmd-1 through Cmd-9 do. Out of range is
+    /// ignored rather than clamped: Cmd-5 with three tabs means nothing.
+    public func selectOrdinal(_ ordinal: Int) {
+        guard tabs.indices.contains(ordinal - 1) else { return }
+        select(ordinal - 1)
+    }
+
+    // MARK: - Titles
+
+    /// Re-reads each tab's title from its focused terminal.
+    ///
+    /// Polled rather than pushed: a title arrives as an OSC the terminal
+    /// absorbs silently, and a callback per change would fire on every prompt
+    /// redraw in every pane. Reading a handful of strings once a second costs
+    /// nothing by comparison.
+    @discardableResult
+    public func refreshTitles() -> Bool {
+        var changed = false
+        for index in tabs.indices {
+            let title = tabs[index].panes.focusedView?.session.withTerminal { $0.title }
+            if tabs[index].title != title {
+                tabs[index].title = title
+                changed = true
+            }
+        }
+        if changed {
+            updateBar()
+            onActiveChanged?(activeTitle)
+        }
+        return changed
+    }
+
+    /// Starts polling titles. Stopped automatically when the view goes away.
+    private var titleTimer: Timer?
+
+    public override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        titleTimer?.invalidate()
+        guard window != nil else {
+            titleTimer = nil
+            return
+        }
+        let timer = Timer(timeInterval: 1.0, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.refreshTitles() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        titleTimer = timer
+    }
+
+    // No deinit: a Timer is not Sendable so a nonisolated deinit cannot touch
+    // it. The timer holds only a weak reference and is invalidated when the
+    // view leaves its window, which is the moment that actually matters.
+
+    private func updateBar() {
+        tabBar.tabs = tabs.enumerated().map { index, tab in
+            TabBarView.Tab(
+                title: tab.title ?? "Tab \(index + 1)",
+                isActive: index == activeIndex
+            )
+        }
+    }
+
+    // MARK: - Layout
+
+    public override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        layoutContents()
+    }
+
+    public override func layout() {
+        super.layout()
+        layoutContents()
+    }
+
+    private func layoutContents() {
+        guard bounds.width > 0, bounds.height > 0 else { return }
+        updateBar()
+
+        let style = theme?.tabs ?? .init()
+        let visible = tabBar.isVisible(tabCount: tabs.count)
+        tabBar.isHidden = !visible
+        let thickness = visible ? CGFloat(style.size) : 0
+
+        let barFrame: CGRect
+        let contentFrame: CGRect
+        switch style.position {
+        case .top:
+            barFrame = CGRect(x: 0, y: 0, width: bounds.width, height: thickness)
+            contentFrame = CGRect(
+                x: 0, y: thickness, width: bounds.width, height: bounds.height - thickness
+            )
+        case .bottom:
+            barFrame = CGRect(
+                x: 0, y: bounds.height - thickness, width: bounds.width, height: thickness
+            )
+            contentFrame = CGRect(
+                x: 0, y: 0, width: bounds.width, height: bounds.height - thickness
+            )
+        case .left:
+            barFrame = CGRect(x: 0, y: 0, width: thickness, height: bounds.height)
+            contentFrame = CGRect(
+                x: thickness, y: 0, width: bounds.width - thickness, height: bounds.height
+            )
+        case .hidden:
+            barFrame = .zero
+            contentFrame = bounds
+        }
+
+        tabBar.frame = barFrame
+        for tab in tabs { tab.panes.frame = contentFrame }
+    }
+
+    // MARK: - Theme
+
+    public func apply(_ theme: ResolvedTheme) {
+        self.theme = theme
+        tabBar.style = theme.tabs
+        // A theme that says nothing about tabs still gets a bar that belongs
+        // to it, taken from the terminal palette rather than the system's.
+        tabBar.fallbackBackground = Self.color(theme.background)
+        tabBar.fallbackForeground = Self.color(theme.foreground)
+        if let cursor = theme.cursor { tabBar.fallbackAccent = Self.color(cursor) }
+
+        for tab in tabs { tab.panes.apply(theme) }
+        layoutContents()
+        needsDisplay = true
+    }
+
+    private static func color(_ color: ThemeColor) -> NSColor {
+        NSColor(
+            srgbRed: CGFloat(color.red) / 255,
+            green: CGFloat(color.green) / 255,
+            blue: CGFloat(color.blue) / 255,
+            alpha: 1
+        )
+    }
+}

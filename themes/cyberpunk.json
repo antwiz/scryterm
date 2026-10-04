@@ -39,7 +39,25 @@
     "dividerColor": "#2a1f3d",
     "dividerThickness": 1,
     "focusBorderColor": "#ff2e88",
-    "unfocusedDim": 0.35
+    "unfocusedDim": 0.35,
+    "tabs": {
+      "position": "bottom",
+      "size": 34,
+      "background": "#07060e",
+      "activeBackground": "#2a0d1f",
+      "activeForeground": "#ffffff",
+      "inactiveForeground": "#6c6487",
+      "borderColor": "#2a1f3d",
+      "indicator": "glow",
+      "indicatorColor": "#ff2e88",
+      "indicatorThickness": 2,
+      "cornerRadius": 0,
+      "gap": 6,
+      "padding": 12,
+      "fontSize": 11,
+      "showWithSingleTab": false,
+      "maxTitleLength": 22
+    }
   },
   "effects": {
     "enabled": true,
