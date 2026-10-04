@@ -191,20 +191,67 @@ private let screen = CGRect(x: 0, y: 0, width: 800, height: 600)
 
 @Test func resizingMovesTheDivider() throws {
     let tree = try #require(Tree.leaf("a").splitting("a", with: "b", axis: .horizontal))
-    let wider = tree.resizing("a", axis: .horizontal, to: 0.75)
+    let wider = tree.resizing(splitAt: 0, to: 0.75)
 
     let before = try #require(tree.layout(in: screen).frame(of: "a"))
     let after = try #require(wider.layout(in: screen).frame(of: "a"))
     #expect(after.width > before.width)
 }
 
-@Test func resizingTheSecondPaneMovesTheDividerTheOtherWay() throws {
-    let tree = try #require(Tree.leaf("a").splitting("a", with: "b", axis: .horizontal))
-    let resized = tree.resizing("b", axis: .horizontal, to: 0.75)
+@Test func resizingAddressesOneSplitInANestedTree() throws {
+    // The reason dividers carry an index rather than an adjacent pane: a leaf
+    // can sit under several splits on the same axis, so "the split that
+    // divides this pane horizontally" is ambiguous once the tree nests.
+    var tree = Tree.leaf("a")
+    tree = try #require(tree.splitting("a", with: "b", axis: .horizontal))
+    tree = try #require(tree.splitting("b", with: "c", axis: .horizontal))
+    #expect(tree.splitCount == 2)
 
-    let a = try #require(resized.layout(in: screen).frame(of: "a"))
-    let b = try #require(resized.layout(in: screen).frame(of: "b"))
-    #expect(b.width > a.width, "giving b three quarters should make b the larger pane")
+    let outer = tree.layout(in: screen).frame(of: "a")!
+    let inner = tree.layout(in: screen).frame(of: "b")!
+
+    // Resizing the inner split must leave the outer one alone.
+    let resized = tree.resizing(splitAt: 1, to: 0.8)
+    #expect(resized.layout(in: screen).frame(of: "a")!.width == outer.width)
+    #expect(resized.layout(in: screen).frame(of: "b")!.width != inner.width)
+}
+
+@Test func everyDividerAddressesADistinctSplit() throws {
+    var tree = Tree.leaf("a")
+    tree = try #require(tree.splitting("a", with: "b", axis: .horizontal))
+    tree = try #require(tree.splitting("b", with: "c", axis: .vertical))
+    tree = try #require(tree.splitting("a", with: "d", axis: .vertical))
+
+    let dividers = tree.layout(in: screen).dividers
+    #expect(dividers.count == tree.splitCount)
+    #expect(Set(dividers.map(\.splitIndex)).count == dividers.count)
+    // And each index is in range, so a drag can never address a split that
+    // is not there.
+    #expect(dividers.allSatisfy { (0..<tree.splitCount).contains($0.splitIndex) })
+}
+
+@Test func aDividersRatioMatchesItsSplit() throws {
+    let tree = try #require(
+        Tree.leaf("a").splitting("a", with: "b", axis: .horizontal, ratio: 0.3)
+    )
+    let divider = try #require(tree.layout(in: screen).dividers.first)
+    #expect(abs(divider.ratio - 0.3) < 0.001)
+    // The divider's bounds are the split's own rect, which is what turns a
+    // dragged point back into a ratio.
+    #expect(divider.bounds == screen)
+}
+
+@Test func resizingAnOutOfRangeSplitChangesNothing() throws {
+    let tree = try #require(Tree.leaf("a").splitting("a", with: "b", axis: .horizontal))
+    #expect(tree.resizing(splitAt: 99, to: 0.9) == tree)
+    #expect(tree.resizing(splitAt: -1, to: 0.9) == tree)
+}
+
+@Test func resizingClampsAwayFromCollapse() throws {
+    let tree = try #require(Tree.leaf("a").splitting("a", with: "b", axis: .horizontal))
+    let collapsed = tree.resizing(splitAt: 0, to: 0)
+    let frame = try #require(collapsed.layout(in: screen).frame(of: "a"))
+    #expect(frame.width > 0, "a pane dragged to nothing would be unreachable")
 }
 
 // MARK: - Directional focus

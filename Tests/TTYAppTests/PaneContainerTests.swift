@@ -1,0 +1,242 @@
+import AppKit
+import Foundation
+import Testing
+import TTYPanes
+import TTYPty
+import TTYRender
+import TTYSession
+import TTYTheme
+@testable import TTYApp
+
+@MainActor
+private func makeContainer(
+    script: String = "sleep 30",
+    columns: Int = 30,
+    rows: Int = 6
+) throws -> PaneContainerView {
+    let fonts = FontStack(families: ["Menlo"], pointSize: 13, scale: 2)
+    let size = PtySize(
+        columns: columns, rows: rows,
+        cellWidthPx: fonts.metrics.cellWidth,
+        cellHeightPx: fonts.metrics.cellHeight
+    )
+
+    func view() throws -> TerminalView {
+        let session = try TerminalSession(
+            .init(executable: "/bin/sh", arguments: ["/bin/sh", "-c", script]),
+            size: size
+        )
+        return try TerminalView(
+            session: session, glyphs: fonts, fonts: fonts,
+            pointSize: 13, options: TerminalRenderer.Options()
+        )
+    }
+
+    let container = PaneContainerView(first: try view()) { _ in try view() }
+    container.frame = NSRect(x: 0, y: 0, width: 800, height: 600)
+    return container
+}
+
+@MainActor
+private func teardown(_ container: PaneContainerView) {
+    for leaf in container.tree.leaves {
+        container.view(for: leaf)?.session.terminate()
+    }
+}
+
+@MainActor
+@Test func aNewContainerHasOneFocusedPane() throws {
+    let container = try makeContainer()
+    defer { teardown(container) }
+
+    #expect(container.paneCount == 1)
+    #expect(container.focusedView != nil)
+    #expect(container.tree.contains(container.focused))
+}
+
+@MainActor
+@Test func splittingAddsAPaneAndFocusesIt() throws {
+    let container = try makeContainer()
+    defer { teardown(container) }
+
+    let original = container.focused
+    #expect(container.splitFocused(axis: .horizontal))
+    #expect(container.paneCount == 2)
+    // Focus follows the new pane, the way it does in every terminal that
+    // splits -- you split because you want to type in the new one.
+    #expect(container.focused != original)
+    #expect(container.view(for: original) != nil, "the original pane survives")
+}
+
+@MainActor
+@Test func panesGetDisjointFramesThatFillTheContainer() throws {
+    let container = try makeContainer()
+    defer { teardown(container) }
+
+    container.splitFocused(axis: .horizontal)
+    container.splitFocused(axis: .vertical)
+    container.layoutSubtreeIfNeeded()
+
+    let frames = container.tree.leaves.compactMap { container.view(for: $0)?.frame }
+    #expect(frames.count == 3)
+    for (index, frame) in frames.enumerated() {
+        #expect(frame.width > 0 && frame.height > 0)
+        for other in frames[(index + 1)...] {
+            #expect(!frame.intersects(other), "panes should not overlap")
+        }
+    }
+}
+
+@MainActor
+@Test func closingCollapsesTheSplit() throws {
+    let container = try makeContainer()
+    defer { teardown(container) }
+
+    let first = container.focused
+    container.splitFocused(axis: .horizontal)
+    let second = container.focused
+    #expect(container.paneCount == 2)
+
+    container.close(second)
+    #expect(container.paneCount == 1)
+    #expect(container.view(for: second) == nil, "the closed pane's view is gone")
+    #expect(container.focused == first, "focus falls back to what is left")
+}
+
+@MainActor
+@Test func closingTheLastPaneReportsEmpty() throws {
+    let container = try makeContainer()
+    defer { teardown(container) }
+
+    var emptied = false
+    container.onEmpty = { emptied = true }
+    container.closeFocused()
+    // There is no empty tree, so the window is what goes away.
+    #expect(emptied)
+}
+
+@MainActor
+@Test func aProgramExitingClosesItsPane() async throws {
+    let container = try makeContainer()
+    defer { teardown(container) }
+
+    // The new pane runs a command that ends on its own.
+    let fonts = FontStack(families: ["Menlo"], pointSize: 13, scale: 2)
+    let size = PtySize(columns: 30, rows: 6,
+                       cellWidthPx: fonts.metrics.cellWidth,
+                       cellHeightPx: fonts.metrics.cellHeight)
+    let shortLived = try TerminalSession(
+        .init(executable: "/bin/sh", arguments: ["/bin/sh", "-c", "exit 0"]),
+        size: size
+    )
+    let view = try TerminalView(
+        session: shortLived, glyphs: fonts, fonts: fonts,
+        pointSize: 13, options: TerminalRenderer.Options()
+    )
+
+    // Splice it in the way splitFocused would, then let it exit.
+    let container2 = PaneContainerView(first: view) { _ in
+        try TerminalView(
+            session: try TerminalSession(
+                .init(executable: "/bin/sh", arguments: ["/bin/sh", "-c", "sleep 30"]),
+                size: size
+            ),
+            glyphs: fonts, fonts: fonts, pointSize: 13,
+            options: TerminalRenderer.Options()
+        )
+    }
+    var emptied = false
+    container2.onEmpty = { emptied = true }
+
+    let deadline = Date().addingTimeInterval(5)
+    while !emptied, Date() < deadline {
+        try? await Task.sleep(for: .milliseconds(30))
+    }
+    #expect(emptied, "a program ending should take its pane with it")
+}
+
+@MainActor
+@Test func focusMovesBetweenPanes() throws {
+    let container = try makeContainer()
+    defer { teardown(container) }
+
+    let left = container.focused
+    container.splitFocused(axis: .horizontal)
+    let right = container.focused
+    container.layoutSubtreeIfNeeded()
+
+    #expect(container.moveFocus(.left))
+    #expect(container.focused == left)
+    #expect(container.moveFocus(.right))
+    #expect(container.focused == right)
+    // And it stops at the edge rather than wrapping.
+    #expect(!container.moveFocus(.right))
+}
+
+@MainActor
+@Test func cyclingWrapsThroughEveryPane() throws {
+    let container = try makeContainer()
+    defer { teardown(container) }
+
+    container.splitFocused(axis: .horizontal)
+    container.splitFocused(axis: .horizontal)
+    #expect(container.paneCount == 3)
+
+    var seen: Set<PaneContainerView.PaneID> = [container.focused]
+    for _ in 0..<2 {
+        container.cycleFocus()
+        seen.insert(container.focused)
+    }
+    #expect(seen.count == 3, "cycling should reach every pane")
+
+    container.cycleFocus()
+    #expect(seen.contains(container.focused), "and then wrap")
+}
+
+@MainActor
+@Test func unfocusedPanesDimByTheThemesAmount() throws {
+    let container = try makeContainer()
+    defer { teardown(container) }
+
+    var theme = Theme(name: "Dim")
+    theme.chrome.unfocusedDim = 0.4
+    container.apply(theme.resolved())
+
+    let first = container.focused
+    container.splitFocused(axis: .horizontal)
+
+    let focused = try #require(container.focusedView)
+    let other = try #require(container.view(for: first))
+    #expect(focused.alphaValue == 1)
+    #expect(abs(other.alphaValue - 0.6) < 0.001)
+}
+
+@MainActor
+@Test func aThemeReachesPanesOpenedAfterIt() throws {
+    let container = try makeContainer()
+    defer { teardown(container) }
+
+    var theme = Theme(name: "Later")
+    theme.chrome.padding = 19
+    container.apply(theme.resolved())
+
+    container.splitFocused(axis: .horizontal)
+    let fresh = try #require(container.focusedView)
+    #expect(fresh.renderer.options.padding == 19, "a new pane should inherit the theme")
+}
+
+@MainActor
+@Test func resizingThroughTheContainerMovesPanes() throws {
+    let container = try makeContainer()
+    defer { teardown(container) }
+
+    let first = container.focused
+    container.splitFocused(axis: .horizontal)
+    container.layoutSubtreeIfNeeded()
+
+    let before = try #require(container.view(for: first)?.frame.width)
+    container.tree = container.tree.resizing(splitAt: 0, to: 0.8)
+    container.layoutSubtreeIfNeeded()
+    let after = try #require(container.view(for: first)?.frame.width)
+    #expect(after > before)
+}

@@ -30,7 +30,8 @@ tested; there is no renderer or app yet.
 | ✅ | Scrollback and mouse reporting |
 | ✅ | Selection, clipboard, bracketed paste |
 | ✅ | Theme document — palette, typography, chrome and effects in one file |
-| ⬜ | Panes, tabs, scripted overlay UI |
+| ✅ | Split panes — layout tree, dividers, directional focus |
+| ⬜ | Tabs, scripted overlay UI |
 
 ## Quick start
 
@@ -126,6 +127,38 @@ swift run ttyshot --sample --out /tmp/sample.png          # reference frame
 swift run ttyshot --out /tmp/vim.png -- vim -u NONE       # a real program
 swift run ttyshot --glow 1.5 --glow-decay 1.2 --out /tmp/glow.png -- /bin/sh
 ```
+
+## Panes
+
+| Shortcut | |
+| --- | --- |
+| `Cmd-D` / `Cmd-Shift-D` | split right / down |
+| `Cmd-W` | close the focused pane |
+| `Cmd-Opt-arrow` | move focus |
+| `Cmd-[` / `Cmd-]` | cycle panes |
+
+The arrangement lives in [`SplitTree`](Sources/TTYPanes/SplitTree.swift), a
+pure value type with no AppKit, so splitting, collapsing, layout, resizing and
+directional focus are testable without a window or a process. Keeping the split
+in the model rather than in nested container views is what makes "close this
+pane and collapse its parent" a value transform instead of view surgery.
+
+Two decisions that matter:
+
+- **Removing a pane replaces its parent split with the surviving sibling**,
+  rather than leaving a one-child split behind. Otherwise the tree fills with
+  degenerate nodes over a session.
+- **Directional focus is geometric, not structural.** Walking the tree gives
+  answers that are right about structure and wrong about the screen: in a
+  three-pane layout "the pane to the right" is whichever one is actually there,
+  not whichever happens to share a parent.
+
+Dividers carry the index of the split they draw, so a drag addresses exactly
+one — a pane can sit under several splits on the same axis, which makes "the
+split that divides this pane horizontally" ambiguous as soon as the tree nests.
+
+Themes style the chrome: `dividerColor`, `dividerThickness`, `focusBorderColor`
+and `unfocusedDim`.
 
 ## Themes
 

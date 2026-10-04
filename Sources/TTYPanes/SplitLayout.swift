@@ -10,13 +10,13 @@ public struct SplitLayout<Leaf: Hashable> {
     public struct Divider {
         public let frame: CGRect
         public let axis: SplitTree<Leaf>.Axis
-        /// The pane immediately before the divider, which is the one a drag
-        /// resizes.
-        public let before: Leaf
-        /// Where the divider sits within the split's own rect, 0-1. A drag
-        /// turns a new position back into this.
+        /// Which split this divider draws, in depth-first order. A drag
+        /// resizes exactly this one; addressing it by an adjacent pane would
+        /// be ambiguous as soon as the tree nests.
+        public let splitIndex: Int
+        /// Where the divider sits within the split's rect, 0-1.
         public let ratio: Double
-        /// The split's rect, so a drag can recompute the ratio from a point.
+        /// The split's rect, so a drag can turn a point back into a ratio.
         public let bounds: CGRect
     }
 
@@ -39,14 +39,21 @@ extension SplitTree {
         dividerThickness: CGFloat = 1
     ) -> SplitLayout<Leaf> {
         var result = SplitLayout<Leaf>()
-        accumulate(into: &result, bounds: bounds.integral, dividerThickness: dividerThickness)
+        var counter = 0
+        accumulate(
+            into: &result,
+            bounds: bounds.integral,
+            dividerThickness: dividerThickness,
+            counter: &counter
+        )
         return result
     }
 
     private func accumulate(
         into result: inout SplitLayout<Leaf>,
         bounds: CGRect,
-        dividerThickness: CGFloat
+        dividerThickness: CGFloat,
+        counter: inout Int
     ) {
         switch self {
         case .leaf(let leaf):
@@ -97,20 +104,28 @@ extension SplitTree {
                 )
             }
 
+            // Numbered the same way `resizing(splitAt:to:)` walks, so a
+            // divider's index addresses the split it draws.
             split.first.accumulate(
-                into: &result, bounds: firstBounds, dividerThickness: dividerThickness
+                into: &result,
+                bounds: firstBounds,
+                dividerThickness: dividerThickness,
+                counter: &counter
             )
-            if let last = split.first.leaves.last {
-                result.dividers.append(SplitLayout.Divider(
-                    frame: dividerFrame,
-                    axis: split.axis,
-                    before: last,
-                    ratio: split.ratio,
-                    bounds: bounds
-                ))
-            }
+            let own = counter
+            counter += 1
+            result.dividers.append(SplitLayout.Divider(
+                frame: dividerFrame,
+                axis: split.axis,
+                splitIndex: own,
+                ratio: split.ratio,
+                bounds: bounds
+            ))
             split.second.accumulate(
-                into: &result, bounds: secondBounds, dividerThickness: dividerThickness
+                into: &result,
+                bounds: secondBounds,
+                dividerThickness: dividerThickness,
+                counter: &counter
             )
         }
     }

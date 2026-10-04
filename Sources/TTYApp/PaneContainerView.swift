@@ -1,0 +1,311 @@
+import AppKit
+import TTYPanes
+import TTYRender
+import TTYSession
+import TTYTheme
+
+/// Hosts a tree of terminal panes in one window.
+///
+/// The arrangement lives in ``SplitTree``, which is pure value logic and knows
+/// nothing about views; this turns a tree into frames, keeps a `TerminalView`
+/// per leaf, and routes focus. Keeping the split in the model rather than in a
+/// hierarchy of container views is what makes "close this pane and collapse
+/// its parent" a value transform instead of a view-surgery problem.
+@MainActor
+public final class PaneContainerView: NSView {
+    /// Identifies a pane for as long as it exists. Deliberately opaque: the
+    /// tree is generic over it and must not learn anything about views.
+    public struct PaneID: Hashable, Sendable {
+        private let raw = UUID()
+        public init() {}
+    }
+
+    /// The arrangement.
+    ///
+    /// Settable so a restored session, or a divider drag, can install one.
+    /// Assigning re-lays out: a tree that is set but not reflected on screen
+    /// is a trap, and the two would silently disagree.
+    public var tree: SplitTree<PaneID> {
+        didSet { layoutPanes() }
+    }
+    public private(set) var focused: PaneID
+
+    private var views: [PaneID: TerminalView] = [:]
+    private var dividers: [DividerView] = []
+    private let makePane: (PaneID) throws -> TerminalView
+
+    private var theme: ResolvedTheme?
+    private var dividerThickness: CGFloat = 1
+
+    /// Called when the last pane closes. There is no empty tree, so the window
+    /// is what goes away.
+    public var onEmpty: (() -> Void)?
+    /// Called when focus moves, so a window can retitle itself.
+    public var onFocusChanged: ((TerminalView) -> Void)?
+
+    /// - Parameter makePane: builds the view for a new pane. The container
+    ///   installs its own exit handler on the session afterwards.
+    public init(first: TerminalView, makePane: @escaping (PaneID) throws -> TerminalView) {
+        let id = PaneID()
+        self.tree = .leaf(id)
+        self.focused = id
+        self.makePane = makePane
+        super.init(frame: .zero)
+
+        adopt(first, as: id)
+        addSubview(first)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not supported") }
+
+    public override var isFlipped: Bool { true }
+
+    /// The view for a pane, or nil once it has closed.
+    public func view(for id: PaneID) -> TerminalView? { views[id] }
+
+    public var focusedView: TerminalView? { views[focused] }
+
+    public var paneCount: Int { tree.count }
+
+    // MARK: - Lifecycle
+
+    private func adopt(_ view: TerminalView, as id: PaneID) {
+        views[id] = view
+        // A program ending takes its pane with it, the way closing a shell
+        // closes the pane you ran it in.
+        view.session.setExitHandler { [weak self] _ in
+            Task { @MainActor in self?.close(id) }
+        }
+    }
+
+    // MARK: - Splitting
+
+    /// Splits the focused pane and moves focus into the new one.
+    @discardableResult
+    public func splitFocused(
+        axis: SplitTree<PaneID>.Axis,
+        before: Bool = false
+    ) -> Bool {
+        let id = PaneID()
+        let view: TerminalView
+        do {
+            view = try makePane(id)
+        } catch {
+            NSLog("could not open a pane: \(error)")
+            return false
+        }
+
+        guard let updated = tree.splitting(
+            focused, with: id, axis: axis, before: before
+        ) else { return false }
+
+        tree = updated
+        adopt(view, as: id)
+        addSubview(view)
+        if let theme { view.apply(theme) }
+
+        focus(id)
+        layoutPanes()
+        return true
+    }
+
+    /// Closes a pane and collapses the split that held it.
+    public func close(_ id: PaneID) {
+        guard views[id] != nil else { return }
+
+        guard let remaining = tree.removing(id) else {
+            // The last pane: there is no empty tree, so the window goes.
+            views[id]?.session.terminate()
+            views[id]?.removeFromSuperview()
+            views.removeValue(forKey: id)
+            onEmpty?()
+            return
+        }
+
+        // Pick the next focus before tearing anything down, while the old
+        // layout still says what was next to it.
+        let successor = id == focused
+            ? (tree.neighbor(of: id, direction: .right, in: bounds,
+                             dividerThickness: dividerThickness)
+                ?? tree.neighbor(of: id, direction: .left, in: bounds,
+                                 dividerThickness: dividerThickness)
+                ?? remaining.leaves.first)
+            : focused
+
+        let view = views.removeValue(forKey: id)
+        view?.session.setExitHandler(nil)
+        view?.session.terminate()
+        view?.removeFromSuperview()
+
+        tree = remaining
+        if let successor, successor != focused || id == focused { focus(successor) }
+        layoutPanes()
+    }
+
+    public func closeFocused() { close(focused) }
+
+    // MARK: - Focus
+
+    public func focus(_ id: PaneID) {
+        guard let view = views[id] else { return }
+        focused = id
+        window?.makeFirstResponder(view)
+        applyFocusAppearance()
+        onFocusChanged?(view)
+    }
+
+    /// Moves focus to the pane in `direction`, if there is one.
+    @discardableResult
+    public func moveFocus(_ direction: SplitTree<PaneID>.Direction) -> Bool {
+        guard let next = tree.neighbor(
+            of: focused, direction: direction, in: bounds,
+            dividerThickness: dividerThickness
+        ) else { return false }
+        focus(next)
+        return true
+    }
+
+    /// Cycles focus in reading order, wrapping.
+    public func cycleFocus(reversed: Bool = false) {
+        let next = reversed ? tree.leaf(before: focused) : tree.leaf(after: focused)
+        if let next { focus(next) }
+    }
+
+    /// Dims every pane but the focused one, so it is obvious which one the
+    /// keyboard is talking to.
+    private func applyFocusAppearance() {
+        let dim = theme?.unfocusedDim ?? 0
+        for (id, view) in views {
+            view.alphaValue = id == focused ? 1 : 1 - dim
+        }
+    }
+
+    // MARK: - Layout
+
+    public override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        layoutPanes()
+    }
+
+    public override func layout() {
+        super.layout()
+        layoutPanes()
+    }
+
+    private func layoutPanes() {
+        guard bounds.width > 0, bounds.height > 0 else { return }
+        let placed = tree.layout(in: bounds, dividerThickness: dividerThickness)
+
+        for pane in placed.panes {
+            views[pane.leaf]?.frame = pane.frame
+        }
+
+        // Dividers are rebuilt rather than reused: there are at most a handful
+        // and their count changes with every split.
+        for divider in dividers { divider.removeFromSuperview() }
+        dividers = placed.dividers.map { spec in
+            let view = DividerView(
+                frame: spec.frame,
+                axis: spec.axis,
+                splitIndex: spec.splitIndex,
+                bounds: spec.bounds,
+                color: theme?.dividerColor.map(Self.nsColor)
+                    ?? NSColor.separatorColor
+            ) { [weak self] index, ratio in
+                self?.resize(splitAt: index, to: ratio)
+            }
+            addSubview(view)
+            return view
+        }
+    }
+
+    private func resize(splitAt index: Int, to ratio: Double) {
+        tree = tree.resizing(splitAt: index, to: ratio)
+        layoutPanes()
+    }
+
+    // MARK: - Theme
+
+    public func apply(_ theme: ResolvedTheme) {
+        self.theme = theme
+        dividerThickness = CGFloat(theme.dividerThickness)
+        for view in views.values { view.apply(theme) }
+        applyFocusAppearance()
+        layoutPanes()
+    }
+
+    private static func nsColor(_ color: ThemeColor) -> NSColor {
+        NSColor(
+            srgbRed: CGFloat(color.red) / 255,
+            green: CGFloat(color.green) / 255,
+            blue: CGFloat(color.blue) / 255,
+            alpha: 1
+        )
+    }
+}
+
+// MARK: - Divider
+
+/// The line between two panes, and the handle that resizes them.
+@MainActor
+private final class DividerView: NSView {
+    private let axis: SplitTree<PaneContainerView.PaneID>.Axis
+    private let splitIndex: Int
+    private let splitBounds: CGRect
+    private let onDrag: (Int, Double) -> Void
+
+    init(
+        frame: CGRect,
+        axis: SplitTree<PaneContainerView.PaneID>.Axis,
+        splitIndex: Int,
+        bounds: CGRect,
+        color: NSColor,
+        onDrag: @escaping (Int, Double) -> Void
+    ) {
+        self.axis = axis
+        self.splitIndex = splitIndex
+        self.splitBounds = bounds
+        self.onDrag = onDrag
+        super.init(frame: frame)
+        wantsLayer = true
+        layer?.backgroundColor = color.cgColor
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not supported") }
+
+    /// A one-pixel line is almost impossible to grab, so the tracking area is
+    /// deliberately larger than the view it belongs to.
+    private var grabInset: CGFloat { -3 }
+
+    override func resetCursorRects() {
+        let cursor: NSCursor = axis == .horizontal
+            ? .resizeLeftRight
+            : .resizeUpDown
+        addCursorRect(bounds.insetBy(dx: grabInset, dy: grabInset), cursor: cursor)
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        let grabbable = frame.insetBy(dx: grabInset, dy: grabInset)
+        return grabbable.contains(point) ? self : nil
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let container = superview else { return }
+        let point = container.convert(event.locationInWindow, from: nil)
+
+        // The ratio is where the pointer sits within the split's own rect,
+        // not the window's -- a nested split occupies a fraction of it.
+        let ratio: Double
+        switch axis {
+        case .horizontal:
+            guard splitBounds.width > 0 else { return }
+            ratio = Double((point.x - splitBounds.minX) / splitBounds.width)
+        case .vertical:
+            guard splitBounds.height > 0 else { return }
+            ratio = Double((point.y - splitBounds.minY) / splitBounds.height)
+        }
+        onDrag(splitIndex, ratio)
+    }
+}

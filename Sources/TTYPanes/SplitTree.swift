@@ -127,31 +127,41 @@ public indirect enum SplitTree<Leaf: Hashable>: Hashable {
         }
     }
 
-    /// Changes the ratio of the split that directly divides `target` along
-    /// `axis`, which is what dragging a divider does.
-    public func resizing(
-        _ target: Leaf,
-        axis: Axis,
-        to ratio: Double
+    /// Changes the ratio of one split, identified by its position in a
+    /// depth-first walk.
+    ///
+    /// Addressed by index rather than by a leaf inside it: a leaf can sit
+    /// under several splits on the same axis, so "the split that divides this
+    /// pane horizontally" is ambiguous as soon as the tree is more than one
+    /// level deep. A divider knows exactly which split it draws.
+    public func resizing(splitAt index: Int, to ratio: Double) -> SplitTree {
+        var counter = 0
+        return resizing(splitAt: index, to: ratio, counter: &counter)
+    }
+
+    private func resizing(
+        splitAt index: Int,
+        to ratio: Double,
+        counter: inout Int
     ) -> SplitTree {
         guard case .split(var split) = self else { return self }
 
-        let inFirst = split.first.contains(target)
-        let inSecond = split.second.contains(target)
-        // The split that owns this pane along this axis is the deepest one
-        // matching the axis, so recurse first and only adjust here if no
-        // deeper split claimed it.
-        if split.axis == axis, case .leaf = split.first, inFirst {
-            split.ratio = min(max(ratio, 0.05), 0.95)
-            return .split(split)
-        }
-        if split.axis == axis, case .leaf = split.second, inSecond {
-            split.ratio = min(max(1 - ratio, 0.05), 0.95)
-            return .split(split)
-        }
+        // Depth-first, matching the order dividers are emitted in: a split is
+        // numbered before its second child but after its first.
+        split.first = split.first.resizing(splitAt: index, to: ratio, counter: &counter)
+        let own = counter
+        counter += 1
+        if own == index { split.ratio = min(max(ratio, 0.05), 0.95) }
+        split.second = split.second.resizing(splitAt: index, to: ratio, counter: &counter)
 
-        if inFirst { split.first = split.first.resizing(target, axis: axis, to: ratio) }
-        if inSecond { split.second = split.second.resizing(target, axis: axis, to: ratio) }
         return .split(split)
+    }
+
+    /// How many splits the tree has, which is one fewer than its leaves.
+    public var splitCount: Int {
+        switch self {
+        case .leaf: return 0
+        case .split(let split): return 1 + split.first.splitCount + split.second.splitCount
+        }
     }
 }

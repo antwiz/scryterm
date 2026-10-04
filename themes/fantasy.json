@@ -9,19 +9,37 @@
     "selectionBackground": "#4a3421",
     "selectionForeground": "#f6ecd6",
     "ansi": [
-      "#2b2119", "#a3341f", "#6b8f43", "#c9922c",
-      "#4a6b8a", "#7c5c93", "#5f9ea0", "#d6c3a1",
-      "#5a4a38", "#c9553a", "#8fb163", "#e0b354",
-      "#6d8fb0", "#9d7cb5", "#84bfc0", "#f6ecd6"
+      "#2b2119",
+      "#a3341f",
+      "#6b8f43",
+      "#c9922c",
+      "#4a6b8a",
+      "#7c5c93",
+      "#5f9ea0",
+      "#d6c3a1",
+      "#5a4a38",
+      "#c9553a",
+      "#8fb163",
+      "#e0b354",
+      "#6d8fb0",
+      "#9d7cb5",
+      "#84bfc0",
+      "#f6ecd6"
     ]
   },
   "typography": {
     "family": "Menlo",
     "size": 14,
-    "pixel": { "mode": "off" }
+    "pixel": {
+      "mode": "off"
+    }
   },
   "chrome": {
-    "padding": 22
+    "padding": 22,
+    "dividerColor": "#4a3421",
+    "dividerThickness": 2,
+    "focusBorderColor": "#d9a441",
+    "unfocusedDim": 0.18
   },
   "effects": {
     "enabled": true,

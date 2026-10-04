@@ -50,6 +50,21 @@ public final class TerminalSession: @unchecked Sendable {
         handlerLock.withLock { _onOutputApplied = handler }
     }
 
+    private var _onExit: (@Sendable (PtyProcess.Exit) -> Void)?
+
+    /// Replaces the exit handler, or installs one after the fact.
+    ///
+    /// Settable for the same reason as the output handler: a pane container
+    /// needs to know when a program ends so it can collapse the pane, and it
+    /// only has the session once the session exists. If the program has
+    /// already exited, the handler is called immediately rather than never --
+    /// a short-lived command can be gone before anyone observes it.
+    public func setExitHandler(_ handler: (@Sendable (PtyProcess.Exit) -> Void)?) {
+        let alreadyExited = stateLock.withLock { _exit }
+        handlerLock.withLock { _onExit = handler }
+        if let alreadyExited, let handler { handler(alreadyExited) }
+    }
+
     /// Starts `configuration` on a pty sized to `size`.
     ///
     /// - Parameter onOutputApplied: invoked on the read queue once output has
@@ -91,6 +106,7 @@ public final class TerminalSession: @unchecked Sendable {
             onExit: { [weak self] exit in
                 self?.stateLock.withLock { self?._exit = exit }
                 onExit?(exit)
+                self?.handlerLock.withLock { self?._onExit }?(exit)
             }
         )
         ptyBox.attach(process.pty)

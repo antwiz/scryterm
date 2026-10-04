@@ -29,6 +29,8 @@ Every external pin — Zig version and checksums, ghostty commit — lives in
   project exists to own.
 - `Sources/ttyshot` — renders a frame to a PNG. Use it to *look* at renderer
   changes; a screenshot catches what a test does not think to assert.
+- `Sources/TTYPanes` — the pane layout tree. Pure value logic, no AppKit, so
+  the interesting parts are testable without a window or a process.
 - `Sources/TTYApp` — everything AppKit: the view, the frame loop, key encoding,
   the window. Keeps `TTYRender` a pure drawing library with no UI framework.
 - `Sources/ttyterm` — the app.
@@ -175,6 +177,28 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   window as if the display were 1x and doubled the grid.
 - A bitmap font has one true size. Do not re-rasterize it for a different
   scale factor — that is exactly the blurry enlargement pixel art avoids.
+
+## Working with panes
+
+- **The arrangement lives in the tree, not in nested views.** That is what
+  makes closing a pane and collapsing its parent a value transform rather than
+  view surgery. `PaneContainerView` turns a tree into frames and owns nothing
+  about the arrangement itself.
+- **Removing a pane replaces its parent split with the surviving sibling.**
+  Leaving a one-child split behind fills the tree with degenerate nodes.
+- **Directional focus is resolved geometrically.** Walking the tree is right
+  about structure and wrong about the screen.
+- **A divider addresses its split by index, never by an adjacent pane.** A leaf
+  can sit under several splits on the same axis, so "the split that divides
+  this pane horizontally" is ambiguous once the tree nests. `layout` numbers
+  splits the same way `resizing(splitAt:to:)` walks them.
+- `PaneContainerView.tree` re-lays out on assignment. A tree that is set but
+  not reflected on screen is a trap, and the two silently disagree.
+- Unfocused panes are dimmed with the view's `alphaValue`, which the renderer
+  never sees — so a capture has to apply it separately or it disagrees with
+  what is on screen.
+- `contentResizeIncrements` only makes sense with one pane: a whole cell in one
+  pane is not a whole cell in another.
 
 ## Working with themes
 

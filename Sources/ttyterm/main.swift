@@ -6,6 +6,7 @@
 
 import AppKit
 import TTYApp
+import TTYPanes
 import TTYPty
 import TTYRender
 import TTYSession
@@ -36,6 +37,9 @@ struct Options {
     var bdf: String?
     var capture: String?
     var captureAfter: Double = 1.5
+    /// Split the window before capturing, to inspect the pane layout.
+    /// Comma-separated: "right", "down".
+    var splits: [String] = []
 }
 
 func parseOptions() -> Options {
@@ -74,6 +78,7 @@ func parseOptions() -> Options {
         case "--bdf": options.bdf = value()
         case "--capture": options.capture = value()
         case "--capture-after": options.captureAfter = Double(value()) ?? options.captureAfter
+        case "--split": options.splits = value().split(separator: ",").map(String.init)
         default:
             FileHandle.standardError.write(Data("unknown option \(first)\n".utf8))
             exit(2)
@@ -170,13 +175,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 session.withTerminal { ThemeBridge.applyColors(theme, to: $0) }
             }
 
+            // A new pane runs the same thing the window was opened with.
+            // Inheriting the focused pane's working directory needs OSC 7,
+            // which is a shell-integration question rather than a pane one.
+            let paneSize = PtySize(
+                columns: options.columns,
+                rows: options.rows,
+                cellWidthPx: glyphs.metrics.cellWidth,
+                cellHeightPx: glyphs.metrics.cellHeight
+            )
+            let capturedGlyphs = glyphs
+            let capturedFonts = fonts
+            let capturedOptions = rendererOptions
+            let capturedTheme = resolvedTheme
+            let pointSize = options.pointSize
+
             let window = try TerminalWindow(
                 title: resolvedTheme?.name ?? "ttyerminal",
                 session: session,
                 glyphs: glyphs,
                 fonts: fonts,
                 pointSize: options.pointSize,
-                options: rendererOptions
+                options: rendererOptions,
+                makePane: {
+                    let paneSession = try TerminalSession(configuration, size: paneSize)
+                    if let capturedTheme {
+                        paneSession.withTerminal {
+                            ThemeBridge.applyColors(capturedTheme, to: $0)
+                        }
+                    }
+                    return try TerminalView(
+                        session: paneSession,
+                        glyphs: capturedGlyphs,
+                        fonts: capturedFonts,
+                        pointSize: pointSize,
+                        options: capturedOptions
+                    )
+                }
             )
             window.onClose = { NSApp.terminate(nil) }
             window.show()
@@ -188,11 +223,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
             NSApp.activate(ignoringOtherApps: true)
 
+            if !options.splits.isEmpty {
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(600))
+                    for split in options.splits {
+                        if split == "down" { window.splitDown() } else { window.splitRight() }
+                        try? await Task.sleep(for: .milliseconds(400))
+                    }
+                }
+            }
+
             if let path = options.capture {
                 Task { @MainActor in
                     try? await Task.sleep(for: .seconds(options.captureAfter))
                     do {
-                        try window.view.capturePNG(to: path)
+                        try window.capturePNG(to: path)
                         print("wrote \(path)")
                     } catch {
                         FileHandle.standardError.write(
@@ -221,8 +266,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 let resolved = theme.resolved()
                 Task { @MainActor in
                     guard let window = NSApp.delegate as? AppDelegate else { return }
-                    window.terminal?.view.apply(resolved)
-                    window.terminal?.window.title = resolved.name
+                    window.terminal?.apply(resolved)
                 }
             case .failure(let error):
                 FileHandle.standardError.write(
@@ -241,6 +285,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 let application = NSApplication.shared
 application.setActivationPolicy(.regular)
+
+/// Routes the pane shortcuts, which live on the window rather than the view
+/// because they are about the arrangement, not about any one terminal.
+@MainActor
+final class PaneCommands: NSObject {
+    static let shared = PaneCommands()
+
+    private var window: TerminalWindow? {
+        (NSApp.delegate as? AppDelegate)?.terminal
+    }
+
+    @objc func splitRight(_ sender: Any?) { window?.splitRight() }
+    @objc func splitDown(_ sender: Any?) { window?.splitDown() }
+    @objc func closePane(_ sender: Any?) { window?.closeFocusedPane() }
+    @objc func focusLeft(_ sender: Any?) { window?.moveFocus(.left) }
+    @objc func focusRight(_ sender: Any?) { window?.moveFocus(.right) }
+    @objc func focusUp(_ sender: Any?) { window?.moveFocus(.up) }
+    @objc func focusDown(_ sender: Any?) { window?.moveFocus(.down) }
+    @objc func cycleForward(_ sender: Any?) { window?.cycleFocus() }
+    @objc func cycleBack(_ sender: Any?) { window?.cycleFocus(reversed: true) }
+}
 
 // A minimal menu, mostly so Cmd-Q works: without a main menu AppKit gives the
 // app no standard key equivalents at all.
@@ -270,6 +335,43 @@ editMenu.addItem(
 )
 editMenuItem.submenu = editMenu
 mainMenu.addItem(editMenuItem)
+
+// Pane shortcuts. Targeted at PaneCommands rather than left to the responder
+// chain, because they act on the window's arrangement and must work whichever
+// pane currently has focus.
+let paneMenuItem = NSMenuItem()
+let paneMenu = NSMenu(title: "Panes")
+let commands = PaneCommands.shared
+
+@MainActor
+func addPaneItem(
+    _ title: String,
+    _ action: Selector,
+    _ key: String,
+    _ modifiers: NSEvent.ModifierFlags = .command
+) {
+    let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
+    item.keyEquivalentModifierMask = modifiers
+    item.target = commands
+    paneMenu.addItem(item)
+}
+
+addPaneItem("Split Right", #selector(PaneCommands.splitRight(_:)), "d")
+addPaneItem("Split Down", #selector(PaneCommands.splitDown(_:)), "d", [.command, .shift])
+addPaneItem("Close Pane", #selector(PaneCommands.closePane(_:)), "w")
+paneMenu.addItem(.separator())
+// Cmd-Option-arrow: the same shape as moving between panes in every tiling
+// window manager, and it does not collide with a program's own Cmd-arrow.
+addPaneItem("Focus Left", #selector(PaneCommands.focusLeft(_:)), "\u{2190}", [.command, .option])
+addPaneItem("Focus Right", #selector(PaneCommands.focusRight(_:)), "\u{2192}", [.command, .option])
+addPaneItem("Focus Up", #selector(PaneCommands.focusUp(_:)), "\u{2191}", [.command, .option])
+addPaneItem("Focus Down", #selector(PaneCommands.focusDown(_:)), "\u{2193}", [.command, .option])
+paneMenu.addItem(.separator())
+addPaneItem("Next Pane", #selector(PaneCommands.cycleForward(_:)), "]")
+addPaneItem("Previous Pane", #selector(PaneCommands.cycleBack(_:)), "[")
+
+paneMenuItem.submenu = paneMenu
+mainMenu.addItem(paneMenuItem)
 
 application.mainMenu = mainMenu
 
