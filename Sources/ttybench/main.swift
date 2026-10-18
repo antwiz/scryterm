@@ -283,11 +283,21 @@ try run("theme.options") {
     }
 }
 
-// What opening a pane costs the renderer: atlas allocation and shader
-// compilation. Every pane pays it today.
+// What a new typography costs the renderer: atlas allocation and shader
+// compilation. Paid once per typography, not per pane.
 try run("renderer.create") {
     try Harness.time("renderer.create", warmup: 2, iterations: iterations(20), tolerance: 0.25) {
         _ = try TerminalRenderer(device: device, glyphs: fonts)
+    }
+}
+
+// What opening a pane costs once its typography is in use elsewhere.
+let sharedResources = try RenderResources(device: device, glyphs: fonts)
+try run("renderer.create.shared") {
+    try Harness.time(
+        "renderer.create.shared", warmup: 2, iterations: iterations(200), tolerance: 0.5
+    ) {
+        _ = try TerminalRenderer(resources: sharedResources)
     }
 }
 
@@ -305,15 +315,17 @@ try run("gpu.renderer") {
     return Harness.value("gpu.renderer", unit: "MiB", after - before)
 }
 
-// And eight of them, which is what a split-heavy window looks like.
+// And eight of them, which is what a split-heavy window looks like. Built the
+// way the app builds panes: one typography, so one set of resources.
 try run("gpu.panes.8") {
     let terminal = try filledTerminal()
     let state = try RenderState()
     try state.update(from: terminal)
     let before = gpuAllocated(device)
+    let resources = try RenderResources(device: device, glyphs: fonts)
     var renderers: [TerminalRenderer] = []
     for _ in 0..<8 {
-        let renderer = try TerminalRenderer(device: device, glyphs: fonts)
+        let renderer = try TerminalRenderer(resources: resources)
         try renderer.prepareFrame(state)
         renderers.append(renderer)
     }

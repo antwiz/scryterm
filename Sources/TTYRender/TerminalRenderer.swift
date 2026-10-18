@@ -85,16 +85,15 @@ public final class TerminalRenderer {
         }
     }
 
-    public let device: MTLDevice
-    /// Where glyphs come from. Not necessarily a font -- see ``GlyphProvider``.
-    public let glyphs: any GlyphProvider
-    public let atlas: GlyphAtlas
+    /// The atlas and pipelines, possibly shared with other renderers.
+    public let resources: RenderResources
     public var options: Options
 
-    private let commandQueue: MTLCommandQueue
-    private let backgroundPipeline: MTLRenderPipelineState
-    private let textPipeline: MTLRenderPipelineState
-    private let blitPipeline: MTLRenderPipelineState
+    public var device: MTLDevice { resources.device }
+    /// Where glyphs come from. Not necessarily a font -- see ``GlyphProvider``.
+    public var glyphs: any GlyphProvider { resources.glyphs }
+    public var atlas: GlyphAtlas { resources.atlas }
+
     /// Reused across frames; reallocated only when the grid changes size.
     private var offscreen: MTLTexture?
 
@@ -112,53 +111,25 @@ public final class TerminalRenderer {
         byteCount: 256, alignment: 1
     )
 
-    public init(
+    /// A renderer with resources of its own.
+    public convenience init(
         device: MTLDevice? = nil,
         glyphs: any GlyphProvider,
         options: Options = Options(),
         pixelFormat: MTLPixelFormat = .bgra8Unorm
     ) throws {
-        guard let device = device ?? MTLCreateSystemDefaultDevice() else {
-            throw RendererError.noMetalDevice
-        }
-        self.device = device
-        self.glyphs = glyphs
+        try self.init(
+            resources: RenderResources(device: device, glyphs: glyphs, pixelFormat: pixelFormat),
+            options: options
+        )
+    }
+
+    /// A renderer drawing with resources other renderers may share. Everything
+    /// per pane -- options, instance buffers, the recency history, the
+    /// magnification target -- stays here.
+    public init(resources: RenderResources, options: Options = Options()) throws {
+        self.resources = resources
         self.options = options
-        self.atlas = try GlyphAtlas(provider: glyphs, device: device)
-
-        guard let commandQueue = device.makeCommandQueue() else {
-            throw RendererError.noMetalDevice
-        }
-        self.commandQueue = commandQueue
-
-        let library: MTLLibrary
-        do {
-            library = try device.makeLibrary(source: Shaders.source, options: nil)
-        } catch {
-            throw RendererError.shaderCompilationFailed(String(describing: error))
-        }
-
-        self.backgroundPipeline = try Self.pipeline(
-            device: device,
-            library: library,
-            vertex: "cell_bg_vertex",
-            fragment: "cell_bg_fragment",
-            pixelFormat: pixelFormat
-        )
-        self.textPipeline = try Self.pipeline(
-            device: device,
-            library: library,
-            vertex: "cell_text_vertex",
-            fragment: "cell_text_fragment",
-            pixelFormat: pixelFormat
-        )
-        self.blitPipeline = try Self.pipeline(
-            device: device,
-            library: library,
-            vertex: "blit_vertex",
-            fragment: "blit_fragment",
-            pixelFormat: pixelFormat
-        )
     }
 
     /// The cell size as laid out on screen, which is the native cell size
@@ -172,37 +143,6 @@ public final class TerminalRenderer {
     }
 
     deinit { graphemeScratch.deallocate() }
-
-    private static func pipeline(
-        device: MTLDevice,
-        library: MTLLibrary,
-        vertex: String,
-        fragment: String,
-        pixelFormat: MTLPixelFormat
-    ) throws -> MTLRenderPipelineState {
-        let descriptor = MTLRenderPipelineDescriptor()
-        descriptor.vertexFunction = library.makeFunction(name: vertex)
-        descriptor.fragmentFunction = library.makeFunction(name: fragment)
-
-        let attachment = descriptor.colorAttachments[0]!
-        attachment.pixelFormat = pixelFormat
-        attachment.isBlendingEnabled = true
-        // Source-alpha blending in the attachment's own space. The attachment
-        // is a non-sRGB format, so no automatic conversion happens and text
-        // blends gamma-incorrectly -- which is what nearly every terminal does
-        // and what makes text weight look normal. Doing it in linear space is
-        // more correct and looks thinner; both are defensible, so it will need to become a setting.
-        attachment.sourceRGBBlendFactor = .sourceAlpha
-        attachment.destinationRGBBlendFactor = .oneMinusSourceAlpha
-        attachment.sourceAlphaBlendFactor = .one
-        attachment.destinationAlphaBlendFactor = .oneMinusSourceAlpha
-
-        do {
-            return try device.makeRenderPipelineState(descriptor: descriptor)
-        } catch {
-            throw RendererError.pipelineCreationFailed(String(describing: error))
-        }
-    }
 
     // MARK: - Geometry
 
@@ -282,7 +222,7 @@ public final class TerminalRenderer {
 
         try upload()
 
-        guard let commandBuffer = commandQueue.makeCommandBuffer() else {
+        guard let commandBuffer = resources.commandQueue.makeCommandBuffer() else {
             throw RendererError.noMetalDevice
         }
 
@@ -306,7 +246,7 @@ public final class TerminalRenderer {
         let uniformsLength = MemoryLayout<Uniforms>.stride
 
         if !backgrounds.isEmpty, let backgroundBuffer {
-            encoder.setRenderPipelineState(backgroundPipeline)
+            encoder.setRenderPipelineState(resources.backgroundPipeline)
             encoder.setVertexBytes(&uniformsCopy, length: uniformsLength, index: 0)
             encoder.setVertexBuffer(backgroundBuffer, offset: 0, index: 1)
             encoder.drawPrimitives(
@@ -318,7 +258,7 @@ public final class TerminalRenderer {
         }
 
         if !textCells.isEmpty, let textBuffer {
-            encoder.setRenderPipelineState(textPipeline)
+            encoder.setRenderPipelineState(resources.textPipeline)
             encoder.setVertexBytes(&uniformsCopy, length: uniformsLength, index: 0)
             encoder.setVertexBuffer(textBuffer, offset: 0, index: 1)
             encoder.setFragmentTexture(atlas.grayscaleTexture, index: 0)
@@ -441,7 +381,7 @@ public final class TerminalRenderer {
             ),
             sourceSize: SIMD2(Float(source.width), Float(source.height))
         )
-        encoder.setRenderPipelineState(blitPipeline)
+        encoder.setRenderPipelineState(resources.blitPipeline)
         encoder.setVertexBytes(
             &uniforms, length: MemoryLayout<BlitUniforms>.stride, index: 0
         )
@@ -529,6 +469,9 @@ public final class TerminalRenderer {
         let now = Date().timeIntervalSince(startTime)
         recency.beginFrame()
         let metrics = glyphs.metrics
+        // Read once rather than through `resources` for every glyph: this is
+        // the hottest loop a frame has, and a plain frame showed the chain.
+        let atlas = resources.atlas
 
         // A block cursor is drawn opaque and its glyph redrawn on top, so the
         // glyph and background under it are captured here, while the cell is

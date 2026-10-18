@@ -39,19 +39,11 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
     public init(
         title: String,
         session: TerminalSession,
-        glyphs: any GlyphProvider,
-        fonts: FontStack,
-        pointSize: CGFloat,
+        glyphs: SharedGlyphs,
         options: TerminalRenderer.Options,
         makePane: @escaping @MainActor () throws -> TerminalView
     ) throws {
-        let first = try TerminalView(
-            session: session,
-            glyphs: glyphs,
-            fonts: fonts,
-            pointSize: pointSize,
-            options: options
-        )
+        let first = try TerminalView(session: session, glyphs: glyphs, options: options)
         self.firstView = first
         let panes = PaneContainerView(first: first) { _ in try makePane() }
         self.firstPanes = panes

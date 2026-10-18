@@ -35,10 +35,13 @@ private func makeView(
     pixelize: Bool = false,
     pixelScale: Int = 1
 ) throws -> TerminalView {
-    let fonts = FontStack(
-        families: ["Menlo"], pointSize: 13, scale: pixelize ? 1 : 2
+    let glyphs = try SharedGlyphs.lookUp(
+        .init(
+            family: "Menlo", size: 13,
+            pixel: pixelize ? .threshold(value: 110, scale: pixelScale) : .off
+        ),
+        displayScale: 2
     )
-    let glyphs: any GlyphProvider = pixelize ? PixelizedFont(source: fonts) : fonts
     var options = TerminalRenderer.Options()
     options.pixelScale = pixelScale
     let session = try TerminalSession(
@@ -46,17 +49,11 @@ private func makeView(
         size: PtySize(
             columns: columns,
             rows: rows,
-            cellWidthPx: glyphs.metrics.cellWidth,
-            cellHeightPx: glyphs.metrics.cellHeight
+            cellWidthPx: glyphs.glyphs.metrics.cellWidth,
+            cellHeightPx: glyphs.glyphs.metrics.cellHeight
         )
     )
-    return try TerminalView(
-        session: session,
-        glyphs: glyphs,
-        fonts: fonts,
-        pointSize: 13,
-        options: options
-    )
+    return try TerminalView(session: session, glyphs: glyphs, options: options)
 }
 
 /// Polls the terminal until `condition` holds or the timeout expires.

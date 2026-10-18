@@ -18,21 +18,27 @@ public enum ThemeBridge {
         for theme: ResolvedTheme,
         displayScale: CGFloat
     ) throws -> (glyphs: any GlyphProvider, fonts: FontStack, scale: CGFloat) {
-        // Pixel modes rasterize at 1x on purpose and are magnified afterwards,
-        // so they must not pre-scale for Retina.
-        let isPixel = theme.pixel.scale > 1 || {
-            if case .off = theme.pixel { return false }
-            return true
-        }()
-        let fontScale: CGFloat = isPixel ? 1 : displayScale
+        try glyphProvider(
+            family: theme.fontFamily, size: theme.fontSize, pixel: theme.pixel,
+            displayScale: displayScale
+        )
+    }
 
+    /// Builds the glyph provider for one typography.
+    public static func glyphProvider(
+        family: String?,
+        size: Double,
+        pixel: PixelMode,
+        displayScale: CGFloat
+    ) throws -> (glyphs: any GlyphProvider, fonts: FontStack, scale: CGFloat) {
+        let fontScale = rasterScale(for: pixel, displayScale: displayScale)
         let fonts = FontStack(
-            families: theme.fontFamily.map { [$0] } ?? FontStack.defaultFamilies,
-            pointSize: theme.fontSize,
+            families: family.map { [$0] } ?? FontStack.defaultFamilies,
+            pointSize: size,
             scale: fontScale
         )
 
-        switch theme.pixel {
+        switch pixel {
         case .off:
             return (fonts, fonts, fontScale)
         case .threshold(let value, _):
@@ -40,6 +46,14 @@ public enum ThemeBridge {
         case .bitmap(let path, _):
             return (try BitmapFont(bdf: path), fonts, fontScale)
         }
+    }
+
+    /// The scale glyphs are rasterized at. Pixel modes rasterize at 1x on
+    /// purpose and are magnified afterwards, so they must not pre-scale for
+    /// Retina -- which also means they look the same on every display.
+    public static func rasterScale(for pixel: PixelMode, displayScale: CGFloat) -> CGFloat {
+        if case .off = pixel { return displayScale }
+        return 1
     }
 
     /// Renderer options for a theme.

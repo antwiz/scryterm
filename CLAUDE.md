@@ -131,6 +131,11 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   selected text.
 - Selection and cursor-text colours are renderer options, not terminal
   colours: libghostty-vt has no slot for them.
+- **Anything that depends only on the glyphs and the device belongs in
+  `RenderResources`; anything per pane stays in `TerminalRenderer`.** Panes
+  of one typography share resources, which is only safe because every draw
+  rebuilds its instance buffers. A draw path that reused a previous frame's
+  instances would draw glyphs another pane had evicted from the shared atlas.
 
 ## Working with the window
 
@@ -155,6 +160,10 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   surface rather than what is composited over it.
 - Typed input goes to the pty and never to the terminal. Command-key
   combinations belong to the menu bar and must not be forwarded.
+- **A `TerminalView` gets its glyphs from `SharedGlyphs.lookUp`**, never from
+  a provider built for it alone: a private provider is a private 8 MiB atlas.
+  The pool holds entries weakly, so a typography no pane uses is freed; the
+  pane factory holds the current one so the next pane finds it.
 - **`ghostty_mouse_encoder_setopt_from_terminal` does not set size**, and the
   header says so explicitly. Without `OPT_SIZE` every encode silently returns
   nothing, because the pixel-to-cell conversion divides by a zero cell size.

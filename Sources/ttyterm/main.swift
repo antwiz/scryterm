@@ -107,8 +107,9 @@ final class PaneFactory {
     let columns: Int
     let rows: Int
     private(set) var theme: ResolvedTheme
-    private(set) var glyphs: any GlyphProvider
-    private(set) var fonts: FontStack
+    /// Held so the current typography's atlas outlives a moment with no panes
+    /// using it, ready for the next one.
+    private(set) var glyphs: SharedGlyphs
 
     init(
         configuration: PtyProcess.Configuration,
@@ -120,20 +121,17 @@ final class PaneFactory {
         self.columns = columns
         self.rows = rows
         self.theme = theme
-        let built = try ThemeBridge.glyphProvider(
+        self.glyphs = try SharedGlyphs.lookUp(
             for: theme, displayScale: NSScreen.main?.backingScaleFactor ?? 2
         )
-        self.glyphs = built.glyphs
-        self.fonts = built.fonts
     }
 
     func update(_ theme: ResolvedTheme) {
-        guard let built = try? ThemeBridge.glyphProvider(
+        guard let glyphs = try? SharedGlyphs.lookUp(
             for: theme, displayScale: NSScreen.main?.backingScaleFactor ?? 2
         ) else { return }
         self.theme = theme
-        glyphs = built.glyphs
-        fonts = built.fonts
+        self.glyphs = glyphs
     }
 
     func makeSession(onExit: (@Sendable (PtyProcess.Exit) -> Void)? = nil) throws -> TerminalSession {
@@ -142,8 +140,8 @@ final class PaneFactory {
             size: PtySize(
                 columns: columns,
                 rows: rows,
-                cellWidthPx: glyphs.metrics.cellWidth,
-                cellHeightPx: glyphs.metrics.cellHeight
+                cellWidthPx: glyphs.glyphs.metrics.cellWidth,
+                cellHeightPx: glyphs.glyphs.metrics.cellHeight
             ),
             onExit: onExit
         )
@@ -157,8 +155,6 @@ final class PaneFactory {
         try TerminalView(
             session: session,
             glyphs: glyphs,
-            fonts: fonts,
-            pointSize: theme.fontSize,
             options: ThemeBridge.rendererOptions(for: theme)
         )
     }
@@ -216,8 +212,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 title: loaded.cascade.name ?? "ttyerminal",
                 session: session,
                 glyphs: factory.glyphs,
-                fonts: factory.fonts,
-                pointSize: theme.fontSize,
                 options: ThemeBridge.rendererOptions(for: theme),
                 makePane: { try factory.makePane() }
             )

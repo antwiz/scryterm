@@ -4,7 +4,7 @@ import Foundation
 // to author one; these are what it resolves into, and what the app reads.
 
 /// Where glyphs come from and how much they are magnified.
-public enum PixelMode: Equatable, Sendable {
+public enum PixelMode: Hashable, Sendable {
     /// Outline glyphs at full resolution.
     case off
     /// Threshold an installed font's coverage to one bit, then magnify by

@@ -14,11 +14,11 @@ private func makeContainer(
     columns: Int = 30,
     rows: Int = 6
 ) throws -> PaneContainerView {
-    let fonts = FontStack(families: ["Menlo"], pointSize: 13, scale: 2)
+    let glyphs = try SharedGlyphs.lookUp(.init(family: "Menlo", size: 13), displayScale: 2)
     let size = PtySize(
         columns: columns, rows: rows,
-        cellWidthPx: fonts.metrics.cellWidth,
-        cellHeightPx: fonts.metrics.cellHeight
+        cellWidthPx: glyphs.glyphs.metrics.cellWidth,
+        cellHeightPx: glyphs.glyphs.metrics.cellHeight
     )
 
     func view() throws -> TerminalView {
@@ -27,8 +27,7 @@ private func makeContainer(
             size: size
         )
         return try TerminalView(
-            session: session, glyphs: fonts, fonts: fonts,
-            pointSize: 13, options: TerminalRenderer.Options()
+            session: session, glyphs: glyphs, options: TerminalRenderer.Options()
         )
     }
 
@@ -121,17 +120,16 @@ private func teardown(_ container: PaneContainerView) {
     defer { teardown(container) }
 
     // The new pane runs a command that ends on its own.
-    let fonts = FontStack(families: ["Menlo"], pointSize: 13, scale: 2)
+    let glyphs = try SharedGlyphs.lookUp(.init(family: "Menlo", size: 13), displayScale: 2)
     let size = PtySize(columns: 30, rows: 6,
-                       cellWidthPx: fonts.metrics.cellWidth,
-                       cellHeightPx: fonts.metrics.cellHeight)
+                       cellWidthPx: glyphs.glyphs.metrics.cellWidth,
+                       cellHeightPx: glyphs.glyphs.metrics.cellHeight)
     let shortLived = try TerminalSession(
         .init(executable: "/bin/sh", arguments: ["/bin/sh", "-c", "exit 0"]),
         size: size
     )
     let view = try TerminalView(
-        session: shortLived, glyphs: fonts, fonts: fonts,
-        pointSize: 13, options: TerminalRenderer.Options()
+        session: shortLived, glyphs: glyphs, options: TerminalRenderer.Options()
     )
 
     // Splice it in the way splitFocused would, then let it exit.
@@ -141,8 +139,7 @@ private func teardown(_ container: PaneContainerView) {
                 .init(executable: "/bin/sh", arguments: ["/bin/sh", "-c", "sleep 30"]),
                 size: size
             ),
-            glyphs: fonts, fonts: fonts, pointSize: 13,
-            options: TerminalRenderer.Options()
+            glyphs: glyphs, options: TerminalRenderer.Options()
         )
     }
     var emptied = false
@@ -297,4 +294,57 @@ private func teardown(_ container: PaneContainerView) {
     container.apply(try stylesheet("pane { opacity: 0.7; }"))
     container.splitFocused(axis: .horizontal)
     #expect(container.visibleFocusRing == nil)
+}
+
+// MARK: - Shared glyphs
+
+@MainActor
+private func atlases(_ container: PaneContainerView) -> [GlyphAtlas] {
+    container.tree.leaves.compactMap { container.view(for: $0)?.renderer.atlas }
+}
+
+@MainActor
+@Test func panesWithOneTypographyShareOneAtlas() throws {
+    let container = try makeContainer()
+    defer { teardown(container) }
+    container.apply(try stylesheet(#"terminal { font-family: "Menlo"; font-size: 15; }"#))
+    container.splitFocused(axis: .horizontal)
+    container.splitFocused(axis: .vertical)
+
+    let all = atlases(container)
+    #expect(all.count == 3)
+    #expect(all.allSatisfy { $0 === all[0] }, "every pane draws the same glyphs")
+}
+
+@MainActor
+@Test func aThemeThatKeepsTheTypographyKeepsTheAtlas() throws {
+    let container = try makeContainer()
+    defer { teardown(container) }
+    container.apply(try stylesheet(#"terminal { font-family: "Menlo"; font-size: 15; }"#))
+    let before = try #require(container.focusedView?.renderer.atlas)
+
+    // Colours, padding and effects decide nothing about a glyph's pixels.
+    container.apply(try stylesheet(#"""
+        terminal { font-family: "Menlo"; font-size: 15; background: #102030; padding: 20; }
+        """#))
+    #expect(container.focusedView?.renderer.atlas === before)
+}
+
+@MainActor
+@Test func aNewTypographyMovesEveryPaneAndReleasesTheOldAtlas() throws {
+    let container = try makeContainer()
+    defer { teardown(container) }
+    container.apply(try stylesheet(#"terminal { font-family: "Menlo"; font-size: 15; }"#))
+    container.splitFocused(axis: .horizontal)
+
+    weak var old = atlases(container).first
+    #expect(old != nil)
+
+    container.apply(try stylesheet(#"terminal { font-family: "Menlo"; font-size: 17; }"#))
+    let all = atlases(container)
+    #expect(all.count == 2)
+    #expect(all.allSatisfy { $0 === all[0] })
+    #expect(all[0] !== old)
+    // Nothing draws with it any more, so it is not kept around.
+    #expect(old == nil)
 }

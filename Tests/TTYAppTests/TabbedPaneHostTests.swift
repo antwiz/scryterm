@@ -10,11 +10,11 @@ import TTYTheme
 
 @MainActor
 private func makeHost(script: String = "sleep 30") throws -> TabbedPaneHost {
-    let fonts = FontStack(families: ["Menlo"], pointSize: 13, scale: 2)
+    let glyphs = try SharedGlyphs.lookUp(.init(family: "Menlo", size: 13), displayScale: 2)
     let size = PtySize(
         columns: 30, rows: 6,
-        cellWidthPx: fonts.metrics.cellWidth,
-        cellHeightPx: fonts.metrics.cellHeight
+        cellWidthPx: glyphs.glyphs.metrics.cellWidth,
+        cellHeightPx: glyphs.glyphs.metrics.cellHeight
     )
 
     func terminal() throws -> TerminalView {
@@ -23,8 +23,7 @@ private func makeHost(script: String = "sleep 30") throws -> TabbedPaneHost {
             size: size
         )
         return try TerminalView(
-            session: session, glyphs: fonts, fonts: fonts,
-            pointSize: 13, options: TerminalRenderer.Options()
+            session: session, glyphs: glyphs, options: TerminalRenderer.Options()
         )
     }
 

@@ -30,16 +30,10 @@ public final class TerminalView: NSView {
     private var scrollAccumulator: CGFloat = 0
 
     private var displayLink: CADisplayLink?
-    /// Where glyphs come from. Kept alongside ``fonts`` because a bitmap or
-    /// pixelized provider is not the CoreText stack and must survive a
-    /// scale-factor rebuild unchanged.
-    private var glyphs: any GlyphProvider
-    private var fonts: FontStack
-    private var pointSize: CGFloat
-    /// The typography the current atlas was built for. Rebuilding it is the
-    /// expensive half of applying a theme, so it only happens when the part
-    /// that actually determines glyph pixels changed.
-    private var appliedTypography: (family: String?, size: Double, pixel: PixelMode)?
+    /// The glyphs and atlas this pane draws with, shared with every pane of
+    /// the same typography. Swapping them is the expensive half of applying a
+    /// theme, so it only happens when what decides glyph pixels changed.
+    public private(set) var glyphs: SharedGlyphs
 
     /// Set from the pty's read queue when output has been applied, cleared on
     /// the main thread when a frame is drawn.
@@ -90,21 +84,16 @@ public final class TerminalView: NSView {
 
     public init(
         session: TerminalSession,
-        glyphs: any GlyphProvider,
-        fonts: FontStack,
-        pointSize: CGFloat,
+        glyphs: SharedGlyphs,
         options: TerminalRenderer.Options
     ) throws {
         self.session = session
-        self.fonts = fonts
-        self.pointSize = pointSize
         self.glyphs = glyphs
-        self.renderer = try TerminalRenderer(glyphs: glyphs, options: options)
+        self.renderer = try TerminalRenderer(resources: glyphs.resources, options: options)
         self.renderState = try RenderState()
         self.keyEncoder = try KeyEncoder()
         self.mouseEncoder = try MouseEncoder()
         self.selectionGesture = try SelectionGesture()
-        self.appliedTypography = nil
         // Whether two clicks are a double click is the platform's decision,
         // and the user's: this follows the setting in System Settings.
         selectionGesture.repeatInterval =
@@ -169,30 +158,24 @@ public final class TerminalView: NSView {
         updateScaleFactor()
     }
 
-    /// Rebuilds the font stack and renderer when the window moves between
-    /// displays with different scale factors. Glyphs are rasterized at device
-    /// pixels, so a stale atlas would be visibly soft on a Retina display and
-    /// chunky going the other way.
+    /// Moves to glyphs rasterized for the new scale when the window moves
+    /// between displays with different scale factors. Glyphs are rasterized at
+    /// device pixels, so a stale atlas would be visibly soft on a Retina
+    /// display and chunky going the other way.
     ///
-    /// Only applies when glyphs come from the CoreText stack. A bitmap font
-    /// has one true size -- re-rasterizing it for a Retina display is exactly
-    /// the blurry enlargement pixel art exists to avoid.
+    /// A pixel mode rasterizes at 1x whatever the display -- re-rasterizing a
+    /// bitmap font for Retina is exactly the blurry enlargement pixel art
+    /// exists to avoid -- so for one this finds the glyphs already in use.
     private func updateScaleFactor() {
         guard let window else { return }
         let scale = window.backingScaleFactor
         metalLayer.contentsScale = scale
-        guard glyphs === fonts, scale != fonts.scale else { return }
 
         do {
-            let rebuilt = FontStack(
-                families: [fonts.familyName], pointSize: pointSize, scale: scale
-            )
-            let rebuiltRenderer = try TerminalRenderer(
-                glyphs: rebuilt, options: renderer.options
-            )
-            fonts = rebuilt
-            glyphs = rebuilt
-            renderer = rebuiltRenderer
+            let rescaled = try SharedGlyphs.lookUp(glyphs.typography, displayScale: scale)
+            guard rescaled !== glyphs else { return }
+            renderer = try TerminalRenderer(resources: rescaled.resources, options: renderer.options)
+            glyphs = rescaled
             synchronizeSize()
         } catch {
             // Keep the old renderer; a wrong scale factor is much better than
@@ -221,7 +204,7 @@ public final class TerminalView: NSView {
         }
 
         let grid = renderer.gridSize(width: pixelWidth, height: pixelHeight)
-        let metrics = glyphs.metrics
+        let metrics = glyphs.glyphs.metrics
         let size = PtySize(
             columns: grid.columns,
             rows: grid.rows,
@@ -366,27 +349,15 @@ public final class TerminalView: NSView {
     public func apply(_ theme: ResolvedTheme) {
         session.withTerminal { ThemeBridge.applyColors(theme, to: $0) }
 
-        let typography = (family: theme.fontFamily, size: theme.fontSize, pixel: theme.pixel)
-        let typographyChanged = appliedTypography.map {
-            $0.family != typography.family
-                || $0.size != typography.size
-                || $0.pixel != typography.pixel
-        } ?? true
-
-        if typographyChanged {
+        let typography = SharedGlyphs.Typography(theme)
+        if typography != glyphs.typography {
             do {
-                let built = try ThemeBridge.glyphProvider(
-                    for: theme, displayScale: backingScale
-                )
-                let rebuilt = try TerminalRenderer(
-                    glyphs: built.glyphs,
+                let restyled = try SharedGlyphs.lookUp(typography, displayScale: backingScale)
+                renderer = try TerminalRenderer(
+                    resources: restyled.resources,
                     options: ThemeBridge.rendererOptions(for: theme)
                 )
-                glyphs = built.glyphs
-                fonts = built.fonts
-                pointSize = theme.fontSize
-                renderer = rebuilt
-                appliedTypography = typography
+                glyphs = restyled
             } catch {
                 // A theme with an unloadable font should not take the
                 // terminal down with it; keep rendering with what we have.
