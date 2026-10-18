@@ -79,7 +79,7 @@ extension ResolvedTheme {
             // eight colours should not have to spell out the bright ones.
             var ansi = Array(palette.prefix(16))
             if ansi.count < 16 {
-                ansi += Theme.Palette.defaultAnsi.suffix(16 - ansi.count)
+                ansi += Self.defaultAnsi.suffix(16 - ansi.count)
             }
             self.ansi = ansi
         }
@@ -112,8 +112,8 @@ extension ResolvedTheme {
         selectionForeground = reader.color(selection, "color")
 
         // Cell roles, resolved once into the table the renderer reads.
-        var roles: [Theme.Role: Theme.RoleStyle] = [:]
-        for role in Theme.Role.allCases {
+        var roles: [CellRole: RoleStyle] = [:]
+        for role in CellRole.allCases {
             let style = reader.style("cell", classes: [role.rawValue])
             let tint = reader.color(style, "color")
             let fill = reader.color(style, "background")
@@ -127,7 +127,7 @@ extension ResolvedTheme {
             guard tint != nil || fill != nil || weight != nil || decoration != nil
                 || glow != nil || emphasis != nil else { continue }
 
-            roles[role] = Theme.RoleStyle(
+            roles[role] = RoleStyle(
                 tint: tint,
                 background: fill,
                 emphasis: UInt8(clamping: Int((emphasis ?? 0).rounded())),
@@ -162,7 +162,7 @@ extension ResolvedTheme {
         var tabs = defaults.tabs
 
         if let position = reader.keyword(bar, "position"),
-           let value = Theme.Chrome.TabBar.Position(rawValue: position) {
+           let value = TabBarStyle.Position(rawValue: position) {
             tabs.position = value
         }
         tabs.size = reader.number(bar, "size").map { Int($0.rounded()) } ?? tabs.size
@@ -184,7 +184,7 @@ extension ResolvedTheme {
         tabs.activeForeground = reader.color(active, "color")
         // The indicator only ever marks the active tab.
         if let indicator = reader.keyword(active, "indicator"),
-           let value = Theme.Chrome.TabBar.Indicator(rawValue: indicator) {
+           let value = TabBarStyle.Indicator(rawValue: indicator) {
             tabs.indicator = value
         }
         tabs.indicatorColor = reader.color(active, "indicator-color")

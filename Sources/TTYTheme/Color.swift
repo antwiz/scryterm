@@ -4,7 +4,7 @@ import Foundation
 ///
 /// Themes are hand-authored, so parsing accepts the forms people actually
 /// type: `#rgb`, `#rrggbb`, and either with the hash left off.
-public struct ThemeColor: Codable, Hashable, Sendable {
+public struct ThemeColor: Hashable, Sendable {
     public var red: UInt8
     public var green: UInt8
     public var blue: UInt8
@@ -47,24 +47,5 @@ public struct ThemeColor: Codable, Hashable, Sendable {
 
     public var hex: String {
         String(format: "#%02x%02x%02x", red, green, blue)
-    }
-
-    // MARK: Codable
-
-    public init(from decoder: any Decoder) throws {
-        let container = try decoder.singleValueContainer()
-        let text = try container.decode(String.self)
-        guard let parsed = ThemeColor(hex: text) else {
-            throw DecodingError.dataCorruptedError(
-                in: container,
-                debugDescription: "'\(text)' is not a hex colour like #ff2e88 or #f28"
-            )
-        }
-        self = parsed
-    }
-
-    public func encode(to encoder: any Encoder) throws {
-        var container = encoder.singleValueContainer()
-        try container.encode(hex)
     }
 }

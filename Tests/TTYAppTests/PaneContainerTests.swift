@@ -198,9 +198,7 @@ private func teardown(_ container: PaneContainerView) {
     let container = try makeContainer()
     defer { teardown(container) }
 
-    var theme = Theme(name: "Dim")
-    theme.chrome.unfocusedDim = 0.4
-    container.apply(theme.resolved())
+    container.apply(try stylesheet("pane { opacity: 0.6; } pane:focused { opacity: 1; }"))
 
     let first = container.focused
     container.splitFocused(axis: .horizontal)
@@ -216,9 +214,7 @@ private func teardown(_ container: PaneContainerView) {
     let container = try makeContainer()
     defer { teardown(container) }
 
-    var theme = Theme(name: "Later")
-    theme.chrome.padding = 19
-    container.apply(theme.resolved())
+    container.apply(try stylesheet("terminal { padding: 19; }"))
 
     container.splitFocused(axis: .horizontal)
     let fresh = try #require(container.focusedView)

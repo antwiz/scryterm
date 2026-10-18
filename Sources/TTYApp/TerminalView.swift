@@ -39,7 +39,7 @@ public final class TerminalView: NSView {
     /// The typography the current atlas was built for. Rebuilding it is the
     /// expensive half of applying a theme, so it only happens when the part
     /// that actually determines glyph pixels changed.
-    private var appliedTypography: (family: String?, size: Double, pixel: Theme.Typography.Pixel)?
+    private var appliedTypography: (family: String?, size: Double, pixel: PixelMode)?
 
     /// Set from the pty's read queue when output has been applied, cleared on
     /// the main thread when a frame is drawn.

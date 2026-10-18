@@ -6,7 +6,7 @@ import TTYTheme
 
 @MainActor
 private func bar(
-    style: Theme.Chrome.TabBar,
+    style: TabBarStyle,
     titles: [String] = ["one", "two", "three"],
     active: Int = 0,
     size: CGSize = CGSize(width: 600, height: 30)
@@ -30,14 +30,14 @@ private func render(_ view: TabBarView) -> NSBitmapImageRep? {
 
 @MainActor
 @Test(arguments: [
-    Theme.Chrome.TabBar.Position.top,
+    TabBarStyle.Position.top,
     .bottom,
     .left,
 ])
-func everyPositionDrawsWithoutCrashing(_ position: Theme.Chrome.TabBar.Position) {
+func everyPositionDrawsWithoutCrashing(_ position: TabBarStyle.Position) {
     // A vertical bar is a different enough layout that it crashed the first
     // time it was drawn; every placement gets exercised here.
-    var style = Theme.Chrome.TabBar()
+    var style = TabBarStyle()
     style.position = position
     style.size = position == .left ? 170 : 30
     let size = position == .left
@@ -50,13 +50,13 @@ func everyPositionDrawsWithoutCrashing(_ position: Theme.Chrome.TabBar.Position)
 
 @MainActor
 @Test(arguments: [
-    Theme.Chrome.TabBar.Indicator.none,
+    TabBarStyle.Indicator.none,
     .underline,
     .pill,
     .glow,
 ])
-func everyIndicatorDrawsWithoutCrashing(_ indicator: Theme.Chrome.TabBar.Indicator) {
-    var style = Theme.Chrome.TabBar()
+func everyIndicatorDrawsWithoutCrashing(_ indicator: TabBarStyle.Indicator) {
+    var style = TabBarStyle()
     style.indicator = indicator
     style.activeBackground = ThemeColor(hex: "#2a0d1f")
     style.indicatorColor = ThemeColor(hex: "#ff2e88")
@@ -65,7 +65,7 @@ func everyIndicatorDrawsWithoutCrashing(_ indicator: Theme.Chrome.TabBar.Indicat
 
 @MainActor
 @Test func aVerticalBarStacksTabsAtItsOwnTabSize() {
-    var style = Theme.Chrome.TabBar()
+    var style = TabBarStyle()
     style.position = .left
     style.size = 170
     style.tabSize = 34
@@ -84,7 +84,7 @@ func everyIndicatorDrawsWithoutCrashing(_ indicator: Theme.Chrome.TabBar.Indicat
 
 @MainActor
 @Test func aHorizontalBarSharesItsWidth() {
-    var style = Theme.Chrome.TabBar()
+    var style = TabBarStyle()
     style.position = .top
     style.gap = 0
 
@@ -98,7 +98,7 @@ func everyIndicatorDrawsWithoutCrashing(_ indicator: Theme.Chrome.TabBar.Indicat
 
 @MainActor
 @Test func visibilityFollowsTheThemeAndTabCount() {
-    var style = Theme.Chrome.TabBar()
+    var style = TabBarStyle()
     let view = TabBarView()
     view.style = style
 
@@ -119,7 +119,7 @@ func everyIndicatorDrawsWithoutCrashing(_ indicator: Theme.Chrome.TabBar.Indicat
 
 @MainActor
 @Test func clickingATabSelectsIt() {
-    let view = bar(style: Theme.Chrome.TabBar(), size: CGSize(width: 600, height: 30))
+    let view = bar(style: TabBarStyle(), size: CGSize(width: 600, height: 30))
     _ = render(view)
 
     var selected: Int?

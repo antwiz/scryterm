@@ -25,7 +25,7 @@ public struct ResolvedTheme: Equatable, Sendable {
     // Typography.
     public var fontFamily: String?
     public var fontSize: Double
-    public var pixel: Theme.Typography.Pixel
+    public var pixel: PixelMode
 
     // Chrome and effects.
     public var padding: Int
@@ -36,54 +36,47 @@ public struct ResolvedTheme: Equatable, Sendable {
     /// Dimming of the focused pane, almost always zero. Separate so that a
     /// theme dimming every pane can still say what the focused one does.
     public var focusedDim: Double
-    public var tabs: Theme.Chrome.TabBar
+    public var tabs: TabBarStyle
     public var effectsEnabled: Bool
     public var minimumContrast: Double
     public var recencyStrength: Double
     public var recencyDecay: Double
-    public var roles: [Theme.Role: Theme.RoleStyle]
+    public var roles: [CellRole: RoleStyle]
 
     /// Everything at its default, as a theme that sets nothing resolves to.
     init(defaultsNamed name: String) {
-        self.init(Theme(name: name))
-    }
-
-    public init(_ theme: Theme) {
-        name = theme.name
-        background = theme.palette.background
-        foreground = theme.palette.foreground
-        cursor = theme.palette.cursor
-        cursorText = theme.palette.cursorText
-        selectionBackground = theme.palette.selectionBackground
-        selectionForeground = theme.palette.selectionForeground
-        // A short palette is padded rather than rejected: a theme that only
-        // cares about the first eight colours should not have to spell out
-        // the bright ones.
-        var ansi = theme.palette.ansi
-        if ansi.count < 16 {
-            ansi += Theme.Palette.defaultAnsi.suffix(16 - ansi.count)
-        }
-        self.ansi = Array(ansi.prefix(16))
-
-        fontFamily = theme.typography.family
-        fontSize = theme.typography.size
-        pixel = theme.typography.pixel
-
-        padding = theme.chrome.padding
-        dividerColor = theme.chrome.dividerColor
-        dividerThickness = max(0, theme.chrome.dividerThickness)
-        focusBorderColor = theme.chrome.focusBorderColor
-        unfocusedDim = min(max(theme.chrome.unfocusedDim, 0), 1)
+        self.name = name
+        background = ThemeColor(red: 0, green: 0, blue: 0)
+        foreground = ThemeColor(red: 0xC8, green: 0xC8, blue: 0xC8)
+        cursor = nil
+        cursorText = nil
+        selectionBackground = nil
+        selectionForeground = nil
+        ansi = Self.defaultAnsi
+        fontFamily = nil
+        fontSize = 13
+        pixel = .off
+        padding = 8
+        dividerColor = nil
+        dividerThickness = 1
+        focusBorderColor = nil
+        unfocusedDim = 0
         focusedDim = 0
-        tabs = theme.chrome.tabs
-        effectsEnabled = theme.effects.enabled
-        minimumContrast = theme.effects.minimumContrast
-        recencyStrength = theme.effects.recency.strength
-        recencyDecay = theme.effects.recency.decay
-        roles = theme.effects.roles
+        tabs = TabBarStyle()
+        effectsEnabled = false
+        minimumContrast = 1
+        recencyStrength = 0
+        recencyDecay = 12
+        roles = [:]
     }
-}
 
-extension Theme {
-    public func resolved() -> ResolvedTheme { ResolvedTheme(self) }
+    /// The sixteen ANSI colours a theme starts from: eight normal, then eight
+    /// bright. Programs address these by index, so a theme changes what `red`
+    /// *means* rather than overriding anything a program chose.
+    public static let defaultAnsi: [ThemeColor] = [
+        "#000000", "#cc0000", "#4e9a06", "#c4a000",
+        "#3465a4", "#75507b", "#06989a", "#d3d7cf",
+        "#555753", "#ef2929", "#8ae234", "#fce94f",
+        "#729fcf", "#ad7fa8", "#34e2e2", "#eeeeec",
+    ].compactMap(ThemeColor.init(hex:))
 }

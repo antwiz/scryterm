@@ -13,56 +13,7 @@ private func themesDirectory() -> String? {
 
 private func close(_ a: Double, _ b: Double) -> Bool { abs(a - b) < 1e-9 }
 
-// MARK: - Parity with the JSON format
-
-@Test(arguments: ["cyberpunk", "fantasy"])
-func aStylesheetResolvesExactlyLikeItsJSONTwin(_ name: String) throws {
-    // The migration's safety net: the same theme in both formats must resolve
-    // to the same values, so switching formats changes nothing on screen.
-    guard let directory = themesDirectory() else { return }
-    let json = try Theme.load(contentsOf: directory + "\(name).json").resolved()
-    let css = try ResolvedTheme(Cascade.load(contentsOf: directory + "\(name).css"))
-
-    #expect(css.name == json.name)
-    #expect(css.background == json.background)
-    #expect(css.foreground == json.foreground)
-    #expect(css.cursor == json.cursor)
-    #expect(css.cursorText == json.cursorText)
-    #expect(css.selectionBackground == json.selectionBackground)
-    #expect(css.selectionForeground == json.selectionForeground)
-    #expect(css.ansi == json.ansi)
-    #expect(css.fontFamily == json.fontFamily)
-    #expect(css.fontSize == json.fontSize)
-    #expect(css.pixel == json.pixel)
-    #expect(css.padding == json.padding)
-    #expect(css.dividerColor == json.dividerColor)
-    #expect(css.dividerThickness == json.dividerThickness)
-    #expect(css.focusBorderColor == json.focusBorderColor)
-    #expect(close(css.unfocusedDim, json.unfocusedDim))
-    #expect(close(css.minimumContrast, json.minimumContrast))
-    #expect(close(css.recencyStrength, json.recencyStrength))
-    #expect(close(css.recencyDecay, json.recencyDecay))
-    #expect(css.roles == json.roles)
-
-    // The tab bar, field by field, so a mismatch names itself.
-    #expect(css.tabs.position == json.tabs.position)
-    #expect(css.tabs.size == json.tabs.size)
-    #expect(css.tabs.tabSize == json.tabs.tabSize)
-    #expect(css.tabs.background == json.tabs.background)
-    #expect(css.tabs.activeBackground == json.tabs.activeBackground)
-    #expect(css.tabs.activeForeground == json.tabs.activeForeground)
-    #expect(css.tabs.inactiveForeground == json.tabs.inactiveForeground)
-    #expect(css.tabs.borderColor == json.tabs.borderColor)
-    #expect(css.tabs.indicator == json.tabs.indicator)
-    #expect(css.tabs.indicatorColor == json.tabs.indicatorColor)
-    #expect(css.tabs.indicatorThickness == json.tabs.indicatorThickness)
-    #expect(css.tabs.cornerRadius == json.tabs.cornerRadius)
-    #expect(css.tabs.gap == json.tabs.gap)
-    #expect(css.tabs.padding == json.tabs.padding)
-    #expect(css.tabs.fontSize == json.tabs.fontSize)
-    #expect(css.tabs.showWithSingleTab == json.tabs.showWithSingleTab)
-    #expect(css.tabs.maxTitleLength == json.tabs.maxTitleLength)
-}
+// MARK: - Effects
 
 @Test func effectsAreOnOnlyWhenSomethingWouldShow() throws {
     // `effectsEnabled` gates the recency tracker, which costs ~1.6ms a frame
@@ -78,25 +29,23 @@ func aStylesheetResolvesExactlyLikeItsJSONTwin(_ name: String) throws {
 // MARK: - Defaults
 
 @Test func anEmptySheetResolvesToTheDefaults() throws {
-    let css = try ResolvedTheme(sheet(""))
-    let json = Theme(name: "x").resolved()
-
-    #expect(css.background == json.background)
-    #expect(css.foreground == json.foreground)
-    #expect(css.ansi == json.ansi)
-    #expect(css.fontSize == json.fontSize)
-    #expect(css.padding == json.padding)
-    #expect(css.tabs == json.tabs)
-    #expect(css.roles.isEmpty)
-    #expect(!css.effectsEnabled)
-    #expect(css.name == "Untitled")
+    let theme = try ResolvedTheme(sheet(""))
+    #expect(theme == ResolvedTheme(defaultsNamed: "Untitled"))
+    #expect(theme.ansi == ResolvedTheme.defaultAnsi)
+    #expect(theme.fontSize == 13)
+    #expect(theme.padding == 8)
+    #expect(theme.tabs == TabBarStyle())
+    #expect(theme.pixel == .off)
+    #expect(theme.roles.isEmpty)
+    #expect(!theme.effectsEnabled)
+    #expect(theme.selectionBackground == nil, "unset selection inverts")
 }
 
 @Test func aShortPaletteIsPaddedFromTheDefaults() throws {
     let theme = try ResolvedTheme(sheet("terminal { palette: #111111 #222222; }"))
     #expect(theme.ansi.count == 16)
     #expect(theme.ansi[0] == ThemeColor(hex: "#111111"))
-    #expect(theme.ansi[2] == Theme.Palette.defaultAnsi[2])
+    #expect(theme.ansi[2] == ResolvedTheme.defaultAnsi[2])
 }
 
 // MARK: - Roles

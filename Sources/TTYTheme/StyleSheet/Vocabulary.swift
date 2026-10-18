@@ -31,8 +31,14 @@ public enum ValueKind: Sendable {
             default: return "expects text, such as \"Menlo\""
             }
         case .keyword(let allowed):
-            guard tokens.count == 1, case .keyword(let word) = tokens[0], allowed.contains(word) else {
-                return "expects one of: \(allowed.joined(separator: ", "))"
+            let choices = allowed.joined(separator: ", ")
+            guard tokens.count == 1, case .keyword(let word) = tokens[0] else {
+                return "expects one of: \(choices)"
+            }
+            // Quoted back, because the property name alone leaves the reader
+            // hunting for which value in a long rule was wrong.
+            guard allowed.contains(word) else {
+                return "expects one of: \(choices), not '\(word)'"
             }
         case .boolean:
             let allowed = ["true", "false", "yes", "no", "on", "off"]
@@ -87,10 +93,10 @@ public struct Diagnostic: Sendable, CustomStringConvertible {
 /// Everything a theme can say.
 ///
 /// One table drives both validation and resolution, and a test asserts the
-/// resolver reads every property listed here. The JSON format had no such
-/// table and shipped four properties that parsed and did nothing -- and loaded
-/// misspelled keys without a word, because Codable ignores what it does not
-/// recognise.
+/// resolver reads every property listed here. The JSON format this replaced
+/// had no such table and shipped four properties that parsed and did nothing,
+/// and loaded misspelled keys without a word, because Codable ignores what it
+/// does not recognise.
 public enum ThemeVocabulary {
     public static let elements: [ElementSchema] = [
         ElementSchema(

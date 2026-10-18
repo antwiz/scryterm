@@ -40,7 +40,7 @@ private func theme(named name: String) -> String {
 }
 
 private func temporaryPath() -> String {
-    NSTemporaryDirectory() + "theme-watch-\(UUID().uuidString).json"
+    NSTemporaryDirectory() + "theme-watch-\(UUID().uuidString).css"
 }
 
 @Test func savingAThemeReportsTheNewVersion() throws {

@@ -182,7 +182,7 @@ private func teardown(_ host: TabbedPaneHost) {
     let host = try makeHost()
     defer { teardown(host) }
 
-    host.apply(Theme(name: "Plain").resolved())
+    host.apply(try stylesheet(""))
     host.layoutSubtreeIfNeeded()
     #expect(host.tabBar.isHidden, "one tab should not grow chrome it does not need")
 
@@ -198,14 +198,11 @@ private func teardown(_ host: TabbedPaneHost) {
     host.newTab()
 
     for (position, check) in [
-        (Theme.Chrome.TabBar.Position.top, "top"),
+        (TabBarStyle.Position.top, "top"),
         (.bottom, "bottom"),
         (.left, "left"),
     ] {
-        var theme = Theme(name: "Bar")
-        theme.chrome.tabs.position = position
-        theme.chrome.tabs.size = 40
-        host.apply(theme.resolved())
+        host.apply(try stylesheet("tabbar { position: \(position.rawValue); size: 40; }"))
         host.layoutSubtreeIfNeeded()
 
         let panes = try #require(host.activePanes)
@@ -231,9 +228,7 @@ private func teardown(_ host: TabbedPaneHost) {
     defer { teardown(host) }
     host.newTab()
 
-    var theme = Theme(name: "None")
-    theme.chrome.tabs.position = .hidden
-    host.apply(theme.resolved())
+    host.apply(try stylesheet("tabbar { position: hidden; }"))
     host.layoutSubtreeIfNeeded()
 
     #expect(host.activePanes?.frame == host.bounds)
@@ -244,9 +239,7 @@ private func teardown(_ host: TabbedPaneHost) {
     let host = try makeHost()
     defer { teardown(host) }
 
-    var theme = Theme(name: "Later")
-    theme.chrome.padding = 17
-    host.apply(theme.resolved())
+    host.apply(try stylesheet("terminal { padding: 17; }"))
 
     host.newTab()
     let fresh = try #require(host.activePanes?.focusedView)

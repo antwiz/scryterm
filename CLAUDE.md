@@ -246,12 +246,6 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   change what "red" means rather than overriding what a program chose.
 - **A role's tint applies only where the program left the colour undecided.**
   Overriding an explicit colour breaks every tool that colours its own output.
-- **Synthesized Codable ignores member defaults and demands every key.** Every
-  theme struct therefore writes its own `init(from:)` using `decodeIfPresent`,
-  so a minimal theme is a name and the few things it changes.
-- **Codable writes a dictionary as a JSON object only for String and Int keys.**
-  A `[Role: RoleStyle]` would encode as a flat array, so roles are coded
-  through `[String: RoleStyle]`.
 - **Watching a file means re-arming it.** Editors save atomically — write a
   temp file, rename it over the original — which leaves the watched descriptor
   on an inode nothing will write to again. Without a re-arm the watch goes

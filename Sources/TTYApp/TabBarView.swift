@@ -23,7 +23,7 @@ public final class TabBarView: NSView {
         didSet { needsDisplay = true }
     }
 
-    public var style: Theme.Chrome.TabBar = .init() {
+    public var style: TabBarStyle = .init() {
         didSet { needsDisplay = true }
     }
 
