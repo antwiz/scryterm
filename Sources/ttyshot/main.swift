@@ -23,30 +23,20 @@ import UniformTypeIdentifiers
 struct Options {
     var columns = 80
     var rows = 24
-    var pointSize: Double = 13
+    /// Device pixels per point for the rendered image.
     var scale: Double = 2
-    var font: String?
     var settle = 0.8
     var send: String?
-    var glow: Float = 0
-    var glowDecay: Float = 12
-    var minimumContrast: Double = 1.0
     var output = "/tmp/ttyshot.png"
     var command: [String] = []
-    /// Path to a theme document, which sets palette, typography, chrome and
-    /// effects together.
+    /// A stylesheet that sets palette, typography, chrome and effects.
     var theme: String?
+    /// Appearance flags, layered over the theme as !important. The same
+    /// layer ttyterm uses, so a screenshot shows what the app would.
+    var overrides = ThemeOverrides()
     /// Feed a canned VT stream instead of spawning anything, for a
     /// deterministic reference image.
     var sample = false
-    /// Integer magnification. Above 1 the grid renders at its native cell
-    /// size and is scaled up with nearest sampling.
-    var pixelScale = 1
-    /// Threshold glyph coverage to one bit, for pixel-art text from an
-    /// ordinary font.
-    var pixelize = false
-    /// Load a BDF bitmap font instead of an installed one.
-    var bdf: String?
 }
 
 func parseOptions() -> Options {
@@ -73,20 +63,20 @@ func parseOptions() -> Options {
         switch first {
         case "--columns": options.columns = Int(value()) ?? options.columns
         case "--rows": options.rows = Int(value()) ?? options.rows
-        case "--size": options.pointSize = Double(value()) ?? options.pointSize
+        case "--size": options.overrides.fontSize = Double(value())
         case "--scale": options.scale = Double(value()) ?? options.scale
-        case "--font": options.font = value()
+        case "--font": options.overrides.fontFamily = value()
         case "--theme": options.theme = value()
         case "--settle": options.settle = Double(value()) ?? options.settle
         case "--send": options.send = value()
-        case "--glow": options.glow = Float(value()) ?? options.glow
-        case "--glow-decay": options.glowDecay = Float(value()) ?? options.glowDecay
-        case "--min-contrast": options.minimumContrast = Double(value()) ?? 1
+        case "--glow": options.overrides.recencyGlow = Double(value())
+        case "--glow-decay": options.overrides.recencyDecay = Double(value())
+        case "--min-contrast": options.overrides.minimumContrast = Double(value())
         case "--out": options.output = value()
         case "--sample": options.sample = true
-        case "--pixel-scale": options.pixelScale = Int(value()) ?? options.pixelScale
-        case "--pixelize": options.pixelize = true
-        case "--bdf": options.bdf = value()
+        case "--pixel-scale": options.overrides.pixelScale = Int(value())
+        case "--pixelize": options.overrides.pixelMode = "threshold"
+        case "--bdf": options.overrides.bitmapFont = value()
         default:
             FileHandle.standardError.write(Data("unknown option \(first)\n".utf8))
             exit(2)
@@ -97,50 +87,23 @@ func parseOptions() -> Options {
 
 let options = parseOptions()
 
-let fonts = FontStack(
-    families: options.font.map { [$0] } ?? FontStack.defaultFamilies,
-    pointSize: options.pointSize,
-    scale: options.scale
-)
-
-var resolvedTheme: ResolvedTheme?
-if let path = options.theme {
-    do {
-        resolvedTheme = try Theme.load(contentsOf: path).resolved()
-    } catch {
-        FileHandle.standardError.write(Data("\(error)\n".utf8))
-        exit(1)
-    }
-}
-
+// The same loading path as the app, so a screenshot shows what it would.
+let loaded: ThemeLoading.Loaded
 let glyphs: any GlyphProvider
-if let theme = resolvedTheme, options.bdf == nil, !options.pixelize {
-    do {
-        glyphs = try ThemeBridge.glyphProvider(for: theme, displayScale: options.scale).glyphs
-    } catch {
-        FileHandle.standardError.write(Data("\(error)\n".utf8))
-        exit(1)
+do {
+    loaded = try ThemeLoading.load(path: options.theme, overrides: options.overrides)
+    for diagnostic in loaded.diagnostics {
+        FileHandle.standardError.write(Data("theme: \(diagnostic)\n".utf8))
     }
-} else if let bdf = options.bdf {
-    do {
-        glyphs = try BitmapFont(bdf: bdf)
-    } catch {
-        FileHandle.standardError.write(Data("\(error)\n".utf8))
-        exit(1)
-    }
-} else if options.pixelize {
-    glyphs = PixelizedFont(source: fonts)
-} else {
-    glyphs = fonts
+    glyphs = try ThemeBridge.glyphProvider(
+        for: loaded.theme, displayScale: options.scale
+    ).glyphs
+} catch {
+    FileHandle.standardError.write(Data("\(error)\n".utf8))
+    exit(1)
 }
-
-var rendererOptions = resolvedTheme.map(ThemeBridge.rendererOptions(for:))
-    ?? TerminalRenderer.Options()
-if options.glow > 0 { rendererOptions.glowStrength = options.glow }
-if options.glowDecay != 12 { rendererOptions.glowDecay = options.glowDecay }
-if options.glow > 0 { rendererOptions.effectsEnabled = true }
-if options.minimumContrast > 1 { rendererOptions.minimumContrast = options.minimumContrast }
-if options.pixelScale > 1 { rendererOptions.pixelScale = options.pixelScale }
+let theme = loaded.theme
+let rendererOptions = ThemeBridge.rendererOptions(for: theme)
 
 let renderer = try TerminalRenderer(glyphs: glyphs, options: rendererOptions)
 let state = try RenderState()
@@ -169,7 +132,7 @@ var session: TerminalSession?
 
 if options.sample {
     let terminal = try Terminal(columns: options.columns, rows: options.rows)
-    if let theme = resolvedTheme { ThemeBridge.applyColors(theme, to: terminal) }
+    ThemeBridge.applyColors(theme, to: terminal)
     terminal.write(sampleStream)
     try state.update(from: terminal)
 } else {
@@ -189,16 +152,14 @@ if options.sample {
         )
     )
     session = live
-    if let theme = resolvedTheme {
-        live.withTerminal { ThemeBridge.applyColors(theme, to: $0) }
-    }
+    live.withTerminal { ThemeBridge.applyColors(theme, to: $0) }
     Thread.sleep(forTimeInterval: 0.35)
 
     if let input = options.send {
         try live.send(input)
     }
 
-    if options.glow > 0 {
+    if theme.effectsEnabled {
         // The recency effect is a diff against the previous frame, and a cell
         // seen for the first time counts as settled -- otherwise the initial
         // paint of a screen would flash in its entirety. So build a baseline
@@ -246,8 +207,8 @@ session?.terminate()
 
 let metrics = glyphs.metrics
 print("""
-font        \(glyphs.displayName) \(options.pointSize)pt @\(options.scale)x
-cell        \(metrics.cellWidth)x\(metrics.cellHeight)px  baseline \(metrics.baseline)  scale \(options.pixelScale)x
+font        \(glyphs.displayName) \(theme.fontSize)pt @\(options.scale)x
+cell        \(metrics.cellWidth)x\(metrics.cellHeight)px  baseline \(metrics.baseline)  scale \(theme.pixel.scale)x
 grid        \(options.columns)x\(options.rows)
 surface     \(surface.width)x\(surface.height)px
 glyphs      \(renderer.atlas.count) cached

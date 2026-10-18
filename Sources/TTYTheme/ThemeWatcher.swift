@@ -1,157 +1,170 @@
 import Dispatch
 import Foundation
 
-/// Watches a theme file and reports each version of it.
+/// Watches a theme and every file it imports, and reports each new version.
 ///
-/// Two things make this harder than "watch a file descriptor". Editors save
+/// Three things make this harder than "watch a file descriptor". Editors save
 /// atomically -- write a temp file, then rename it over the original -- so the
-/// descriptor we were watching ends up pointing at an inode nothing will ever
-/// write to again, and the watch goes silent after the first save. And a file
-/// caught mid-write is usually invalid, so a naive watcher reports a parse
-/// error for every save.
+/// descriptor being watched ends up on an inode nothing will write to again,
+/// and the watch goes silent after the first save. A file caught mid-write is
+/// usually invalid. And a theme is a cascade: an edit to an imported base
+/// theme has to reload the theme that imports it, and the set of imports can
+/// change with any save.
 ///
-/// So this re-arms after a rename or delete, and debounces. Deciding what to
-/// do with a failure is the caller's: this reports every version, good or bad.
+/// So every file in the cascade is watched and re-armed after a rename, the
+/// set is reconciled after each successful load, and changes are debounced.
+/// What to do with a failure is the caller's: every version is reported.
 public final class ThemeWatcher: @unchecked Sendable {
     public let path: String
+    public let overrides: ThemeOverrides
 
-    private let queue: DispatchQueue
+    private let queue = DispatchQueue(label: "dev.ttyerminal.theme-watch")
     private let debounce: DispatchTimeInterval
-    private let onChange: @Sendable (Result<Theme, any Error>) -> Void
+    private let onChange: @Sendable (Result<Cascade, any Error>) -> Void
 
+    // Touched only on `queue`, except `isStopped`, which `stop()` sets from
+    // any thread under the lock.
     private let lock = NSLock()
-    private var source: DispatchSourceFileSystemObject?
-    private var pending: DispatchWorkItem?
     private var isStopped = false
-    /// Whether the last attempt to open the file failed, so that the file
-    /// appearing can be reported as the change it is.
-    private var wasMissing = false
+    private var watches: [String: DispatchSourceFileSystemObject] = [:]
+    /// Files that could not be opened, retried until they appear. A file
+    /// appearing is a change, and no write event will arrive to say so.
+    private var missing: Set<String> = []
+    private var pending: DispatchWorkItem?
 
     /// - Parameters:
-    ///   - debounceMilliseconds: how long to wait after a change before
-    ///     reading. A save is several writes, and reading between them yields
-    ///     a truncated file.
-    ///   - onChange: called on a private queue for each version of the file.
+    ///   - overrides: command-line flags, re-applied on every reload so a save
+    ///     cannot silently undo them.
+    ///   - debounceMilliseconds: a save is several writes, and reading between
+    ///     them yields a truncated file.
     public init(
         path: String,
+        overrides: ThemeOverrides = ThemeOverrides(),
         debounceMilliseconds: Int = 60,
-        onChange: @escaping @Sendable (Result<Theme, any Error>) -> Void
+        onChange: @escaping @Sendable (Result<Cascade, any Error>) -> Void
     ) {
-        self.path = path
+        self.path = Self.canonical(path)
+        self.overrides = overrides
         self.debounce = .milliseconds(debounceMilliseconds)
         self.onChange = onChange
-        self.queue = DispatchQueue(label: "dev.ttyerminal.theme-watch")
     }
 
     deinit { stop() }
 
+    private var stopped: Bool { lock.withLock { isStopped } }
+
     public func start() {
-        lock.lock()
-        isStopped = false
-        lock.unlock()
-        queue.async { [weak self] in self?.arm() }
+        lock.withLock { isStopped = false }
+        queue.async { [weak self] in
+            guard let self else { return }
+            // Load once, silently, to learn what the theme imports.
+            let files = (try? self.load())?.files ?? [self.path]
+            self.reconcile(with: files)
+        }
     }
 
     public func stop() {
-        lock.lock()
-        isStopped = true
-        let source = self.source
-        self.source = nil
-        pending?.cancel()
-        pending = nil
-        lock.unlock()
-        source?.cancel()
+        lock.withLock { isStopped = true }
+        queue.async { [weak self] in
+            guard let self else { return }
+            self.pending?.cancel()
+            self.pending = nil
+            for source in self.watches.values { source.cancel() }
+            self.watches.removeAll()
+            self.missing.removeAll()
+        }
     }
 
-    /// Reads and reports the file once, without waiting for a change.
+    /// Reads and reports the theme once, without waiting for a change.
     public func reloadNow() {
-        report()
+        onChange(Result { try load() })
+    }
+
+    private func load() throws -> Cascade {
+        try Cascade.load(contentsOf: path, overrides: [overrides.stylesheet])
     }
 
     // MARK: - Watching
 
-    private func arm() {
-        lock.lock()
-        let stopped = isStopped
-        lock.unlock()
+    /// Watches exactly `files`, arming new ones and dropping ones the theme no
+    /// longer imports. The root is always kept, so a theme that fails to parse
+    /// can still be fixed.
+    private func reconcile(with files: [String]) {
         guard !stopped else { return }
+        let wanted = Set(files.map(Self.canonical)).union([path])
 
-        let descriptor = open(path, O_EVTONLY)
+        for (file, source) in watches where !wanted.contains(file) {
+            watches.removeValue(forKey: file)
+            source.cancel()
+        }
+        missing.formIntersection(wanted)
+
+        for file in wanted where watches[file] == nil {
+            arm(file)
+        }
+    }
+
+    private func arm(_ file: String) {
+        guard !stopped, watches[file] == nil else { return }
+
+        let descriptor = open(file, O_EVTONLY)
         guard descriptor >= 0 else {
-            // The file may not exist yet, or may be momentarily absent during
-            // an atomic save. Try again rather than giving up on the watch.
-            lock.lock()
-            wasMissing = true
-            lock.unlock()
+            // Missing for now: not yet written, or mid atomic save. Keep
+            // trying rather than giving up on the watch.
+            missing.insert(file)
             queue.asyncAfter(deadline: .now() + .milliseconds(200)) { [weak self] in
-                self?.arm()
+                guard let self, self.missing.contains(file) else { return }
+                self.arm(file)
             }
             return
         }
 
-        // A file that was missing and is now openable has changed, and no
-        // write event will arrive to say so.
-        lock.lock()
-        let appeared = wasMissing
-        wasMissing = false
-        lock.unlock()
-        if appeared { scheduleReport() }
+        if missing.remove(file) != nil { scheduleReport() }
 
         let source = DispatchSource.makeFileSystemObjectSource(
             fileDescriptor: descriptor,
             eventMask: [.write, .extend, .attrib, .delete, .rename],
             queue: queue
         )
-
         source.setEventHandler { [weak self] in
             guard let self else { return }
-            let flags = source.data
-            // A rename or delete means the file we were watching is no longer
-            // the file at this path -- the atomic-save case. Report what is
-            // there now, then start watching the replacement.
-            if flags.contains(.delete) || flags.contains(.rename) {
-                self.scheduleReport()
+            self.scheduleReport()
+            // The file at this path has been replaced: watch the replacement.
+            if source.data.contains(.delete) || source.data.contains(.rename) {
+                if self.watches[file] === source { self.watches.removeValue(forKey: file) }
                 source.cancel()
-            } else {
-                self.scheduleReport()
-            }
-        }
-
-        source.setCancelHandler { [weak self] in
-            close(descriptor)
-            guard let self else { return }
-            self.lock.lock()
-            let stopped = self.isStopped
-            let isCurrent = self.source === source
-            if isCurrent { self.source = nil }
-            self.lock.unlock()
-            // Only re-arm for a cancel we did not ask for.
-            if !stopped, isCurrent {
                 self.queue.asyncAfter(deadline: .now() + .milliseconds(80)) {
-                    self.arm()
+                    self.arm(file)
                 }
             }
         }
+        source.setCancelHandler { close(descriptor) }
 
-        lock.lock()
-        let previous = self.source
-        self.source = source
-        lock.unlock()
-        previous?.cancel()
-
+        watches[file] = source
         source.resume()
     }
 
     private func scheduleReport() {
-        lock.lock()
         pending?.cancel()
         let item = DispatchWorkItem { [weak self] in self?.report() }
         pending = item
-        lock.unlock()
         queue.asyncAfter(deadline: .now() + debounce, execute: item)
     }
 
     private func report() {
-        onChange(Result { try Theme.load(contentsOf: path) })
+        guard !stopped else { return }
+        let result = Result { try load() }
+        onChange(result)
+        // The set of imports can change with any save.
+        if case .success(let cascade) = result {
+            reconcile(with: cascade.files)
+        }
+    }
+
+    private static func canonical(_ path: String) -> String {
+        let absolute = path.hasPrefix("/")
+            ? path
+            : (FileManager.default.currentDirectoryPath as NSString).appendingPathComponent(path)
+        return (absolute as NSString).standardizingPath
     }
 }

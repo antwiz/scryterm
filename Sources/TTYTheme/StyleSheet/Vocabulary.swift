@@ -254,7 +254,7 @@ public enum ThemeVocabulary {
     private static func validate(
         _ declaration: Declaration,
         against schemas: [ElementSchema],
-        selector: Selector,
+        selector: StyleSelector,
         in cascade: Cascade,
         into found: inout [Diagnostic]
     ) {
@@ -301,7 +301,7 @@ public enum ThemeVocabulary {
         return names
     }
 
-    private static func onElement(_ selector: Selector) -> String {
+    private static func onElement(_ selector: StyleSelector) -> String {
         selector.element.map { " on '\($0)'" } ?? ""
     }
 

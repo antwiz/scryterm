@@ -108,6 +108,7 @@ public final class TabBarView: NSView {
         tabFrames = layoutTabs()
         let accent = style.indicatorColor.map(Self.color) ?? fallbackAccent
         let activeBackground = style.activeBackground.map(Self.color)
+        let inactiveBackground = style.inactiveBackground.map(Self.color)
         let activeForeground = style.activeForeground.map(Self.color) ?? fallbackForeground
         let inactiveForeground = style.inactiveForeground.map(Self.color)
             ?? fallbackForeground.withAlphaComponent(0.55)
@@ -121,6 +122,15 @@ public final class TabBarView: NSView {
                     in: frame, radius: radius,
                     fill: activeBackground, accent: accent, context: context
                 )
+            } else if let inactiveBackground {
+                // Unset means the bar shows through, which is how a theme
+                // gets tabs that are only labels.
+                context.setFillColor(inactiveBackground.cgColor)
+                context.addPath(CGPath(
+                    roundedRect: frame, cornerWidth: radius, cornerHeight: radius,
+                    transform: nil
+                ))
+                context.fillPath()
             }
 
             let color = tab.isActive ? activeForeground : inactiveForeground

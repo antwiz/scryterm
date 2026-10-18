@@ -59,13 +59,14 @@ public struct Specificity: Comparable, Hashable, Sendable {
     }
 }
 
-/// A compound selector: an element, its classes, its states.
+/// A compound selector, named to stay clear of Objective-C's `Selector`,
+/// which every AppKit file also sees: an element, its classes, its states.
 ///
 /// No combinators -- no descendant, child or sibling selectors. The elements
 /// form a shallow, fixed structure the terminal owns, so "a tab inside a tab
 /// bar" is just `tab`, and leaving combinators out removes the half of CSS
 /// that makes cascades hard to predict.
-public struct Selector: Hashable, Sendable {
+public struct StyleSelector: Hashable, Sendable {
     /// Nil for `*` or a selector that is only states, both of which match
     /// any element.
     public var element: String?
@@ -90,7 +91,7 @@ public struct Selector: Hashable, Sendable {
 }
 
 public struct Rule: Sendable {
-    public var selectors: [Selector]
+    public var selectors: [StyleSelector]
     public var declarations: [Declaration]
     public var location: SourceLocation
 }

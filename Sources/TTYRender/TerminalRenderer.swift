@@ -41,6 +41,17 @@ public final class TerminalRenderer {
         /// not acted on, which is the default.
         public var roleStyles: [CellEffects.Role: RoleStyle] = [:]
 
+        /// Selection colours. With neither set a selection inverts its
+        /// cells, which stays readable whatever the program chose; setting
+        /// only one keeps the cell's own value for the other.
+        public var selectionBackground: SIMD4<UInt8>?
+        public var selectionForeground: SIMD4<UInt8>?
+
+        /// The glyph colour under a block cursor. Unset means the cell's own
+        /// background, which is what makes a block cursor read as inverse
+        /// video rather than as a box drawn over the text.
+        public var cursorText: SIMD4<UInt8>?
+
         public init() {}
 
         /// A theme's instructions for one role.
@@ -519,6 +530,23 @@ public final class TerminalRenderer {
         recency.beginFrame()
         let metrics = glyphs.metrics
 
+        // A block cursor is drawn opaque and its glyph redrawn on top, so the
+        // glyph and background under it are captured here, while the cell is
+        // visited -- the cursor is appended after the loop and cell data does
+        // not outlive it. A cursor on a wide character's tail belongs to the
+        // head, where the glyph is.
+        let cursor = try state.cursor()
+        let cursorColumn: Int
+        let cursorRow: Int
+        if cursor.visible, cursor.viewport_has_value {
+            cursorColumn = Int(cursor.viewport_x) - (cursor.wide_tail ? 1 : 0)
+            cursorRow = Int(cursor.viewport_y)
+        } else {
+            cursorColumn = -1
+            cursorRow = -1
+        }
+        var under = CursorCell(background: defaultBackground)
+
         try state.forEachRow { row in
             let viewportY = row.viewportY
             let rowKey = RecencyTracker.RowKey(row.id)
@@ -537,31 +565,6 @@ public final class TerminalRenderer {
                 var background = cell.backgroundColor.map {
                     SIMD4<UInt8>($0.r, $0.g, $0.b, 255)
                 } ?? defaultBackground
-
-                if style?.inverse == true { swap(&foreground, &background) }
-                if isSelected {
-                    // Selection has no configured colors yet, so invert. A real
-                    // theme will want explicit selection colors.
-                    swap(&foreground, &background)
-                }
-                if style?.faint == true {
-                    foreground = Self.blend(foreground, toward: background, amount: 0.5)
-                }
-                if options.minimumContrast > 1 {
-                    foreground = Self.enforceContrast(
-                        foreground, on: background, ratio: options.minimumContrast
-                    )
-                }
-
-                // Read the cell's text before the effect diff, since the
-                // fingerprint must cover content and styling together.
-                let length = try cell.graphemeUTF8(into: graphemeScratch)
-                let text: String = length == 0 ? "" : String(
-                    decoding: UnsafeRawBufferPointer(
-                        rebasing: graphemeScratch[0..<length]
-                    ),
-                    as: UTF8.self
-                )
 
                 var effects = CellEffects()
                 var roleGlow: Float = 0
@@ -601,6 +604,37 @@ public final class TerminalRenderer {
                     }
                 }
 
+                // After roles, so a tint stays inside the selection's colours
+                // rather than repainting selected text.
+                if style?.inverse == true { swap(&foreground, &background) }
+                if isSelected {
+                    if options.selectionBackground == nil,
+                       options.selectionForeground == nil {
+                        swap(&foreground, &background)
+                    } else {
+                        background = options.selectionBackground ?? background
+                        foreground = options.selectionForeground ?? foreground
+                    }
+                }
+                if style?.faint == true {
+                    foreground = Self.blend(foreground, toward: background, amount: 0.5)
+                }
+                if options.minimumContrast > 1 {
+                    foreground = Self.enforceContrast(
+                        foreground, on: background, ratio: options.minimumContrast
+                    )
+                }
+
+                // Read the cell's text before the effect diff, since the
+                // fingerprint must cover content and styling together.
+                let length = try cell.graphemeUTF8(into: graphemeScratch)
+                let text: String = length == 0 ? "" : String(
+                    decoding: UnsafeRawBufferPointer(
+                        rebasing: graphemeScratch[0..<length]
+                    ),
+                    as: UTF8.self
+                )
+
                 if options.effectsEnabled, rowKey.isValid {
                     var hasher = Hasher()
                     hasher.combine(text)
@@ -629,6 +663,11 @@ public final class TerminalRenderer {
                 let gridPosition = SIMD2<Int16>(
                     Int16(clamping: column), Int16(clamping: viewportY)
                 )
+                let isCursorCell = column == cursorColumn && viewportY == cursorRow
+                if isCursorCell {
+                    under.background = background
+                    under.wide = cell.isWide
+                }
 
                 if !text.isEmpty, text != " " {
                     var face = FontStack.Face()
@@ -638,7 +677,7 @@ public final class TerminalRenderer {
                     if let placement = try atlas.placement(
                         for: GlyphKey(text: text, face: face)
                     ) {
-                        textCells.append(CellVertex(
+                        let glyph = CellVertex(
                             atlasOrigin: SIMD2(placement.atlasX, placement.atlasY),
                             atlasSize: SIMD2(placement.width, placement.height),
                             bearing: SIMD2(
@@ -650,7 +689,9 @@ public final class TerminalRenderer {
                             kind: placement.kind,
                             effects: effects,
                             glow: roleGlow
-                        ))
+                        )
+                        textCells.append(glyph)
+                        if isCursorCell { under.glyph = glyph }
                     }
                 }
 
@@ -712,31 +753,39 @@ public final class TerminalRenderer {
         }
         recency.endFrame()
 
-        try appendCursor(state, colors: colors, defaultBackground: defaultBackground)
+        if cursorRow >= 0 {
+            appendCursor(
+                cursor,
+                at: SIMD2(Int16(clamping: cursorColumn), Int16(clamping: cursorRow)),
+                over: under,
+                colors: colors
+            )
+        }
+    }
+
+    /// What a block cursor covers, captured during the cell pass.
+    private struct CursorCell {
+        var background: SIMD4<UInt8>
+        var glyph: CellVertex?
+        var wide = false
     }
 
     private func appendCursor(
-        _ state: RenderState,
-        colors: GhosttyRenderStateColors,
-        defaultBackground: SIMD4<UInt8>
-    ) throws {
-        let cursor = try state.cursor()
-        guard cursor.visible, cursor.viewport_has_value else { return }
-
+        _ cursor: GhosttyRenderStateCursor,
+        at position: SIMD2<Int16>,
+        over under: CursorCell,
+        colors: GhosttyRenderStateColors
+    ) {
         let metrics = glyphs.metrics
         let color = colors.cursor_has_value
             ? SIMD4<UInt8>(colors.cursor.r, colors.cursor.g, colors.cursor.b, 255)
             : SIMD4<UInt8>(colors.foreground.r, colors.foreground.g, colors.foreground.b, 255)
-        let position = SIMD2<Int16>(
-            Int16(clamping: Int(cursor.viewport_x)),
-            Int16(clamping: Int(cursor.viewport_y))
-        )
 
         switch cursor.visual_style {
         case GHOSTTY_RENDER_STATE_CURSOR_VISUAL_STYLE_BAR:
             textCells.append(Self.solid(
                 at: position,
-                offset: SIMD2(0, -metrics.baseline),
+                offset: SIMD2(0, 0),
                 size: SIMD2(max(1, metrics.cellWidth / 8), metrics.cellHeight),
                 color: color
             ))
@@ -762,25 +811,31 @@ public final class TerminalRenderer {
             for left in [0, metrics.cellWidth - thickness] {
                 textCells.append(Self.solid(
                     at: position,
-                    offset: SIMD2(left, -metrics.baseline),
+                    offset: SIMD2(left, 0),
                     size: SIMD2(thickness, metrics.cellHeight),
                     color: color
                 ))
             }
         default:
-            // Block. Drawn over the cell; the glyph beneath stays visible
-            // because this blends rather than replacing. Proper block cursors
-            // re-draw the glyph in the cursor-text color, which needs the
-            // cursor to be in the buffer before the text it covers.
+            // Block: opaque, with the glyph it covers drawn again on top. The
+            // text pass draws in buffer order, so the copy lands over the
+            // block without the cursor having to precede the text.
             textCells.append(Self.solid(
                 at: position,
-                offset: SIMD2(0, -metrics.baseline),
-                size: SIMD2(
-                    metrics.cellWidth * (cursor.wide_tail ? 2 : 1),
-                    metrics.cellHeight
-                ),
-                color: SIMD4(color.x, color.y, color.z, 180)
+                offset: SIMD2(0, 0),
+                size: SIMD2(metrics.cellWidth * (under.wide ? 2 : 1), metrics.cellHeight),
+                color: color
             ))
+            if var glyph = under.glyph {
+                // A colour glyph ignores its tint, so an emoji survives. The
+                // effects go: the block beneath carries none, and a glow or
+                // emphasis on the copy alone would bleed past its edges.
+                glyph.color = options.cursorText ?? under.background
+                glyph.attributes = SIMD4(glyph.attributes.x, glyph.attributes.y, 0, 0)
+                glyph.glow = 0
+                glyph.age = CellEffects.none.age
+                textCells.append(glyph)
+            }
         }
     }
 
@@ -796,9 +851,11 @@ public final class TerminalRenderer {
     ) -> CellVertex {
         CellVertex(
             atlasSize: SIMD2(UInt16(clamping: width), UInt16(clamping: max(1, thickness))),
-            // `top` is measured from the cell's top; bearings are measured from
-            // the baseline, so shift by it. The renderer does this conversion
-            // once here rather than teaching the shader about baselines.
+            // Bearings are measured from the cell's top-left, and a glyph's is
+            // converted from its baseline-relative form when it is appended, so
+            // the shader never learns about baselines. A rectangle is already
+            // in cell-top terms and needs no conversion; shifting it by the
+            // baseline lifts it half a row.
             bearing: SIMD2(0, Int16(clamping: top)),
             gridPosition: position,
             color: color,

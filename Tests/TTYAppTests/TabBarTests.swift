@@ -140,3 +140,47 @@ func everyIndicatorDrawsWithoutCrashing(_ indicator: Theme.Chrome.TabBar.Indicat
 
     #expect(TabBarView.truncate("short", to: 20) == "short")
 }
+
+@MainActor
+@Test func inactiveTabsFillWithTheirOwnBackground() throws {
+    let theme = try stylesheet("""
+        tabbar { background: #000000; }
+        tab { background: #ff0000; }
+        tab:active { background: #00ff00; }
+        """)
+    let view = bar(style: theme.tabs, size: CGSize(width: 600, height: 30))
+    let rep = try #require(render(view))
+    let scale = CGFloat(rep.pixelsWide) / view.bounds.width
+
+    // Middle of the top edge: inside the tab, clear of its title and corners.
+    func color(at point: CGPoint) -> NSColor? {
+        rep.colorAt(x: Int(point.x * scale), y: Int(point.y * scale))?
+            .usingColorSpace(.sRGB)
+    }
+    let inactive = CGPoint(x: 500, y: 3)
+    let active = CGPoint(x: 100, y: 3)
+    #expect(view.tabIndex(at: inactive) == 2)
+    #expect(view.tabIndex(at: active) == 0)
+
+    // The bitmap is colour-managed, so a pure primary comes back near, not
+    // at, its value; which channel dominates is what the fill decides.
+    let red = try #require(color(at: inactive))
+    #expect(red.redComponent - max(red.greenComponent, red.blueComponent) > 0.5)
+    let green = try #require(color(at: active))
+    #expect(green.greenComponent - max(green.redComponent, green.blueComponent) > 0.5)
+}
+
+@MainActor
+@Test func withoutAnInactiveBackgroundTheBarShowsThrough() throws {
+    let theme = try stylesheet("""
+        tabbar { background: #0000ff; }
+        tab:active { background: #00ff00; }
+        """)
+    let view = bar(style: theme.tabs, size: CGSize(width: 600, height: 30))
+    let rep = try #require(render(view))
+    let scale = CGFloat(rep.pixelsWide) / view.bounds.width
+    let color = try #require(
+        rep.colorAt(x: Int(500 * scale), y: Int(3 * scale))?.usingColorSpace(.sRGB)
+    )
+    #expect(color.blueComponent - max(color.redComponent, color.greenComponent) > 0.5)
+}

@@ -32,7 +32,8 @@ public final class PaneContainerView: NSView {
 
     private var views: [PaneID: TerminalView] = [:]
     private var dividers: [DividerView] = []
-    private let makePane: (PaneID) throws -> TerminalView
+    private let focusRing = FocusRingView()
+    private let makePane: @MainActor (PaneID) throws -> TerminalView
 
     private var theme: ResolvedTheme?
     private var dividerThickness: CGFloat = 1
@@ -45,7 +46,7 @@ public final class PaneContainerView: NSView {
 
     /// - Parameter makePane: builds the view for a new pane. The container
     ///   installs its own exit handler on the session afterwards.
-    public init(first: TerminalView, makePane: @escaping (PaneID) throws -> TerminalView) {
+    public init(first: TerminalView, makePane: @escaping @MainActor (PaneID) throws -> TerminalView) {
         let id = PaneID()
         self.tree = .leaf(id)
         self.focused = id
@@ -54,6 +55,8 @@ public final class PaneContainerView: NSView {
 
         adopt(first, as: id)
         addSubview(first)
+        focusRing.isHidden = true
+        addSubview(focusRing)
     }
 
     @available(*, unavailable)
@@ -67,6 +70,11 @@ public final class PaneContainerView: NSView {
     public var focusedView: TerminalView? { views[focused] }
 
     public var paneCount: Int { tree.count }
+
+    /// The ring around the focused pane, when one is showing. Exposed for
+    /// capture, which composites panes itself and would otherwise leave the
+    /// ring out of what it claims is the screen.
+    public var visibleFocusRing: NSView? { focusRing.isHidden ? nil : focusRing }
 
     // MARK: - Lifecycle
 
@@ -175,10 +183,28 @@ public final class PaneContainerView: NSView {
     /// Dims every pane but the focused one, so it is obvious which one the
     /// keyboard is talking to.
     private func applyFocusAppearance() {
-        let dim = theme?.unfocusedDim ?? 0
+        let unfocused = theme?.unfocusedDim ?? 0
+        let focusedDim = theme?.focusedDim ?? 0
         for (id, view) in views {
-            view.alphaValue = id == focused ? 1 : 1 - dim
+            view.alphaValue = id == focused ? 1 - focusedDim : 1 - unfocused
         }
+        placeFocusRing()
+    }
+
+    /// With one pane there is nothing to tell apart, so the ring would only
+    /// be a frame around the window.
+    private func placeFocusRing() {
+        guard let color = theme?.focusBorderColor, tree.count > 1,
+              let view = views[focused]
+        else {
+            focusRing.isHidden = true
+            return
+        }
+        focusRing.color = Self.nsColor(color)
+        focusRing.frame = view.frame
+        focusRing.isHidden = false
+        // A split adds its pane above everything, ring included.
+        addSubview(focusRing, positioned: .above, relativeTo: nil)
     }
 
     // MARK: - Layout
@@ -218,6 +244,7 @@ public final class PaneContainerView: NSView {
             addSubview(view)
             return view
         }
+        placeFocusRing()
     }
 
     private func resize(splitAt index: Int, to ratio: Double) {
@@ -243,6 +270,29 @@ public final class PaneContainerView: NSView {
             alpha: 1
         )
     }
+}
+
+// MARK: - Focus ring
+
+/// A line around the focused pane. Drawn rather than a layer border so a
+/// capture can cache it like the rest of the chrome.
+@MainActor
+private final class FocusRingView: NSView {
+    var color: NSColor = .controlAccentColor {
+        didSet { needsDisplay = true }
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        // Inside the pane's frame, over its padding, so it never pushes a
+        // neighbour or covers a divider.
+        let path = NSBezierPath(rect: bounds.insetBy(dx: 0.5, dy: 0.5))
+        path.lineWidth = 1
+        color.setStroke()
+        path.stroke()
+    }
+
+    // Decoration only: a click lands on the pane beneath.
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
 // MARK: - Divider

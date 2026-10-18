@@ -28,7 +28,7 @@ public final class TabbedPaneHost: NSView {
     public let tabBar = TabBarView()
     private var theme: ResolvedTheme?
 
-    private let makeTab: () throws -> PaneContainerView
+    private let makeTab: @MainActor () throws -> PaneContainerView
 
     /// Called when the last tab closes.
     public var onEmpty: (() -> Void)?
@@ -36,7 +36,7 @@ public final class TabbedPaneHost: NSView {
     /// retitle itself.
     public var onActiveChanged: ((String?) -> Void)?
 
-    public init(first: PaneContainerView, makeTab: @escaping () throws -> PaneContainerView) {
+    public init(first: PaneContainerView, makeTab: @escaping @MainActor () throws -> PaneContainerView) {
         self.makeTab = makeTab
         super.init(frame: .zero)
 

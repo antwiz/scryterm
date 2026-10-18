@@ -117,6 +117,20 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
 - The recency diff is keyed on the render state's row id, not viewport
   position. That is why those ids exist: an effect follows its content as the
   screen scrolls instead of staying pinned to a screen row.
+- **Instance bearings are measured from the cell's top-left.** A glyph's
+  baseline-relative bearing is converted once, when it is appended; a solid
+  rectangle is already in cell-top terms. Shifting one by the baseline lifts it
+  half a row -- every cursor shape was drawn that way until a pixel test
+  caught it.
+- **A block cursor is opaque and redraws the glyph it covers on top**, in the
+  cursor-text colour or the cell's background. Cell data does not outlive the
+  traversal, so the glyph and background are captured during the cell pass.
+  A cursor on a wide character's tail belongs to the head.
+- A cell's colours are decided in a fixed order: role tint, inverse,
+  selection, faint, contrast. A tint applied after the selection repaints
+  selected text.
+- Selection and cursor-text colours are renderer options, not terminal
+  colours: libghostty-vt has no slot for them.
 
 ## Working with the window
 
@@ -199,6 +213,9 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   what is on screen.
 - `contentResizeIncrements` only makes sense with one pane: a whole cell in one
   pane is not a whole cell in another.
+- The focus ring is an overlay, so it has to be re-raised after every layout:
+  a split adds its pane above everything. It returns nil from `hitTest`, and a
+  capture draws it separately for the same reason it applies pane alpha.
 
 ## Working with tabs
 
@@ -243,6 +260,35 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   version on a parse failure rather than applying nothing.
 - `GhosttyCell` is a packed `uint64_t`, not a handle. Reading it into an
   optional silently yields nothing and every cell reads as plain output.
+
+## Working with stylesheets
+
+- **`ThemeVocabulary` is the only list of properties.** Validation and
+  resolution both read it, and `everyPropertyInTheVocabularyIsReadByTheResolver`
+  fails for a property that parses and then does nothing. Add the property to
+  the table, read it in `Resolution`, and wire it to something that draws.
+- `pane` matches a focused pane too, as in CSS. A theme that dims panes has to
+  give `pane:focused` its own opacity.
+- **Command-line flags are a sheet, not sentinel values**: `ThemeOverrides`
+  becomes `!important` declarations from `<command line>`. A new flag goes
+  there, so it survives a hot reload and shows in diagnostics.
+- The selector type is `StyleSelector` because `Selector` is an Objective-C
+  type, and the name becomes ambiguous in any file that imports AppKit.
+- A watched theme is every file in its cascade. Imports change on reload, so
+  the watch set is reconciled after each successful load.
+
+## Benchmarking
+
+- **Run `scripts/bench.sh --compare` before committing anything on the frame
+  path, the theme loader or renderer creation.** Release only; a debug
+  comparison is worse than none.
+- **Exit 3 means the control moved** -- `vt.write`, which no change of ours
+  touches -- so the machine changed, not the code. The usual cause is a
+  backgrounded run landing on efficiency cores, which slows every metric
+  uniformly. Rerun in the foreground.
+- Re-record deliberately and only what a change was meant to move:
+  `--record --filter <prefix>` merges into the baseline. The filter is a
+  prefix match; a substring match once re-recorded unrelated metrics.
 
 ## Build gotchas
 

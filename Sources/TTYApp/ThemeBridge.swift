@@ -52,6 +52,11 @@ public enum ThemeBridge {
         options.glowStrength = Float(theme.recencyStrength)
         options.glowDecay = Float(theme.recencyDecay)
         options.roleStyles = roleStyles(for: theme)
+        // The terminal has no slot for these, so unlike the palette they are
+        // the renderer's to apply.
+        options.selectionBackground = theme.selectionBackground.map(simd)
+        options.selectionForeground = theme.selectionForeground.map(simd)
+        options.cursorText = theme.cursorText.map(simd)
         return options
     }
 

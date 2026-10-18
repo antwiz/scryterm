@@ -12,8 +12,8 @@ at all.
 
 ## Status
 
-Foundation. The data path from bytes to a renderable frame works and is
-tested; there is no renderer or app yet.
+A working terminal: panes, tabs and a renderer of its own, styled by
+stylesheets and held to a performance baseline.
 
 | | |
 | --- | --- |
@@ -29,7 +29,8 @@ tested; there is no renderer or app yet.
 | ✅ | Pixel-art path — bitmap fonts, 1-bit glyphs, integer magnification |
 | ✅ | Scrollback and mouse reporting |
 | ✅ | Selection, clipboard, bracketed paste |
-| ✅ | Theme document — palette, typography, chrome and effects in one file |
+| ✅ | Stylesheet themes — a CSS subset for palette, typography, chrome and effects |
+| ✅ | Release-mode benchmark with a recorded baseline |
 | ✅ | Split panes — layout tree, dividers, directional focus |
 | ✅ | Tabs — themeable bar, placement, indicators |
 | ⬜ | Scripted overlay UI |
@@ -146,15 +147,19 @@ integration puts the running command or directory into.
 The bar is **drawn**, not assembled from controls, because the point is that a
 theme decides its shape:
 
-```json
-"tabs": {
-  "position": "bottom",          // top | bottom | left | hidden
-  "size": 34, "tabSize": 40,     // bar thickness; per-tab height when vertical
-  "indicator": "glow",           // none | underline | pill | glow
-  "indicatorColor": "#ff2e88",
-  "activeBackground": "#2a0d1f",
-  "cornerRadius": 6, "gap": 6, "padding": 12,
-  "fontSize": 11, "showWithSingleTab": false, "maxTitleLength": 22
+```css
+tabbar {
+  position: bottom;            /* top | bottom | left | hidden */
+  size: 34;                    /* bar thickness */
+  tab-size: 40;                /* per-tab height when vertical */
+  gap: 6;
+  show-single: false;
+}
+tab        { color: #6c6487; padding: 12; font-size: 11; radius: 6; }
+tab:active {
+  background: #2a0d1f;
+  indicator: glow;             /* none | underline | pill | glow */
+  indicator-color: #ff2e88;
 }
 ```
 
@@ -193,52 +198,115 @@ Dividers carry the index of the split they draw, so a drag addresses exactly
 one — a pane can sit under several splits on the same axis, which makes "the
 split that divides this pane horizontally" ambiguous as soon as the tree nests.
 
-Themes style the chrome: `dividerColor`, `dividerThickness`, `focusBorderColor`
-and `unfocusedDim`.
+Themes style the chrome through `pane`, `pane:focused` and `divider`:
+`opacity` dims a pane, `border-color` on `pane:focused` rings the focused one
+once there is more than one, and `divider` takes `background` and `thickness`.
 
 ## Themes
 
-One document owns the palette, the typography, the chrome and the effect
-parameters. To someone
-designing a look these are one thing, so here they are one file.
+A theme is a stylesheet: one file owns the palette, the typography, the chrome
+and the effect parameters. To someone designing a look these are one thing, so
+here they are one file, in a syntax designers already know.
 
 ```bash
-swift run ttyterm --theme themes/cyberpunk.json
-swift run ttyshot --sample --theme themes/fantasy.json --out /tmp/f.png
+swift run ttyterm --theme themes/cyberpunk.css
+swift run ttyshot --sample --theme themes/fantasy.css --out /tmp/f.png
 ```
 
-Themes hot-reload: `ttyterm --theme` watches the file and reapplies on save,
-including typography, which rebuilds the glyph atlas and re-derives the grid.
-A theme being edited is invalid a lot of the time, so a parse failure keeps the
-last good version and logs — a stray comma never blanks the terminal you are
-looking at. `--no-watch` turns it off.
+```css
+@theme "Neon Rain";
+@import "palette.css";             /* imported sheets come first */
+
+:root { --neon: #ff2e88; }
+
+terminal {
+  font-family: "SF Mono";
+  font-size: 13;
+  background: #0b0a12;
+  recency-glow: 1.2;
+}
+selection    { background: #3a1747; color: #ffffff; }
+cursor       { background: var(--neon); color: #0b0a12; }
+cell.prompt  { color: var(--neon); glow: 0.45; font-weight: bold; }
+pane         { opacity: 0.65; }
+pane:focused { opacity: 1; border-color: var(--neon); }
+```
+
+It is a deliberate subset. Selectors are compound only — an element, classes
+and states (`tab:active`, `cell.prompt`) — with no descendant combinators,
+because nothing here nests. Precedence is CSS's: `!important`, then
+specificity, then source order across imports. `var()` takes a fallback and
+cycles are caught.
+
+**Every property is validated.** One table describes each element's properties
+and their types, and drives both the checker and the resolver, so a property
+cannot be accepted by one and ignored by the other. A typo is reported with
+its file, line and column and a suggestion rather than silently doing nothing:
+
+```
+cyberpunk.css:14:3: unknown property 'backgound' on 'terminal'; did you mean 'background'?
+```
+
+Command-line flags (`--font`, `--size`, `--glow`, `--pixelize` …) are a sheet
+of their own, layered on top as `!important`, so a flag beats the theme and the
+theme still decides everything the flag does not.
+
+Themes hot-reload: `ttyterm --theme` watches the file *and everything it
+imports*, and reapplies on save, including typography, which rebuilds the
+glyph atlas and re-derives the grid. A theme being edited is invalid a lot of
+the time, so a parse failure keeps the last good version and logs — a stray
+brace never blanks the terminal you are looking at. `--no-watch` turns it off.
 
 Two examples ship, deliberately far apart:
-[cyberpunk.json](themes/cyberpunk.json) is violet-black with a magenta prompt
-and a recency glow; [fantasy.json](themes/fantasy.json) is ink on vellum, lit
-by one candle, and glows at nothing.
+[cyberpunk.css](themes/cyberpunk.css) is violet-black with a magenta prompt
+and a recency glow; [fantasy.css](themes/fantasy.css) is ink on vellum, lit by
+one candle, and glows at nothing.
 
 Colours are set on the *terminal*, not overridden in the renderer, so a theme
 changes what `red` means. A program asking for palette index 1 gets the theme's
-red and every tool that colours its own output stays correct.
+red and every tool that colours its own output stays correct. Selection and
+cursor-text colours are the exception: the terminal has no slot for them, so
+the renderer applies those. A selection with no colours inverts its cells.
 
 **Roles** are the part that needs no cooperation from the shell's config. A cell
 knows whether it is a prompt, user input, command output or a hyperlink — from
-OSC 133 shell integration and OSC 8 — so a theme can style a prompt without the
-shell knowing a theme exists:
+OSC 133 shell integration and OSC 8 — and each is a class on `cell`, so a theme
+can style a prompt without the shell knowing a theme exists:
 
-```json
-"roles": {
-  "prompt": { "tint": "#ff2e88", "emphasis": 220, "glow": 0.45, "bold": true },
-  "hyperlink": { "tint": "#c264ff", "underline": true }
-}
+```css
+cell.prompt    { color: #ff2e88; emphasis: 220; glow: 0.45; font-weight: bold; }
+cell.hyperlink { color: #c264ff; text-decoration: underline; }
 ```
 
-A role's `tint` applies only where the program left the colour undecided. A
+A role's colour applies only where the program left the colour undecided. A
 program that chose a colour meant it, and repainting would break every tool
 that colours its own output — a theme decorates what was left undecided.
 Without shell integration every cell reads as `output`, which is why the
 examples leave `output` unstyled.
+
+## Performance
+
+Every change to the hot path is measured against a recorded baseline, in
+release mode:
+
+```bash
+scripts/bench.sh --compare      # non-zero exit on a regression
+scripts/bench.sh --record       # accept the current numbers
+scripts/bench.sh --compare --filter theme   # one family, by prefix
+```
+
+It covers terminal throughput, building a frame's instance buffers with each
+theme feature switched on in turn (roles, recency, contrast), a full GPU
+draw, theme loading in its stages, renderer creation, and GPU memory for one
+pane and for eight. Each metric has its own tolerance, and medians are
+compared, not means.
+
+`vt.write` is a **control**: no change of ours can move it, so when it moves
+the machine changed — a thermal state, a run that landed on efficiency cores —
+and the comparison exits 3 instead of blaming the code. The harness pins
+itself to performance cores for the same reason. Re-record deliberately and
+only the metrics a change was meant to move; a filtered `--record` merges into
+the baseline rather than replacing it.
 
 ## Pixel art
 
@@ -283,8 +351,13 @@ Sources/ttyvt-dump/        render-state smoke test, canned input
 Sources/ttyrun/            render-state smoke test, real program on a real pty
 Sources/TTYRender/         CoreText atlas, Metal passes, box drawing
 Sources/ttyshot/           renders a frame to a PNG
+Sources/TTYPanes/          pane layout tree, pure value logic
+Sources/TTYTheme/          stylesheet parser, cascade, validation, hot reload
 Sources/TTYApp/            Metal-backed view, frame loop, key encoding, window
 Sources/ttyterm/           the terminal, in a window
+Sources/ttybench/          release-mode benchmark
+benchmarks/baseline.json   the numbers a change is compared against
+themes/                    example stylesheets
 Tests/                     one test target per source target
 scripts/versions.sh        every external pin lives here
 scripts/bootstrap.sh       one-command setup

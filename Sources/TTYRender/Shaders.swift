@@ -162,8 +162,9 @@ enum Shaders {
         CellVertex cell = cells[instance_id];
         float2 corner = quad_corner(vertex_id);
 
-        // The cell's pen position: left edge, on the baseline. The glyph's
-        // bearing then places its bitmap relative to that.
+        // The cell's top-left corner. Bearings arrive already relative to it
+        // -- the CPU folds the baseline into a glyph's -- so text and solid
+        // rectangles position the same way.
         float2 cell_origin = u.grid_origin
                            + float2(float(cell.grid_position.x),
                                     float(cell.grid_position.y)) * u.cell_size;

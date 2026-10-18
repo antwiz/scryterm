@@ -6,10 +6,10 @@ import Testing
 /// Collects the versions a watcher reports.
 private final class Reports: @unchecked Sendable {
     private let lock = NSLock()
-    private var results: [Result<Theme, any Error>] = []
+    private var results: [Result<Cascade, any Error>] = []
     private let semaphore = DispatchSemaphore(value: 0)
 
-    func record(_ result: Result<Theme, any Error>) {
+    func record(_ result: Result<Cascade, any Error>) {
         lock.withLock { results.append(result) }
         semaphore.signal()
     }
@@ -21,7 +21,7 @@ private final class Reports: @unchecked Sendable {
     }
 
     var names: [String] {
-        lock.withLock { results.compactMap { try? $0.get().name } }
+        lock.withLock { results.compactMap { try? $0.get().name ?? nil } }
     }
 
     var failures: Int {
@@ -29,10 +29,14 @@ private final class Reports: @unchecked Sendable {
     }
 
     var count: Int { lock.withLock { results.count } }
+
+    var latest: Cascade? {
+        lock.withLock { results.last.flatMap { try? $0.get() } }
+    }
 }
 
 private func theme(named name: String) -> String {
-    #"{"name":"\#(name)","chrome":{"padding":11}}"#
+    #"@theme "\#(name)"; terminal { padding: 11; }"#
 }
 
 private func temporaryPath() -> String {
@@ -98,7 +102,7 @@ private func temporaryPath() -> String {
     Thread.sleep(forTimeInterval: 0.2)
 
     // A theme being edited is invalid a lot of the time.
-    try "{ this is not json".write(toFile: path, atomically: false, encoding: .utf8)
+    try "terminal { never closed".write(toFile: path, atomically: false, encoding: .utf8)
     #expect(reports.awaitNext())
     #expect(reports.failures >= 1)
 
@@ -179,4 +183,79 @@ private func temporaryPath() -> String {
 
     #expect(reports.awaitNext(timeout: 6))
     #expect(reports.names.contains("Arrived"))
+}
+
+
+@Test func editingAnImportedFileIsSeen() throws {
+    // A theme built on a base theme changes when the base does. Watching only
+    // the file named on the command line would miss every such edit.
+    let directory = NSTemporaryDirectory() + "theme-watch-\(UUID().uuidString)/"
+    try FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(atPath: directory) }
+
+    try #"@theme "Base"; terminal { padding: 4; }"#
+        .write(toFile: directory + "base.css", atomically: true, encoding: .utf8)
+    try #"@import "base.css"; terminal { font-size: 13; }"#
+        .write(toFile: directory + "mine.css", atomically: true, encoding: .utf8)
+
+    let reports = Reports()
+    let watcher = ThemeWatcher(path: directory + "mine.css") { reports.record($0) }
+    watcher.start()
+    defer { watcher.stop() }
+    Thread.sleep(forTimeInterval: 0.3)
+
+    try #"@theme "Base Edited"; terminal { padding: 9; }"#
+        .write(toFile: directory + "base.css", atomically: true, encoding: .utf8)
+    #expect(reports.awaitNext())
+    #expect(reports.names.contains("Base Edited"), "an edit to an import should reload")
+}
+
+@Test func aNewlyAddedImportIsWatchedToo() throws {
+    let directory = NSTemporaryDirectory() + "theme-watch-\(UUID().uuidString)/"
+    try FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(atPath: directory) }
+
+    try #"@theme "Extra"; terminal { padding: 4; }"#
+        .write(toFile: directory + "extra.css", atomically: true, encoding: .utf8)
+    try "terminal { font-size: 13; }"
+        .write(toFile: directory + "mine.css", atomically: true, encoding: .utf8)
+
+    let reports = Reports()
+    let watcher = ThemeWatcher(path: directory + "mine.css") { reports.record($0) }
+    watcher.start()
+    defer { watcher.stop() }
+    Thread.sleep(forTimeInterval: 0.3)
+
+    // The theme starts importing a file it did not before...
+    try #"@import "extra.css"; terminal { font-size: 13; }"#
+        .write(toFile: directory + "mine.css", atomically: true, encoding: .utf8)
+    #expect(reports.awaitNext())
+    Thread.sleep(forTimeInterval: 0.3)
+
+    // ...and an edit to that file is now seen.
+    try #"@theme "Extra Edited"; terminal { padding: 4; }"#
+        .write(toFile: directory + "extra.css", atomically: true, encoding: .utf8)
+    #expect(reports.awaitNext())
+    #expect(reports.names.contains("Extra Edited"))
+}
+
+@Test func overridesStayOnTopAcrossReloads() throws {
+    // Command-line flags must still win after the theme file is saved, or a
+    // hot reload would silently undo them.
+    let path = temporaryPath()
+    try #"@theme "T"; terminal { font-size: 13; }"#.write(toFile: path, atomically: true, encoding: .utf8)
+    defer { try? FileManager.default.removeItem(atPath: path) }
+
+    var overrides = ThemeOverrides()
+    overrides.fontSize = 20
+    let reports = Reports()
+    let watcher = ThemeWatcher(path: path, overrides: overrides) { reports.record($0) }
+    watcher.start()
+    defer { watcher.stop() }
+    Thread.sleep(forTimeInterval: 0.2)
+
+    try #"@theme "T2"; terminal { font-size: 15; }"#.write(toFile: path, atomically: true, encoding: .utf8)
+    #expect(reports.awaitNext())
+    let latest = try #require(reports.latest)
+    #expect(ResolvedTheme(latest).fontSize == 20)
 }

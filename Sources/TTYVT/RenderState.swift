@@ -398,6 +398,19 @@ extension RenderState {
             return (role, hyperlink)
         }
 
+        /// Whether this cell holds a double-width character, whose tail is
+        /// the next cell. Lives on the raw cell, so read it only where the
+        /// answer matters -- the renderer asks once, for the cursor's cell.
+        public var isWide: Bool {
+            var raw: GhosttyCell = 0
+            guard ghostty_render_state_row_cells_get(
+                cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_RAW, &raw
+            ) == GHOSTTY_SUCCESS else { return false }
+            var wide = GHOSTTY_CELL_WIDE_NARROW
+            _ = ghostty_cell_get(raw, GHOSTTY_CELL_DATA_WIDE, &wide)
+            return wide == GHOSTTY_CELL_WIDE_WIDE
+        }
+
         /// Whether this cell falls inside the current selection. Prefer
         /// ``Row/selection`` when drawing in spans.
         public var isSelected: Bool {

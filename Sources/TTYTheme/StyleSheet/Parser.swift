@@ -328,8 +328,8 @@ struct Parser {
         return Rule(selectors: selectors, declarations: declarations, location: start)
     }
 
-    private mutating func parseSelectorList() throws -> [Selector] {
-        var selectors: [Selector] = []
+    private mutating func parseSelectorList() throws -> [StyleSelector] {
+        var selectors: [StyleSelector] = []
         while true {
             skipWhitespace()
             selectors.append(try parseSelector())
@@ -340,9 +340,9 @@ struct Parser {
         return selectors
     }
 
-    private mutating func parseSelector() throws -> Selector {
+    private mutating func parseSelector() throws -> StyleSelector {
         let start = location(current)
-        var selector = Selector(element: nil, classes: [], states: [], isRoot: false)
+        var selector = StyleSelector(element: nil, classes: [], states: [], isRoot: false)
         var consumed = false
 
         if case .ident(let name) = current.kind {

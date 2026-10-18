@@ -240,3 +240,65 @@ private func teardown(_ container: PaneContainerView) {
     let after = try #require(container.view(for: first)?.frame.width)
     #expect(after > before)
 }
+
+@MainActor
+@Test func theFocusedPaneTakesItsOwnOpacity() throws {
+    let container = try makeContainer()
+    defer { teardown(container) }
+    container.apply(try stylesheet("""
+        pane { opacity: 0.5; }
+        pane:focused { opacity: 0.9; }
+        """))
+
+    let first = container.focused
+    container.splitFocused(axis: .horizontal)
+
+    let focused = try #require(container.focusedView)
+    let other = try #require(container.view(for: first))
+    #expect(abs(focused.alphaValue - 0.9) < 0.001)
+    #expect(abs(other.alphaValue - 0.5) < 0.001)
+}
+
+@MainActor
+@Test func aFocusRingFollowsFocusOnceThereIsMoreThanOnePane() throws {
+    let container = try makeContainer()
+    defer { teardown(container) }
+    container.apply(try stylesheet("pane:focused { border-color: #ff2a6d; }"))
+
+    // One pane: nothing to tell apart, so no ring around the window.
+    #expect(container.visibleFocusRing == nil)
+
+    let first = container.focused
+    container.splitFocused(axis: .horizontal)
+    let ring = try #require(container.visibleFocusRing)
+    #expect(ring.frame == container.focusedView?.frame)
+    // Topmost, or the pane that the split just added would cover it.
+    #expect(container.subviews.last === ring)
+
+    container.focus(first)
+    #expect(ring.frame == container.view(for: first)?.frame)
+
+    container.closeFocused()
+    #expect(container.visibleFocusRing == nil)
+}
+
+@MainActor
+@Test func aFocusRingDoesNotTakeClicks() throws {
+    let container = try makeContainer()
+    defer { teardown(container) }
+    container.apply(try stylesheet("pane:focused { border-color: #ff2a6d; }"))
+    container.splitFocused(axis: .horizontal)
+
+    let focused = try #require(container.focusedView)
+    let hit = container.hitTest(NSPoint(x: focused.frame.midX, y: focused.frame.midY))
+    #expect(hit.map { $0 === focused || $0.isDescendant(of: focused) } == true)
+}
+
+@MainActor
+@Test func withoutABorderColourThereIsNoRing() throws {
+    let container = try makeContainer()
+    defer { teardown(container) }
+    container.apply(try stylesheet("pane { opacity: 0.7; }"))
+    container.splitFocused(axis: .horizontal)
+    #expect(container.visibleFocusRing == nil)
+}

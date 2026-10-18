@@ -43,7 +43,7 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
         fonts: FontStack,
         pointSize: CGFloat,
         options: TerminalRenderer.Options,
-        makePane: @escaping () throws -> TerminalView
+        makePane: @escaping @MainActor () throws -> TerminalView
     ) throws {
         let first = try TerminalView(
             session: session,
@@ -196,6 +196,15 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
             context.draw(image, in: flipped(frame))
         }
         context.setAlpha(1)
+
+        if let ring = panes.visibleFocusRing,
+           let rep = ring.bitmapImageRepForCachingDisplay(in: ring.bounds) {
+            ring.cacheDisplay(in: ring.bounds, to: rep)
+            if let image = rep.cgImage {
+                let frame = ring.frame.offsetBy(dx: panes.frame.minX, dy: panes.frame.minY)
+                context.draw(image, in: flipped(frame))
+            }
+        }
 
         guard let image = context.makeImage(),
               let destination = CGImageDestinationCreateWithURL(

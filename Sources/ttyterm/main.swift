@@ -1,8 +1,9 @@
 // The terminal, in a window.
 //
 //   swift run ttyterm
-//   swift run ttyterm --font "SF Mono" --size 14
-//   swift run ttyterm --glow 1.2 -- vim
+//   swift run ttyterm --theme themes/cyberpunk.css
+//   swift run ttyterm --theme themes/fantasy.css --size 15
+//   swift run ttyterm --font "SF Mono" --glow 1.2 -- vim
 
 import AppKit
 import TTYApp
@@ -15,30 +16,21 @@ import TTYTheme
 struct Options {
     var columns = 96
     var rows = 28
-    var pointSize: Double = 13
-    var font: String?
-    var glow: Float = 0
-    var glowDecay: Float = 12
-    var minimumContrast: Double = 1.0
     var command: [String] = []
-    /// Path to a theme document, which sets palette, typography, chrome and
-    /// effects together.
+
+    /// A stylesheet that sets palette, typography, chrome and effects.
     var theme: String?
-    /// Watch the theme file and reapply on save.
+    /// Reapply the theme when it, or anything it imports, is saved.
     var watchTheme = true
-    /// Write a PNG of the live window and exit. The app photographs itself,
-    /// which needs no screen-recording permission and captures the surface
-    /// rather than whatever is composited over it.
-    /// Integer magnification of the grid, for pixel-art rendering.
-    var pixelScale = 1
-    /// Threshold glyph coverage to one bit.
-    var pixelize = false
-    /// Load a BDF bitmap font instead of an installed one.
-    var bdf: String?
+    /// Appearance flags. Each one given becomes an !important declaration
+    /// layered over the theme; ones not given contribute nothing.
+    var overrides = ThemeOverrides()
+
+    /// Write a PNG of the live window and exit. The app draws itself, which
+    /// needs no screen-recording permission.
     var capture: String?
     var captureAfter: Double = 1.5
-    /// Split the window before capturing, to inspect the pane layout.
-    /// Comma-separated: "right", "down".
+    /// Split before capturing, to inspect the pane layout: "right", "down".
     var splits: [String] = []
     /// Open this many extra tabs before capturing.
     var extraTabs = 0
@@ -65,23 +57,31 @@ func parseOptions() -> Options {
             }
             return arguments.removeFirst()
         }
+        func number() -> Double {
+            let text = value()
+            guard let parsed = Double(text) else {
+                FileHandle.standardError.write(Data("\(first) expects a number, not '\(text)'\n".utf8))
+                exit(2)
+            }
+            return parsed
+        }
         switch first {
-        case "--columns": options.columns = Int(value()) ?? options.columns
-        case "--rows": options.rows = Int(value()) ?? options.rows
-        case "--size": options.pointSize = Double(value()) ?? options.pointSize
-        case "--font": options.font = value()
+        case "--columns": options.columns = Int(number())
+        case "--rows": options.rows = Int(number())
         case "--theme": options.theme = value()
         case "--no-watch": options.watchTheme = false
-        case "--glow": options.glow = Float(value()) ?? options.glow
-        case "--glow-decay": options.glowDecay = Float(value()) ?? options.glowDecay
-        case "--min-contrast": options.minimumContrast = Double(value()) ?? 1
-        case "--pixel-scale": options.pixelScale = Int(value()) ?? options.pixelScale
-        case "--pixelize": options.pixelize = true
-        case "--bdf": options.bdf = value()
+        case "--font": options.overrides.fontFamily = value()
+        case "--size": options.overrides.fontSize = number()
+        case "--glow": options.overrides.recencyGlow = number()
+        case "--glow-decay": options.overrides.recencyDecay = number()
+        case "--min-contrast": options.overrides.minimumContrast = number()
+        case "--pixelize": options.overrides.pixelMode = "threshold"
+        case "--pixel-scale": options.overrides.pixelScale = Int(number())
+        case "--bdf": options.overrides.bitmapFont = value()
         case "--capture": options.capture = value()
-        case "--capture-after": options.captureAfter = Double(value()) ?? options.captureAfter
+        case "--capture-after": options.captureAfter = number()
         case "--split": options.splits = value().split(separator: ",").map(String.init)
-        case "--tabs": options.extraTabs = Int(value()) ?? 0
+        case "--tabs": options.extraTabs = Int(number())
         default:
             FileHandle.standardError.write(Data("unknown option \(first)\n".utf8))
             exit(2)
@@ -90,11 +90,90 @@ func parseOptions() -> Options {
     return options
 }
 
+func report(_ diagnostics: [Diagnostic]) {
+    for diagnostic in diagnostics {
+        FileHandle.standardError.write(Data("theme: \(diagnostic)\n".utf8))
+    }
+}
+
+/// Builds terminals for new panes and tabs from the *current* theme.
+///
+/// A factory rather than a closure over launch-time values: a pane opened
+/// after a hot reload must start with the reloaded theme, not be built with
+/// the old glyphs and then rebuilt.
+@MainActor
+final class PaneFactory {
+    let configuration: PtyProcess.Configuration
+    let columns: Int
+    let rows: Int
+    private(set) var theme: ResolvedTheme
+    private(set) var glyphs: any GlyphProvider
+    private(set) var fonts: FontStack
+
+    init(
+        configuration: PtyProcess.Configuration,
+        columns: Int,
+        rows: Int,
+        theme: ResolvedTheme
+    ) throws {
+        self.configuration = configuration
+        self.columns = columns
+        self.rows = rows
+        self.theme = theme
+        let built = try ThemeBridge.glyphProvider(
+            for: theme, displayScale: NSScreen.main?.backingScaleFactor ?? 2
+        )
+        self.glyphs = built.glyphs
+        self.fonts = built.fonts
+    }
+
+    func update(_ theme: ResolvedTheme) {
+        guard let built = try? ThemeBridge.glyphProvider(
+            for: theme, displayScale: NSScreen.main?.backingScaleFactor ?? 2
+        ) else { return }
+        self.theme = theme
+        glyphs = built.glyphs
+        fonts = built.fonts
+    }
+
+    func makeSession(onExit: (@Sendable (PtyProcess.Exit) -> Void)? = nil) throws -> TerminalSession {
+        let session = try TerminalSession(
+            configuration,
+            size: PtySize(
+                columns: columns,
+                rows: rows,
+                cellWidthPx: glyphs.metrics.cellWidth,
+                cellHeightPx: glyphs.metrics.cellHeight
+            ),
+            onExit: onExit
+        )
+        // Colours go on the terminal itself, so a theme changes what "red"
+        // means rather than overriding what a program chose.
+        session.withTerminal { ThemeBridge.applyColors(theme, to: $0) }
+        return session
+    }
+
+    func makeView(_ session: TerminalSession) throws -> TerminalView {
+        try TerminalView(
+            session: session,
+            glyphs: glyphs,
+            fonts: fonts,
+            pointSize: theme.fontSize,
+            options: ThemeBridge.rendererOptions(for: theme)
+        )
+    }
+
+    func makePane() throws -> TerminalView {
+        try makeView(makeSession())
+    }
+}
+
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let options: Options
     var terminal: TerminalWindow?
     var themeWatcher: ThemeWatcher?
+    var factory: PaneFactory?
 
     init(options: Options) {
         self.options = options
@@ -102,54 +181,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         do {
-            // Pixel art rasterizes glyphs at their final resolution, so the
-            // font stack must not pre-scale for Retina: the magnification is
-            // the point and it has to be whole pixels.
-            let scale = options.pixelize || options.bdf != nil
-                ? 1
-                : (NSScreen.main?.backingScaleFactor ?? 2)
-            var fonts = FontStack(
-                families: options.font.map { [$0] } ?? FontStack.defaultFamilies,
-                pointSize: options.pointSize,
-                scale: scale
-            )
-
-            // A theme configures palette, typography, chrome and effects
-            // together; the flags below stay as overrides for quick
-            // experiments without editing a document.
-            var resolvedTheme: ResolvedTheme?
-            if let path = options.theme {
-                resolvedTheme = try Theme.load(contentsOf: path).resolved()
-            }
-
-            let glyphs: any GlyphProvider
-            if let theme = resolvedTheme, options.bdf == nil, !options.pixelize {
-                let built = try ThemeBridge.glyphProvider(
-                    for: theme,
-                    displayScale: NSScreen.main?.backingScaleFactor ?? 2
-                )
-                glyphs = built.glyphs
-                fonts = built.fonts
-            } else if let bdf = options.bdf {
-                glyphs = try BitmapFont(bdf: bdf)
-            } else if options.pixelize {
-                // Pixel-art text needs the glyph rasterized at its final size,
-                // so the font stack stays at 1x and the grid is magnified
-                // afterwards instead.
-                glyphs = PixelizedFont(source: fonts)
-            } else {
-                glyphs = fonts
-            }
-
-            var rendererOptions = resolvedTheme.map(ThemeBridge.rendererOptions(for:))
-                ?? TerminalRenderer.Options()
-            if options.glow > 0 { rendererOptions.glowStrength = options.glow }
-            if options.glowDecay != 12 { rendererOptions.glowDecay = options.glowDecay }
-            if options.glow > 0 { rendererOptions.effectsEnabled = true }
-            if options.minimumContrast > 1 {
-                rendererOptions.minimumContrast = options.minimumContrast
-            }
-            if options.pixelScale > 1 { rendererOptions.pixelScale = options.pixelScale }
+            // One path, with or without a theme file: flags are a layer over
+            // the defaults or over the theme, never a separate code path.
+            let loaded = try ThemeLoading.load(path: options.theme, overrides: options.overrides)
+            report(loaded.diagnostics)
+            let theme = loaded.theme
 
             let configuration: PtyProcess.Configuration =
                 if options.command.isEmpty {
@@ -158,70 +194,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     .init(executable: options.command[0], arguments: options.command)
                 }
 
-            let session = try TerminalSession(
-                configuration,
-                size: PtySize(
-                    columns: options.columns,
-                    rows: options.rows,
-                    cellWidthPx: glyphs.metrics.cellWidth,
-                    cellHeightPx: glyphs.metrics.cellHeight
-                ),
-                onExit: { _ in
-                    // A shell exiting is the user closing the terminal.
-                    Task { @MainActor in NSApp.terminate(nil) }
-                }
-            )
-
-            // Colours go on the terminal itself, so a theme changes what
-            // "red" means rather than overriding what a program chose.
-            if let theme = resolvedTheme {
-                session.withTerminal { ThemeBridge.applyColors(theme, to: $0) }
-            }
-
-            // A new pane runs the same thing the window was opened with.
-            // Inheriting the focused pane's working directory needs OSC 7,
-            // which is a shell-integration question rather than a pane one.
-            let paneSize = PtySize(
+            let factory = try PaneFactory(
+                configuration: configuration,
                 columns: options.columns,
                 rows: options.rows,
-                cellWidthPx: glyphs.metrics.cellWidth,
-                cellHeightPx: glyphs.metrics.cellHeight
+                theme: theme
             )
-            let capturedGlyphs = glyphs
-            let capturedFonts = fonts
-            let capturedOptions = rendererOptions
-            let capturedTheme = resolvedTheme
-            let pointSize = options.pointSize
+            self.factory = factory
+
+            let session = try factory.makeSession(onExit: { _ in
+                // The first shell exiting before any split is the user closing
+                // the terminal; once split, its pane closes instead.
+                Task { @MainActor in
+                    if (NSApp.delegate as? AppDelegate)?.terminal?.panes.paneCount ?? 0 <= 1 {
+                        NSApp.terminate(nil)
+                    }
+                }
+            })
 
             let window = try TerminalWindow(
-                title: resolvedTheme?.name ?? "ttyerminal",
+                title: loaded.cascade.name ?? "ttyerminal",
                 session: session,
-                glyphs: glyphs,
-                fonts: fonts,
-                pointSize: options.pointSize,
-                options: rendererOptions,
-                makePane: {
-                    let paneSession = try TerminalSession(configuration, size: paneSize)
-                    if let capturedTheme {
-                        paneSession.withTerminal {
-                            ThemeBridge.applyColors(capturedTheme, to: $0)
-                        }
-                    }
-                    return try TerminalView(
-                        session: paneSession,
-                        glyphs: capturedGlyphs,
-                        fonts: capturedFonts,
-                        pointSize: pointSize,
-                        options: capturedOptions
-                    )
-                }
+                glyphs: factory.glyphs,
+                fonts: factory.fonts,
+                pointSize: theme.fontSize,
+                options: ThemeBridge.rendererOptions(for: theme),
+                makePane: { try factory.makePane() }
             )
-            // The renderer options were built from the theme, but the chrome
-            // -- tab bar, dividers, dimming -- only learns about it here.
-            // Leaving this to the hot-reload path meant a theme's tab bar
-            // appeared only if you saved the file.
-            if let theme = resolvedTheme { window.apply(theme) }
-
+            // Renderer options were built from the theme above, but the
+            // chrome -- tab bar, dividers, focus ring -- only learns it here.
+            window.apply(theme)
             window.onClose = { NSApp.terminate(nil) }
             window.show()
             terminal = window
@@ -230,61 +232,61 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 startWatching(path)
             }
 
+            runCaptureHooks(window)
             NSApp.activate(ignoringOtherApps: true)
-
-            if !options.splits.isEmpty || options.extraTabs > 0 {
-                Task { @MainActor in
-                    try? await Task.sleep(for: .milliseconds(600))
-                    for split in options.splits {
-                        if split == "down" { window.splitDown() } else { window.splitRight() }
-                        try? await Task.sleep(for: .milliseconds(400))
-                    }
-                    for _ in 0..<options.extraTabs {
-                        window.newTab()
-                        try? await Task.sleep(for: .milliseconds(500))
-                    }
-                }
-            }
-
-            if let path = options.capture {
-                Task { @MainActor in
-                    try? await Task.sleep(for: .seconds(options.captureAfter))
-                    do {
-                        try window.capturePNG(to: path)
-                        print("wrote \(path)")
-                    } catch {
-                        FileHandle.standardError.write(
-                            Data("capture failed: \(error)\n".utf8)
-                        )
-                    }
-                    NSApp.terminate(nil)
-                }
-            }
         } catch {
             FileHandle.standardError.write(Data("could not start: \(error)\n".utf8))
             exit(1)
         }
     }
 
-    /// Reapplies the theme whenever the file is saved.
+    private func runCaptureHooks(_ window: TerminalWindow) {
+        if !options.splits.isEmpty || options.extraTabs > 0 {
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(600))
+                for split in self.options.splits {
+                    if split == "down" { window.splitDown() } else { window.splitRight() }
+                    try? await Task.sleep(for: .milliseconds(400))
+                }
+                for _ in 0..<self.options.extraTabs {
+                    window.newTab()
+                    try? await Task.sleep(for: .milliseconds(500))
+                }
+            }
+        }
+
+        if let path = options.capture {
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(self.options.captureAfter))
+                do {
+                    try window.capturePNG(to: path)
+                    print("wrote \(path)")
+                } catch {
+                    FileHandle.standardError.write(Data("capture failed: \(error)\n".utf8))
+                }
+                NSApp.terminate(nil)
+            }
+        }
+    }
+
+    /// Reapplies the theme whenever it, or anything it imports, is saved.
     ///
-    /// A file caught mid-save is usually invalid, and a theme being edited is
-    /// invalid a lot of the time. Keeping the last good version and logging
-    /// the failure means a stray comma never blanks the terminal you are
-    /// looking at.
+    /// A theme being edited is invalid a lot of the time. Keeping the last
+    /// good version and printing the problem means a stray comma never blanks
+    /// the terminal you are looking at.
     private func startWatching(_ path: String) {
-        let watcher = ThemeWatcher(path: path) { result in
+        let watcher = ThemeWatcher(path: path, overrides: options.overrides) { result in
             switch result {
-            case .success(let theme):
-                let resolved = theme.resolved()
+            case .success(let cascade):
+                report(ThemeVocabulary.validate(cascade))
+                let theme = ResolvedTheme(cascade)
                 Task { @MainActor in
-                    guard let window = NSApp.delegate as? AppDelegate else { return }
-                    window.terminal?.apply(resolved)
+                    guard let delegate = NSApp.delegate as? AppDelegate else { return }
+                    delegate.factory?.update(theme)
+                    delegate.terminal?.apply(theme)
                 }
             case .failure(let error):
-                FileHandle.standardError.write(
-                    Data("theme not reloaded: \(error)\n".utf8)
-                )
+                FileHandle.standardError.write(Data("theme not reloaded: \(error)\n".utf8))
             }
         }
         watcher.start()
