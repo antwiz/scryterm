@@ -292,6 +292,8 @@ public struct Theme: Codable, Equatable, Sendable {
             /// tab's height from the bar's width gives 160pt-tall tabs.
             public var tabSize: Int
             public var background: ThemeColor?
+            /// Fill behind tabs that are not active. Nil leaves the bar showing.
+            public var inactiveBackground: ThemeColor?
             public var activeBackground: ThemeColor?
             public var activeForeground: ThemeColor?
             public var inactiveForeground: ThemeColor?
@@ -333,6 +335,7 @@ public struct Theme: Codable, Equatable, Sendable {
                 self.size = size
                 self.tabSize = tabSize
                 self.background = background
+                self.inactiveBackground = nil
                 self.activeBackground = activeBackground
                 self.activeForeground = activeForeground
                 self.inactiveForeground = inactiveForeground
@@ -365,6 +368,7 @@ public struct Theme: Codable, Equatable, Sendable {
                     Int.self, forKey: .tabSize) ?? defaults.tabSize
                 background = try container.decodeIfPresent(
                     ThemeColor.self, forKey: .background)
+                inactiveBackground = nil
                 activeBackground = try container.decodeIfPresent(
                     ThemeColor.self, forKey: .activeBackground)
                 activeForeground = try container.decodeIfPresent(

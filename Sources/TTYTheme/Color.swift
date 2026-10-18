@@ -4,7 +4,7 @@ import Foundation
 ///
 /// Themes are hand-authored, so parsing accepts the forms people actually
 /// type: `#rgb`, `#rrggbb`, and either with the hash left off.
-public struct ThemeColor: Codable, Equatable, Sendable {
+public struct ThemeColor: Codable, Hashable, Sendable {
     public var red: UInt8
     public var green: UInt8
     public var blue: UInt8

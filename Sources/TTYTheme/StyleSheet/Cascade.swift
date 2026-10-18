@@ -1,0 +1,287 @@
+import Foundation
+
+/// Stylesheets layered in order, resolving to a computed style per element.
+///
+/// Plain CSS precedence, nothing more: `!important` first, then specificity,
+/// then source order, with sheets concatenated in the order given. That means
+/// an override sheet has to be at least as specific as the rule it replaces --
+/// the same rule every CSS author already knows -- and command-line flags,
+/// which must always win, arrive as `!important`.
+public struct Cascade: Sendable {
+    public let sheets: [StyleSheet]
+    /// Every file that contributed, in precedence order. A hot-reload watcher
+    /// needs these, or editing an imported base theme does nothing until the
+    /// importing file is touched.
+    public let files: [String]
+    /// From the last sheet that declared one, so an unnamed override keeps
+    /// its theme's name.
+    public let name: String?
+    public let description: String?
+
+    /// Custom properties from `:root`, unresolved.
+    let variables: [String: [StyleToken]]
+
+    public init(_ sheets: [StyleSheet], files: [String] = []) {
+        self.sheets = sheets
+        self.files = files
+        self.name = sheets.last { $0.name != nil }?.name
+        self.description = sheets.last { $0.description != nil }?.description
+        self.variables = Self.collectVariables(sheets)
+    }
+
+    // MARK: - Loading
+
+    /// Loads a stylesheet and everything it imports.
+    ///
+    /// Imported sheets come before the sheet that imports them, so the
+    /// importing sheet overrides what it builds on.
+    public static func load(
+        contentsOf path: String,
+        overrides: [StyleSheet] = []
+    ) throws -> Cascade {
+        var sheets: [StyleSheet] = []
+        var files: [String] = []
+        var visiting: Set<String> = []
+        try collect(path, visiting: &visiting, sheets: &sheets, files: &files)
+        return Cascade(sheets + overrides, files: files)
+    }
+
+    private static func collect(
+        _ path: String,
+        visiting: inout Set<String>,
+        sheets: inout [StyleSheet],
+        files: inout [String]
+    ) throws {
+        // NSString path handling rather than URL: `URL(fileURLWithPath:)`
+        // stats the file to decide whether it is a directory, which was a
+        // measurable part of loading a theme and tells us nothing we need.
+        let absolute = path.hasPrefix("/")
+            ? path
+            : (FileManager.default.currentDirectoryPath as NSString).appendingPathComponent(path)
+        let canonical = (absolute as NSString).standardizingPath
+        let location = SourceLocation(file: canonical, line: 1, column: 1)
+
+        guard !visiting.contains(canonical) else {
+            throw StyleSheetError("import cycle through '\(canonical)'", at: location)
+        }
+        guard let data = FileManager.default.contents(atPath: canonical) else {
+            throw StyleSheetError("cannot read '\(path)'", at: location)
+        }
+
+        visiting.insert(canonical)
+        defer { visiting.remove(canonical) }
+
+        let sheet = try StyleSheetParser.parse(
+            String(decoding: data, as: UTF8.self), file: canonical
+        )
+        let directory = (canonical as NSString).deletingLastPathComponent
+        for name in sheet.imports {
+            let resolved = name.hasPrefix("/")
+                ? name
+                : (directory as NSString).appendingPathComponent(name)
+            try collect(resolved, visiting: &visiting, sheets: &sheets, files: &files)
+        }
+
+        sheets.append(sheet)
+        files.append(canonical)
+    }
+
+    // MARK: - Computing
+
+    /// Precedence of one candidate declaration.
+    private struct Rank: Comparable {
+        var important: Bool
+        var specificity: Specificity
+        var order: Int
+
+        static func < (lhs: Rank, rhs: Rank) -> Bool {
+            if lhs.important != rhs.important { return !lhs.important }
+            if lhs.specificity != rhs.specificity { return lhs.specificity < rhs.specificity }
+            return lhs.order < rhs.order
+        }
+    }
+
+    /// The computed style of one element.
+    ///
+    /// Cheap enough to call per element per theme change -- a few dozen
+    /// elements against a few dozen rules -- and never called per cell per
+    /// frame: cell roles are resolved once into a flat table the renderer
+    /// reads.
+    public func style(
+        for element: String,
+        classes: Set<String> = [],
+        states: Set<String> = []
+    ) -> ComputedStyle {
+        var winners: [String: (rank: Rank, declaration: Declaration)] = [:]
+        var order = 0
+
+        for sheet in sheets {
+            for rule in sheet.rules {
+                var best: Specificity?
+                for selector in rule.selectors
+                where selector.matches(element: element, classes: classes, states: states) {
+                    let specificity = selector.specificity
+                    if best == nil || best! < specificity { best = specificity }
+                }
+
+                for declaration in rule.declarations {
+                    order += 1
+                    // Custom properties belong to :root, not to the element.
+                    guard let best, !declaration.property.hasPrefix("--") else { continue }
+
+                    let rank = Rank(
+                        important: declaration.important, specificity: best, order: order
+                    )
+                    if let existing = winners[declaration.property], !(existing.rank < rank) {
+                        continue
+                    }
+                    winners[declaration.property] = (rank, declaration)
+                }
+            }
+        }
+
+        var values: [String: ComputedStyle.Value] = [:]
+        for (property, winner) in winners {
+            values[property] = ComputedStyle.Value(
+                tokens: resolve(winner.declaration.value),
+                location: winner.declaration.location
+            )
+        }
+        return ComputedStyle(element: element, values: values)
+    }
+
+    // MARK: - Variables
+
+    private static func collectVariables(_ sheets: [StyleSheet]) -> [String: [StyleToken]] {
+        var winners: [String: (important: Bool, value: [StyleToken])] = [:]
+        for sheet in sheets {
+            for rule in sheet.rules where rule.selectors.contains(where: \.isRoot) {
+                for declaration in rule.declarations where declaration.property.hasPrefix("--") {
+                    // Later wins, unless an earlier one was important and
+                    // this one is not.
+                    if let existing = winners[declaration.property],
+                       existing.important, !declaration.important {
+                        continue
+                    }
+                    winners[declaration.property] = (declaration.important, declaration.value)
+                }
+            }
+        }
+        return winners.mapValues(\.value)
+    }
+
+    /// Substitutes every `var()`, or returns nil if one cannot be resolved --
+    /// an undefined variable with no fallback, or a cycle. CSS treats such a
+    /// declaration as unset rather than as an error, and so does this.
+    func resolve(_ tokens: [StyleToken]) -> [StyleToken]? {
+        var expanding: Set<String> = []
+        return resolve(tokens, expanding: &expanding)
+    }
+
+    private func resolve(_ tokens: [StyleToken], expanding: inout Set<String>) -> [StyleToken]? {
+        // The common case has no variables at all; skip the rebuild.
+        guard tokens.contains(where: { if case .variable = $0 { true } else { false } }) else {
+            return tokens
+        }
+
+        var result: [StyleToken] = []
+        for token in tokens {
+            guard case .variable(let name, let fallback) = token else {
+                result.append(token)
+                continue
+            }
+
+            if let value = variables[name], !expanding.contains(name) {
+                expanding.insert(name)
+                let resolved = resolve(value, expanding: &expanding)
+                expanding.remove(name)
+                if let resolved {
+                    result += resolved
+                    continue
+                }
+            }
+
+            guard let fallback, let resolved = resolve(fallback, expanding: &expanding) else {
+                return nil
+            }
+            result += resolved
+        }
+        return result
+    }
+
+    /// Whether a variable is defined, for diagnostics.
+    func hasVariable(_ name: String) -> Bool { variables[name] != nil }
+}
+
+/// The resolved properties of one element.
+public struct ComputedStyle: Sendable {
+    struct Value: Sendable {
+        /// Nil when a `var()` could not be resolved.
+        let tokens: [StyleToken]?
+        let location: SourceLocation
+    }
+
+    public let element: String
+    let values: [String: Value]
+
+    /// Every property set on this element.
+    public var properties: [String] { Array(values.keys) }
+
+    public func tokens(_ property: String) -> [StyleToken]? {
+        values[property]?.tokens
+    }
+
+    /// Where the winning declaration was written.
+    public func location(of property: String) -> SourceLocation? {
+        values[property]?.location
+    }
+
+    public func color(_ property: String) -> ThemeColor? {
+        guard let tokens = tokens(property), tokens.count == 1,
+              case .color(let color) = tokens[0] else { return nil }
+        return color
+    }
+
+    public func number(_ property: String) -> Double? {
+        guard let tokens = tokens(property), tokens.count == 1,
+              case .number(let number) = tokens[0] else { return nil }
+        return number
+    }
+
+    /// A quoted string or a bare keyword.
+    public func string(_ property: String) -> String? {
+        guard let tokens = tokens(property), tokens.count == 1 else { return nil }
+        switch tokens[0] {
+        case .string(let text), .keyword(let text): return text
+        default: return nil
+        }
+    }
+
+    /// A bare keyword only; a quoted string is not one.
+    public func keyword(_ property: String) -> String? {
+        guard let tokens = tokens(property), tokens.count == 1,
+              case .keyword(let word) = tokens[0] else { return nil }
+        return word
+    }
+
+    /// `true`/`false`, `yes`/`no` or `on`/`off`.
+    public func boolean(_ property: String) -> Bool? {
+        switch keyword(property) {
+        case "true", "yes", "on": return true
+        case "false", "no", "off": return false
+        default: return nil
+        }
+    }
+
+    /// Every item, if every item is a colour.
+    public func colors(_ property: String) -> [ThemeColor]? {
+        guard let tokens = tokens(property) else { return nil }
+        var colors: [ThemeColor] = []
+        colors.reserveCapacity(tokens.count)
+        for token in tokens {
+            guard case .color(let color) = token else { return nil }
+            colors.append(color)
+        }
+        return colors
+    }
+}

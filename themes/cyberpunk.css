@@ -1,0 +1,72 @@
+/*
+ * Neon Sublevel
+ *
+ * Every colour that recurs is a variable, so changing --neon recolours the
+ * cursor, the prompt, the focus ring and the tab glow together.
+ */
+@theme "Neon Sublevel";
+@description "Rain-slick chrome and magenta signage. Prompts burn hot, output stays cool, and anything that just happened still glows.";
+
+:root {
+  --void:   #0a0812;
+  --ink:    #c0caf5;
+  --neon:   #ff2e88;
+  --ice:    #7df9ff;
+  --ultra:  #c264ff;
+  --violet: #2a1f3d;
+}
+
+terminal {
+  font-family: "Menlo";
+  font-size: 13;
+  background: var(--void);
+  color: var(--ink);
+  padding: 14;
+  min-contrast: 2;
+
+  /* Anything that just changed still glows, and settles in about a second. */
+  recency-glow: 0.9;
+  recency-decay: 9;
+
+  palette:
+    #1b1727 var(--neon) #3ef39a #ffd166 #2e86ff var(--ultra) #22e0e0 #a9b3d6
+    #443c5e #ff6bb0     #7dffc4 #ffe29a #6fb0ff #dba2ff      var(--ice) #e8edff;
+}
+
+cursor    { background: var(--neon); color: var(--void); }
+selection { background: #3b1a4d; color: #ffffff; }
+
+/* Roles come from shell integration: the prompt burns, input stays icy. */
+cell.prompt    { color: var(--neon); font-weight: bold; glow: 0.45; emphasis: 220; }
+cell.input     { color: var(--ice); glow: 0.15; emphasis: 140; }
+cell.hyperlink { color: var(--ultra); text-decoration: underline; emphasis: 180; }
+
+pane         { opacity: 0.65; }
+pane:focused { opacity: 1; border-color: var(--neon); }
+divider      { background: var(--violet); thickness: 1; }
+
+/* A row of glowing signs along the bottom edge. */
+tabbar {
+  position: bottom;
+  size: 34;
+  gap: 6;
+  background: #07060e;
+  border-color: var(--violet);
+  show-single: false;
+}
+
+tab {
+  color: #6c6487;
+  padding: 12;
+  font-size: 11;
+  radius: 0;
+  max-title-length: 22;
+}
+
+tab:active {
+  background: #2a0d1f;
+  color: #ffffff;
+  indicator: glow;
+  indicator-color: var(--neon);
+  indicator-thickness: 2;
+}

@@ -1,0 +1,344 @@
+import Foundation
+
+/// What kind of value a property takes.
+public enum ValueKind: Sendable {
+    case color
+    case number(ClosedRange<Double>)
+    /// A quoted string or a bare word: font families, file paths.
+    case text
+    case keyword([String])
+    case boolean
+    case colorList(max: Int)
+
+    /// Describes what is wrong with a value, or returns nil if it fits.
+    func problem(with tokens: [StyleToken]) -> String? {
+        switch self {
+        case .color:
+            guard tokens.count == 1, case .color = tokens[0] else {
+                return "expects a colour such as #ff2e88"
+            }
+        case .number(let range):
+            guard tokens.count == 1, case .number(let value) = tokens[0] else {
+                return "expects a number"
+            }
+            guard range.contains(value) else {
+                return "expects a number from \(Self.format(range.lowerBound)) to \(Self.format(range.upperBound)), not \(Self.format(value))"
+            }
+        case .text:
+            guard tokens.count == 1 else { return "expects a single value" }
+            switch tokens[0] {
+            case .string, .keyword: break
+            default: return "expects text, such as \"Menlo\""
+            }
+        case .keyword(let allowed):
+            guard tokens.count == 1, case .keyword(let word) = tokens[0], allowed.contains(word) else {
+                return "expects one of: \(allowed.joined(separator: ", "))"
+            }
+        case .boolean:
+            let allowed = ["true", "false", "yes", "no", "on", "off"]
+            guard tokens.count == 1, case .keyword(let word) = tokens[0], allowed.contains(word) else {
+                return "expects true or false"
+            }
+        case .colorList(let max):
+            guard !tokens.isEmpty, tokens.allSatisfy({ if case .color = $0 { true } else { false } }) else {
+                return "expects a list of colours"
+            }
+            guard tokens.count <= max else {
+                return "takes at most \(max) colours, not \(tokens.count)"
+            }
+        }
+        return nil
+    }
+
+    /// A value of this kind, for tests that need to set every property.
+    var sampleValue: String {
+        switch self {
+        case .color: return "#123456"
+        case .number(let range): return Self.format((range.lowerBound + range.upperBound) / 2)
+        case .text: return "\"sample\""
+        case .keyword(let allowed): return allowed.last ?? "x"
+        case .boolean: return "true"
+        case .colorList: return "#111111 #222222"
+        }
+    }
+
+    private static func format(_ value: Double) -> String {
+        value == value.rounded() ? String(Int(value)) : String(value)
+    }
+}
+
+/// One element a theme can style: what it reads, and which classes and states
+/// it can be selected by.
+public struct ElementSchema: Sendable {
+    public let element: String
+    public let properties: [String: ValueKind]
+    public let classes: Set<String>
+    public let states: Set<String>
+}
+
+/// A problem with a theme, pointing at where it was written.
+public struct Diagnostic: Sendable, CustomStringConvertible {
+    public let message: String
+    public let location: SourceLocation
+
+    public var description: String { "\(location): \(message)" }
+}
+
+/// Everything a theme can say.
+///
+/// One table drives both validation and resolution, and a test asserts the
+/// resolver reads every property listed here. The JSON format had no such
+/// table and shipped four properties that parsed and did nothing -- and loaded
+/// misspelled keys without a word, because Codable ignores what it does not
+/// recognise.
+public enum ThemeVocabulary {
+    public static let elements: [ElementSchema] = [
+        ElementSchema(
+            element: "terminal",
+            properties: [
+                "font-family": .text,
+                "font-size": .number(4...200),
+                "background": .color,
+                "color": .color,
+                "padding": .number(0...200),
+                "min-contrast": .number(1...21),
+                "recency-glow": .number(0...4),
+                "recency-decay": .number(0.1...100),
+                "palette": .colorList(max: 16),
+                "pixel-mode": .keyword(["off", "threshold", "bitmap"]),
+                "pixel-scale": .number(1...8),
+                "pixel-threshold": .number(0...255),
+                "bitmap-font": .text,
+            ],
+            classes: [],
+            states: []
+        ),
+        ElementSchema(
+            element: "cursor",
+            properties: ["background": .color, "color": .color],
+            classes: [], states: []
+        ),
+        ElementSchema(
+            element: "selection",
+            properties: ["background": .color, "color": .color],
+            classes: [], states: []
+        ),
+        ElementSchema(
+            element: "cell",
+            properties: [
+                "color": .color,
+                "background": .color,
+                "font-weight": .keyword(["normal", "bold"]),
+                "text-decoration": .keyword(["none", "underline"]),
+                "glow": .number(0...4),
+                "emphasis": .number(0...255),
+            ],
+            classes: ["prompt", "input", "output", "hyperlink"],
+            states: []
+        ),
+        ElementSchema(
+            element: "pane",
+            properties: ["opacity": .number(0...1), "border-color": .color],
+            classes: [],
+            states: ["focused"]
+        ),
+        ElementSchema(
+            element: "divider",
+            properties: ["background": .color, "thickness": .number(0...20)],
+            classes: [], states: []
+        ),
+        ElementSchema(
+            element: "tabbar",
+            properties: [
+                "position": .keyword(["top", "bottom", "left", "hidden"]),
+                "size": .number(0...600),
+                "tab-size": .number(8...200),
+                "gap": .number(0...100),
+                "background": .color,
+                "border-color": .color,
+                "show-single": .boolean,
+            ],
+            classes: [], states: []
+        ),
+        ElementSchema(
+            element: "tab",
+            properties: [
+                "background": .color,
+                "color": .color,
+                "padding": .number(0...100),
+                "font-size": .number(4...100),
+                "radius": .number(0...100),
+                "max-title-length": .number(2...500),
+                "indicator": .keyword(["none", "underline", "pill", "glow"]),
+                "indicator-color": .color,
+                "indicator-thickness": .number(0...20),
+            ],
+            classes: [],
+            states: ["active"]
+        ),
+    ]
+
+    private static let byName: [String: ElementSchema] =
+        Dictionary(uniqueKeysWithValues: elements.map { ($0.element, $0) })
+
+    public static func schema(for element: String) -> ElementSchema? { byName[element] }
+
+    // MARK: - Validation
+
+    /// Every problem in every sheet of a cascade, in source order.
+    public static func validate(_ cascade: Cascade) -> [Diagnostic] {
+        var found: [Diagnostic] = []
+        for sheet in cascade.sheets {
+            for rule in sheet.rules {
+                validate(rule, in: cascade, into: &found)
+            }
+        }
+        return found
+    }
+
+    private static func validate(_ rule: Rule, in cascade: Cascade, into found: inout [Diagnostic]) {
+        for selector in rule.selectors {
+            if selector.isRoot {
+                for declaration in rule.declarations where !declaration.property.hasPrefix("--") {
+                    found.append(Diagnostic(
+                        message: ":root holds only custom properties such as --accent; "
+                            + "'\(declaration.property)' belongs on an element",
+                        location: declaration.location
+                    ))
+                }
+                continue
+            }
+
+            // The schemas this selector could reach: one for a named element,
+            // all of them for `*`.
+            let schemas: [ElementSchema]
+            if let name = selector.element {
+                guard let schema = schema(for: name) else {
+                    found.append(Diagnostic(
+                        message: "unknown element '\(name)'"
+                            + suggestion(for: name, among: elements.map(\.element)),
+                        location: rule.location
+                    ))
+                    continue
+                }
+                schemas = [schema]
+            } else {
+                schemas = elements
+            }
+
+            for name in selector.classes.sorted()
+            where !schemas.contains(where: { $0.classes.contains(name) }) {
+                let known = schemas.flatMap(\.classes)
+                found.append(Diagnostic(
+                    message: "unknown class '.\(name)'\(onElement(selector))"
+                        + suggestion(for: name, among: known, prefix: "."),
+                    location: rule.location
+                ))
+            }
+            for name in selector.states.sorted()
+            where !schemas.contains(where: { $0.states.contains(name) }) {
+                let known = schemas.flatMap(\.states)
+                found.append(Diagnostic(
+                    message: "unknown state ':\(name)'\(onElement(selector))"
+                        + suggestion(for: name, among: known, prefix: ":"),
+                    location: rule.location
+                ))
+            }
+
+            for declaration in rule.declarations where !declaration.property.hasPrefix("--") {
+                validate(declaration, against: schemas, selector: selector, in: cascade, into: &found)
+            }
+        }
+    }
+
+    private static func validate(
+        _ declaration: Declaration,
+        against schemas: [ElementSchema],
+        selector: Selector,
+        in cascade: Cascade,
+        into found: inout [Diagnostic]
+    ) {
+        let property = declaration.property
+        guard let kind = schemas.lazy.compactMap({ $0.properties[property] }).first else {
+            let elsewhere = elements.filter { $0.properties[property] != nil }.map(\.element)
+            let message: String
+            if !elsewhere.isEmpty, let name = selector.element {
+                message = "'\(property)' is not a property of '\(name)'; it belongs to "
+                    + elsewhere.joined(separator: ", ")
+            } else {
+                let known = schemas.flatMap(\.properties.keys)
+                message = "unknown property '\(property)'\(onElement(selector))"
+                    + suggestion(for: property, among: known)
+            }
+            found.append(Diagnostic(message: message, location: declaration.location))
+            return
+        }
+
+        for name in undefinedVariables(in: declaration.value, cascade: cascade) {
+            found.append(Diagnostic(
+                message: "'\(property)' uses \(name), which is never defined in :root",
+                location: declaration.location
+            ))
+        }
+
+        // Only judge the value once its variables resolve; an undefined
+        // variable has already been reported.
+        guard let resolved = cascade.resolve(declaration.value),
+              let problem = kind.problem(with: resolved) else { return }
+        found.append(Diagnostic(
+            message: "'\(property)' \(problem)",
+            location: declaration.location
+        ))
+    }
+
+    private static func undefinedVariables(in tokens: [StyleToken], cascade: Cascade) -> [String] {
+        var names: [String] = []
+        for token in tokens {
+            guard case .variable(let name, let fallback) = token else { continue }
+            if fallback == nil, !cascade.hasVariable(name) { names.append(name) }
+            if let fallback { names += undefinedVariables(in: fallback, cascade: cascade) }
+        }
+        return names
+    }
+
+    private static func onElement(_ selector: Selector) -> String {
+        selector.element.map { " on '\($0)'" } ?? ""
+    }
+
+    /// "; did you mean 'background'?" for a near miss, or nothing.
+    private static func suggestion(
+        for word: String,
+        among candidates: [String],
+        prefix: String = ""
+    ) -> String {
+        let limit = max(2, word.count / 3)
+        var best: (name: String, distance: Int)?
+        // Sorted so ties resolve the same way every run.
+        for candidate in Set(candidates).sorted() {
+            let distance = editDistance(word, candidate)
+            guard distance <= limit else { continue }
+            if best == nil || distance < best!.distance {
+                best = (candidate, distance)
+            }
+        }
+        guard let best else { return "" }
+        return "; did you mean '\(prefix)\(best.name)'?"
+    }
+
+    static func editDistance(_ a: String, _ b: String) -> Int {
+        let a = Array(a), b = Array(b)
+        guard !a.isEmpty else { return b.count }
+        guard !b.isEmpty else { return a.count }
+        var previous = Array(0...b.count)
+        var current = [Int](repeating: 0, count: b.count + 1)
+        for i in 1...a.count {
+            current[0] = i
+            for j in 1...b.count {
+                let cost = a[i - 1] == b[j - 1] ? 0 : 1
+                current[j] = min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + cost)
+            }
+            swap(&previous, &current)
+        }
+        return previous[b.count]
+    }
+}

@@ -21,4 +21,7 @@ esac
 # Release only: debug Swift is an order of magnitude slower and not uniformly
 # so, which makes a debug comparison worse than none.
 swift build -c release --product ttybench >&2
-exec "$(swift build -c release --show-bin-path)/ttybench" "${mode[@]}" "$@"
+binary="$(swift build -c release --show-bin-path)/ttybench"
+
+# Exit 3 means a control benchmark moved: the machine, not the code, changed.
+exec "$binary" "${mode[@]}" "$@"

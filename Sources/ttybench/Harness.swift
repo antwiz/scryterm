@@ -32,6 +32,26 @@ struct Report: Codable {
 }
 
 enum Harness {
+    /// Asks for performance cores.
+    ///
+    /// A process started from a background job inherits a low QoS, and on
+    /// Apple Silicon low-QoS work is scheduled onto the efficiency cores --
+    /// roughly three times slower, uniformly, which reads exactly like a
+    /// regression across every CPU-bound benchmark. A gate that depends on
+    /// how it was launched is not a gate.
+    static func pinToPerformanceCores() {
+        // Clear any process-wide background demotion first; a thread QoS
+        // request is capped by it otherwise.
+        setpriority(PRIO_DARWIN_PROCESS, 0, 0)
+        pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0)
+    }
+
+    /// Benchmarks whose code almost no change touches. If one of these moves
+    /// beyond tolerance, the machine changed between runs -- scheduling,
+    /// thermals, another load -- and every other comparison in the run is
+    /// suspect. Re-record the baseline if a change genuinely touches them.
+    static let controls: Set<String> = ["vt.write"]
+
     /// Times `body` repeatedly and summarises.
     ///
     /// Warmup runs are discarded: the first frames fill the glyph atlas and

@@ -15,6 +15,11 @@ public struct ResolvedTheme: Equatable, Sendable {
     public var background: ThemeColor
     public var foreground: ThemeColor
     public var cursor: ThemeColor?
+    /// The character under a block cursor. Nil inverts against the cursor.
+    public var cursorText: ThemeColor?
+    /// Nil leaves selection as an inversion of each cell's own colours.
+    public var selectionBackground: ThemeColor?
+    public var selectionForeground: ThemeColor?
     public var ansi: [ThemeColor]
 
     // Typography.
@@ -28,6 +33,9 @@ public struct ResolvedTheme: Equatable, Sendable {
     public var dividerThickness: Int
     public var focusBorderColor: ThemeColor?
     public var unfocusedDim: Double
+    /// Dimming of the focused pane, almost always zero. Separate so that a
+    /// theme dimming every pane can still say what the focused one does.
+    public var focusedDim: Double
     public var tabs: Theme.Chrome.TabBar
     public var effectsEnabled: Bool
     public var minimumContrast: Double
@@ -35,11 +43,19 @@ public struct ResolvedTheme: Equatable, Sendable {
     public var recencyDecay: Double
     public var roles: [Theme.Role: Theme.RoleStyle]
 
+    /// Everything at its default, as a theme that sets nothing resolves to.
+    init(defaultsNamed name: String) {
+        self.init(Theme(name: name))
+    }
+
     public init(_ theme: Theme) {
         name = theme.name
         background = theme.palette.background
         foreground = theme.palette.foreground
         cursor = theme.palette.cursor
+        cursorText = theme.palette.cursorText
+        selectionBackground = theme.palette.selectionBackground
+        selectionForeground = theme.palette.selectionForeground
         // A short palette is padded rather than rejected: a theme that only
         // cares about the first eight colours should not have to spell out
         // the bright ones.
@@ -58,6 +74,7 @@ public struct ResolvedTheme: Equatable, Sendable {
         dividerThickness = max(0, theme.chrome.dividerThickness)
         focusBorderColor = theme.chrome.focusBorderColor
         unfocusedDim = min(max(theme.chrome.unfocusedDim, 0), 1)
+        focusedDim = 0
         tabs = theme.chrome.tabs
         effectsEnabled = theme.effects.enabled
         minimumContrast = theme.effects.minimumContrast

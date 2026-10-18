@@ -1,0 +1,206 @@
+import Foundation
+
+/// Reads computed styles and notes every property it asks for, so a test can
+/// prove the resolver consumes the whole vocabulary.
+private struct Reader {
+    let cascade: Cascade
+    var reads: Set<String> = []
+
+    func style(
+        _ element: String, classes: Set<String> = [], states: Set<String> = []
+    ) -> ComputedStyle {
+        cascade.style(for: element, classes: classes, states: states)
+    }
+
+    mutating func color(_ style: ComputedStyle, _ property: String) -> ThemeColor? {
+        reads.insert("\(style.element).\(property)")
+        return style.color(property)
+    }
+
+    mutating func number(_ style: ComputedStyle, _ property: String) -> Double? {
+        reads.insert("\(style.element).\(property)")
+        return style.number(property)
+    }
+
+    mutating func string(_ style: ComputedStyle, _ property: String) -> String? {
+        reads.insert("\(style.element).\(property)")
+        return style.string(property)
+    }
+
+    mutating func keyword(_ style: ComputedStyle, _ property: String) -> String? {
+        reads.insert("\(style.element).\(property)")
+        return style.keyword(property)
+    }
+
+    mutating func boolean(_ style: ComputedStyle, _ property: String) -> Bool? {
+        reads.insert("\(style.element).\(property)")
+        return style.boolean(property)
+    }
+
+    mutating func colors(_ style: ComputedStyle, _ property: String) -> [ThemeColor]? {
+        reads.insert("\(style.element).\(property)")
+        return style.colors(property)
+    }
+}
+
+extension ResolvedTheme {
+    /// Resolves a cascade of stylesheets into the values consumers read.
+    ///
+    /// Done once per theme change. In particular, cell roles become a flat
+    /// table here, so the renderer never evaluates a selector per cell per
+    /// frame -- the stylesheet costs nothing on the hot path.
+    public init(_ cascade: Cascade) {
+        var reads = Set<String>()
+        self.init(cascade, recordingReads: &reads)
+    }
+
+    init(_ cascade: Cascade, recordingReads reads: inout Set<String>) {
+        var reader = Reader(cascade: cascade)
+        self.init(defaultsNamed: cascade.name ?? "Untitled")
+        let defaults = self
+
+        // Terminal.
+        let terminal = reader.style("terminal")
+        background = reader.color(terminal, "background") ?? defaults.background
+        foreground = reader.color(terminal, "color") ?? defaults.foreground
+        fontFamily = reader.string(terminal, "font-family")
+        fontSize = reader.number(terminal, "font-size") ?? defaults.fontSize
+        padding = reader.number(terminal, "padding").map { Int($0.rounded()) } ?? defaults.padding
+        minimumContrast = reader.number(terminal, "min-contrast") ?? defaults.minimumContrast
+        recencyStrength = reader.number(terminal, "recency-glow") ?? 0
+        recencyDecay = reader.number(terminal, "recency-decay") ?? defaults.recencyDecay
+        // Derived, not declared: the switch gates the recency tracker, which
+        // is the largest single cost in a themed frame, and paying it with a
+        // glow of zero buys nothing.
+        effectsEnabled = recencyStrength > 0
+
+        if let palette = reader.colors(terminal, "palette") {
+            // Padded rather than rejected: a theme that cares about the first
+            // eight colours should not have to spell out the bright ones.
+            var ansi = Array(palette.prefix(16))
+            if ansi.count < 16 {
+                ansi += Theme.Palette.defaultAnsi.suffix(16 - ansi.count)
+            }
+            self.ansi = ansi
+        }
+
+        let scale = reader.number(terminal, "pixel-scale").map { max(1, Int($0.rounded())) }
+        let threshold = reader.number(terminal, "pixel-threshold")
+            .map { UInt8(clamping: Int($0.rounded())) }
+        let font = reader.string(terminal, "bitmap-font")
+        switch reader.keyword(terminal, "pixel-mode") {
+        case "threshold":
+            pixel = .threshold(value: threshold ?? 110, scale: scale ?? 2)
+        case "bitmap":
+            if let font {
+                pixel = .bitmap(
+                    path: Self.path(font, relativeTo: terminal.location(of: "bitmap-font")),
+                    scale: scale ?? 2
+                )
+            }
+        default:
+            pixel = .off
+        }
+
+        // Cursor and selection.
+        let cursorStyle = reader.style("cursor")
+        cursor = reader.color(cursorStyle, "background")
+        cursorText = reader.color(cursorStyle, "color")
+
+        let selection = reader.style("selection")
+        selectionBackground = reader.color(selection, "background")
+        selectionForeground = reader.color(selection, "color")
+
+        // Cell roles, resolved once into the table the renderer reads.
+        var roles: [Theme.Role: Theme.RoleStyle] = [:]
+        for role in Theme.Role.allCases {
+            let style = reader.style("cell", classes: [role.rawValue])
+            let tint = reader.color(style, "color")
+            let fill = reader.color(style, "background")
+            let weight = reader.keyword(style, "font-weight")
+            let decoration = reader.keyword(style, "text-decoration")
+            let glow = reader.number(style, "glow")
+            let emphasis = reader.number(style, "emphasis")
+
+            // An unstyled role is absent rather than empty, so the renderer
+            // can skip looking it up.
+            guard tint != nil || fill != nil || weight != nil || decoration != nil
+                || glow != nil || emphasis != nil else { continue }
+
+            roles[role] = Theme.RoleStyle(
+                tint: tint,
+                background: fill,
+                emphasis: UInt8(clamping: Int((emphasis ?? 0).rounded())),
+                glow: glow ?? 0,
+                // Tri-state: `normal` and `none` must be distinguishable from
+                // "said nothing", so a later sheet can turn them off.
+                bold: weight.map { $0 == "bold" },
+                underline: decoration.map { $0 == "underline" }
+            )
+        }
+        self.roles = roles
+
+        // Panes.
+        let pane = reader.style("pane")
+        let focused = reader.style("pane", states: ["focused"])
+        unfocusedDim = 1 - min(max(reader.number(pane, "opacity") ?? 1, 0), 1)
+        focusedDim = 1 - min(max(reader.number(focused, "opacity") ?? 1, 0), 1)
+        // Only the focused pane draws a border, so that is where it is read;
+        // a bare `pane { border-color }` reaches it through the cascade.
+        focusBorderColor = reader.color(focused, "border-color")
+
+        let divider = reader.style("divider")
+        dividerColor = reader.color(divider, "background")
+        dividerThickness = reader.number(divider, "thickness")
+            .map { max(0, Int($0.rounded())) } ?? defaults.dividerThickness
+
+        // Tabs. `tab:active` matches `tab` too, so an active tab inherits
+        // whatever it does not override.
+        let bar = reader.style("tabbar")
+        let tab = reader.style("tab")
+        let active = reader.style("tab", states: ["active"])
+        var tabs = defaults.tabs
+
+        if let position = reader.keyword(bar, "position"),
+           let value = Theme.Chrome.TabBar.Position(rawValue: position) {
+            tabs.position = value
+        }
+        tabs.size = reader.number(bar, "size").map { Int($0.rounded()) } ?? tabs.size
+        tabs.tabSize = reader.number(bar, "tab-size").map { Int($0.rounded()) } ?? tabs.tabSize
+        tabs.gap = reader.number(bar, "gap").map { Int($0.rounded()) } ?? tabs.gap
+        tabs.background = reader.color(bar, "background")
+        tabs.borderColor = reader.color(bar, "border-color")
+        tabs.showWithSingleTab = reader.boolean(bar, "show-single") ?? tabs.showWithSingleTab
+
+        tabs.inactiveBackground = reader.color(tab, "background")
+        tabs.inactiveForeground = reader.color(tab, "color")
+        tabs.padding = reader.number(tab, "padding").map { Int($0.rounded()) } ?? tabs.padding
+        tabs.fontSize = reader.number(tab, "font-size") ?? tabs.fontSize
+        tabs.cornerRadius = reader.number(tab, "radius").map { Int($0.rounded()) } ?? tabs.cornerRadius
+        tabs.maxTitleLength = reader.number(tab, "max-title-length")
+            .map { Int($0.rounded()) } ?? tabs.maxTitleLength
+
+        tabs.activeBackground = reader.color(active, "background")
+        tabs.activeForeground = reader.color(active, "color")
+        // The indicator only ever marks the active tab.
+        if let indicator = reader.keyword(active, "indicator"),
+           let value = Theme.Chrome.TabBar.Indicator(rawValue: indicator) {
+            tabs.indicator = value
+        }
+        tabs.indicatorColor = reader.color(active, "indicator-color")
+        tabs.indicatorThickness = reader.number(active, "indicator-thickness")
+            .map { Int($0.rounded()) } ?? tabs.indicatorThickness
+        self.tabs = tabs
+
+        reads = reader.reads
+    }
+
+    /// A path in a theme is relative to the file that wrote it, so a theme and
+    /// its bitmap font can travel together.
+    private static func path(_ path: String, relativeTo location: SourceLocation?) -> String {
+        guard !path.hasPrefix("/"), let file = location?.file else { return path }
+        let directory = (file as NSString).deletingLastPathComponent
+        return ((directory as NSString).appendingPathComponent(path) as NSString)
+            .standardizingPath
+    }
+}

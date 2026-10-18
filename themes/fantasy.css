@@ -1,0 +1,71 @@
+/*
+ * Candlelit Scriptorium
+ *
+ * Earth pigments and gold leaf. Nothing glows -- the recency effect is off,
+ * which also means the renderer skips tracking it entirely.
+ */
+@theme "Candlelit Scriptorium";
+@description "Ink on aged vellum, lit by a single candle. Nothing glows; prompts are illuminated capitals in oxblood, and the palette stays in earth and pigment.";
+
+:root {
+  --vellum:  #1a1410;
+  --ink:     #e6d7b8;
+  --gold:    #d9a441;
+  --oxblood: #a3341f;
+  --umber:   #4a3421;
+  --woad:    #4a6b8a;
+  --linen:   #f6ecd6;
+}
+
+terminal {
+  font-family: "Menlo";
+  font-size: 14;
+  background: var(--vellum);
+  color: var(--ink);
+  padding: 22;
+  min-contrast: 1.6;
+  recency-glow: 0;
+
+  palette:
+    #2b2119 var(--oxblood) #6b8f43 #c9922c var(--woad) #7c5c93 #5f9ea0 #d6c3a1
+    #5a4a38 #c9553a        #8fb163 #e0b354 #6d8fb0     #9d7cb5 #84bfc0 var(--linen);
+}
+
+cursor    { background: var(--gold); color: var(--vellum); }
+selection { background: var(--umber); color: var(--linen); }
+
+/* Prompts are illuminated capitals. */
+cell.prompt    { color: var(--oxblood); font-weight: bold; emphasis: 190; }
+cell.input     { color: var(--ink); emphasis: 60; }
+cell.hyperlink { color: var(--woad); text-decoration: underline; }
+
+pane         { opacity: 0.82; }
+pane:focused { opacity: 1; border-color: var(--gold); }
+divider      { background: var(--umber); thickness: 2; }
+
+/* A column of labels down the left margin, ruled in gold. */
+tabbar {
+  position: left;
+  size: 170;
+  tab-size: 34;
+  gap: 2;
+  background: #14100c;
+  border-color: var(--umber);
+  show-single: true;
+}
+
+tab {
+  color: #8a7657;
+  padding: 14;
+  font-size: 12;
+  radius: 0;
+  max-title-length: 20;
+}
+
+tab:active {
+  background: #2b2119;
+  color: var(--linen);
+  indicator: underline;
+  indicator-color: var(--gold);
+  indicator-thickness: 3;
+}

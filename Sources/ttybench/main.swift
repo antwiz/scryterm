@@ -20,7 +20,7 @@ var recordPath: String?
 var comparePath: String?
 var filter: String?
 var quick = false
-var themePath = "themes/cyberpunk.json"
+var themePath = "themes/cyberpunk.css"
 
 var arguments = Array(CommandLine.arguments.dropFirst())
 while let argument = arguments.first {
@@ -44,10 +44,13 @@ FileHandle.standardError.write(Data("""
     """.utf8))
 #endif
 
+/// A prefix, not a substring: `--filter theme` must not also select
+/// `frame.prepare.themed`, or a filtered `--record` silently re-baselines a
+/// frame benchmark nobody meant to touch.
 @MainActor
 func included(_ name: String) -> Bool {
     guard let filter else { return true }
-    return name.contains(filter)
+    return name.hasPrefix(filter)
 }
 
 let scale = quick ? 0.2 : 1.0
@@ -99,7 +102,7 @@ func filledTerminal() throws -> Terminal {
 /// The one place the theme format is named. When the format changes, this is
 /// the only line in the benchmark that does, so `theme.load` stays comparable.
 func loadTheme(_ path: String) throws -> ResolvedTheme {
-    try Theme.load(contentsOf: path).resolved()
+    try ResolvedTheme(Cascade.load(contentsOf: path))
 }
 
 func gpuAllocated(_ device: MTLDevice) -> Double {
@@ -107,6 +110,8 @@ func gpuAllocated(_ device: MTLDevice) -> Double {
 }
 
 // MARK: - Run
+
+Harness.pinToPerformanceCores()
 
 guard let device = MTLCreateSystemDefaultDevice() else {
     FileHandle.standardError.write(Data("no Metal device\n".utf8))
@@ -247,6 +252,29 @@ try run("theme.load") {
     }
 }
 
+// theme.load split into its halves, so a regression there can be placed.
+let themeSource = (try? String(contentsOfFile: themePath, encoding: .utf8)) ?? ""
+try run("theme.parse") {
+    try Harness.time("theme.parse", iterations: iterations(200), tolerance: 0.25) {
+        _ = try StyleSheetParser.parse(themeSource, file: themePath)
+    }
+}
+try run("theme.resolve") {
+    let cascade = Cascade([try StyleSheetParser.parse(themeSource, file: themePath)])
+    return Harness.time("theme.resolve", iterations: iterations(200), tolerance: 0.25) {
+        _ = ResolvedTheme(cascade)
+    }
+}
+
+// Checking a theme against the vocabulary, which the app does on every load
+// so a typo is reported rather than silently ignored.
+try run("theme.validate") {
+    let cascade = try Cascade.load(contentsOf: themePath)
+    return Harness.time("theme.validate", iterations: iterations(200), tolerance: 0.25) {
+        _ = ThemeVocabulary.validate(cascade)
+    }
+}
+
 // Turning a resolved theme into renderer options, which every pane does on
 // every theme change.
 try run("theme.options") {
@@ -305,10 +333,26 @@ let report = Report(
 )
 
 if let recordPath {
+    var written = report
+    // A filtered recording updates only the metrics it ran and keeps the
+    // rest of the baseline. Re-recording everything to accept one deliberate
+    // change would also accept whatever drift the others picked up -- which
+    // is how a baseline stops guarding anything.
+    if filter != nil,
+       let data = FileManager.default.contents(atPath: recordPath),
+       var existing = try? JSONDecoder().decode(Report.self, from: data) {
+        let updated = Dictionary(uniqueKeysWithValues: results.map { ($0.name, $0) })
+        existing.measurements = existing.measurements.map { updated[$0.name] ?? $0 }
+        let known = Set(existing.measurements.map(\.name))
+        existing.measurements += results.filter { !known.contains($0.name) }
+        written = existing
+        print("\nmerged \(results.count) measurements into \(recordPath)")
+    } else {
+        print("\nrecorded \(results.count) measurements to \(recordPath)")
+    }
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-    try encoder.encode(report).write(to: URL(fileURLWithPath: recordPath))
-    print("\nrecorded \(results.count) measurements to \(recordPath)")
+    try encoder.encode(written).write(to: URL(fileURLWithPath: recordPath))
 }
 
 if let comparePath {
@@ -334,6 +378,17 @@ if let comparePath {
             verdict.name, verdict.baseline, verdict.current, verdict.unit, change, mark
         )
         print(line)
+    }
+
+    let unsettled = verdicts.filter { Harness.controls.contains($0.name) && $0.failed }
+    if !unsettled.isEmpty {
+        print("""
+
+            control benchmark moved (\(unsettled.map(\.name).joined(separator: ", "))): the
+            machine changed between runs, so these comparisons are not trustworthy.
+            Re-run on an idle machine before reading anything into them.
+            """)
+        exit(3)
     }
 
     let failures = verdicts.filter(\.failed)
