@@ -468,6 +468,19 @@ public final class TerminalRenderer {
 
     // MARK: - Frame building
 
+    /// Builds a frame's instance buffers without drawing it, and reports how
+    /// many instances each pass would draw.
+    ///
+    /// The CPU half of a frame is the part theme and effect work touches --
+    /// role lookup, contrast adjustment, recency tracking -- and timing it
+    /// through a full draw would bury it under command-buffer latency. This is
+    /// the seam the benchmark measures it through.
+    @discardableResult
+    public func prepareFrame(_ state: RenderState) throws -> (backgrounds: Int, glyphs: Int) {
+        try buildFrame(state)
+        return (backgrounds.count, textCells.count)
+    }
+
     /// Translates the render state into instance buffers.
     ///
     /// Retries once if the atlas fills mid-frame: reset drops every cached
