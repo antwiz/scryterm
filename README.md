@@ -340,6 +340,25 @@ itself to performance cores for the same reason. Re-record deliberately and
 only the metrics a change was meant to move; a filtered `--record` merges into
 the baseline rather than replacing it.
 
+## Prompt symbols
+
+Prompt themes (Powerlevel10k, Starship, oh-my-posh) draw their icons from
+private-use codepoints, supplied by a symbol font the user installed -- a Nerd
+Font, a Powerline font, Awesome Terminal Fonts. CoreText's fallback does not
+look for those codepoints in installed fonts, so most terminals show a "?" box
+unless the symbol font is also the primary font, which would make every theme
+choose between its typeface and its icons.
+
+Here the primary font stays whatever the theme says. A private-use codepoint it
+lacks goes to whichever installed font draws it best: fixed-pitch fonts first,
+since a terminal symbol font is cut to the grid, then whichever fills more of
+the surrounding block. That second rule matters because STIX Two Math defines
+some of the same codepoints, as unrelated math glyphs. Each lookup is cached.
+
+Powerline separators are drawn rather than taken from any font, like box
+drawing: each has to meet the segments on both sides exactly, at any cell
+size.
+
 ## Pixel art
 
 A terminal renderer is already a tile engine: a grid of cells, each with a

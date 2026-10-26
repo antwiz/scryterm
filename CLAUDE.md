@@ -212,6 +212,20 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   window as if the display were 1x and doubled the grid.
 - A bitmap font has one true size. Do not re-rasterize it for a different
   scale factor — that is exactly the blurry enlargement pixel art avoids.
+- **Never trust CoreText's cascade for a private-use codepoint.** Prompt
+  themes are built from them, drawn by symbol fonts the user installed. With
+  no script, they are not what the cascade searches for: usually it hands
+  them to LastResort (a "?" box), and sometimes to whatever defines them --
+  STIX Two Math's math glyphs where a prompt meant a clock, STSong's empty
+  glyph where it meant an Apple logo. Unless the primary font defines one,
+  `FontStack` ranks the installed candidates itself: fixed pitch first, then
+  how much of the surrounding block a font fills.
+- **A font made from a matching descriptor keeps the search's character
+  set** and maps nothing else. Build candidates by name, or every one of them
+  measures as proportional and the ranking silently degrades to alphabetical.
+- Powerline separators (U+E0B0-E0BF) are drawn in `BoxDrawing`, not taken
+  from a symbol font: a prompt expects each to meet its segments exactly,
+  which is the same tiling problem as box drawing.
 
 ## Working with panes
 

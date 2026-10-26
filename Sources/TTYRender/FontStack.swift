@@ -20,6 +20,13 @@ public final class FontStack: GlyphProvider {
     private var fonts: [Face: CTFont] = [:]
     public let familyName: String
 
+    /// Fonts found for codepoints the cascade gave up on, nil where nothing
+    /// installed covers one either. Cached because finding one means asking
+    /// every installed font.
+    private var symbolFonts: [UInt32: CTFont?] = [:]
+    /// How many searches have run. A test holds ordinary text to zero.
+    private(set) var discoveries = 0
+
     public var displayName: String { familyName }
 
     /// Families tried in order. Menlo is last because it ships on every macOS,
@@ -140,19 +147,7 @@ public final class FontStack: GlyphProvider {
     private static let padding = 1
 
     public func rasterize(_ text: String, face: GlyphFace) -> RasterGlyph? {
-        let font = font(for: face)
-        // CoreText's own attribute keys rather than NSAttributedString.Key,
-        // which lives in AppKit: the renderer stays free of any UI framework.
-        let attributes: [CFString: Any] = [
-            kCTFontAttributeName: font,
-            // Coverage is what we want; the mask is tinted at draw time. Ignored
-            // for color glyphs, which carry their own color.
-            kCTForegroundColorAttributeName: CGColor(gray: 1, alpha: 1),
-        ]
-        guard let attributed = CFAttributedStringCreate(
-            nil, text as CFString, attributes as CFDictionary
-        ) else { return nil }
-        let line = CTLineCreateWithAttributedString(attributed)
+        guard let line = line(for: text, face: face) else { return nil }
 
         // Glyph path bounds rather than typographic bounds: we want the ink, so
         // the atlas holds no empty margin and the bearings are exact.
@@ -236,6 +231,169 @@ public final class FontStack: GlyphProvider {
             // a glyph rising above the baseline has a negative bearing.
             bearingY: -maxY
         )
+    }
+
+    // MARK: - Fallback
+
+    /// The line `text` is drawn as, after every kind of fallback.
+    private func line(for text: String, face: GlyphFace) -> CTLine? {
+        let primary = font(for: face)
+        guard let line = Self.line(text, font: primary) else { return nil }
+        guard let scalar = text.unicodeScalars.first,
+              Self.needsSymbolFont(line, scalar: scalar, primary: primary),
+              let symbol = symbolFont(for: scalar)
+        else { return line }
+        return Self.line(text, font: symbol) ?? line
+    }
+
+    /// Whether the cascade's choice for `scalar` should be overruled.
+    ///
+    /// Prompt themes are built from private-use codepoints, drawn by symbol
+    /// fonts the user installed for the purpose. Having no script, those
+    /// codepoints are not what the cascade searches installed fonts for:
+    /// usually it hands them to LastResort, which draws a "?" box, and
+    /// sometimes to a font that happens to define them -- STIX Two Math's
+    /// math glyphs where a prompt meant a clock, a CJK font's empty glyph
+    /// where it meant an Apple logo. Private use has no agreed meaning, so
+    /// unless the primary font itself defines the codepoint, the cascade's
+    /// pick is arbitrary and the ranked one is better.
+    private static func needsSymbolFont(
+        _ line: CTLine, scalar: Unicode.Scalar, primary: CTFont
+    ) -> Bool {
+        let used = runFonts(line).map { CTFontCopyPostScriptName($0) as String }
+        if used.contains("LastResort") { return true }
+        guard isPrivateUse(scalar) else { return false }
+        return used != [CTFontCopyPostScriptName(primary) as String]
+    }
+
+    private static func isPrivateUse(_ scalar: Unicode.Scalar) -> Bool {
+        switch scalar.value {
+        case 0xE000...0xF8FF, 0xF0000...0xFFFFD, 0x100000...0x10FFFD: return true
+        default: return false
+        }
+    }
+
+    private static func line(_ text: String, font: CTFont) -> CTLine? {
+        // CoreText's own attribute keys rather than NSAttributedString.Key,
+        // which lives in AppKit: the renderer stays free of any UI framework.
+        let attributes: [CFString: Any] = [
+            kCTFontAttributeName: font,
+            // Coverage is what we want; the mask is tinted at draw time. Ignored
+            // for color glyphs, which carry their own color.
+            kCTForegroundColorAttributeName: CGColor(gray: 1, alpha: 1),
+        ]
+        guard let attributed = CFAttributedStringCreate(
+            nil, text as CFString, attributes as CFDictionary
+        ) else { return nil }
+        return CTLineCreateWithAttributedString(attributed)
+    }
+
+    /// PostScript names of the fonts `text` actually renders with.
+    func fontNames(rendering text: String, face: GlyphFace) -> [String] {
+        guard let line = line(for: text, face: face) else { return [] }
+        return Self.runFonts(line).map { CTFontCopyPostScriptName($0) as String }
+    }
+
+    private func symbolFont(for scalar: Unicode.Scalar) -> CTFont? {
+        if let cached = symbolFonts[scalar.value] { return cached }
+        discoveries += 1
+        let found = Self.discoverFont(covering: scalar, size: pointSize * scale)
+        symbolFonts[scalar.value] = found
+        return found
+    }
+
+    private static func runFonts(_ line: CTLine) -> [CTFont] {
+        guard let runs = CTLineGetGlyphRuns(line) as? [CTRun] else { return [] }
+        return runs.compactMap {
+            (CTRunGetAttributes($0) as NSDictionary)[kCTFontAttributeName as String] as! CTFont?
+        }
+    }
+
+    /// The installed font best suited to draw `scalar`, if any has it.
+    static func discoverFont(covering scalar: Unicode.Scalar, size: CGFloat) -> CTFont? {
+        preferredSymbolFont(among: symbolCandidates(covering: scalar, size: size), near: scalar)
+    }
+
+    /// Every installed font that draws something for `scalar`.
+    static func symbolCandidates(covering scalar: Unicode.Scalar, size: CGFloat) -> [CTFont] {
+        let characters = CharacterSet(charactersIn: String(scalar))
+        let request = CTFontDescriptorCreateWithAttributes([
+            kCTFontCharacterSetAttribute: characters as CFCharacterSet,
+        ] as CFDictionary)
+        guard let matches = CTFontDescriptorCreateMatchingFontDescriptors(request, nil)
+            as? [CTFontDescriptor]
+        else { return [] }
+        return matches
+            .compactMap { match -> CTFont? in
+                // By name, not from the match: a font made from a matching
+                // result keeps the search's character set and maps nothing
+                // else, so it could not be measured or ranked.
+                guard let name = CTFontDescriptorCopyAttribute(match, kCTFontNameAttribute)
+                    as? String
+                else { return nil }
+                return CTFontCreateWithName(name as CFString, size, nil)
+            }
+            .filter { CTFontCopyPostScriptName($0) as String != "LastResort" }
+            // A claim can be an empty glyph: CJK fonts map swathes of private
+            // use for legacy encodings and draw nothing there.
+            .filter { hasInk($0, for: scalar) }
+    }
+
+    /// Whether `font` draws something for `scalar`, rather than nothing or
+    /// not at all.
+    static func hasInk(_ font: CTFont, for scalar: Unicode.Scalar) -> Bool {
+        var characters = Array(String(scalar).utf16)
+        var glyphs = [CGGlyph](repeating: 0, count: characters.count)
+        guard CTFontGetGlyphsForCharacters(font, &characters, &glyphs, characters.count),
+              glyphs[0] != 0
+        else { return false }
+        let bounds = CTFontGetBoundingRectsForGlyphs(font, .horizontal, glyphs, nil, 1)
+        return bounds.width > 0 && bounds.height > 0
+    }
+
+    /// Picks among fonts that all claim a codepoint.
+    ///
+    /// A claim is not enough: STIX Two Math defines some of the same
+    /// private-use codepoints as terminal symbol fonts, as unrelated math
+    /// glyphs. A symbol font made for terminals is cut to the grid, and it
+    /// fills the block around the codepoint rather than dotting it.
+    static func preferredSymbolFont(among candidates: [CTFont], near scalar: Unicode.Scalar) -> CTFont? {
+        let ranked = candidates.map { font in
+            (font: font,
+             fixed: isFixedPitch(font),
+             coverage: blockCoverage(font, around: scalar),
+             name: CTFontCopyPostScriptName(font) as String)
+        }
+        return ranked.min { a, b in
+            if a.fixed != b.fixed { return a.fixed }
+            if a.coverage != b.coverage { return a.coverage > b.coverage }
+            return a.name < b.name
+        }?.font
+    }
+
+    /// Whether a font is drawn on a fixed pitch. Measured as well as asked:
+    /// patched symbol fonts often leave the trait unset.
+    static func isFixedPitch(_ font: CTFont) -> Bool {
+        if CTFontGetSymbolicTraits(font).contains(.traitMonoSpace) { return true }
+        var characters = Array("iMW0".utf16)
+        var glyphs = [CGGlyph](repeating: 0, count: characters.count)
+        guard CTFontGetGlyphsForCharacters(font, &characters, &glyphs, characters.count)
+        else { return false }
+        var advances = [CGSize](repeating: .zero, count: glyphs.count)
+        CTFontGetAdvancesForGlyphs(font, .horizontal, glyphs, &advances, glyphs.count)
+        let first = advances[0].width
+        return first > 0 && advances.allSatisfy { abs($0.width - first) < first * 0.01 }
+    }
+
+    /// How many codepoints of the 256-codepoint block around `scalar` a font
+    /// defines.
+    private static func blockCoverage(_ font: CTFont, around scalar: Unicode.Scalar) -> Int {
+        let set = CTFontCopyCharacterSet(font) as CharacterSet
+        let start = scalar.value & ~0xFF
+        return (start..<start + 0x100).reduce(0) { count, value in
+            guard let neighbour = Unicode.Scalar(value) else { return count }
+            return set.contains(neighbour) ? count + 1 : count
+        }
     }
 
     /// True when any run in the line resolved to a font with color glyph

@@ -15,8 +15,12 @@ import Foundation
 /// relative to the cell, so they line up at any cell size, font, or scale
 /// factor. Every terminal that looks right does this.
 ///
-/// Coverage is U+2500-U+254B (light and heavy box drawing) and U+2580-U+259F
-/// (blocks, shades and quadrants). Double-line characters (U+2550-U+256C) and
+/// Coverage is U+2500-U+254B (light and heavy box drawing), U+2580-U+259F
+/// (blocks, shades and quadrants) and the powerline separators U+E0B0-U+E0BF.
+/// The separators are private-use codepoints, but a prompt theme puts one
+/// between every pair of segments and expects it to meet both exactly, which
+/// is the same tiling problem: a symbol font's triangle is cut for that
+/// font's line height, not this cell's. Double-line characters (U+2550-U+256C) and
 /// arcs (U+256D-U+2570) still come from the font: their junctions need the
 /// strokes clipped per-arm rather than run to the cell centre, and they are
 /// rare enough to wait.
@@ -26,6 +30,88 @@ enum BoxDrawing {
         case none = 0
         case light = 1
         case heavy = 2
+    }
+
+    /// Powerline separators: triangles, rounded caps and diagonals, each
+    /// meeting the cell's edges exactly.
+    private static func drawPowerline(
+        _ value: UInt32,
+        into context: CGContext,
+        width: Double,
+        height: Double
+    ) -> Bool {
+        context.saveGState()
+        defer { context.restoreGState() }
+        // Top-left coordinates, like the rest of this file.
+        context.translateBy(x: 0, y: height)
+        context.scaleBy(x: 1, y: -1)
+        // Unlike the rectangles above, these have slanted and curved edges,
+        // which alias into stairs without antialiasing. Their straight edges
+        // lie on the cell's own, so nothing that has to tile is softened.
+        context.setShouldAntialias(true)
+        context.setFillColor(CGColor(gray: 1, alpha: 1))
+        context.setStrokeColor(CGColor(gray: 1, alpha: 1))
+        context.setLineWidth(max(1.0, (height * 0.055).rounded()))
+        context.setLineCap(.butt)
+        context.setLineJoin(.miter)
+
+        func point(_ x: Double, _ y: Double, mirrored: Bool = false) -> CGPoint {
+            CGPoint(x: mirrored ? width - x : x, y: y)
+        }
+        func fill(_ points: CGPoint...) {
+            context.addLines(between: points)
+            context.closePath()
+            context.fillPath()
+        }
+        func stroke(_ points: CGPoint...) {
+            context.addLines(between: points)
+            context.strokePath()
+        }
+        /// A half disc against the left edge, or the right when mirrored: the
+        /// cap on a rounded segment.
+        func cap(mirrored: Bool, filled: Bool) {
+            // Control-point distance that makes a cubic approximate a
+            // quarter circle.
+            let k = (2.0.squareRoot() - 1) * 4 / 3
+            let r = min(width, height / 2)
+            context.move(to: point(0, 0, mirrored: mirrored))
+            context.addCurve(
+                to: point(r, r, mirrored: mirrored),
+                control1: point(r * k, 0, mirrored: mirrored),
+                control2: point(r, r - r * k, mirrored: mirrored)
+            )
+            context.addLine(to: point(r, height - r, mirrored: mirrored))
+            context.addCurve(
+                to: point(0, height, mirrored: mirrored),
+                control1: point(r, height - r + r * k, mirrored: mirrored),
+                control2: point(r * k, height, mirrored: mirrored)
+            )
+            if filled {
+                context.closePath()
+                context.fillPath()
+            } else {
+                context.strokePath()
+            }
+        }
+
+        switch value {
+        case 0xE0B0: fill(point(0, 0), point(width, height / 2), point(0, height))
+        case 0xE0B2: fill(point(width, 0), point(0, height / 2), point(width, height))
+        case 0xE0B1: stroke(point(0, 0), point(width, height / 2), point(0, height))
+        case 0xE0B3: stroke(point(width, 0), point(0, height / 2), point(width, height))
+        case 0xE0B4: cap(mirrored: false, filled: true)
+        case 0xE0B5: cap(mirrored: false, filled: false)
+        case 0xE0B6: cap(mirrored: true, filled: true)
+        case 0xE0B7: cap(mirrored: true, filled: false)
+        case 0xE0B8: fill(point(0, 0), point(width, height), point(0, height))
+        case 0xE0BA: fill(point(width, 0), point(width, height), point(0, height))
+        case 0xE0BC: fill(point(0, 0), point(width, 0), point(0, height))
+        case 0xE0BE: fill(point(0, 0), point(width, 0), point(width, height))
+        case 0xE0B9, 0xE0BF: stroke(point(0, 0), point(width, height))
+        case 0xE0BB, 0xE0BD: stroke(point(width, 0), point(0, height))
+        default: return false
+        }
+        return true
     }
 
     /// Arms of a junction, clockwise from the top.
@@ -45,8 +131,12 @@ enum BoxDrawing {
 
     /// True when this scalar is drawn here rather than taken from the font.
     static func handles(_ scalar: Unicode.Scalar) -> Bool {
-        junctions[scalar.value] != nil || (0x2580...0x259F).contains(scalar.value)
+        junctions[scalar.value] != nil
+            || (0x2580...0x259F).contains(scalar.value)
+            || powerline.contains(scalar.value)
     }
+
+    private static let powerline: ClosedRange<UInt32> = 0xE0B0...0xE0BF
 
     /// Draws `scalar` filling the whole cell.
     ///
@@ -62,6 +152,10 @@ enum BoxDrawing {
         let width = Double(cellWidth)
         let height = Double(cellHeight)
         context.setFillColor(CGColor(gray: 1, alpha: 1))
+
+        if powerline.contains(scalar.value) {
+            return drawPowerline(scalar.value, into: context, width: width, height: height)
+        }
 
         /// Fills a rectangle given in top-left coordinates.
         func fill(x: Double, y: Double, w: Double, h: Double, alpha: Double = 1) {

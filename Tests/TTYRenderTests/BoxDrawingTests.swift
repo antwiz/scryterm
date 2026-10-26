@@ -215,3 +215,100 @@ private func columnsCovered(_ mask: [[Bool]]) -> [Int] {
         #expect(!corner[height - 1].contains(true), "┘ grew a bottom arm at \(width)x\(height)")
     }
 }
+
+// MARK: - Powerline
+
+private let powerlineSizes = [(6, 10), (7, 15), (9, 19), (16, 31), (40, 80)]
+
+@Test func powerlineSeparatorsAreDrawnNotTakenFromAFont() {
+    for value in UInt32(0xE0B0)...0xE0BF {
+        #expect(BoxDrawing.handles(Unicode.Scalar(value)!), "U+\(String(value, radix: 16))")
+    }
+    // Neighbours in the same block are icons, which a font draws better.
+    #expect(!BoxDrawing.handles("\u{E0A0}"))  // branch
+    #expect(!BoxDrawing.handles("\u{E0C0}"))
+}
+
+@Test func solidSeparatorsFillTheEdgeTheyContinue() {
+    // ▶ continues the segment on its left into a point on its right, so its
+    // whole left column must be ink or a seam shows between the two. The
+    // first and last rows are where the slanted edges start, and only
+    // partly covered at any size.
+    for (width, height) in powerlineSizes {
+        let size = "\(width)x\(height)"
+        let right = mask("\u{E0B0}", width: width, height: height)
+        #expect((1..<height - 1).allSatisfy { right[$0][0] }, "▶ left edge broken at \(size)")
+        #expect(!right[0][width - 1] && !right[height - 1][width - 1], "▶ corners at \(size)")
+        // A tip is a point, so the pixel it lands in is only partly inked;
+        // what matters is that some ink reaches the far edge, leaving no gap
+        // before the next segment.
+        let rightTip = mask("\u{E0B0}", width: width, height: height, threshold: 8)
+        #expect(rightTip[height / 2][width - 1] || rightTip[height / 2 - 1][width - 1],
+                "▶ tip short of the edge at \(size)")
+
+        let left = mask("\u{E0B2}", width: width, height: height)
+        #expect((1..<height - 1).allSatisfy { left[$0][width - 1] }, "◀ right edge at \(size)")
+        #expect(!left[0][0] && !left[height - 1][0], "◀ corners at \(size)")
+        let leftTip = mask("\u{E0B2}", width: width, height: height, threshold: 8)
+        #expect(leftTip[height / 2][0] || leftTip[height / 2 - 1][0], "◀ tip at \(size)")
+    }
+}
+
+@Test func roundedCapsFillTheirFlatEdge() {
+    for (width, height) in powerlineSizes {
+        let size = "\(width)x\(height)"
+        let right = mask("\u{E0B4}", width: width, height: height)
+        #expect((1..<height - 1).allSatisfy { right[$0][0] }, "right cap at \(size)")
+        #expect(!right[0][width - 1] && !right[height - 1][width - 1], "right cap corners at \(size)")
+
+        let left = mask("\u{E0B6}", width: width, height: height)
+        #expect((1..<height - 1).allSatisfy { left[$0][width - 1] }, "left cap at \(size)")
+        #expect(!left[0][0] && !left[height - 1][0], "left cap corners at \(size)")
+    }
+}
+
+@Test func thinSeparatorsAreOutlinesThatReachTheirTip() {
+    for (width, height) in powerlineSizes {
+        let size = "\(width)x\(height)"
+        let right = mask("\u{E0B1}", width: width, height: height, threshold: 64)
+        #expect(!right[height / 2][0], "\u{E0B1} is an outline, not a fill, at \(size)")
+        #expect(right[height / 2][width - 1] || right[height / 2 - 1][width - 1],
+                "\u{E0B1} tip at \(size)")
+        #expect(right[1][0] || right[1][1], "\u{E0B1} upper arm reaches the corner at \(size)")
+        #expect(right[height - 2][0] || right[height - 2][1], "\u{E0B1} lower arm at \(size)")
+
+        let left = mask("\u{E0B3}", width: width, height: height, threshold: 64)
+        #expect(!left[height / 2][width - 1], "\u{E0B3} outline at \(size)")
+        #expect(left[height / 2][0] || left[height / 2 - 1][0], "\u{E0B3} tip at \(size)")
+    }
+}
+
+@Test func diagonalTrianglesFillTheirOwnHalf() {
+    // Named by the corner holding the right angle, which is fully inked; the
+    // corner opposite it is empty.
+    for (width, height) in powerlineSizes {
+        let size = "\(width)x\(height)"
+        let lowerLeft = mask("\u{E0B8}", width: width, height: height)
+        #expect(lowerLeft[height - 1][0] && !lowerLeft[0][width - 1], "◣ at \(size)")
+        let lowerRight = mask("\u{E0BA}", width: width, height: height)
+        #expect(lowerRight[height - 1][width - 1] && !lowerRight[0][0], "◢ at \(size)")
+        let upperLeft = mask("\u{E0BC}", width: width, height: height)
+        #expect(upperLeft[0][0] && !upperLeft[height - 1][width - 1], "◤ at \(size)")
+        let upperRight = mask("\u{E0BE}", width: width, height: height)
+        #expect(upperRight[0][width - 1] && !upperRight[height - 1][0], "◥ at \(size)")
+    }
+}
+
+@Test func diagonalSeparatorsRunCornerToCorner() {
+    for (width, height) in powerlineSizes {
+        let size = "\(width)x\(height)"
+        // Upper-left to lower-right.
+        let back = mask("\u{E0B9}", width: width, height: height, threshold: 64)
+        #expect(back[0][0] && back[height - 1][width - 1], "╲ ends at \(size)")
+        #expect(!back[0][width - 1] && !back[height - 1][0], "╲ other corners at \(size)")
+        // Upper-right to lower-left.
+        let forward = mask("\u{E0BB}", width: width, height: height, threshold: 64)
+        #expect(forward[0][width - 1] && forward[height - 1][0], "╱ ends at \(size)")
+        #expect(!forward[0][0] && !forward[height - 1][width - 1], "╱ other corners at \(size)")
+    }
+}
