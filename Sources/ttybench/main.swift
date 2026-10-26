@@ -244,6 +244,33 @@ try run("frame.draw.themed") {
     }
 }
 
+// The same frame on paper with an aged edge, so the difference from
+// frame.draw.themed is what the surface shader costs. It runs per pixel, not
+// per cell, so it is the one theme feature that scales with window size.
+try run("frame.draw.paper") {
+    let terminal = try filledTerminal()
+    ThemeBridge.applyColors(theme, to: terminal)
+    let state = try RenderState()
+    try state.update(from: terminal)
+    var options = ThemeBridge.rendererOptions(for: theme)
+    options.surface.texture = .paper
+    options.surface.vignette = 0.4
+    let renderer = try TerminalRenderer(device: device, glyphs: fonts, options: options)
+    let surface = renderer.surfaceSize(columns: columns, rows: rows)
+    let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+        pixelFormat: .bgra8Unorm, width: surface.width, height: surface.height,
+        mipmapped: false
+    )
+    descriptor.usage = [.renderTarget]
+    descriptor.storageMode = .private
+    guard let target = device.makeTexture(descriptor: descriptor) else {
+        throw RendererError.textureAllocationFailed(size: surface.width, format: .bgra8Unorm)
+    }
+    return try Harness.time("frame.draw.paper", iterations: iterations(100), tolerance: 0.25) {
+        try renderer.draw(state, into: target, waitForCompletion: true)
+    }
+}
+
 // Reading a theme from disk to the form consumers use. Startup and every hot
 // reload pay this.
 try run("theme.load") {

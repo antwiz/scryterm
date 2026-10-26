@@ -172,6 +172,16 @@
       "samples" : 200,
       "tolerance" : 0.5,
       "unit" : "µs"
+    },
+    {
+      "better" : "lower",
+      "median" : 6263.625,
+      "min" : 6204.834,
+      "name" : "frame.draw.paper",
+      "p90" : 8314.708,
+      "samples" : 100,
+      "tolerance" : 0.25,
+      "unit" : "µs"
     }
   ],
   "os" : "macOS 15.7.2"

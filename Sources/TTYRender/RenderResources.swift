@@ -25,6 +25,24 @@ public final class RenderResources {
     let textPipeline: MTLRenderPipelineState
     let blitPipeline: MTLRenderPipelineState
 
+    /// Built on first use: most themes never draw a surface, and a pipeline
+    /// compile is a fifth of what creating resources costs.
+    func surfacePipeline() throws -> MTLRenderPipelineState {
+        if let built = surface { return built }
+        let built = try Self.pipeline(
+            device: device,
+            library: library,
+            vertex: "surface_vertex",
+            fragment: "surface_fragment",
+            pixelFormat: pixelFormat
+        )
+        surface = built
+        return built
+    }
+
+    private let library: MTLLibrary
+    private var surface: MTLRenderPipelineState?
+
     public init(
         device: MTLDevice? = nil,
         glyphs: any GlyphProvider,
@@ -43,7 +61,6 @@ public final class RenderResources {
         }
         self.commandQueue = commandQueue
 
-        let library: MTLLibrary
         do {
             library = try device.makeLibrary(source: Shaders.source, options: nil)
         } catch {

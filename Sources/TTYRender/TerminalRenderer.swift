@@ -52,7 +52,36 @@ public final class TerminalRenderer {
         /// video rather than as a box drawn over the text.
         public var cursorText: SIMD4<UInt8>?
 
+        /// What is painted under the grid.
+        public var surface = Surface()
+
         public init() {}
+
+        /// A texture and an aged edge, applied to backgrounds only -- the
+        /// padding and every cell's fill -- so text is never touched.
+        ///
+        /// Procedural, from pixel position alone: no texture memory, and
+        /// nothing that changes between frames, so it never asks the
+        /// demand-driven loop for a frame of its own.
+        public struct Surface: Equatable, Sendable {
+            public enum Texture: UInt32, Sendable {
+                case none = 0
+                case paper = 1
+            }
+
+            public var texture: Texture = .none
+            /// How much of the texture shows, 0-1.
+            public var strength: Float = 1
+            /// How far the edges darken, 0-1.
+            public var vignette: Float = 0
+            /// What the edges are multiplied toward.
+            public var vignetteColor: SIMD4<UInt8> = SIMD4(0, 0, 0, 255)
+
+            public init() {}
+
+            /// An inactive surface skips its pass and changes nothing else.
+            public var isActive: Bool { texture != .none || vignette > 0 }
+        }
 
         /// A theme's instructions for one role.
         ///
@@ -245,10 +274,25 @@ public final class TerminalRenderer {
         var uniformsCopy = uniforms
         let uniformsLength = MemoryLayout<Uniforms>.stride
 
+        // Magnified, this pass is the grid at native size, sitting inside the
+        // padding of a target `scale` times larger.
+        var surface = surfaceUniforms(
+            background: background,
+            origin: scale > 1 ? Float(options.padding) : 0,
+            passScale: Float(scale),
+            target: target
+        )
+        let surfaceLength = MemoryLayout<SurfaceUniforms>.stride
+        if options.surface.isActive {
+            try encodeSurface(&surface, encoder: encoder)
+        }
+
         if !backgrounds.isEmpty, let backgroundBuffer {
             encoder.setRenderPipelineState(resources.backgroundPipeline)
             encoder.setVertexBytes(&uniformsCopy, length: uniformsLength, index: 0)
             encoder.setVertexBuffer(backgroundBuffer, offset: 0, index: 1)
+            encoder.setVertexBytes(&surface, length: surfaceLength, index: 2)
+            encoder.setFragmentBytes(&surface, length: surfaceLength, index: 0)
             encoder.drawPrimitives(
                 type: .triangleStrip,
                 vertexStart: 0,
@@ -373,6 +417,14 @@ public final class TerminalRenderer {
         }
         defer { encoder.endEncoding() }
 
+        // The padding is surface too. The grid is blitted over the rest.
+        if options.surface.isActive {
+            var surface = surfaceUniforms(
+                background: background, origin: 0, passScale: 1, target: target
+            )
+            try encodeSurface(&surface, encoder: encoder)
+        }
+
         var uniforms = BlitUniforms(
             screenSize: SIMD2(Float(target.width), Float(target.height)),
             destinationOrigin: SIMD2(Float(options.padding), Float(options.padding)),
@@ -389,6 +441,39 @@ public final class TerminalRenderer {
         encoder.drawPrimitives(
             type: .triangleStrip, vertexStart: 0, vertexCount: 4
         )
+    }
+
+    private func surfaceUniforms(
+        background: SIMD4<UInt8>,
+        origin: Float,
+        passScale: Float,
+        target: MTLTexture
+    ) -> SurfaceUniforms {
+        let surface = options.surface
+        func unit(_ color: SIMD4<UInt8>) -> SIMD4<Float> { SIMD4<Float>(color) / 255 }
+        return SurfaceUniforms(
+            base: unit(background),
+            vignetteColor: unit(surface.vignetteColor),
+            origin: SIMD2(repeating: origin),
+            size: SIMD2(Float(target.width), Float(target.height)),
+            passScale: passScale,
+            grainScale: Float(max(1, options.pixelScale)),
+            cellHeight: Float(glyphs.metrics.cellHeight),
+            strength: surface.strength,
+            vignette: surface.vignette,
+            texture: surface.texture.rawValue
+        )
+    }
+
+    /// Paints the surface over the whole of the current pass's target.
+    private func encodeSurface(
+        _ surface: inout SurfaceUniforms, encoder: MTLRenderCommandEncoder
+    ) throws {
+        encoder.setRenderPipelineState(try resources.surfacePipeline())
+        encoder.setFragmentBytes(
+            &surface, length: MemoryLayout<SurfaceUniforms>.stride, index: 0
+        )
+        encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
     }
 
     /// Returns a reusable offscreen texture of the requested size.

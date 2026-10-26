@@ -71,6 +71,15 @@ public enum ThemeBridge {
         options.selectionBackground = theme.selectionBackground.map(simd)
         options.selectionForeground = theme.selectionForeground.map(simd)
         options.cursorText = theme.cursorText.map(simd)
+
+        options.surface.texture = switch theme.surface.texture {
+        case .none: .none
+        case .paper: .paper
+        }
+        options.surface.strength = Float(theme.surface.strength)
+        options.surface.vignette = Float(theme.surface.vignette)
+        options.surface.vignetteColor = theme.surface.vignetteColor.map(simd)
+            ?? SIMD4(0, 0, 0, 255)
         return options
     }
 

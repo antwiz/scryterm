@@ -195,6 +195,33 @@ public struct Uniforms: Equatable, Sendable {
     }
 }
 
+/// Constants for the surface.
+///
+/// A magnified frame takes two passes -- the grid at native size, then the
+/// upscale with its padding -- and the surface is drawn in both. So the shader
+/// is told how this pass's pixels map onto the final surface, which is what
+/// keeps the grain and the edge continuous across the grid's border.
+public struct SurfaceUniforms: Equatable, Sendable {
+    /// The background colour the texture modulates.
+    public var base: SIMD4<Float>
+    public var vignetteColor: SIMD4<Float>
+    /// Where this pass's pixel 0 sits on the final surface, in its pixels.
+    public var origin: SIMD2<Float>
+    /// The final surface's size, which the vignette is measured against.
+    public var size: SIMD2<Float>
+    /// Final-surface pixels per pixel of this pass.
+    public var passScale: Float
+    /// Final-surface pixels per grain pixel: the pixel scale, so magnified
+    /// grain is as chunky as the magnified text over it.
+    public var grainScale: Float
+    /// A native cell's height in pixels. The texture's features are sized in
+    /// cells, so paper looks the same on a 1x display as on Retina.
+    public var cellHeight: Float
+    public var strength: Float
+    public var vignette: Float
+    public var texture: UInt32
+}
+
 /// Constants for the upscale pass.
 public struct BlitUniforms: Equatable, Sendable {
     public var screenSize: SIMD2<Float>

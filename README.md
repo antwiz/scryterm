@@ -257,10 +257,36 @@ glyph atlas and re-derives the grid. A theme being edited is invalid a lot of
 the time, so a parse failure keeps the last good version and logs — a stray
 brace never blanks the terminal you are looking at. `--no-watch` turns it off.
 
-Two examples ship, deliberately far apart:
+Three examples ship, deliberately far apart:
 [cyberpunk.css](themes/cyberpunk.css) is violet-black with a magenta prompt
 and a recency glow; [fantasy.css](themes/fantasy.css) is ink on vellum, lit by
-one candle, and glows at nothing.
+one candle, and glows at nothing; [parchment.css](themes/parchment.css) is
+iron-gall ink on a textured sheet of aged paper, browned at the edges.
+
+**Surfaces** are what a theme paints *under* the grid. A flat colour makes a
+beige terminal, not paper; paper is uneven tone, fibres, grain and an edge that
+has aged. So `terminal` takes a texture and a vignette:
+
+```css
+terminal {
+  texture: paper;           /* none | paper */
+  texture-strength: 1;      /* 0-1 */
+  vignette: 0.55;           /* how far the edges darken, 0-1 */
+  vignette-color: #8c5a2a;  /* what they darken toward; black if unset */
+}
+```
+
+A surface is procedural, computed from pixel position alone, so it takes no
+texture memory and never changes between frames: an idle window draws
+nothing. It sits under backgrounds only, the padding and every cell's fill, so
+text is drawn over it untouched. Its cost is per pixel rather than per cell —
+about 1.1 ms per full redraw of a 6-megapixel window, which
+`frame.draw.paper` tracks — and a theme without one pays nothing.
+
+A light theme asks different things of the rest of the stylesheet. The ANSI
+colours become pigments rather than lights, `min-contrast` earns its keep
+pulling pale program colours back toward ink, and nothing glows, because a
+glow adds light, which on paper reads as a smudge.
 
 Colours are set on the *terminal*, not overridden in the renderer, so a theme
 changes what `red` means. A program asking for palette index 1 gets the theme's

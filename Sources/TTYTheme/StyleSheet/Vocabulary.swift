@@ -115,6 +115,10 @@ public enum ThemeVocabulary {
                 "pixel-scale": .number(1...8),
                 "pixel-threshold": .number(0...255),
                 "bitmap-font": .text,
+                "texture": .keyword(["none", "paper"]),
+                "texture-strength": .number(0...1),
+                "vignette": .number(0...1),
+                "vignette-color": .color,
             ],
             classes: [],
             states: []

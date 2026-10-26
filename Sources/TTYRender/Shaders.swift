@@ -44,6 +44,22 @@ enum Shaders {
         float  age;
     };
 
+    struct SurfaceUniforms {
+        float4 base;
+        float4 vignette_color;
+        float2 origin;
+        float2 size;
+        float  pass_scale;
+        float  grain_scale;
+        float  cell_height;
+        float  strength;
+        float  vignette;
+        uint   texture;
+    };
+
+    constexpr constant uint TEXTURE_NONE  = 0;
+    constexpr constant uint TEXTURE_PAPER = 1;
+
     constexpr constant uchar FLAG_SOLID  = 1 << 0;
     constexpr constant uchar FLAG_CURSOR = 1 << 1;
 
@@ -74,6 +90,118 @@ enum Shaders {
         return strength * exp(-age * decay);
     }
 
+    // ------------------------------------------------------------------- surface
+
+    static inline bool surface_active(constant SurfaceUniforms& s) {
+        return s.texture != TEXTURE_NONE || s.vignette > 0.0;
+    }
+
+    static inline float hash21(float2 p) {
+        p = fract(p * float2(123.34, 456.21));
+        p += dot(p, p + 45.32);
+        return fract(p.x * p.y);
+    }
+
+    static inline float value_noise(float2 p) {
+        float2 i = floor(p);
+        float2 f = fract(p);
+        float a = hash21(i);
+        float b = hash21(i + float2(1.0, 0.0));
+        float c = hash21(i + float2(0.0, 1.0));
+        float d = hash21(i + float2(1.0, 1.0));
+        float2 u = f * f * (3.0 - 2.0 * f);
+        return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+    }
+
+    static inline float fbm(float2 p, int octaves) {
+        float sum = 0.0;
+        float amplitude = 0.5;
+        for (int i = 0; i < octaves; i++) {
+            sum += amplitude * value_noise(p);
+            // Offset each octave so their lattices never line up into a grid.
+            p = p * 2.03 + float2(17.1, 9.7);
+            amplitude *= 0.5;
+        }
+        return sum;
+    }
+
+    /// Rag paper: tone that wanders over several cells, a finer cloud within
+    /// one, short fibres, sparse foxing -- the brown spots old paper gets --
+    /// and per-pixel grain. All of it darkens, and browns more than it greys,
+    /// which is how paper ages.
+    ///
+    /// It runs for every pixel of every redraw, so each term is as cheap as it
+    /// can be and still read: three octaves where a fourth was invisible, and
+    /// the costlier masks only where their cheap half says they could show.
+    static inline float3 paper(float3 base, float2 cells, float2 grain_pixel, float strength) {
+        float blotch = fbm(cells / 6.0, 3);
+        float cloud = fbm(cells * 0.9 + float2(31.7, 11.3), 2);
+
+        // Short strands in two loose directions. One direction, stretched
+        // long, reads as brushed metal rather than paper.
+        float along = value_noise(float2(cells.x * 1.1 + cells.y * 0.3, cells.y * 4.0)
+                                  + float2(7.3, 2.1));
+        float across = value_noise(float2(cells.x * 4.0, cells.y * 1.2 - cells.x * 0.4)
+                                   + float2(1.9, 5.5));
+        float fibre = smoothstep(0.80, 0.98, along) + 0.6 * smoothstep(0.84, 0.99, across);
+
+        float foxing = smoothstep(0.72, 0.9, value_noise(cells * 1.7 + float2(4.2, 9.1)));
+        if (foxing > 0.0) {
+            foxing *= smoothstep(0.55, 0.8, fbm(cells / 2.5 + float2(13.0, 2.0), 2));
+        }
+        float grain = hash21(grain_pixel) - 0.5;
+
+        float dark = 0.17 * smoothstep(0.25, 0.75, blotch)
+                   + 0.06 * (cloud - 0.45)
+                   + 0.03 * fibre
+                   + 0.10 * foxing
+                   + 0.035 * grain;
+        float3 shade = 1.0 - strength * dark * float3(0.8, 1.0, 1.35);
+        return base * clamp(shade, 0.0, 1.2);
+    }
+
+    /// The surface at one pixel of the current pass, which may be the grid at
+    /// native size or the final, magnified target.
+    static inline float3 apply_surface(float3 color, float2 pass_pixel,
+                                       constant SurfaceUniforms& s) {
+        float2 target = s.origin + pass_pixel * s.pass_scale;
+        // Snapped to a grain pixel's centre, so magnified padding is as
+        // blocky as the magnified grid beside it.
+        float2 grain_pixel = floor(target / s.grain_scale) + 0.5;
+        float2 cells = grain_pixel / max(1.0, s.cell_height);
+
+        if (s.texture == TEXTURE_PAPER) {
+            color = paper(color, cells, grain_pixel, s.strength);
+        }
+        if (s.vignette > 0.0) {
+            float2 centred = (target / s.size - 0.5) * 2.0;
+            float edge = smoothstep(0.45, 1.0, length(centred) * 0.70711);
+            if (s.texture == TEXTURE_PAPER && edge > 0.0) {
+                // An aged sheet does not darken in a perfect ellipse.
+                edge *= 0.7 + 0.6 * fbm(cells / 3.0 + float2(3.1, 8.7), 2);
+            }
+            float amount = clamp(edge * s.vignette, 0.0, 1.0);
+            color *= mix(float3(1.0), s.vignette_color.rgb, amount);
+        }
+        return color;
+    }
+
+    struct SurfaceOut {
+        float4 position [[position]];
+    };
+
+    /// The whole target, so the surface reaches the padding.
+    vertex SurfaceOut surface_vertex(uint vertex_id [[vertex_id]]) {
+        SurfaceOut out;
+        out.position = float4(quad_corner(vertex_id) * 2.0 - 1.0, 0.0, 1.0);
+        return out;
+    }
+
+    fragment float4 surface_fragment(SurfaceOut in [[stage_in]],
+                                     constant SurfaceUniforms& s [[buffer(0)]]) {
+        return float4(apply_surface(s.base.rgb, in.position.xy, s), 1.0);
+    }
+
     // ---------------------------------------------------------------- background
 
     struct BgOut {
@@ -85,7 +213,8 @@ enum Shaders {
     vertex BgOut cell_bg_vertex(uint vertex_id [[vertex_id]],
                                uint instance_id [[instance_id]],
                                constant Uniforms& u [[buffer(0)]],
-                               const device CellBackground* cells [[buffer(1)]]) {
+                               const device CellBackground* cells [[buffer(1)]],
+                               constant SurfaceUniforms& s [[buffer(2)]]) {
         CellBackground cell = cells[instance_id];
 
         uint column = instance_id % u.grid_size.x;
@@ -100,14 +229,27 @@ enum Shaders {
         out.position = pixel_to_clip(pixel, u.screen_size);
         out.color = float4(cell.color) / 255.0;
         out.glow = recency(cell.age, u.glow_strength, u.glow_decay, u.effects_enabled);
+
+        // Under a surface, the surface pass has already painted every cell
+        // that kept the default background. Drawing it again would evaluate
+        // the texture twice per pixel for an identical result, so collapse it
+        // to nothing.
+        if (surface_active(s) && out.glow <= 0.0
+            && all(abs(out.color - s.base) < 0.5 / 255.0)) {
+            out.position = float4(0.0);
+        }
         return out;
     }
 
-    fragment float4 cell_bg_fragment(BgOut in [[stage_in]]) {
+    fragment float4 cell_bg_fragment(BgOut in [[stage_in]],
+                                     constant SurfaceUniforms& s [[buffer(0)]]) {
         if (in.color.a <= 0.0 && in.glow <= 0.0) { discard_fragment(); }
+        float3 rgb = in.color.rgb;
+        // Paint on paper still shows the paper.
+        if (surface_active(s)) { rgb = apply_surface(rgb, in.position.xy, s); }
         // A recently changed cell lifts its own background slightly. Subtle on
         // purpose: this is the mechanism demonstrating itself, not a design.
-        float3 rgb = in.color.rgb + in.glow * 0.25;
+        rgb += in.glow * 0.25;
         return float4(rgb, max(in.color.a, in.glow * 0.5));
     }
 

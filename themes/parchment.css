@@ -1,0 +1,96 @@
+/*
+ * Parchment
+ *
+ * A sheet of aged rag paper written in iron-gall ink. The paper is a
+ * texture, not a colour: mottled tone, fibres and grain, browning toward
+ * the edges. It sits under the text, so the ink stays crisp.
+ *
+ * Paper is light, which changes what the rest of a theme has to do:
+ *
+ * - The ANSI colours are dark pigments rather than bright lights, and
+ *   min-contrast pushes anything a program chose too pale back toward ink.
+ * - Nothing glows. A glow adds light, which on paper reads as a smudge.
+ */
+@theme "Parchment";
+@description "Iron-gall ink on aged rag paper, browned at the edges. Prompts are rubricated in vermilion, links are lapis, and tabs sit on a gold-tooled leather band with a ribbon marking the open page.";
+
+:root {
+  --paper:     #ead9b4;
+  --paper-hi:  #f7ecd0;
+  --ink:       #3a2818;
+  --ink-faded: #7b6650;
+  --vermilion: #a5301b;
+  --lapis:     #25508c;
+  --verdigris: #3d6c4f;
+  --ochre:     #8a6216;
+  --murex:     #6b2b5a;
+  --gold:      #c0913a;
+  --leather:   #3b2416;
+  --hide:      #24150c;
+}
+
+terminal {
+  font-family: "Courier New";
+  font-size: 15;
+  background: var(--paper);
+  color: var(--ink);
+  padding: 30;
+  min-contrast: 4.5;
+  recency-glow: 0;
+
+  texture: paper;
+  texture-strength: 1;
+  vignette: 0.55;
+  vignette-color: #8c5a2a;
+
+  /* Pigments a scribe had: carbon and iron-gall, vermilion, verdigris,
+     ochre, lapis, murex. The "white" pair is darker paper, so a program
+     that paints a white bar gets a band of aged sheet, not a hole. */
+  palette:
+    var(--ink)       var(--vermilion) var(--verdigris) var(--ochre)
+    var(--lapis)     var(--murex)     #2e686a          #b8a37c
+    var(--ink-faded) #c2432a          #4e895d          #a7791b
+    #3a6cae          #884877          #3e898b          #d8c7a0;
+}
+
+/* An ink blot, with the letter beneath showing through in paper. */
+cursor    { background: var(--ink); color: var(--paper-hi); }
+/* Gold leaf laid over the selected words. */
+selection { background: #d9b45e; color: var(--ink); }
+
+/* Rubrication: headings in a manuscript were written in red. */
+cell.prompt    { color: var(--vermilion); font-weight: bold; }
+cell.input     { color: #24170c; }
+cell.hyperlink { color: var(--lapis); text-decoration: underline; }
+
+pane         { opacity: 0.9; }
+pane:focused { opacity: 1; border-color: var(--gold); }
+/* The binding between two pages. */
+divider      { background: var(--leather); thickness: 3; }
+
+/* A leather band across the top, tooled in gold. One page needs no band. */
+tabbar {
+  position: top;
+  size: 34;
+  gap: 4;
+  background: var(--hide);
+  border-color: var(--gold);
+  show-single: false;
+}
+
+tab {
+  color: #b39560;
+  padding: 14;
+  font-size: 12;
+  radius: 3;
+  max-title-length: 24;
+}
+
+/* The open page: worn leather, marked by a vermilion ribbon. */
+tab:active {
+  background: #4d301c;
+  color: var(--paper-hi);
+  indicator: underline;
+  indicator-color: var(--vermilion);
+  indicator-thickness: 3;
+}

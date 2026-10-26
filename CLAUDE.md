@@ -131,6 +131,18 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   selected text.
 - Selection and cursor-text colours are renderer options, not terminal
   colours: libghostty-vt has no slot for them.
+- **A surface is a function of pixel position alone.** Nothing in it may
+  depend on time or content: the frame loop is demand-driven, and a surface
+  that changed per frame would need frames of its own. It goes under
+  backgrounds only; text is drawn over it untouched.
+- **A magnified frame draws the surface twice** -- into the grid at native
+  size and into the padding at target size -- so `SurfaceUniforms` maps each
+  pass's pixels onto the final surface. Derive grain from that mapping, never
+  from a pass's own coordinates, or it jumps at the grid's edge.
+- Under an active surface, cells that kept the default background collapse in
+  the vertex shader: the surface pass already painted them, and drawing them
+  again evaluates the texture twice per pixel. The surface shader runs per
+  pixel on every redraw, so price any change to it with `frame.draw.paper`.
 - **Anything that depends only on the glyphs and the device belongs in
   `RenderResources`; anything per pane stays in `TerminalRenderer`.** Panes
   of one typography share resources, which is only safe because every draw
@@ -300,6 +312,11 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   property to a type that crosses module boundaries can leave a copy helper
   compiled against the old layout, which then retains garbage. `rm -rf .build`
   before chasing it any further.
+- The same cause also shows up as a SIGSEGV in `_ArrayBuffer.count` while
+  iterating an array that sits in a struct from another module -- seen after
+  adding `surface` to `ResolvedTheme`, in `ttyterm` reading
+  `ThemeLoading.Loaded.diagnostics`. Tests can pass while the app crashes,
+  because they were rebuilt and it was not.
 
 ## Conventions
 

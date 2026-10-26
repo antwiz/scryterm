@@ -14,62 +14,6 @@ private let green = SIMD4<UInt8>(30, 220, 30, 255)
 private let blue = SIMD4<UInt8>(30, 30, 220, 255)
 private let yellow = GhosttyColorRgb(r: 240, g: 220, b: 0)
 
-/// A rendered frame, readable cell by cell.
-private struct Frame {
-    let pixels: [UInt8]
-    let width: Int
-    let cellWidth: Int
-    let cellHeight: Int
-
-    init(_ image: CGImage, metrics: CellMetrics) {
-        width = image.width
-        cellWidth = metrics.cellWidth
-        cellHeight = metrics.cellHeight
-        var pixels = [UInt8](repeating: 0, count: image.width * image.height * 4)
-        pixels.withUnsafeMutableBytes { buffer in
-            // Bitmap memory is top-down whatever the context's coordinates
-            // say, so row 0 of the buffer is the top of the frame.
-            let context = CGContext(
-                data: buffer.baseAddress, width: image.width, height: image.height,
-                bitsPerComponent: 8, bytesPerRow: image.width * 4,
-                space: CGColorSpaceCreateDeviceRGB(),
-                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-            )!
-            context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
-        }
-        self.pixels = pixels
-    }
-
-    func colors(column: Int, row: Int) -> [SIMD3<UInt8>] {
-        var result: [SIMD3<UInt8>] = []
-        for y in row * cellHeight ..< (row + 1) * cellHeight {
-            for x in column * cellWidth ..< (column + 1) * cellWidth {
-                let index = (y * width + x) * 4
-                result.append(SIMD3(pixels[index], pixels[index + 1], pixels[index + 2]))
-            }
-        }
-        return result
-    }
-
-    /// The cell's most common colour, which is its background: a glyph
-    /// covers far less than half a cell.
-    func background(column: Int, row: Int) -> SIMD3<UInt8> {
-        var counts: [SIMD3<UInt8>: Int] = [:]
-        for color in colors(column: column, row: row) { counts[color, default: 0] += 1 }
-        return counts.max { $0.value < $1.value }!.key
-    }
-
-    /// Whether any pixel in the cell is close to `color` -- the fully covered
-    /// middle of a stroke, where antialiasing has not mixed in the background.
-    func contains(_ color: SIMD4<UInt8>, column: Int, row: Int) -> Bool {
-        colors(column: column, row: row).contains { pixel in
-            abs(Int(pixel.x) - Int(color.x)) < 24
-                && abs(Int(pixel.y) - Int(color.y)) < 24
-                && abs(Int(pixel.z) - Int(color.z)) < 24
-        }
-    }
-}
-
 private func rgb(_ color: SIMD4<UInt8>) -> SIMD3<UInt8> { SIMD3(color.x, color.y, color.z) }
 private func rgb(_ color: GhosttyColorRgb) -> SIMD3<UInt8> { SIMD3(color.r, color.g, color.b) }
 

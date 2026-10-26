@@ -102,6 +102,17 @@ extension ResolvedTheme {
             pixel = .off
         }
 
+        // The surface under the grid.
+        if let texture = reader.keyword(terminal, "texture"),
+           let value = SurfaceStyle.Texture(rawValue: texture) {
+            surface.texture = value
+        }
+        surface.strength = reader.number(terminal, "texture-strength")
+            .map { min(max($0, 0), 1) } ?? surface.strength
+        surface.vignette = reader.number(terminal, "vignette")
+            .map { min(max($0, 0), 1) } ?? surface.vignette
+        surface.vignetteColor = reader.color(terminal, "vignette-color")
+
         // Cursor and selection.
         let cursorStyle = reader.style("cursor")
         cursor = reader.color(cursorStyle, "background")

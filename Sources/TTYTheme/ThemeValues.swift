@@ -22,6 +22,43 @@ public enum PixelMode: Hashable, Sendable {
     }
 }
 
+/// What a theme paints under the grid: a texture over the background colour,
+/// and an edge that darkens toward a colour.
+///
+/// Under, never over: text is drawn on top untouched, so a surface can make
+/// the background read as paper without costing the text any legibility.
+public struct SurfaceStyle: Equatable, Sendable {
+    public enum Texture: String, Sendable {
+        case none
+        /// Mottled tone, fibres and grain, like a sheet of rag paper.
+        case paper
+    }
+
+    public var texture: Texture = .none
+    /// How much of the texture shows, 0-1.
+    public var strength: Double = 1
+    /// How far the edges darken, 0-1. Zero leaves them alone.
+    public var vignette: Double = 0
+    /// What the edges darken toward. Nil is black: plain shadow.
+    public var vignetteColor: ThemeColor?
+
+    public init(
+        texture: Texture = .none,
+        strength: Double = 1,
+        vignette: Double = 0,
+        vignetteColor: ThemeColor? = nil
+    ) {
+        self.texture = texture
+        self.strength = strength
+        self.vignette = vignette
+        self.vignetteColor = vignetteColor
+    }
+
+    /// Whether there is anything to draw. An inactive surface costs the
+    /// renderer nothing at all.
+    public var isActive: Bool { texture != .none || vignette > 0 }
+}
+
 /// What a cell *means*, as distinct from how a program coloured it.
 ///
 /// Roles come from OSC 133 shell integration and OSC 8 hyperlinks, so a theme

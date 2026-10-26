@@ -37,6 +37,8 @@ public struct ResolvedTheme: Equatable, Sendable {
     /// theme dimming every pane can still say what the focused one does.
     public var focusedDim: Double
     public var tabs: TabBarStyle
+    /// What is painted under the grid.
+    public var surface: SurfaceStyle
     public var effectsEnabled: Bool
     public var minimumContrast: Double
     public var recencyStrength: Double
@@ -63,6 +65,7 @@ public struct ResolvedTheme: Equatable, Sendable {
         unfocusedDim = 0
         focusedDim = 0
         tabs = TabBarStyle()
+        surface = SurfaceStyle()
         effectsEnabled = false
         minimumContrast = 1
         recencyStrength = 0

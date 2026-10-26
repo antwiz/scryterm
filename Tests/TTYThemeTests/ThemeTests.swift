@@ -95,6 +95,44 @@ private func shipped(_ name: String) throws -> ResolvedTheme? {
     #expect(theme.tabs.size == 160)
 }
 
+// MARK: - Surface
+
+@Test func aThemeWithoutASurfaceHasNone() throws {
+    let surface = try resolve("").surface
+    #expect(surface == SurfaceStyle())
+    #expect(!surface.isActive, "an inactive surface costs the renderer nothing")
+}
+
+@Test func theSurfaceResolves() throws {
+    let surface = try resolve("""
+        terminal {
+          texture: paper; texture-strength: 0.6;
+          vignette: 0.4; vignette-color: #3b2412;
+        }
+        """).surface
+    #expect(surface.texture == .paper)
+    #expect(surface.strength == 0.6)
+    #expect(surface.vignette == 0.4)
+    #expect(surface.vignetteColor == ThemeColor(hex: "#3b2412"))
+    #expect(surface.isActive)
+}
+
+@Test func aTextureAloneIsAtFullStrength() throws {
+    // Naming a texture is asking for it; a strength is for fading it.
+    #expect(try resolve("terminal { texture: paper; }").surface.strength == 1)
+}
+
+@Test func aVignetteWithoutATextureStillCounts() throws {
+    #expect(try resolve("terminal { vignette: 0.3; }").surface.isActive)
+}
+
+@Test func anUnknownTextureIsReported() throws {
+    let diagnostics = ThemeVocabulary.validate(
+        Cascade([try StyleSheetParser.parse("terminal { texture: wood; }", file: "test.css")])
+    )
+    #expect(diagnostics.contains { $0.message.contains("wood") })
+}
+
 // MARK: - Tab bar
 
 @Test func theTabBarDefaultsToSomethingReasonable() throws {
@@ -155,7 +193,7 @@ private func shipped(_ name: String) throws -> ResolvedTheme? {
 
 // MARK: - Shipped themes
 
-@Test(arguments: ["cyberpunk", "fantasy"])
+@Test(arguments: ["cyberpunk", "fantasy", "parchment"])
 func shippedThemesExplainThemselves(_ name: String) throws {
     // These are the documentation as much as the code.
     let path = FileManager.default.currentDirectoryPath + "/themes/\(name).css"
