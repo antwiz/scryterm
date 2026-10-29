@@ -50,8 +50,31 @@ args=(
 )
 [[ -n "$vt_features" ]] && args+=(-Dvt-features="$vt_features")
 
+# Packages come from scripts/fetch-zig-deps.sh rather than the build's own
+# fetcher; that script says why. --system makes the build use only those.
+"$repo_root/scripts/fetch-zig-deps.sh"
+deps="$repo_root/.toolchain/zig-deps"
+export ZIG_GLOBAL_CACHE_DIR="$repo_root/.toolchain/zig-cache"
+args+=(--system "$deps")
+
 echo "==> building libghostty-vt ($optimize) -> vendor/artifacts/lib" >&2
-( cd "$src" && "$ZIG" "${args[@]}" )
+log="$(mktemp)"
+trap 'rm -f "$log"' EXIT
+# A lazy dependency is only known once the build asks for it, so a build that
+# names one gets it fetched and runs again. Bounded, so a package that never
+# resolves cannot loop forever.
+for attempt in 1 2 3 4 5 6 7 8; do
+  if ( cd "$src" && "$ZIG" "${args[@]}" ) 2>&1 | tee "$log" >&2; then
+    break
+  fi
+  missing="$(grep -o 'lazy dependency package not found: [^[:space:]]*' "$log" \
+    | sed 's|.*/||' | sort -u)"
+  if [[ -z "$missing" || "$attempt" == 8 ]]; then
+    echo "libghostty-vt build failed" >&2
+    exit 1
+  fi
+  "$repo_root/scripts/fetch-zig-deps.sh" $missing
+done
 
 if [[ ! -d "$zig_framework" ]]; then
   echo "build finished but $zig_framework is missing" >&2

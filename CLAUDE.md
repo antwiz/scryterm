@@ -13,6 +13,12 @@ fetched into `.toolchain/`. See `docs/building.md`.
 Every external pin — Zig version and checksums, ghostty commit — lives in
 `scripts/versions.sh` and nowhere else.
 
+**Do not "simplify" the libghostty-vt build back to a plain `zig build`.**
+Zig packages are fetched one at a time by `scripts/fetch-zig-deps.sh` and the
+build runs with `--system`, because Zig 0.17.0's own fetcher fails TLS under a
+sandbox and misreads the archives `zig fetch` caches. `docs/building.md` has
+the detail.
+
 ## Layout
 
 - `Sources/TTYVT` — the only place that talks to libghostty-vt. Keep FFI here

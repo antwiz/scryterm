@@ -4,14 +4,14 @@
 
 # --- Zig toolchain -----------------------------------------------------------
 # Must satisfy ghostty's build.zig.zon `minimum_zig_version`.
-ZIG_VERSION="0.16.0"
-ZIG_SHA256_aarch64_macos="b23d70deaa879b5c2d486ed3316f7eaa53e84acf6fc9cc747de152450d401489"
-ZIG_SHA256_x86_64_macos="0387557ed1877bc6a2e1802c8391953baddba76081876301c522f52977b52ba7"
+ZIG_VERSION="0.17.0"
+ZIG_SHA256_aarch64_macos="b607e9b9234790a008116ae5bdb71c6243b84b9fb42a53a9e70fde41c06c536a"
+ZIG_SHA256_x86_64_macos="4f9a1c5269aa17ebda5e6d3c2b89d6cbf36f7d2b22a0306e9ab98f25f95529c6"
 
 # --- libghostty-vt source ----------------------------------------------------
 # We consume upstream ghostty unmodified and own our own renderer, so this is a
 # pinned read-only checkout rather than a fork. To move to a fork, change
 # GHOSTTY_REPO and GHOSTTY_COMMIT together.
 GHOSTTY_REPO="https://github.com/ghostty-org/ghostty.git"
-GHOSTTY_COMMIT="0538f7535be0cbca6bbe54e6fde654d5c628f1f2"
-GHOSTTY_DESCRIBE="v1.3.2-dev (2026-09-29)"
+GHOSTTY_COMMIT="108d503ac591d5a3b3a13a4bc11bbea8c09a42fb"
+GHOSTTY_DESCRIBE="v1.3.2-dev (2026-10-29)"
