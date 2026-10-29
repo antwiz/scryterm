@@ -61,7 +61,8 @@ public final class TerminalSession: @unchecked Sendable {
     /// lock, on the read queue. They are buffered there and handed over once
     /// the lock is released, in batches, still on the read queue -- so a
     /// handler that hops to the main thread never holds up the program's
-    /// output. With no handler set nothing is buffered.
+    /// output. Events raised before a handler is set are kept for it -- a
+    /// session starts before the view that listens to it exists.
     public func setEventHandler(_ handler: (@Sendable ([TerminalEvent]) -> Void)?) {
         events.setHandler(handler)
     }
@@ -151,14 +152,15 @@ public final class TerminalSession: @unchecked Sendable {
                 self.handler = handler
                 if handler == nil { pending.removeAll() }
             }
+            // Whatever arrived before anyone was listening.
+            flush()
         }
 
         func record(_ event: TerminalEvent) {
             lock.withLock {
                 // Bounded: a program can emit events faster than anyone
                 // could care about them, and the newest are the ones that
-                // matter.
-                guard handler != nil else { return }
+                // matter. Kept even with no handler yet, up to the bound.
                 if pending.count >= 1024 { pending.removeFirst() }
                 pending.append(event)
             }
@@ -177,8 +179,10 @@ public final class TerminalSession: @unchecked Sendable {
 
         func flush() {
             let (batch, handler) = lock.withLock { () -> ([TerminalEvent], (@Sendable ([TerminalEvent]) -> Void)?) in
+                // With nobody listening yet, keep them for whoever arrives.
+                guard let handler = self.handler else { return ([], nil) }
                 defer { pending.removeAll(keepingCapacity: true) }
-                return (pending, self.handler)
+                return (pending, handler)
             }
             guard !batch.isEmpty, let handler else { return }
             handler(batch)

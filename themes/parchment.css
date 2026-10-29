@@ -97,6 +97,11 @@ tab:active {
   indicator-thickness: 3;
 }
 
-/* Badges: what a tab's panes are up to. */
-tab:attention { indicator-color: var(--vermilion); }
-tab:activity  { indicator-color: #b39560; }
+/* Badges are rubricator's marks: a vermilion square for what needs
+   reading, a ring for what is finished. */
+badge:attention { shape: square; size: 7; color: var(--vermilion); }
+badge:finished  { shape: ring; color: var(--gold); }
+badge:activity  { shape: dot; size: 4; color: #b39560; }
+
+progress        { color: var(--gold); background: var(--leather); thickness: 3; }
+progress:failed { color: var(--vermilion); }

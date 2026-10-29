@@ -205,13 +205,14 @@ public final class PaneContainerView: NSView {
     /// With one pane there is nothing to tell apart, so the ring would only
     /// be a frame around the window.
     private func placeFocusRing() {
-        guard let color = theme?.focusBorderColor, tree.count > 1,
-              let view = views[focused]
+        guard let color = theme?.focusBorderColor, let width = theme?.focusBorderWidth,
+              width > 0, tree.count > 1, let view = views[focused]
         else {
             focusRing.isHidden = true
             return
         }
         focusRing.color = Self.nsColor(color)
+        focusRing.lineWidth = CGFloat(width)
         focusRing.frame = view.frame
         focusRing.isHidden = false
         // A split adds its pane above everything, ring included.
@@ -323,12 +324,17 @@ extension PaneContainerView {
     /// Panes that need the user get a ring, except the one with focus: that
     /// one they are already looking at, or will be the moment they return.
     func placeAttentionRings() {
-        let color = theme?.attentionBorderColor.map(Self.nsColor) ?? Self.attentionFallback
+        let look = theme ?? .defaults
+        let color = (look.attentionBorderColor ?? ResolvedTheme.defaults.attentionBorderColor)
+            .map(Self.nsColor) ?? .clear
+        let width = CGFloat(look.attentionBorderWidth)
         var placed: [PaneID: FocusRingView] = [:]
-        for (id, view) in views where id != focused && view.attention.level == .alert {
+        // A width of zero is how a theme turns the ring off.
+        for (id, view) in views
+        where width > 0 && id != focused && view.attention.level == .alert {
             let ring = attentionRings[id] ?? FocusRingView()
             ring.color = color
-            ring.lineWidth = 2
+            ring.lineWidth = width
             ring.frame = view.frame
             addSubview(ring, positioned: .above, relativeTo: nil)
             placed[id] = ring
@@ -338,10 +344,6 @@ extension PaneContainerView {
         }
         attentionRings = placed
     }
-
-    /// What a theme that says nothing about attention gets. It has to be
-    /// something: an alert nobody can see is no alert.
-    static let attentionFallback = NSColor.systemOrange
 }
 
 // MARK: - Focus ring

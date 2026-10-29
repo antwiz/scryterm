@@ -32,9 +32,11 @@ public struct ResolvedTheme: Equatable, Sendable {
     public var dividerColor: ThemeColor?
     public var dividerThickness: Int
     public var focusBorderColor: ThemeColor?
-    /// The ring around a pane that needs the user. Nil leaves the choice to
-    /// the app, which still has to show something.
+    /// The ring around a pane that needs the user, and how thick. A width of
+    /// zero is how a theme turns it off.
     public var attentionBorderColor: ThemeColor?
+    public var attentionBorderWidth: Double
+    public var focusBorderWidth: Double
     public var unfocusedDim: Double
     /// Dimming of the focused pane, almost always zero. Separate so that a
     /// theme dimming every pane can still say what the focused one does.
@@ -47,6 +49,10 @@ public struct ResolvedTheme: Equatable, Sendable {
     public var recencyStrength: Double
     public var recencyDecay: Double
     public var roles: [CellRole: RoleStyle]
+
+    /// What a theme that sets nothing resolves to. The app's fallback before
+    /// any theme is applied, so even the defaults come from here.
+    public static let defaults = ResolvedTheme(defaultsNamed: "Default")
 
     /// Everything at its default, as a theme that sets nothing resolves to.
     init(defaultsNamed name: String) {
@@ -65,7 +71,9 @@ public struct ResolvedTheme: Equatable, Sendable {
         dividerColor = nil
         dividerThickness = 1
         focusBorderColor = nil
-        attentionBorderColor = nil
+        attentionBorderColor = ThemeColor(hex: "#ff9500")
+        attentionBorderWidth = 2
+        focusBorderWidth = 1
         unfocusedDim = 0
         focusedDim = 0
         tabs = TabBarStyle()

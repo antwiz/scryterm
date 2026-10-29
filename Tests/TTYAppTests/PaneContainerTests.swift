@@ -432,3 +432,46 @@ private func atlases(_ container: PaneContainerView) -> [GlyphAtlas] {
     try #require(container.focusedView).receive([.progress(.value(30))], visible: true)
     #expect(container.attentionProgress == .fraction(0.3))
 }
+
+@MainActor
+@Test func ringWidthsComeFromTheTheme() throws {
+    let container = try makeContainer()
+    defer { teardown(container) }
+    container.apply(try stylesheet("""
+        pane:focused { border-color: #ffffff; border-width: 3; }
+        pane:attention { border-width: 5; }
+        """))
+    let first = container.focused
+    container.splitFocused(axis: .horizontal)
+    try #require(container.view(for: first)).receive([.bell], visible: false)
+    let attention = try #require(container.attentionRing(for: first) as? FocusRingView)
+    #expect(attention.lineWidth == 5)
+    let focus = try #require(container.visibleFocusRing as? FocusRingView)
+    #expect(focus.lineWidth == 3)
+}
+
+@MainActor
+@Test func aZeroWidthTurnsTheAttentionRingOff() throws {
+    let container = try makeContainer()
+    defer { teardown(container) }
+    container.apply(try stylesheet("pane:attention { border-width: 0; }"))
+    let first = container.focused
+    container.splitFocused(axis: .horizontal)
+    try #require(container.view(for: first)).receive([.bell], visible: false)
+    #expect(container.attentionRing(for: first) == nil)
+    #expect(container.attentionLevel == .alert, "the pane still needs you; only the ring is gone")
+}
+
+@MainActor
+@Test func aNewThemeRestylesARingAlreadyOnScreen() throws {
+    let container = try makeContainer()
+    defer { teardown(container) }
+    let first = container.focused
+    container.splitFocused(axis: .horizontal)
+    try #require(container.view(for: first)).receive([.bell], visible: false)
+    container.apply(try stylesheet("pane:attention { border-color: #00ff00; border-width: 4; }"))
+    let ring = try #require(container.attentionRing(for: first) as? FocusRingView)
+    #expect(ring.lineWidth == 4)
+    let color = try #require(ring.color.usingColorSpace(.sRGB))
+    #expect(color.greenComponent > 0.9)
+}

@@ -4,6 +4,9 @@ import Foundation
 /// prove the resolver consumes the whole vocabulary.
 private struct Reader {
     let cascade: Cascade
+    /// Only a test asks for reads; building a string per property read is
+    /// a cost every theme load would otherwise pay for nothing.
+    let recording: Bool
     var reads: Set<String> = []
 
     func style(
@@ -13,32 +16,32 @@ private struct Reader {
     }
 
     mutating func color(_ style: ComputedStyle, _ property: String) -> ThemeColor? {
-        reads.insert("\(style.element).\(property)")
+        if recording { reads.insert("\(style.element).\(property)") }
         return style.color(property)
     }
 
     mutating func number(_ style: ComputedStyle, _ property: String) -> Double? {
-        reads.insert("\(style.element).\(property)")
+        if recording { reads.insert("\(style.element).\(property)") }
         return style.number(property)
     }
 
     mutating func string(_ style: ComputedStyle, _ property: String) -> String? {
-        reads.insert("\(style.element).\(property)")
+        if recording { reads.insert("\(style.element).\(property)") }
         return style.string(property)
     }
 
     mutating func keyword(_ style: ComputedStyle, _ property: String) -> String? {
-        reads.insert("\(style.element).\(property)")
+        if recording { reads.insert("\(style.element).\(property)") }
         return style.keyword(property)
     }
 
     mutating func boolean(_ style: ComputedStyle, _ property: String) -> Bool? {
-        reads.insert("\(style.element).\(property)")
+        if recording { reads.insert("\(style.element).\(property)") }
         return style.boolean(property)
     }
 
     mutating func colors(_ style: ComputedStyle, _ property: String) -> [ThemeColor]? {
-        reads.insert("\(style.element).\(property)")
+        if recording { reads.insert("\(style.element).\(property)") }
         return style.colors(property)
     }
 }
@@ -51,11 +54,11 @@ extension ResolvedTheme {
     /// frame -- the stylesheet costs nothing on the hot path.
     public init(_ cascade: Cascade) {
         var reads = Set<String>()
-        self.init(cascade, recordingReads: &reads)
+        self.init(cascade, recordingReads: &reads, recording: false)
     }
 
-    init(_ cascade: Cascade, recordingReads reads: inout Set<String>) {
-        var reader = Reader(cascade: cascade)
+    init(_ cascade: Cascade, recordingReads reads: inout Set<String>, recording: Bool = true) {
+        var reader = Reader(cascade: cascade, recording: recording)
         self.init(defaultsNamed: cascade.name ?? "Untitled")
         let defaults = self
 
@@ -159,9 +162,12 @@ extension ResolvedTheme {
         // Only the focused pane draws a border, so that is where it is read;
         // a bare `pane { border-color }` reaches it through the cascade.
         focusBorderColor = reader.color(focused, "border-color")
-        attentionBorderColor = reader.color(
-            reader.style("pane", states: ["attention"]), "border-color"
-        )
+        let attentionPane = reader.style("pane", states: ["attention"])
+        attentionBorderColor = reader.color(attentionPane, "border-color")
+            ?? defaults.attentionBorderColor
+        attentionBorderWidth = reader.number(attentionPane, "border-width")
+            ?? defaults.attentionBorderWidth
+        focusBorderWidth = reader.number(focused, "border-width") ?? defaults.focusBorderWidth
 
         let divider = reader.style("divider")
         dividerColor = reader.color(divider, "background")
@@ -205,16 +211,57 @@ extension ResolvedTheme {
         tabs.indicatorThickness = reader.number(active, "indicator-thickness")
             .map { Int($0.rounded()) } ?? tabs.indicatorThickness
 
-        // `tab:attention` matches `tab` too, so an attention tab that says
-        // nothing about its colours keeps the plain tab's: the badge alone
-        // carries the news.
-        let attention = reader.style("tab", states: ["attention"])
-        tabs.attentionColor = reader.color(attention, "indicator-color")
-        tabs.attentionBackground = reader.color(attention, "background")
-        tabs.attentionForeground = reader.color(attention, "color")
-        tabs.activityColor = reader.color(
-            reader.style("tab", states: ["activity"]), "indicator-color"
-        )
+        tabs.borderWidth = reader.number(bar, "border-width") ?? tabs.borderWidth
+        tabs.fontFamily = reader.string(tab, "font-family")
+        tabs.bold = reader.keyword(tab, "font-weight") == "bold"
+        tabs.activeBold = reader.keyword(active, "font-weight") == "bold"
+
+        // `tab:attention` matches `tab` too, so a state that says nothing
+        // about its colours keeps the plain tab's: the badge alone carries
+        // the news.
+        for (state, path) in [("attention", \TabBarStyle.attention),
+                              ("finished", \TabBarStyle.finished),
+                              ("activity", \TabBarStyle.activity)] {
+            let style = reader.style("tab", states: [state])
+            tabs[keyPath: path] = TabColors(
+                background: reader.color(style, "background"),
+                foreground: reader.color(style, "color")
+            )
+        }
+
+        // Each state starts from its own default and takes what the theme
+        // says; a bare `badge` or `progress` rule reaches every state.
+        for (state, path) in [("attention", \BadgeStyles.attention),
+                              ("finished", \BadgeStyles.finished),
+                              ("activity", \BadgeStyles.activity)] {
+            let style = reader.style("badge", states: [state])
+            var badge = tabs.badges[keyPath: path]
+            if let shape = reader.keyword(style, "shape").flatMap(BadgeStyle.Shape.init) {
+                badge.shape = shape
+            }
+            badge.size = reader.number(style, "size") ?? badge.size
+            badge.color = reader.color(style, "color") ?? badge.color
+            badge.borderWidth = reader.number(style, "border-width") ?? badge.borderWidth
+            badge.glow = reader.number(style, "glow") ?? badge.glow
+            if let position = reader.keyword(style, "position")
+                .flatMap(BadgeStyle.Position.init) {
+                badge.position = position
+            }
+            tabs.badges[keyPath: path] = badge
+        }
+
+        for (states, path) in [([String](), \ProgressStyles.normal),
+                               (["failed"], \ProgressStyles.failed),
+                               (["paused"], \ProgressStyles.paused),
+                               (["indeterminate"], \ProgressStyles.indeterminate)] {
+            let style = reader.style("progress", states: Set(states))
+            var progress = tabs.progress[keyPath: path]
+            progress.color = reader.color(style, "color") ?? progress.color
+            progress.background = reader.color(style, "background") ?? progress.background
+            progress.thickness = reader.number(style, "thickness") ?? progress.thickness
+            progress.opacity = reader.number(style, "opacity") ?? progress.opacity
+            tabs.progress[keyPath: path] = progress
+        }
         self.tabs = tabs
 
         reads = reader.reads

@@ -131,9 +131,8 @@ public final class TabBarView: NSView {
                     in: frame, radius: radius,
                     fill: activeBackground, accent: accent, context: context
                 )
-            } else if let fill = tab.attention == .alert
-                        ? style.attentionBackground.map(Self.color) ?? inactiveBackground
-                        : inactiveBackground {
+            } else if let fill = stateColors(tab.attention)?.background.map(Self.color)
+                        ?? inactiveBackground {
                 // Unset means the bar shows through, which is how a theme
                 // gets tabs that are only labels.
                 context.setFillColor(fill.cgColor)
@@ -146,28 +145,35 @@ public final class TabBarView: NSView {
 
             let color = tab.isActive
                 ? activeForeground
-                : tab.attention == .alert
-                    ? style.attentionForeground.map(Self.color) ?? inactiveForeground
-                    : inactiveForeground
-            draw(title: tab.title, in: frame, color: color,
-                 trailingReserve: tab.attention == .none ? 0 : 14)
-            drawBadge(tab.attention, in: frame, context: context)
+                : stateColors(tab.attention)?.foreground.map(Self.color) ?? inactiveForeground
+            let badge = badgeStyle(tab.attention)
+            let reserve = badge.map { CGFloat($0.size + $0.glow * 4) + 7 } ?? 0
+            draw(
+                title: tab.title, in: frame, color: color,
+                bold: tab.isActive ? style.activeBold : style.bold,
+                leadingReserve: badge?.position == .leading ? reserve : 0,
+                trailingReserve: badge?.position == .trailing ? reserve : 0
+            )
+            if let badge {
+                drawBadge(badge, in: frame, fade: color, context: context)
+            }
             if let progress = tab.progress {
                 drawProgress(progress, in: frame, accent: accent, context: context)
             }
         }
 
-        if let border = style.borderColor.map(Self.color) {
+        if let border = style.borderColor.map(Self.color), style.borderWidth > 0 {
             context.setFillColor(border.cgColor)
+            let width = CGFloat(style.borderWidth)
             // Along the edge the bar meets the terminal, so it reads as a
             // seam between the two rather than an outline around the bar.
             switch style.position {
             case .top:
-                context.fill(CGRect(x: 0, y: bounds.maxY - 1, width: bounds.width, height: 1))
+                context.fill(CGRect(x: 0, y: bounds.maxY - width, width: bounds.width, height: width))
             case .bottom:
-                context.fill(CGRect(x: 0, y: 0, width: bounds.width, height: 1))
+                context.fill(CGRect(x: 0, y: 0, width: bounds.width, height: width))
             case .left:
-                context.fill(CGRect(x: bounds.maxX - 1, y: 0, width: 1, height: bounds.height))
+                context.fill(CGRect(x: bounds.maxX - width, y: 0, width: width, height: bounds.height))
             case .hidden:
                 break
             }
@@ -243,53 +249,96 @@ public final class TabBarView: NSView {
         }
     }
 
-    /// A dot at the tab's trailing edge saying what its panes are up to.
-    /// Drawn on the active tab too: a split beside the one you are typing in
-    /// can need you as much as a tab you cannot see.
-    private func drawBadge(_ level: PaneAttention.Level, in frame: CGRect, context: CGContext) {
-        guard level != .none else { return }
-        let attention = style.attentionColor.map(Self.color) ?? Self.attentionFallback
-        let quiet = style.activityColor.map(Self.color)
-            ?? fallbackForeground.withAlphaComponent(0.5)
-        let size: CGFloat = level == .activity ? 5 : 7
-        let inset = max(6, CGFloat(style.padding) / 2)
-        let dot = CGRect(
-            x: frame.maxX - inset - size, y: frame.midY - size / 2, width: size, height: size
-        )
+    private func stateColors(_ level: PaneAttention.Level) -> TabColors? {
         switch level {
-        case .alert:
-            context.setFillColor(attention.cgColor)
-            context.fillEllipse(in: dot)
-        case .finished:
-            // Hollow: worth a look, not urgent.
-            context.setStrokeColor(quiet.cgColor)
-            context.setLineWidth(1.5)
-            context.strokeEllipse(in: dot.insetBy(dx: 0.75, dy: 0.75))
-        case .activity:
-            context.setFillColor(quiet.cgColor)
-            context.fillEllipse(in: dot)
+        case .alert: style.attention
+        case .finished: style.finished
+        case .activity: style.activity
+        case .none: nil
+        }
+    }
+
+    /// The theme's badge for a level, or nil when there is nothing to draw.
+    private func badgeStyle(_ level: PaneAttention.Level) -> BadgeStyle? {
+        let badge: BadgeStyle
+        switch level {
+        case .alert: badge = style.badges.attention
+        case .finished: badge = style.badges.finished
+        case .activity: badge = style.badges.activity
+        case .none: return nil
+        }
+        return badge.shape == .none || badge.size <= 0 ? nil : badge
+    }
+
+    /// A mark at one end of the tab saying what its panes are up to. Drawn
+    /// on the active tab too: a split beside the one you are typing in can
+    /// need you as much as a tab you cannot see.
+    ///
+    /// A badge with no colour of its own takes the tab's text colour, faded,
+    /// so a theme that styles only the loud state still gets quiet ones that
+    /// belong to it.
+    private func drawBadge(
+        _ badge: BadgeStyle, in frame: CGRect, fade: NSColor, context: CGContext
+    ) {
+        let color = badge.color.map(Self.color) ?? fade.withAlphaComponent(0.6)
+        let size = CGFloat(badge.size)
+        let inset = max(6, CGFloat(style.padding) / 2) + CGFloat(badge.glow) * 2
+        let x = badge.position == .leading ? frame.minX + inset : frame.maxX - inset - size
+        let rect = CGRect(x: x, y: frame.midY - size / 2, width: size, height: size)
+
+        context.saveGState()
+        defer { context.restoreGState() }
+        if badge.glow > 0 {
+            context.setShadow(
+                offset: .zero, blur: CGFloat(badge.glow) * 4, color: color.cgColor
+            )
+        }
+        context.setFillColor(color.cgColor)
+        context.setStrokeColor(color.cgColor)
+        let stroke = CGFloat(badge.borderWidth)
+        context.setLineWidth(stroke)
+
+        switch badge.shape {
+        case .dot:
+            context.fillEllipse(in: rect)
+        case .ring:
+            context.strokeEllipse(in: rect.insetBy(dx: stroke / 2, dy: stroke / 2))
+        case .square:
+            context.fill(rect)
+        case .diamond:
+            context.addLines(between: [
+                CGPoint(x: rect.midX, y: rect.minY), CGPoint(x: rect.maxX, y: rect.midY),
+                CGPoint(x: rect.midX, y: rect.maxY), CGPoint(x: rect.minX, y: rect.midY),
+            ])
+            context.closePath()
+            context.fillPath()
         case .none:
             break
         }
     }
 
-    /// A thin bar along the tab's edge nearest the terminal, filled to the
-    /// fraction done. Indeterminate work fills it faintly rather than
-    /// animating: an animation would need frames of its own forever.
+    /// A bar along the tab's edge nearest the terminal, filled to the
+    /// fraction done.
     private func drawProgress(
         _ progress: PaneAttention.Progress, in frame: CGRect, accent: NSColor, context: CGContext
     ) {
-        let thickness: CGFloat = 2
+        let (look, fraction): (ProgressStyle, Double) = switch progress {
+        case .fraction(let value): (style.progress.normal, value)
+        case .indeterminate: (style.progress.indeterminate, 1)
+        case .failed(let value): (style.progress.failed, value ?? 1)
+        case .paused(let value): (style.progress.paused, value ?? 1)
+        }
+        let thickness = CGFloat(look.thickness)
+        guard thickness > 0 else { return }
         let track: CGRect = switch style.position {
         case .bottom: CGRect(x: frame.minX, y: frame.minY, width: frame.width, height: thickness)
         default: CGRect(x: frame.minX, y: frame.maxY - thickness, width: frame.width, height: thickness)
         }
-        let (fraction, color): (Double, NSColor) = switch progress {
-        case .fraction(let value): (value, accent)
-        case .indeterminate: (1, accent.withAlphaComponent(0.35))
-        case .failed(let value): (value ?? 1, .systemRed)
-        case .paused(let value): (value ?? 1, .systemYellow)
+        if let background = look.background.map(Self.color) {
+            context.setFillColor(background.cgColor)
+            context.fill(track)
         }
+        let color = (look.color.map(Self.color) ?? accent).withAlphaComponent(look.opacity)
         context.setFillColor(color.cgColor)
         context.fill(CGRect(
             x: track.minX, y: track.minY,
@@ -297,10 +346,9 @@ public final class TabBarView: NSView {
         ))
     }
 
-    static let attentionFallback = NSColor.systemOrange
-
     private func draw(
-        title: String, in frame: CGRect, color: NSColor, trailingReserve: CGFloat = 0
+        title: String, in frame: CGRect, color: NSColor, bold: Bool = false,
+        leadingReserve: CGFloat = 0, trailingReserve: CGFloat = 0
     ) {
         let text = Self.truncate(title, to: style.maxTitleLength)
 
@@ -311,7 +359,7 @@ public final class TabBarView: NSView {
         paragraph.lineBreakMode = .byTruncatingTail
 
         let string = NSAttributedString(string: text, attributes: [
-            .font: NSFont.systemFont(ofSize: CGFloat(style.fontSize)),
+            .font: Self.font(family: style.fontFamily, size: CGFloat(style.fontSize), bold: bold),
             .foregroundColor: color,
             .paragraphStyle: paragraph,
         ])
@@ -322,7 +370,9 @@ public final class TabBarView: NSView {
         let inset = CGFloat(style.padding)
         var available = frame.insetBy(dx: inset, dy: 0)
         // Room for the badge, so a long title truncates before it.
-        available.size.width -= max(0, trailingReserve - inset / 2)
+        let leading = max(0, leadingReserve - inset / 2)
+        available.origin.x += leading
+        available.size.width -= leading + max(0, trailingReserve - inset / 2)
         guard available.width > 0 else { return }
         let height = string.size().height
         string.draw(in: CGRect(
@@ -340,6 +390,17 @@ public final class TabBarView: NSView {
     static func truncate(_ title: String, to limit: Int) -> String {
         guard limit > 1, title.count > limit else { return title }
         return "…" + String(title.suffix(limit - 1))
+    }
+
+    /// The theme's family for tab labels, or the system font when it names
+    /// none or one that is not installed.
+    static func font(family: String?, size: CGFloat, bold: Bool) -> NSFont {
+        if let family, let font = NSFontManager.shared.font(
+            withFamily: family, traits: bold ? .boldFontMask : [], weight: 5, size: size
+        ) {
+            return font
+        }
+        return bold ? .boldSystemFont(ofSize: size) : .systemFont(ofSize: size)
     }
 
     private static func color(_ color: ThemeColor) -> NSColor {

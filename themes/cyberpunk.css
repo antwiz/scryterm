@@ -73,6 +73,12 @@ tab:active {
   indicator-thickness: 2;
 }
 
-/* Badges: what a tab's panes are up to. */
-tab:attention { indicator-color: var(--ice); }
-tab:activity  { indicator-color: var(--ultra); }
+/* Badges: what a tab's panes are up to. A pane that needs you is a lit
+   ice-blue diamond; new output a faint ultraviolet spark. */
+badge:attention { shape: diamond; size: 9; color: var(--ice); glow: 1.5; }
+badge:finished  { shape: ring; color: var(--ice); }
+badge:activity  { shape: dot; size: 4; color: var(--ultra); }
+
+/* Progress runs in neon along a violet track. */
+progress        { color: var(--neon); background: var(--violet); thickness: 2; }
+progress:failed { color: #ff5555; }

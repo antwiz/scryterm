@@ -197,7 +197,7 @@ private func pixel(_ rep: NSBitmapImageRep, _ view: NSView, x: CGFloat, y: CGFlo
 @Test func aTabThatNeedsYouCarriesABadge() throws {
     var style = TabBarStyle()
     style.background = ThemeColor(hex: "#000000")
-    style.attentionColor = ThemeColor(hex: "#ff0000")
+    style.badges.attention.color = ThemeColor(hex: "#ff0000")
     let view = TabBarView()
     view.style = style
     view.frame = CGRect(x: 0, y: 0, width: 600, height: 30)
@@ -228,4 +228,66 @@ private func pixel(_ rep: NSBitmapImageRep, _ view: NSView, x: CGFloat, y: CGFlo
     let empty = try #require(pixel(rep, view, x: 300, y: 29))
     #expect(filled.greenComponent - max(filled.redComponent, filled.blueComponent) > 0.5)
     #expect(empty.greenComponent < 0.5)
+}
+
+@MainActor
+private func badgeBar(_ configure: (inout TabBarStyle) -> Void) throws -> (NSBitmapImageRep, TabBarView) {
+    var style = TabBarStyle()
+    style.background = ThemeColor(hex: "#000000")
+    style.badges.attention.color = ThemeColor(hex: "#ff0000")
+    configure(&style)
+    let view = TabBarView()
+    view.style = style
+    view.frame = CGRect(x: 0, y: 0, width: 300, height: 30)
+    view.tabs = [TabBarView.Tab(title: "", isActive: false, attention: .alert)]
+    return (try #require(render(view)), view)
+}
+
+@MainActor
+private func isRed(_ color: NSColor?) -> Bool {
+    guard let color else { return false }
+    return color.redComponent - max(color.greenComponent, color.blueComponent) > 0.5
+}
+
+@MainActor
+@Test func aBadgeCanMoveToTheLeadingEdge() throws {
+    let (rep, view) = try badgeBar { $0.badges.attention.position = .leading }
+    #expect(isRed(pixel(rep, view, x: 6 + 3.5, y: 15)))
+    #expect(!isRed(pixel(rep, view, x: 300 - 6 - 3.5, y: 15)))
+}
+
+@MainActor
+@Test func aBadgeTakesTheThemesShapeAndSize() throws {
+    // A square fills its corners; a dot of the same size does not.
+    let (square, view) = try badgeBar {
+        $0.badges.attention.shape = .square
+        $0.badges.attention.size = 12
+    }
+    let corner = (x: 300 - 6 - 12 + 1, y: 15 - 6 + 1)
+    #expect(isRed(pixel(square, view, x: CGFloat(corner.x), y: CGFloat(corner.y))))
+    let (dot, _) = try badgeBar { $0.badges.attention.size = 12 }
+    #expect(!isRed(pixel(dot, view, x: CGFloat(corner.x), y: CGFloat(corner.y))))
+}
+
+@MainActor
+@Test func aBadgeShapedNoneIsNotDrawn() throws {
+    let (rep, view) = try badgeBar { $0.badges.attention.shape = .none }
+    #expect(!isRed(pixel(rep, view, x: 300 - 6 - 3.5, y: 15)))
+}
+
+@MainActor
+@Test func progressTakesTheThemesColourTrackAndThickness() throws {
+    var style = TabBarStyle()
+    style.background = ThemeColor(hex: "#000000")
+    style.progress.normal = ProgressStyle(
+        color: ThemeColor(hex: "#ff0000"), background: ThemeColor(hex: "#0000ff"), thickness: 6
+    )
+    let view = TabBarView()
+    view.style = style
+    view.frame = CGRect(x: 0, y: 0, width: 400, height: 30)
+    view.tabs = [TabBarView.Tab(title: "", isActive: false, progress: .fraction(0.25))]
+    let rep = try #require(render(view))
+    #expect(isRed(pixel(rep, view, x: 50, y: 25)), "six points thick, so 25 is inside it")
+    let track = try #require(pixel(rep, view, x: 300, y: 27))
+    #expect(track.blueComponent - max(track.redComponent, track.greenComponent) > 0.5)
 }

@@ -336,6 +336,9 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   there, so it survives a hot reload and shows in diagnostics.
 - The selector type is `StyleSelector` because `Selector` is an Objective-C
   type, and the name becomes ambiguous in any file that imports AppKit.
+- **The resolver records which properties it reads only for the test that
+  asks.** Building a string per read cost more than everything else in
+  resolving a theme put together.
 - **The cascade resolves every declaration's `var()`s once, when it is
   built.** Variables are global, so per-style resolution repeated the same
   work for every element and state; adding three states pushed
@@ -352,6 +355,10 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   touches -- so the machine changed, not the code. The usual cause is a
   backgrounded run landing on efficiency cores, which slows every metric
   uniformly. Rerun in the foreground.
+- **`theme.*` measure the shipped `themes/cyberpunk.css`, so editing that file
+  moves them.** Before re-recording, run the same filter with
+  `--theme <the file as it was>`: if the code is no slower on the old input,
+  the change is content, and re-recording is honest.
 - Re-record deliberately and only what a change was meant to move:
   `--record --filter <prefix>` merges into the baseline. The filter is a
   prefix match; a substring match once re-recorded unrelated metrics.

@@ -27,9 +27,19 @@ public struct Cascade: Sendable {
     /// style is what keeps resolving a theme cheap as its vocabulary grows.
     private let rules: [ResolvedRule]
 
-    private struct ResolvedRule: Sendable {
-        let selectors: [StyleSelector]
+    /// For each element, the rules that can match it -- those naming it and
+    /// those for `*` -- in precedence order. A computed style visits only
+    /// these; scanning every rule for every element and state was most of
+    /// what resolving a theme cost.
+    private let rulesByElement: [String: [Int]]
+    private let wildcardRules: [Int]
+
+    struct ResolvedRule: Sendable {
+        let source: Rule
         let declarations: [(declaration: Declaration, tokens: [StyleToken]?)]
+        /// Source order of the rule's first declaration across the whole
+        /// cascade, so precedence survives visiting only some rules.
+        let order: Int
     }
 
     public init(_ sheets: [StyleSheet], files: [String] = []) {
@@ -39,16 +49,41 @@ public struct Cascade: Sendable {
         self.description = sheets.last { $0.description != nil }?.description
         let variables = Self.collectVariables(sheets)
         self.variables = variables
-        self.rules = sheets.flatMap(\.rules).map { rule in
-            ResolvedRule(
-                selectors: rule.selectors,
+        var order = 0
+        var rules: [ResolvedRule] = []
+        var byElement: [String: [Int]] = [:]
+        var wildcard: [Int] = []
+        for rule in sheets.flatMap(\.rules) {
+            let index = rules.count
+            rules.append(ResolvedRule(
+                source: rule,
                 declarations: rule.declarations.map { declaration in
                     (declaration, declaration.property.hasPrefix("--")
                         ? nil : Self.resolve(declaration.value, variables: variables))
-                }
-            )
+                },
+                order: order
+            ))
+            order += rule.declarations.count
+            let named = Set(rule.selectors.filter { !$0.isRoot }.compactMap(\.element))
+            for name in named { byElement[name, default: []].append(index) }
+            if rule.selectors.contains(where: { !$0.isRoot && $0.element == nil }) {
+                wildcard.append(index)
+            }
         }
+        // Wildcard rules belong to every element's list, merged in order.
+        for name in byElement.keys {
+            byElement[name] = (byElement[name]! + wildcard).sorted().reduce(into: []) {
+                if $0.last != $1 { $0.append($1) }
+            }
+        }
+        self.rules = rules
+        self.rulesByElement = byElement
+        self.wildcardRules = wildcard
     }
+
+    /// Every rule in precedence order with its declarations' variables
+    /// substituted, for validation, which judges the same resolved values.
+    var resolvedRules: [ResolvedRule] { rules }
 
     // MARK: - Loading
 
@@ -134,22 +169,18 @@ public struct Cascade: Sendable {
         states: Set<String> = []
     ) -> ComputedStyle {
         var winners: [String: (rank: Rank, value: ComputedStyle.Value)] = [:]
-        var order = 0
 
-        for rule in rules {
+        for index in rulesByElement[element] ?? wildcardRules {
+            let rule = rules[index]
             var best: Specificity?
-            for selector in rule.selectors
+            for selector in rule.source.selectors
             where selector.matches(element: element, classes: classes, states: states) {
                 let specificity = selector.specificity
                 if best == nil || best! < specificity { best = specificity }
             }
-            // Order counts every declaration, matched or not, so a rule that
-            // does not apply still moves the ones after it later.
-            guard let best else {
-                order += rule.declarations.count
-                continue
-            }
+            guard let best else { continue }
 
+            var order = rule.order
             for (declaration, tokens) in rule.declarations {
                 order += 1
                 // Custom properties belong to :root, not to the element.

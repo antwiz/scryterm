@@ -363,13 +363,32 @@ alert while the app is in the background, and ⌘⇧U jumps to the most recent
 one, switching tabs if it has to. Looking at a pane clears what it was
 waiting to show you.
 
-Themes decide how it looks:
+Themes decide how all of it looks -- the app keeps no colours, sizes or
+shapes of its own. A theme that says nothing gets the defaults (an orange dot
+and ring), which are themselves theme values:
 
 ```css
-pane:attention { border-color: var(--ice); }
-tab:attention  { indicator-color: var(--ice); color: #ffffff; }
-tab:activity   { indicator-color: var(--ultra); }
+pane:attention { border-color: var(--ice); border-width: 2; }  /* 0 turns it off */
+tab:attention  { color: #ffffff; }          /* an inactive tab's text and background */
+
+badge           { position: leading; }      /* leading | trailing, for every state */
+badge:attention { shape: diamond; size: 9; color: var(--ice); glow: 1.5; }
+badge:finished  { shape: ring; border-width: 1; }
+badge:activity  { shape: dot; size: 4; }    /* dot | ring | square | diamond | none */
+
+progress               { color: var(--neon); background: var(--violet); thickness: 2; }
+progress:failed        { color: #ff5555; }
+progress:paused        { color: #ffcc00; }
+progress:indeterminate { opacity: 0.35; }
 ```
+
+The rest of the chrome is the same: `pane:focused { border-width }`,
+`tabbar { border-width }`, `tab { font-family; font-weight }`, and the states
+`tab:attention`, `tab:finished` and `tab:activity` for tab colours. As
+everywhere in a stylesheet, a bare `badge` or `progress` rule reaches every
+state, so a theme that sets `progress { color }` sets the failed colour too
+unless it also says `progress:failed`. And because it is all theme, it all
+hot-reloads: saving the file restyles rings and badges already on screen.
 
 Text from programs is untrusted: control and direction-override characters
 are stripped and lengths capped before anything reaches a tab or the dock,

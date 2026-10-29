@@ -80,6 +80,10 @@ public struct ElementSchema: Sendable {
     public let properties: [String: ValueKind]
     public let classes: Set<String>
     public let states: Set<String>
+    /// For a state that only some properties mean anything in, which ones.
+    /// A rule setting any other in that state parses and does nothing, which
+    /// is the failure this table exists to report.
+    public var stateProperties: [String: Set<String>] = [:]
 }
 
 /// A problem with a theme, pointing at where it was written.
@@ -148,11 +152,14 @@ public enum ThemeVocabulary {
         ),
         ElementSchema(
             element: "pane",
-            properties: ["opacity": .number(0...1), "border-color": .color],
+            properties: [
+                "opacity": .number(0...1), "border-color": .color, "border-width": .number(0...20),
+            ],
             classes: [],
             // `attention`: a pane that needs the user and is not the one
             // they are looking at.
-            states: ["focused", "attention"]
+            states: ["focused", "attention"],
+            stateProperties: ["attention": ["border-color", "border-width"]]
         ),
         ElementSchema(
             element: "divider",
@@ -168,6 +175,7 @@ public enum ThemeVocabulary {
                 "gap": .number(0...100),
                 "background": .color,
                 "border-color": .color,
+                "border-width": .number(0...20),
                 "show-single": .boolean,
             ],
             classes: [], states: []
@@ -184,11 +192,44 @@ public enum ThemeVocabulary {
                 "indicator": .keyword(["none", "underline", "pill", "glow"]),
                 "indicator-color": .color,
                 "indicator-thickness": .number(0...20),
+                "font-family": .text,
+                "font-weight": .keyword(["normal", "bold"]),
             ],
             classes: [],
-            // `attention` and `activity` describe what is happening in a
-            // tab's panes; the active tab still draws as active.
-            states: ["active", "attention", "activity"]
+            // `attention`, `finished` and `activity` describe what is
+            // happening in a tab's panes; the active tab still draws as active.
+            states: ["active", "attention", "finished", "activity"],
+            stateProperties: [
+                "attention": ["background", "color"],
+                "finished": ["background", "color"],
+                "activity": ["background", "color"],
+            ]
+        ),
+        // The mark on a tab saying what its panes are up to.
+        ElementSchema(
+            element: "badge",
+            properties: [
+                "color": .color,
+                "shape": .keyword(["dot", "ring", "square", "diamond", "none"]),
+                "size": .number(0...32),
+                "border-width": .number(0...8),
+                "glow": .number(0...4),
+                "position": .keyword(["leading", "trailing"]),
+            ],
+            classes: [],
+            states: ["attention", "finished", "activity"]
+        ),
+        // The bar along a tab's edge filled to how far its work is.
+        ElementSchema(
+            element: "progress",
+            properties: [
+                "color": .color,
+                "background": .color,
+                "thickness": .number(0...20),
+                "opacity": .number(0...1),
+            ],
+            classes: [],
+            states: ["failed", "paused", "indeterminate"]
         ),
     ]
 
@@ -200,17 +241,41 @@ public enum ThemeVocabulary {
     // MARK: - Validation
 
     /// Every problem in every sheet of a cascade, in source order.
+    /// A property that exists on the element but means nothing in a state
+    /// the rule names -- `tab:attention { indicator-color }`, which was how
+    /// badges were coloured before they became their own element.
+    private static func validateState(
+        _ declaration: Declaration, schema: ElementSchema, selector: StyleSelector,
+        into found: inout [Diagnostic]
+    ) {
+        for state in selector.states.sorted() {
+            guard let allowed = schema.stateProperties[state],
+                  schema.properties[declaration.property] != nil,
+                  !allowed.contains(declaration.property)
+            else { continue }
+            var message = "'\(declaration.property)' has no effect on "
+                + "'\(schema.element):\(state)', which uses only "
+                + allowed.sorted().joined(separator: ", ")
+            if schema.element == "tab", declaration.property.hasPrefix("indicator"),
+               schema.states.contains(state) {
+                message += "; badges are styled with badge:\(state)"
+            }
+            found.append(Diagnostic(message: message, location: declaration.location))
+        }
+    }
+
     public static func validate(_ cascade: Cascade) -> [Diagnostic] {
         var found: [Diagnostic] = []
-        for sheet in cascade.sheets {
-            for rule in sheet.rules {
-                validate(rule, in: cascade, into: &found)
-            }
+        for rule in cascade.resolvedRules {
+            validate(rule, in: cascade, into: &found)
         }
         return found
     }
 
-    private static func validate(_ rule: Rule, in cascade: Cascade, into found: inout [Diagnostic]) {
+    private static func validate(
+        _ resolved: Cascade.ResolvedRule, in cascade: Cascade, into found: inout [Diagnostic]
+    ) {
+        let rule = resolved.source
         for selector in rule.selectors {
             if selector.isRoot {
                 for declaration in rule.declarations where !declaration.property.hasPrefix("--") {
@@ -259,14 +324,22 @@ public enum ThemeVocabulary {
                 ))
             }
 
-            for declaration in rule.declarations where !declaration.property.hasPrefix("--") {
-                validate(declaration, against: schemas, selector: selector, in: cascade, into: &found)
+            for (declaration, tokens) in resolved.declarations
+            where !declaration.property.hasPrefix("--") {
+                validate(
+                    declaration, resolved: tokens, against: schemas, selector: selector,
+                    in: cascade, into: &found
+                )
+                if !selector.states.isEmpty, let schema = schemas.first, schemas.count == 1 {
+                    validateState(declaration, schema: schema, selector: selector, into: &found)
+                }
             }
         }
     }
 
     private static func validate(
         _ declaration: Declaration,
+        resolved: [StyleToken]?,
         against schemas: [ElementSchema],
         selector: StyleSelector,
         in cascade: Cascade,
@@ -288,17 +361,17 @@ public enum ThemeVocabulary {
             return
         }
 
-        for name in undefinedVariables(in: declaration.value, cascade: cascade) {
-            found.append(Diagnostic(
-                message: "'\(property)' uses \(name), which is never defined in :root",
-                location: declaration.location
-            ))
-        }
-
         // Only judge the value once its variables resolve; an undefined
         // variable has already been reported.
-        guard let resolved = cascade.resolve(declaration.value),
-              let problem = kind.problem(with: resolved) else { return }
+        if declaration.value.contains(where: { if case .variable = $0 { true } else { false } }) {
+            for name in undefinedVariables(in: declaration.value, cascade: cascade) {
+                found.append(Diagnostic(
+                    message: "'\(property)' uses \(name), which is never defined in :root",
+                    location: declaration.location
+                ))
+            }
+        }
+        guard let resolved, let problem = kind.problem(with: resolved) else { return }
         found.append(Diagnostic(
             message: "'\(property)' \(problem)",
             location: declaration.location

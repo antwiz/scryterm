@@ -59,6 +59,85 @@ public struct SurfaceStyle: Equatable, Sendable {
     public var isActive: Bool { texture != .none || vignette > 0 }
 }
 
+public struct TabColors: Equatable, Sendable {
+    public var background: ThemeColor?
+    public var foreground: ThemeColor?
+    public init(background: ThemeColor? = nil, foreground: ThemeColor? = nil) {
+        self.background = background
+        self.foreground = foreground
+    }
+}
+
+/// The mark on a tab saying what its panes are up to.
+public struct BadgeStyle: Equatable, Sendable {
+    public enum Shape: String, Sendable { case dot, ring, square, diamond, none }
+    public enum Position: String, Sendable { case leading, trailing }
+
+    public var shape: Shape
+    /// Diameter, in points.
+    public var size: Double
+    /// Nil follows the tab's text, faded.
+    public var color: ThemeColor?
+    /// The stroke of a ring.
+    public var borderWidth: Double
+    /// A halo in the badge's colour, 0 for none.
+    public var glow: Double
+    public var position: Position
+
+    public init(
+        shape: Shape, size: Double, color: ThemeColor? = nil,
+        borderWidth: Double = 1.5, glow: Double = 0, position: Position = .trailing
+    ) {
+        self.shape = shape
+        self.size = size
+        self.color = color
+        self.borderWidth = borderWidth
+        self.glow = glow
+        self.position = position
+    }
+}
+
+public struct BadgeStyles: Equatable, Sendable {
+    /// Something needs the user. Loud by default: an alert nobody notices is
+    /// no alert.
+    public var attention = BadgeStyle(shape: .dot, size: 7, color: ThemeColor(hex: "#ff9500"))
+    /// Something finished. Hollow: worth a look, not urgent.
+    public var finished = BadgeStyle(shape: .ring, size: 7)
+    /// New output. The quietest.
+    public var activity = BadgeStyle(shape: .dot, size: 5)
+    public init() {}
+}
+
+/// The bar along a tab's edge filled to how far its work is.
+public struct ProgressStyle: Equatable, Sendable {
+    /// Nil follows the active tab's indicator colour.
+    public var color: ThemeColor?
+    /// The unfilled track; nil draws none.
+    public var background: ThemeColor?
+    public var thickness: Double
+    public var opacity: Double
+
+    public init(
+        color: ThemeColor? = nil, background: ThemeColor? = nil,
+        thickness: Double = 2, opacity: Double = 1
+    ) {
+        self.color = color
+        self.background = background
+        self.thickness = thickness
+        self.opacity = opacity
+    }
+}
+
+public struct ProgressStyles: Equatable, Sendable {
+    public var normal = ProgressStyle()
+    public var failed = ProgressStyle(color: ThemeColor(hex: "#ff3b30"))
+    public var paused = ProgressStyle(color: ThemeColor(hex: "#ffcc00"))
+    /// Work with no percentage fills the whole bar faintly. It does not
+    /// animate: an animation would need frames of its own, forever.
+    public var indeterminate = ProgressStyle(opacity: 0.35)
+    public init() {}
+}
+
 /// What a cell *means*, as distinct from how a program coloured it.
 ///
 /// Roles come from OSC 133 shell integration and OSC 8 hyperlinks, so a theme
@@ -162,13 +241,19 @@ public struct TabBarStyle: Equatable, Sendable {
     public var showWithSingleTab = false
     /// Longest a tab label may be before it is truncated.
     public var maxTitleLength: Int = 24
-    /// A tab whose panes need the user: its badge, and its colours when it
-    /// is not the active tab. Nil badge colours leave the choice to the app.
-    public var attentionColor: ThemeColor?
-    public var attentionBackground: ThemeColor?
-    public var attentionForeground: ThemeColor?
-    /// The quieter badge for a tab with new output.
-    public var activityColor: ThemeColor?
+    /// The bar's seam with the terminal, in points.
+    public var borderWidth: Double = 1
+    /// Tab labels' family; nil is the system font.
+    public var fontFamily: String?
+    public var bold = false
+    public var activeBold = false
+    /// Colours for an inactive tab whose panes need the user, finished
+    /// something, or printed something. Nil keeps the plain tab's.
+    public var attention = TabColors()
+    public var finished = TabColors()
+    public var activity = TabColors()
+    public var badges = BadgeStyles()
+    public var progress = ProgressStyles()
 
     public init() {}
 

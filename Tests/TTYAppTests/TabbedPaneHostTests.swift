@@ -285,3 +285,16 @@ private func teardown(_ host: TabbedPaneHost) {
     #expect(host.tabBar.tabs.first?.attention == .alert)
     #expect(host.tabBar.tabs.last?.attention == PaneAttention.Level.none)
 }
+
+@MainActor
+@Test func aNewThemeRestylesBadgesAlreadyOnScreen() throws {
+    // Hot reload hands the host a new theme; the bar must take every part of
+    // it, badges included, without the tabs being rebuilt.
+    let host = try makeHost()
+    defer { teardown(host) }
+    host.apply(try stylesheet("badge:attention { shape: square; color: #00ff00; }"))
+    #expect(host.tabBar.style.badges.attention.shape == .square)
+    host.apply(try stylesheet("badge:attention { shape: diamond; glow: 2; }"))
+    #expect(host.tabBar.style.badges.attention.shape == .diamond)
+    #expect(host.tabBar.style.badges.attention.glow == 2)
+}

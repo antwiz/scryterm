@@ -72,6 +72,12 @@ tab:active {
   indicator-thickness: 3;
 }
 
-/* Badges: what a tab's panes are up to. */
-tab:attention { indicator-color: var(--oxblood); }
-tab:activity  { indicator-color: #8a7657; }
+/* Badges sit before the label, like marks in a margin: a wax seal for a
+   summons, a gold ring for work done. */
+badge           { position: leading; }
+badge:attention { shape: dot; size: 8; color: var(--oxblood); }
+badge:finished  { shape: ring; color: var(--gold); border-width: 1; }
+badge:activity  { shape: dot; size: 4; color: #8a7657; }
+
+progress        { color: var(--gold); thickness: 3; }
+progress:failed { color: var(--oxblood); }

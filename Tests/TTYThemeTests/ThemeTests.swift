@@ -235,25 +235,105 @@ func shippedThemesExplainThemselves(_ name: String) throws {
     #expect(!cyber.isVertical)
 }
 
-// MARK: - Attention
+// MARK: - Attention chrome
 
-@Test func attentionStylesResolve() throws {
-    let theme = try resolve("""
-        pane:attention { border-color: #ff8800; }
-        tab { background: #111111; color: #888888; }
-        tab:attention { indicator-color: #ff8800; color: #ffffff; }
-        tab:activity { indicator-color: #446688; }
-        """)
-    #expect(theme.attentionBorderColor == ThemeColor(hex: "#ff8800"))
-    #expect(theme.tabs.attentionColor == ThemeColor(hex: "#ff8800"))
-    #expect(theme.tabs.attentionForeground == ThemeColor(hex: "#ffffff"))
-    #expect(theme.tabs.attentionBackground == ThemeColor(hex: "#111111"),
-            "inherited from tab, so the tab itself does not change")
-    #expect(theme.tabs.activityColor == ThemeColor(hex: "#446688"))
+@Test func everyAttentionElementHasADefaultInTheTheme() throws {
+    // Nothing about how attention looks is the app's to decide: a theme that
+    // says nothing still resolves to a complete description.
+    let theme = try resolve("")
+    #expect(theme.attentionBorderColor == ThemeColor(hex: "#ff9500"))
+    #expect(theme.attentionBorderWidth == 2)
+    #expect(theme.focusBorderWidth == 1)
+
+    let badges = theme.tabs.badges
+    #expect(badges.attention.shape == .dot)
+    #expect(badges.attention.color == ThemeColor(hex: "#ff9500"))
+    #expect(badges.finished.shape == .ring)
+    #expect(badges.activity.size < badges.attention.size)
+    #expect(badges.attention.position == .trailing)
+
+    let progress = theme.tabs.progress
+    #expect(progress.normal.thickness == 2)
+    #expect(progress.failed.color == ThemeColor(hex: "#ff3b30"))
+    #expect(progress.paused.color == ThemeColor(hex: "#ffcc00"))
+    #expect(progress.indeterminate.opacity == 0.35)
+    #expect(theme.tabs.borderWidth == 1)
 }
 
-@Test func attentionIsTheAppsChoiceWhenAThemeSaysNothing() throws {
-    let theme = try resolve("")
-    #expect(theme.attentionBorderColor == nil)
-    #expect(theme.tabs.attentionColor == nil)
+@Test func badgesResolvePerState() throws {
+    let badges = try resolve("""
+        badge { position: leading; glow: 1; }
+        badge:attention { shape: diamond; size: 10; color: #ff00ff; }
+        badge:finished { shape: ring; border-width: 3; color: #00ff00; }
+        badge:activity { shape: none; }
+        """).tabs.badges
+    #expect(badges.attention == BadgeStyle(
+        shape: .diamond, size: 10, color: ThemeColor(hex: "#ff00ff"),
+        borderWidth: 1.5, glow: 1, position: .leading
+    ))
+    #expect(badges.finished.borderWidth == 3)
+    #expect(badges.finished.position == .leading, "a bare badge rule reaches every state")
+    #expect(badges.activity.shape == .none)
+}
+
+@Test func progressResolvesPerState() throws {
+    let progress = try resolve("""
+        progress { color: #00ffff; background: #102030; thickness: 4; }
+        progress:failed { color: #ff0000; }
+        progress:indeterminate { opacity: 0.5; }
+        """).tabs.progress
+    #expect(progress.normal.color == ThemeColor(hex: "#00ffff"))
+    #expect(progress.normal.background == ThemeColor(hex: "#102030"))
+    #expect(progress.failed.color == ThemeColor(hex: "#ff0000"))
+    #expect(progress.failed.thickness == 4)
+    #expect(progress.paused.color == ThemeColor(hex: "#00ffff"),
+            "progress:paused matches progress, so it takes the bare rule's colour")
+    #expect(progress.indeterminate.opacity == 0.5)
+}
+
+@Test func ringsAndTabTextResolve() throws {
+    let theme = try resolve("""
+        pane:focused { border-width: 3; }
+        pane:attention { border-color: #ff8800; border-width: 4; }
+        tabbar { border-width: 2; }
+        tab { font-family: "Courier New"; background: #111111; color: #888888; }
+        tab:active { font-weight: bold; }
+        tab:attention { color: #ffffff; }
+        tab:finished { color: #aaaaaa; }
+        tab:activity { background: #222222; }
+        """)
+    #expect(theme.focusBorderWidth == 3)
+    #expect(theme.attentionBorderColor == ThemeColor(hex: "#ff8800"))
+    #expect(theme.attentionBorderWidth == 4)
+    let tabs = theme.tabs
+    #expect(tabs.borderWidth == 2)
+    #expect(tabs.fontFamily == "Courier New")
+    #expect(!tabs.bold)
+    #expect(tabs.activeBold)
+    #expect(tabs.attention.foreground == ThemeColor(hex: "#ffffff"))
+    #expect(tabs.attention.background == ThemeColor(hex: "#111111"),
+            "inherited from tab, so the tab itself does not change")
+    #expect(tabs.finished.foreground == ThemeColor(hex: "#aaaaaa"))
+    #expect(tabs.activity.background == ThemeColor(hex: "#222222"))
+}
+
+@Test func unknownBadgeShapesAreReported() throws {
+    let diagnostics = ThemeVocabulary.validate(
+        Cascade([try StyleSheetParser.parse("badge:attention { shape: star; }", file: "t.css")])
+    )
+    #expect(diagnostics.contains { $0.message.contains("star") })
+}
+
+@Test func aPropertyAStateIgnoresIsReported() throws {
+    // The old way to colour a badge parses -- indicator-color is a tab
+    // property -- and would silently do nothing.
+    let diagnostics = ThemeVocabulary.validate(Cascade([try StyleSheetParser.parse(
+        "tab:attention { indicator-color: #ff0000; color: #ffffff; }", file: "t.css"
+    )]))
+    #expect(diagnostics.count == 1)
+    #expect(diagnostics.first?.message.contains("badge:attention") == true)
+    #expect(try ThemeVocabulary.validate(Cascade([StyleSheetParser.parse(
+        "tab:active { indicator-color: #ff0000; } pane:attention { border-width: 3; }",
+        file: "t.css"
+    )])).isEmpty)
 }

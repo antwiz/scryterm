@@ -197,3 +197,18 @@ private final class EventLog: @unchecked Sendable {
     var events: [TerminalEvent] { lock.withLock { stored } }
     func append(_ batch: [TerminalEvent]) { lock.withLock { stored += batch } }
 }
+
+@Test func eventsBeforeAHandlerIsSetAreKeptForIt() async throws {
+    // A session starts before the view that listens to it exists; what a
+    // program says in its first moments must not be lost.
+    let session = try TerminalSession(
+        .init(executable: "/bin/sh", arguments: ["/bin/sh", "-c", "printf '\\a'; sleep 1"]),
+        size: PtySize(columns: 40, rows: 5, cellWidthPx: 8, cellHeightPx: 16)
+    )
+    defer { session.terminate() }
+    try await Task.sleep(for: .milliseconds(400))
+
+    let received = EventLog()
+    session.setEventHandler { received.append($0) }
+    #expect(received.events == [.bell])
+}
