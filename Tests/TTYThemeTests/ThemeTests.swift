@@ -337,3 +337,49 @@ func shippedThemesExplainThemselves(_ name: String) throws {
         file: "t.css"
     )])).isEmpty)
 }
+
+@Test func theIndicatorsInsetAndGlowResolve() throws {
+    let defaults = try resolve("").tabs
+    #expect(defaults.indicatorInset == 3)
+    #expect(defaults.indicatorGlow == nil, "nil derives the halo from the thickness")
+    #expect(defaults.indicatorGlowOpacity == 0.85)
+
+    let tabs = try resolve("""
+        tab:active {
+          indicator: glow; indicator-inset: 6; indicator-glow: 18;
+          indicator-glow-color: #00ffff; indicator-glow-opacity: 0.5;
+        }
+        """).tabs
+    #expect(tabs.indicatorInset == 6)
+    #expect(tabs.indicatorGlow == 18)
+    #expect(tabs.indicatorGlowColor == ThemeColor(hex: "#00ffff"))
+    #expect(tabs.indicatorGlowOpacity == 0.5)
+}
+
+// MARK: - Particles
+
+@Test func particlesAreOffUnlessAThemeAsks() throws {
+    #expect(try resolve("").particles.isEmpty)
+}
+
+@Test func particleEmittersResolvePerTrigger() throws {
+    let particles = try resolve("""
+        particles { shape: dot; variation: 0.2; }
+        particles.typing { count: 6; color: #ff2e88 #7df9ff; size: 0.2; lifetime: 0.4;
+                           speed: 6; spread: 120; direction: 270; gravity: 20; }
+        particles.bell { count: 24; lifetime: 1.2; gravity: -4; }
+        """).particles
+    let typing = try #require(particles[.typing])
+    #expect(typing.count == 6)
+    #expect(typing.colors == [ThemeColor(hex: "#ff2e88")!, ThemeColor(hex: "#7df9ff")!])
+    #expect(typing.size == 0.2 && typing.lifetime == 0.4 && typing.speed == 6)
+    #expect(typing.spread == 120 && typing.direction == 270 && typing.gravity == 20)
+    #expect(typing.shape == .dot, "a bare particles rule reaches every trigger")
+    #expect(typing.variation == 0.2)
+    #expect(particles[.bell]?.count == 24)
+    #expect(particles[.bell]?.gravity == -4)
+}
+
+@Test func anEmitterWithNoCountIsNotKept() throws {
+    #expect(try resolve("particles.typing { color: #ffffff; }").particles.isEmpty)
+}

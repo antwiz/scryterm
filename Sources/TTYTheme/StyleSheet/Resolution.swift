@@ -116,6 +116,26 @@ extension ResolvedTheme {
             .map { min(max($0, 0), 1) } ?? surface.vignette
         surface.vignetteColor = reader.color(terminal, "vignette-color")
 
+        // Particles: one emitter per trigger, each a class on `particles`,
+        // so a bare rule sets what every trigger shares.
+        for trigger in ParticleTrigger.allCases {
+            let style = reader.style("particles", classes: [trigger.rawValue])
+            var emitter = ParticleStyle()
+            emitter.count = reader.number(style, "count").map { Int($0.rounded()) } ?? 0
+            emitter.colors = reader.colors(style, "color") ?? []
+            emitter.size = reader.number(style, "size") ?? emitter.size
+            emitter.lifetime = reader.number(style, "lifetime") ?? emitter.lifetime
+            emitter.speed = reader.number(style, "speed") ?? emitter.speed
+            emitter.spread = reader.number(style, "spread") ?? emitter.spread
+            emitter.direction = reader.number(style, "direction") ?? emitter.direction
+            emitter.gravity = reader.number(style, "gravity") ?? emitter.gravity
+            emitter.variation = reader.number(style, "variation") ?? emitter.variation
+            if let shape = reader.keyword(style, "shape").flatMap(ParticleStyle.Shape.init) {
+                emitter.shape = shape
+            }
+            if emitter.isActive { particles[trigger] = emitter }
+        }
+
         // Cursor and selection.
         let cursorStyle = reader.style("cursor")
         cursor = reader.color(cursorStyle, "background")
@@ -211,6 +231,11 @@ extension ResolvedTheme {
         tabs.indicatorThickness = reader.number(active, "indicator-thickness")
             .map { Int($0.rounded()) } ?? tabs.indicatorThickness
 
+        tabs.indicatorInset = reader.number(active, "indicator-inset") ?? tabs.indicatorInset
+        tabs.indicatorGlow = reader.number(active, "indicator-glow")
+        tabs.indicatorGlowColor = reader.color(active, "indicator-glow-color")
+        tabs.indicatorGlowOpacity = reader.number(active, "indicator-glow-opacity")
+            ?? tabs.indicatorGlowOpacity
         tabs.borderWidth = reader.number(bar, "border-width") ?? tabs.borderWidth
         tabs.fontFamily = reader.string(tab, "font-family")
         tabs.bold = reader.keyword(tab, "font-weight") == "bold"

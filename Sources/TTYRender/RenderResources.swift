@@ -40,8 +40,24 @@ public final class RenderResources {
         return built
     }
 
+    /// Built on first use, like the surface: a theme without particles never
+    /// pays for compiling it.
+    func particlePipeline() throws -> MTLRenderPipelineState {
+        if let built = particle { return built }
+        let built = try Self.pipeline(
+            device: device,
+            library: library,
+            vertex: "particle_vertex",
+            fragment: "particle_fragment",
+            pixelFormat: pixelFormat
+        )
+        particle = built
+        return built
+    }
+
     private let library: MTLLibrary
     private var surface: MTLRenderPipelineState?
+    private var particle: MTLRenderPipelineState?
 
     public init(
         device: MTLDevice? = nil,

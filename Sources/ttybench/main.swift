@@ -286,6 +286,55 @@ try run("frame.draw.paper") {
     }
 }
 
+// The themed frame with a particle storm on screen -- 1024 alive, far more
+// than typing produces -- so the gap to frame.draw.themed is the worst a
+// theme's particles can cost a frame. With none alive there is no pass at all.
+@MainActor
+func particleRenderer() throws -> TerminalRenderer {
+    var options = ThemeBridge.rendererOptions(for: theme)
+    var emitter = TerminalRenderer.Options.ParticleEmitter()
+    emitter.count = 16
+    emitter.lifetime = 5   // outlives the measurement
+    emitter.colors = [SIMD4(255, 46, 136, 255), SIMD4(125, 249, 255, 255)]
+    emitter.shape = .dot
+    options.particles[.typing] = emitter
+    return try TerminalRenderer(device: device, glyphs: fonts, options: options)
+}
+
+try run("frame.draw.particles") {
+    let terminal = try filledTerminal()
+    ThemeBridge.applyColors(theme, to: terminal)
+    let state = try RenderState()
+    try state.update(from: terminal)
+    let renderer = try particleRenderer()
+    for index in 0..<64 {
+        renderer.emitParticles(.typing, atCell: (index % columns, index % rows))
+    }
+    let surface = renderer.surfaceSize(columns: columns, rows: rows)
+    let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+        pixelFormat: .bgra8Unorm, width: surface.width, height: surface.height,
+        mipmapped: false
+    )
+    descriptor.usage = [.renderTarget]
+    descriptor.storageMode = .private
+    guard let target = device.makeTexture(descriptor: descriptor) else {
+        throw RendererError.textureAllocationFailed(size: surface.width, format: .bgra8Unorm)
+    }
+    return try Harness.time("frame.draw.particles", iterations: iterations(100), tolerance: 0.25) {
+        try renderer.draw(state, into: target, waitForCompletion: true)
+    }
+}
+
+// What a keystroke's burst costs the main thread.
+try run("particles.emit") {
+    let renderer = try particleRenderer()
+    return Harness.time(
+        "particles.emit", iterations: iterations(200), batch: 20, tolerance: 0.5
+    ) {
+        renderer.emitParticles(.typing, atCell: (10, 10))
+    }
+}
+
 // Reading a theme from disk to the form consumers use. Startup and every hot
 // reload pay this.
 try run("theme.load") {
@@ -320,7 +369,7 @@ try run("theme.validate") {
 // Turning a resolved theme into renderer options, which every pane does on
 // every theme change.
 try run("theme.options") {
-    Harness.time("theme.options", iterations: iterations(500), tolerance: 0.25) {
+    Harness.time("theme.options", iterations: iterations(200), batch: 100, tolerance: 0.25) {
         _ = ThemeBridge.rendererOptions(for: theme)
     }
 }
@@ -337,7 +386,8 @@ try run("renderer.create") {
 let sharedResources = try RenderResources(device: device, glyphs: fonts)
 try run("renderer.create.shared") {
     try Harness.time(
-        "renderer.create.shared", warmup: 2, iterations: iterations(200), tolerance: 0.5
+        "renderer.create.shared", warmup: 2, iterations: iterations(200), batch: 100,
+        tolerance: 0.5
     ) {
         _ = try TerminalRenderer(resources: sharedResources)
     }

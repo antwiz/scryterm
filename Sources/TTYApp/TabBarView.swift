@@ -223,7 +223,8 @@ public final class TabBarView: NSView {
             context.fill(line)
 
         case .pill, .glow:
-            let inset = frame.insetBy(dx: 3, dy: 3)
+            let margin = CGFloat(style.indicatorInset)
+            let inset = frame.insetBy(dx: margin, dy: margin)
             let shape = CGPath(
                 roundedRect: inset,
                 cornerWidth: radius > 0 ? radius : inset.height / 2,
@@ -233,10 +234,11 @@ public final class TabBarView: NSView {
             if style.indicator == .glow {
                 // Drawn before the fill so the halo sits behind it.
                 context.saveGState()
+                let halo = style.indicatorGlowColor.map(Self.color) ?? accent
                 context.setShadow(
                     offset: .zero,
-                    blur: max(4, thickness * 4),
-                    color: accent.withAlphaComponent(0.85).cgColor
+                    blur: style.indicatorGlow.map { CGFloat($0) } ?? max(4, thickness * 4),
+                    color: halo.withAlphaComponent(style.indicatorGlowOpacity).cgColor
                 )
                 context.setFillColor((fill ?? accent).cgColor)
                 context.addPath(shape)

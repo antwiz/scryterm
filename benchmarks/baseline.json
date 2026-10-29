@@ -95,11 +95,11 @@
     },
     {
       "better" : "lower",
-      "median" : 0.292,
-      "min" : 0.25,
+      "median" : 0.33832999999999996,
+      "min" : 0.32667,
       "name" : "theme.options",
-      "p90" : 0.334,
-      "samples" : 500,
+      "p90" : 0.3425,
+      "samples" : 200,
       "tolerance" : 0.25,
       "unit" : "µs"
     },
@@ -165,10 +165,10 @@
     },
     {
       "better" : "lower",
-      "median" : 0.167,
-      "min" : 0.125,
+      "median" : 0.16083999999999998,
+      "min" : 0.15958,
       "name" : "renderer.create.shared",
-      "p90" : 0.167,
+      "p90" : 0.16625,
       "samples" : 200,
       "tolerance" : 0.5,
       "unit" : "µs"
@@ -192,6 +192,26 @@
       "samples" : 20,
       "tolerance" : 0.15,
       "unit" : "MiB\/s"
+    },
+    {
+      "better" : "lower",
+      "median" : 5093.875,
+      "min" : 4479.417,
+      "name" : "frame.draw.particles",
+      "p90" : 5301.583,
+      "samples" : 100,
+      "tolerance" : 0.25,
+      "unit" : "µs"
+    },
+    {
+      "better" : "lower",
+      "median" : 1.7917,
+      "min" : 0.7083,
+      "name" : "particles.emit",
+      "p90" : 1.8104,
+      "samples" : 200,
+      "tolerance" : 0.5,
+      "unit" : "µs"
     }
   ],
   "os" : "macOS 15.7.2"

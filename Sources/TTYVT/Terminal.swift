@@ -211,6 +211,15 @@ public final class Terminal {
         )
     }
 
+    /// The cursor's column and row in the active area, from the top-left.
+    public var cursorPosition: (column: Int, row: Int) {
+        var x: UInt16 = 0
+        var y: UInt16 = 0
+        _ = ghostty_terminal_get(handle, GHOSTTY_TERMINAL_DATA_CURSOR_X, &x)
+        _ = ghostty_terminal_get(handle, GHOSTTY_TERMINAL_DATA_CURSOR_Y, &y)
+        return (Int(x), Int(y))
+    }
+
     /// The working directory a program reported with OSC 7, or nil.
     public var workingDirectory: String? {
         var value = GhosttyString()

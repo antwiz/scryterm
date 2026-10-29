@@ -138,6 +138,38 @@ public struct ProgressStyles: Equatable, Sendable {
     public init() {}
 }
 
+/// What sets off a burst of particles.
+public enum ParticleTrigger: String, CaseIterable, Sendable {
+    /// A keystroke that sent input, at the cursor.
+    case typing
+    /// BEL, at the cursor.
+    case bell
+}
+
+/// One kind of burst. Sizes, speeds and gravity are in cell heights, so it
+/// looks the same on any display and magnifies with the grid in pixel mode.
+public struct ParticleStyle: Equatable, Sendable {
+    public enum Shape: String, Sendable { case square, dot }
+
+    public var count = 0
+    /// Picked from at random; empty uses the cursor colour.
+    public var colors: [ThemeColor] = []
+    public var size = 0.15
+    public var lifetime = 0.5
+    public var speed = 4.0
+    public var spread = 360.0
+    /// Degrees: 0 right, 90 down, 270 up.
+    public var direction = 270.0
+    /// Negative rises, like embers.
+    public var gravity = 0.0
+    public var variation = 0.4
+    public var shape = Shape.square
+
+    public init() {}
+
+    public var isActive: Bool { count > 0 && lifetime > 0 && size > 0 }
+}
+
 /// What a cell *means*, as distinct from how a program coloured it.
 ///
 /// Roles come from OSC 133 shell integration and OSC 8 hyperlinks, so a theme
@@ -230,6 +262,13 @@ public struct TabBarStyle: Equatable, Sendable {
     public var indicator: Indicator = .underline
     public var indicatorColor: ThemeColor?
     public var indicatorThickness: Int = 2
+    /// How far a pill or glow sits inside its tab, in points.
+    public var indicatorInset: Double = 3
+    /// The halo's blur radius; nil derives it from the thickness.
+    public var indicatorGlow: Double?
+    /// The halo's colour; nil is the indicator colour.
+    public var indicatorGlowColor: ThemeColor?
+    public var indicatorGlowOpacity: Double = 0.85
     public var cornerRadius: Int = 0
     /// Space between tabs.
     public var gap: Int = 1

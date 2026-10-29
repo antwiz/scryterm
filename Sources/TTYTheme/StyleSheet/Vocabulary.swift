@@ -192,6 +192,10 @@ public enum ThemeVocabulary {
                 "indicator": .keyword(["none", "underline", "pill", "glow"]),
                 "indicator-color": .color,
                 "indicator-thickness": .number(0...20),
+                "indicator-inset": .number(0...40),
+                "indicator-glow": .number(0...64),
+                "indicator-glow-color": .color,
+                "indicator-glow-opacity": .number(0...1),
                 "font-family": .text,
                 "font-weight": .keyword(["normal", "bold"]),
             ],
@@ -218,6 +222,24 @@ public enum ThemeVocabulary {
             ],
             classes: [],
             states: ["attention", "finished", "activity"]
+        ),
+        // Bursts of particles, by what sets them off. Units are cell heights.
+        ElementSchema(
+            element: "particles",
+            properties: [
+                "count": .number(0...64),
+                "color": .colorList(max: 8),
+                "size": .number(0.01...2),
+                "lifetime": .number(0.05...5),
+                "speed": .number(0...100),
+                "spread": .number(0...360),
+                "direction": .number(0...360),
+                "gravity": .number(-200...200),
+                "variation": .number(0...1),
+                "shape": .keyword(["square", "dot"]),
+            ],
+            classes: ["typing", "bell"],
+            states: []
         ),
         // The bar along a tab's edge filled to how far its work is.
         ElementSchema(

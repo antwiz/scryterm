@@ -7,6 +7,7 @@ import TTYPty
 import TTYRender
 import TTYSession
 import TTYTheme
+import TTYVT
 @testable import TTYApp
 
 @MainActor
@@ -474,4 +475,31 @@ private func atlases(_ container: PaneContainerView) -> [GlyphAtlas] {
     #expect(ring.lineWidth == 4)
     let color = try #require(ring.color.usingColorSpace(.sRGB))
     #expect(color.greenComponent > 0.9)
+}
+
+// MARK: - Particles
+
+@MainActor
+@Test func aBellBurstsWhenTheThemeHasBellParticles() throws {
+    let container = try makeContainer()
+    defer { teardown(container) }
+    let view = try #require(container.focusedView)
+    view.receive([.bell], visible: true)
+    #expect(view.renderer.liveParticles == 0, "no theme particles, no burst")
+
+    container.apply(try stylesheet("particles.bell { count: 12; lifetime: 2; }"))
+    let themed = try #require(container.focusedView)
+    // No frame has been drawn -- there is no window -- and the burst must
+    // still find the cursor: a hidden tab's panes draw nothing either.
+    themed.receive([.bell], visible: true)
+    #expect(themed.renderer.liveParticles == 12)
+    #expect(themed.renderer.particlesAnimating)
+}
+
+@Test func theBridgeCarriesParticlesToTheRenderer() throws {
+    let theme = try stylesheet("particles.typing { count: 3; color: #ff0000; shape: dot; }")
+    let emitter = try #require(ThemeBridge.rendererOptions(for: theme).particles[.typing])
+    #expect(emitter.count == 3)
+    #expect(emitter.colors == [SIMD4(255, 0, 0, 255)])
+    #expect(emitter.shape == .dot)
 }

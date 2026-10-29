@@ -195,6 +195,29 @@ public struct Uniforms: Equatable, Sendable {
     }
 }
 
+/// One particle, as the GPU sees it: what it was born with, never where it is.
+///
+/// The vertex shader computes the position from these and the frame's time,
+/// so a live particle costs the CPU nothing per frame -- it is written once,
+/// at its birth, and dropped once it is dead. Kept in agreement with the
+/// shader's struct by hand; `particleVerticesMatchTheShaderLayout` pins it.
+public struct ParticleVertex: Equatable, Sendable {
+    /// Birthplace, in pixels from the grid's top-left.
+    public var origin: SIMD2<Float>
+    /// Pixels per second.
+    public var velocity: SIMD2<Float>
+    /// Renderer time of birth, in seconds.
+    public var born: Float
+    public var lifetime: Float
+    /// Width and height, in pixels.
+    public var size: Float
+    /// Pixels per second squared, downward.
+    public var gravity: Float
+    public var color: SIMD4<UInt8>
+    /// 0 square, 1 dot.
+    public var shape: UInt32
+}
+
 /// Constants for the surface.
 ///
 /// A magnified frame takes two passes -- the grid at native size, then the

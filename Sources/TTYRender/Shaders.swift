@@ -253,6 +253,57 @@ enum Shaders {
         return float4(rgb, max(in.color.a, in.glow * 0.5));
     }
 
+    // ------------------------------------------------------------- particles
+
+    struct ParticleVertex {
+        float2 origin;
+        float2 velocity;
+        float  born;
+        float  lifetime;
+        float  size;
+        float  gravity;
+        uchar4 color;
+        uint   shape;
+    };
+
+    struct ParticleOut {
+        float4 position [[position]];
+        float4 color;
+        float2 local;
+        uint   shape [[flat]];
+    };
+
+    /// Where a particle is now, from what it was born with: the CPU never
+    /// touches a live particle, so a thousand of them cost it nothing.
+    vertex ParticleOut particle_vertex(uint vertex_id [[vertex_id]],
+                                      uint instance_id [[instance_id]],
+                                      constant Uniforms& u [[buffer(0)]],
+                                      const device ParticleVertex* particles [[buffer(1)]]) {
+        ParticleVertex p = particles[instance_id];
+        float age = u.time - p.born;
+        float life = clamp(age / max(p.lifetime, 0.001), 0.0, 1.0);
+        float2 center = u.grid_origin + p.origin + p.velocity * age
+                      + float2(0.0, 0.5 * p.gravity * age * age);
+        // Shrinks as it fades, so a burst thins out rather than just dimming.
+        float size = p.size * (1.0 - 0.5 * life);
+        float2 corner = quad_corner(vertex_id);
+
+        ParticleOut out;
+        out.position = (age < 0.0 || age > p.lifetime)
+            ? float4(0.0)
+            : pixel_to_clip(center + (corner - 0.5) * size, u.screen_size);
+        out.color = float4(p.color) / 255.0;
+        out.color.a *= 1.0 - life;
+        out.local = corner * 2.0 - 1.0;
+        out.shape = p.shape;
+        return out;
+    }
+
+    fragment float4 particle_fragment(ParticleOut in [[stage_in]]) {
+        if (in.shape == 1 && dot(in.local, in.local) > 1.0) { discard_fragment(); }
+        return in.color;
+    }
+
     // -------------------------------------------------------------- upscale
 
     struct BlitUniforms {

@@ -148,6 +148,11 @@ public final class TerminalView: NSView {
         var raised = false
         for event in events {
             if attention.apply(event, visible: looking, now: now) { raised = true }
+            // A visual bell, when the theme has one -- seen or not, since
+            // the user may be looking right at it.
+            if event == .bell, renderer.emitParticles(.bell, atCell: cursorCell) {
+                needsRedraw = true
+            }
         }
         if attention != before { onAttentionChanged?(self, raised) }
     }
@@ -159,6 +164,13 @@ public final class TerminalView: NSView {
         let before = attention
         attention.noteOutput(visible: visible ?? isVisibleToUser)
         if attention != before { onAttentionChanged?(self, false) }
+    }
+
+    /// Where the cursor is now, asked of the terminal rather than remembered
+    /// from the last frame: a pane in a hidden tab draws no frames, and its
+    /// bell still needs somewhere to burst from.
+    private var cursorCell: (column: Int, row: Int) {
+        session.withTerminal { $0.cursorPosition }
     }
 
     /// The user looked at this pane.
@@ -311,7 +323,10 @@ public final class TerminalView: NSView {
         let hadOutput = outputPending.takeIfSet()
         if hadOutput { lastChange = Date() }
 
+        // Particles keep the loop drawing only while one is alive; with none
+        // this is a comparison, and the loop rests as before.
         let animating = Date().timeIntervalSince(lastChange) < effectTail
+            || renderer.particlesAnimating
         guard hadOutput || needsRedraw || animating else { return }
         needsRedraw = false
 
@@ -364,6 +379,11 @@ public final class TerminalView: NSView {
             // painting keystrokes locally is how a terminal shows text that a
             // password prompt meant to hide.
             try session.send(bytes)
+            // A burst at the cursor, when the theme has one. The program
+            // still decides what is echoed; this marks that a key went in.
+            if action != .release, renderer.emitParticles(.typing, atCell: cursorCell) {
+                needsRedraw = true
+            }
             return true
         } catch {
             NSLog("could not send input: \(error)")

@@ -396,6 +396,17 @@ and each pane's alerts are rate-limited so a program spinning on BEL cannot
 bounce the dock forever. None of it costs the parser: `vt.write.handled`,
 with every callback registered, runs at the same speed as `vt.write`.
 
+## Particles
+
+Themes can add bursts of particles: `particles.typing` at the cursor on each
+keystroke, `particles.bell` on a bell. Each takes `count`, `color` (a list),
+`size`, `lifetime`, `speed`, `spread`, `direction`, `gravity`, `variation` and
+`shape` (square or dot), in cell heights so they look the same on any display
+and magnify in pixel mode. They are bursts, never ambient: the GPU computes
+each particle's motion from its birth values, the CPU touches it only at birth
+and death, and the frame loop rests the moment the last one dies. A frame
+with 1024 alive (`frame.draw.particles`) costs the same as one without.
+
 ## Prompt symbols
 
 Prompt themes (Powerlevel10k, Starship, oh-my-posh) draw their icons from

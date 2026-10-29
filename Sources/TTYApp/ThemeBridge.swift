@@ -80,6 +80,25 @@ public enum ThemeBridge {
         options.surface.vignette = Float(theme.surface.vignette)
         options.surface.vignetteColor = theme.surface.vignetteColor.map(simd)
             ?? SIMD4(0, 0, 0, 255)
+
+        for (trigger, style) in theme.particles {
+            var emitter = TerminalRenderer.Options.ParticleEmitter()
+            emitter.count = style.count
+            emitter.colors = style.colors.map(simd)
+            emitter.size = Float(style.size)
+            emitter.lifetime = Float(style.lifetime)
+            emitter.speed = Float(style.speed)
+            emitter.spread = Float(style.spread)
+            emitter.direction = Float(style.direction)
+            emitter.gravity = Float(style.gravity)
+            emitter.variation = Float(style.variation)
+            emitter.shape = style.shape == .dot ? .dot : .square
+            let key: TerminalRenderer.Options.ParticleTrigger = switch trigger {
+            case .typing: .typing
+            case .bell: .bell
+            }
+            options.particles[key] = emitter
+        }
         return options
     }
 

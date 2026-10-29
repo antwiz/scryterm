@@ -81,3 +81,9 @@ badge:activity  { shape: dot; size: 4; color: #8a7657; }
 
 progress        { color: var(--gold); thickness: 3; }
 progress:failed { color: var(--oxblood); }
+
+/* A bell sends embers up from the cursor, as if a log shifted in the
+   grate. Typing stays quiet: it is candlelight, not a forge. */
+particles.bell { count: 16; color: var(--gold) var(--oxblood) #f2c46d; shape: dot;
+                 size: 0.12; lifetime: 1.4; speed: 2.5; spread: 70; direction: 270;
+                 gravity: -1.5; }

@@ -291,3 +291,23 @@ private func isRed(_ color: NSColor?) -> Bool {
     let track = try #require(pixel(rep, view, x: 300, y: 27))
     #expect(track.blueComponent - max(track.redComponent, track.greenComponent) > 0.5)
 }
+
+@MainActor
+@Test func thePillsInsetComesFromTheTheme() throws {
+    // With a wide inset the pill leaves the tab's edge showing the bar.
+    func edge(inset: Double) throws -> NSColor? {
+        var style = TabBarStyle()
+        style.background = ThemeColor(hex: "#000000")
+        style.indicator = .pill
+        style.indicatorColor = ThemeColor(hex: "#ff0000")
+        style.indicatorInset = inset
+        let view = TabBarView()
+        view.style = style
+        view.frame = CGRect(x: 0, y: 0, width: 300, height: 30)
+        view.tabs = [TabBarView.Tab(title: "", isActive: true)]
+        let rep = try #require(render(view))
+        return pixel(rep, view, x: 150, y: 5)
+    }
+    #expect(isRed(try edge(inset: 2)))
+    #expect(!isRed(try edge(inset: 8)))
+}

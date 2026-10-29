@@ -44,6 +44,8 @@ public struct ResolvedTheme: Equatable, Sendable {
     public var tabs: TabBarStyle
     /// What is painted under the grid.
     public var surface: SurfaceStyle
+    /// Bursts of particles by trigger. Empty, unless a theme asks.
+    public var particles: [ParticleTrigger: ParticleStyle]
     public var effectsEnabled: Bool
     public var minimumContrast: Double
     public var recencyStrength: Double
@@ -78,6 +80,7 @@ public struct ResolvedTheme: Equatable, Sendable {
         focusedDim = 0
         tabs = TabBarStyle()
         surface = SurfaceStyle()
+        particles = [:]
         effectsEnabled = false
         minimumContrast = 1
         recencyStrength = 0

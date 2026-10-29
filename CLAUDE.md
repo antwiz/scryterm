@@ -304,6 +304,11 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   app, and `ttyterm` runs as a bare executable. The dock badge and a single
   bounce stand in.
 
+- **Particles are bursts with lifetimes, never ambient.** An emitter that
+  never dies would make the frame loop unconditional. Motion is computed in
+  the vertex shader from birth values; bursts start at the cursor asked of
+  the terminal, since a hidden pane draws no frames to remember it from.
+
 ## Working with themes
 
 - **`TTYTheme` depends on nothing.** A theme is a document; keeping it free of

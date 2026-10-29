@@ -55,7 +55,50 @@ public final class TerminalRenderer {
         /// What is painted under the grid.
         public var surface = Surface()
 
+        /// Bursts of particles, by what sets them off. Empty means none.
+        public var particles: [ParticleTrigger: ParticleEmitter] = [:]
+
         public init() {}
+
+        public enum ParticleTrigger: Hashable, Sendable {
+            /// A keystroke that sent input, at the cursor.
+            case typing
+            /// BEL, at the cursor.
+            case bell
+        }
+
+        /// One kind of burst. Sizes, speeds and gravity are in cell heights,
+        /// so a theme's sparks look the same on any display and at any font
+        /// size, and magnify with the grid in pixel mode.
+        public struct ParticleEmitter: Equatable, Sendable {
+            public enum Shape: UInt32, Sendable {
+                case square = 0
+                case dot = 1
+            }
+
+            /// Particles per burst.
+            public var count = 0
+            /// Picked from at random; empty uses the cursor colour.
+            public var colors: [SIMD4<UInt8>] = []
+            public var size: Float = 0.15
+            /// Seconds.
+            public var lifetime: Float = 0.5
+            /// Cell heights per second.
+            public var speed: Float = 4
+            /// Degrees either side of `direction` together: 360 is every way.
+            public var spread: Float = 360
+            /// Degrees: 0 right, 90 down, 270 up.
+            public var direction: Float = 270
+            /// Cell heights per second squared; negative rises, like embers.
+            public var gravity: Float = 0
+            /// How much speed, size and lifetime vary between particles, 0-1.
+            public var variation: Float = 0.4
+            public var shape: Shape = .square
+
+            public init() {}
+
+            public var isActive: Bool { count > 0 && lifetime > 0 && size > 0 }
+        }
 
         /// A texture and an aged edge, applied to backgrounds only -- the
         /// padding and every cell's fill -- so text is never touched.
@@ -133,6 +176,30 @@ public final class TerminalRenderer {
 
     private var recency = RecencyTracker()
     private let startTime = Date()
+
+    /// Replaces the renderer's clock, for a test stepping through a
+    /// particle's lifetime. Optional rather than a default closure: building
+    /// a closure per renderer was most of what opening a pane cost.
+    var clock: (() -> Double)?
+
+    /// Seconds since the renderer started. Particles are born and drawn on
+    /// this clock.
+    private func currentTime() -> Double {
+        clock?() ?? Date().timeIntervalSince(startTime)
+    }
+
+    /// The most particles alive at once. A held key spawns a burst per
+    /// repeat; past this the oldest go first.
+    static let particleLimit = 2048
+    private var particles: [ParticleVertex] = []
+    private var particleBuffer: MTLBuffer?
+    /// When the last live particle dies, so "is anything animating" is a
+    /// comparison rather than a scan.
+    private var particlesEnd: Double = 0
+    private var random = ParticleRandom(seed: 0x5EED_1E55_C0FF_EE00)
+    /// Where the cursor was in the last frame built, for bursts that start
+    /// there.
+    private var lastCursor: (column: Int, row: Int)?
 
     /// Scratch space for reading one cell's grapheme cluster. Reused for the
     /// whole frame rather than allocated per cell.
@@ -232,6 +299,7 @@ public final class TerminalRenderer {
             cellTarget = target
         }
 
+        let now = currentTime()
         let uniforms = Uniforms(
             screenSize: SIMD2(Float(cellTarget.width), Float(cellTarget.height)),
             cellSize: SIMD2(Float(metrics.cellWidth), Float(metrics.cellHeight)),
@@ -243,7 +311,7 @@ public final class TerminalRenderer {
             ),
             atlasColorSize: SIMD2(Float(atlas.colorSize), Float(atlas.colorSize)),
             gridSize: SIMD2(UInt32(state.columns), UInt32(max(1, state.rows))),
-            time: Float(Date().timeIntervalSince(startTime)),
+            time: Float(now),
             glowStrength: options.glowStrength,
             glowDecay: options.glowDecay,
             effectsEnabled: options.effectsEnabled
@@ -313,6 +381,24 @@ public final class TerminalRenderer {
                 vertexCount: 4,
                 instanceCount: textCells.count
             )
+        }
+
+        // Over the text, in the grid's own pass, so pixel mode magnifies
+        // them with everything else. No particles, no pass.
+        pruneParticles(now: now)
+        if !particles.isEmpty {
+            particleBuffer = try ensure(
+                buffer: particleBuffer, holding: particles, label: "particles"
+            )
+            if let particleBuffer {
+                encoder.setRenderPipelineState(try resources.particlePipeline())
+                encoder.setVertexBytes(&uniformsCopy, length: uniformsLength, index: 0)
+                encoder.setVertexBuffer(particleBuffer, offset: 0, index: 1)
+                encoder.drawPrimitives(
+                    type: .triangleStrip, vertexStart: 0, vertexCount: 4,
+                    instanceCount: particles.count
+                )
+            }
         }
 
         encoder.endEncoding()
@@ -569,6 +655,7 @@ public final class TerminalRenderer {
         if cursor.visible, cursor.viewport_has_value {
             cursorColumn = Int(cursor.viewport_x) - (cursor.wide_tail ? 1 : 0)
             cursorRow = Int(cursor.viewport_y)
+            lastCursor = (cursorColumn, cursorRow)
         } else {
             cursorColumn = -1
             cursorRow = -1
@@ -808,6 +895,7 @@ public final class TerminalRenderer {
         let color = colors.cursor_has_value
             ? SIMD4<UInt8>(colors.cursor.r, colors.cursor.g, colors.cursor.b, 255)
             : SIMD4<UInt8>(colors.foreground.r, colors.foreground.g, colors.foreground.b, 255)
+        cursorColour = color
 
         switch cursor.visual_style {
         case GHOSTTY_RENDER_STATE_CURSOR_VISUAL_STYLE_BAR:
@@ -982,6 +1070,70 @@ public final class TerminalRenderer {
     }
 
     // MARK: - Buffers
+
+    // MARK: - Particles
+
+    /// Spawns a burst for `trigger`, at `cell` or else where the cursor was.
+    /// Returns false when the theme gives the trigger no particles, so the
+    /// caller knows no frame is needed.
+    @discardableResult
+    public func emitParticles(
+        _ trigger: Options.ParticleTrigger, atCell cell: (column: Int, row: Int)? = nil
+    ) -> Bool {
+        guard let emitter = options.particles[trigger], emitter.isActive,
+              let cell = cell ?? lastCursor
+        else { return false }
+
+        let metrics = glyphs.metrics
+        let unit = Float(metrics.cellHeight)
+        let origin = SIMD2<Float>(
+            (Float(cell.column) + 0.5) * Float(metrics.cellWidth),
+            (Float(cell.row) + 0.5) * unit
+        )
+        let now = currentTime()
+        let colors = emitter.colors.isEmpty ? [cursorColour] : emitter.colors
+        let vary = min(max(emitter.variation, 0), 1)
+
+        for index in 0..<emitter.count {
+            let degrees = emitter.direction + (random.unit() - 0.5) * emitter.spread
+            let angle = degrees * .pi / 180
+            let speed = emitter.speed * unit * (1 - vary * random.unit())
+            let lifetime = emitter.lifetime * (1 - vary * 0.5 * random.unit())
+            particles.append(ParticleVertex(
+                origin: origin,
+                velocity: SIMD2(cos(angle), sin(angle)) * speed,
+                born: Float(now),
+                lifetime: lifetime,
+                size: emitter.size * unit * (1 - vary * 0.5 * random.unit()),
+                gravity: emitter.gravity * unit,
+                color: colors[(index + Int(random.unit() * Float(colors.count))) % colors.count],
+                shape: emitter.shape.rawValue
+            ))
+            particlesEnd = max(particlesEnd, now + Double(lifetime))
+        }
+        if particles.count > Self.particleLimit {
+            particles.removeFirst(particles.count - Self.particleLimit)
+        }
+        return true
+    }
+
+    /// Whether a particle is still alive, which is a reason to draw a frame.
+    public var particlesAnimating: Bool { currentTime() < particlesEnd }
+
+    /// Particles alive now.
+    public var liveParticles: Int {
+        pruneParticles(now: currentTime())
+        return particles.count
+    }
+
+    private func pruneParticles(now: Double) {
+        guard !particles.isEmpty else { return }
+        let time = Float(now)
+        particles.removeAll { time - $0.born > $0.lifetime }
+    }
+
+    /// The cursor colour from the last frame, for emitters with none.
+    private var cursorColour = SIMD4<UInt8>(255, 255, 255, 255)
 
     private func upload() throws {
         backgroundBuffer = try ensure(

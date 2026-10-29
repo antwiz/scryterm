@@ -57,10 +57,15 @@ enum Harness {
     /// Warmup runs are discarded: the first frames fill the glyph atlas and
     /// the first parses fault pages in, and neither is the steady state a
     /// running terminal lives in.
+    /// `batch` calls are timed together per sample and divided. A call of a
+    /// few hundred nanoseconds is only a handful of timer ticks (41.7 ns on
+    /// Apple silicon), so timed alone it reads in steps of 14% and a 25%
+    /// tolerance is under two ticks; batched, the tick is lost in the noise.
     static func time(
         _ name: String,
         warmup: Int = 5,
         iterations: Int = 50,
+        batch: Int = 1,
         tolerance: Double = 0.15,
         _ body: () throws -> Void
     ) rethrows -> Measurement {
@@ -70,8 +75,10 @@ enum Harness {
         var samples: [Double] = []
         samples.reserveCapacity(iterations)
         for _ in 0..<iterations {
-            let elapsed = try clock.measure { try body() }
-            samples.append(microseconds(elapsed))
+            let elapsed = try clock.measure {
+                for _ in 0..<batch { try body() }
+            }
+            samples.append(microseconds(elapsed) / Double(batch))
         }
         return summarise(name, unit: "µs", better: .lower, tolerance: tolerance, samples)
     }

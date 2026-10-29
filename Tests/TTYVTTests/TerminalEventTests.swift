@@ -71,3 +71,9 @@ private func events(_ input: String) throws -> [TerminalEvent] {
     #expect(!replies.isEmpty)
     #expect(bells == 1)
 }
+
+@Test func theCursorPositionIsReadFromTheTerminal() throws {
+    let terminal = try Terminal(columns: 40, rows: 6)
+    terminal.write("\u{1b}[3;6H")
+    #expect(terminal.cursorPosition == (column: 5, row: 2))
+}

@@ -82,3 +82,13 @@ badge:activity  { shape: dot; size: 4; color: var(--ultra); }
 /* Progress runs in neon along a violet track. */
 progress        { color: var(--neon); background: var(--violet); thickness: 2; }
 progress:failed { color: #ff5555; }
+
+/* Sparks off the cursor as you type, and a burst for a bell. Short-lived:
+   they fall back and are gone before the next keystroke's. */
+particles.typing { count: 5; color: var(--neon) var(--ice); shape: dot; size: 0.12;
+                   lifetime: 0.35; speed: 5; spread: 140; direction: 270; gravity: 18; }
+particles.bell   { count: 28; color: var(--ice) var(--neon) var(--ultra); shape: dot;
+                   size: 0.14; lifetime: 0.8; speed: 8; spread: 360; gravity: 4; }
+
+/* The active tab's halo, wider and in neon. */
+tab:active { indicator-glow: 14; indicator-glow-color: var(--neon); indicator-glow-opacity: 0.9; }
