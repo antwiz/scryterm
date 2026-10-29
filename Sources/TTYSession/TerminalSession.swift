@@ -52,6 +52,27 @@ public final class TerminalSession: @unchecked Sendable {
 
     private var _onExit: (@Sendable (PtyProcess.Exit) -> Void)?
 
+    private let events = EventBuffer()
+
+    /// Installs the handler for what programs say besides screen content:
+    /// bells, notifications, progress, program status, command steps.
+    ///
+    /// The terminal raises these from inside a write, under the terminal
+    /// lock, on the read queue. They are buffered there and handed over once
+    /// the lock is released, in batches, still on the read queue -- so a
+    /// handler that hops to the main thread never holds up the program's
+    /// output. With no handler set nothing is buffered.
+    public func setEventHandler(_ handler: (@Sendable ([TerminalEvent]) -> Void)?) {
+        events.setHandler(handler)
+    }
+
+    /// Whether any output arrived since the last call. Polled, not pushed:
+    /// "a background pane printed something" is worth knowing within a
+    /// second, not worth a main-thread hop for every read.
+    public func takeOutputActivity() -> Bool {
+        events.takeOutput()
+    }
+
     /// Replaces the exit handler, or installs one after the fact.
     ///
     /// Settable for the same reason as the output handler: a pane container
@@ -89,6 +110,8 @@ public final class TerminalSession: @unchecked Sendable {
         terminal.setWritePTYHandler { bytes in
             ptyBox.write(bytes)
         }
+        let events = self.events
+        terminal.setEventHandler { events.record($0) }
 
         // The handlers below capture self before `process` is assigned, so
         // they must tolerate being called during init. They only touch the
@@ -101,6 +124,8 @@ public final class TerminalSession: @unchecked Sendable {
                 self.terminalLock.lock()
                 self.terminal.write(bytes)
                 self.terminalLock.unlock()
+                self.events.noteOutput()
+                self.events.flush()
                 self.onOutputApplied?()
             },
             onExit: { [weak self] exit in
@@ -110,6 +135,54 @@ public final class TerminalSession: @unchecked Sendable {
             }
         )
         ptyBox.attach(process.pty)
+    }
+
+    /// Collects terminal events raised during a write until the terminal lock
+    /// is released. Its own object, because the terminal's handler is
+    /// installed before the session finishes initializing.
+    private final class EventBuffer: @unchecked Sendable {
+        private let lock = NSLock()
+        private var pending: [TerminalEvent] = []
+        private var handler: (@Sendable ([TerminalEvent]) -> Void)?
+        private var hadOutput = false
+
+        func setHandler(_ handler: (@Sendable ([TerminalEvent]) -> Void)?) {
+            lock.withLock {
+                self.handler = handler
+                if handler == nil { pending.removeAll() }
+            }
+        }
+
+        func record(_ event: TerminalEvent) {
+            lock.withLock {
+                // Bounded: a program can emit events faster than anyone
+                // could care about them, and the newest are the ones that
+                // matter.
+                guard handler != nil else { return }
+                if pending.count >= 1024 { pending.removeFirst() }
+                pending.append(event)
+            }
+        }
+
+        func noteOutput() {
+            lock.withLock { hadOutput = true }
+        }
+
+        func takeOutput() -> Bool {
+            lock.withLock {
+                defer { hadOutput = false }
+                return hadOutput
+            }
+        }
+
+        func flush() {
+            let (batch, handler) = lock.withLock { () -> ([TerminalEvent], (@Sendable ([TerminalEvent]) -> Void)?) in
+                defer { pending.removeAll(keepingCapacity: true) }
+                return (pending, self.handler)
+            }
+            guard !batch.isEmpty, let handler else { return }
+            handler(batch)
+        }
     }
 
     /// Holds the pty for the write-pty callback, which is installed before

@@ -145,10 +145,10 @@
     },
     {
       "better" : "lower",
-      "median" : 42.416,
-      "min" : 41,
+      "median" : 34.25,
+      "min" : 33.166,
       "name" : "theme.resolve",
-      "p90" : 43.791,
+      "p90" : 36.375,
       "samples" : 200,
       "tolerance" : 0.25,
       "unit" : "µs"
@@ -182,6 +182,16 @@
       "samples" : 100,
       "tolerance" : 0.25,
       "unit" : "µs"
+    },
+    {
+      "better" : "higher",
+      "median" : 151.20870432153745,
+      "min" : 146.9325239600046,
+      "name" : "vt.write.handled",
+      "p90" : 152.3789266537787,
+      "samples" : 20,
+      "tolerance" : 0.15,
+      "unit" : "MiB\/s"
     }
   ],
   "os" : "macOS 15.7.2"

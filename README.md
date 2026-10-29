@@ -340,6 +340,43 @@ itself to performance cores for the same reason. Re-record deliberately and
 only the metrics a change was meant to move; a filtered `--record` merges into
 the baseline rather than replacing it.
 
+## Attention
+
+With many terminals open, the problem is knowing which one needs you. Each
+pane keeps track of that from what its programs report:
+
+- **Program status (OSC 7501)**: a program says it is working, done, failed,
+  or blocked -- on a permission, a question, a sign-in -- with progress and
+  named parts. Blocked stays an alert until the program moves on: looking
+  does not answer its question.
+- **Commands (OSC 133)**: a command that fails in a pane you are not looking
+  at is an alert, with its command line and exit code; one that succeeds
+  there is marked finished.
+- **Bells and notifications (OSC 9, OSC 777)**, and output in a pane you are
+  not looking at.
+
+A pane that needs you gets a ring; its tab gets a badge -- solid for an
+alert, hollow for something finished, small for new output -- and a progress
+bar from OSC 9;4 or the program's own report. The window's subtitle says
+why, the dock shows how many panes are waiting and bounces once for a new
+alert while the app is in the background, and ⌘⇧U jumps to the most recent
+one, switching tabs if it has to. Looking at a pane clears what it was
+waiting to show you.
+
+Themes decide how it looks:
+
+```css
+pane:attention { border-color: var(--ice); }
+tab:attention  { indicator-color: var(--ice); color: #ffffff; }
+tab:activity   { indicator-color: var(--ultra); }
+```
+
+Text from programs is untrusted: control and direction-override characters
+are stripped and lengths capped before anything reaches a tab or the dock,
+and each pane's alerts are rate-limited so a program spinning on BEL cannot
+bounce the dock forever. None of it costs the parser: `vt.write.handled`,
+with every callback registered, runs at the same speed as `vt.write`.
+
 ## Prompt symbols
 
 Prompt themes (Powerlevel10k, Starship, oh-my-posh) draw their icons from

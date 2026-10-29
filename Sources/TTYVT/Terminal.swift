@@ -31,19 +31,27 @@ public final class Terminal {
         self.handle = handle
         self.columns = columns
         self.rows = rows
+        // One userdata pointer serves every callback the library makes, so
+        // every handler lives in one box, set once for the terminal's life.
+        _ = ghostty_terminal_set(
+            handle, GHOSTTY_TERMINAL_OPT_USERDATA, callbacks.toOpaque()
+        )
     }
 
-    /// Retained box for the write-pty callback's userdata.
-    private var writeHandlerBox: Unmanaged<WriteHandlerBox>?
+    private let callbacks = Unmanaged.passRetained(Callbacks())
 
-    private final class WriteHandlerBox {
-        let handler: ([UInt8]) -> Void
-        init(_ handler: @escaping ([UInt8]) -> Void) { self.handler = handler }
+    private final class Callbacks {
+        var write: (([UInt8]) -> Void)?
+        var event: ((TerminalEvent) -> Void)?
+
+        static func from(_ userdata: UnsafeMutableRawPointer?) -> Callbacks? {
+            userdata.map { Unmanaged<Callbacks>.fromOpaque($0).takeUnretainedValue() }
+        }
     }
 
     deinit {
         ghostty_terminal_free(handle)
-        writeHandlerBox?.release()
+        callbacks.release()
     }
 
     /// Installs the callback that receives bytes the terminal needs to send
@@ -56,31 +64,84 @@ public final class Terminal {
     /// terminal at startup either hangs or falls back to its dumbest mode.
     /// Pasting also streams through here.
     public func setWritePTYHandler(_ handler: (([UInt8]) -> Void)?) {
-        writeHandlerBox?.release()
-        writeHandlerBox = nil
-
-        guard let handler else {
+        callbacks.takeUnretainedValue().write = handler
+        guard handler != nil else {
             _ = ghostty_terminal_set(handle, GHOSTTY_TERMINAL_OPT_WRITE_PTY, nil)
-            _ = ghostty_terminal_set(handle, GHOSTTY_TERMINAL_OPT_USERDATA, nil)
+            return
+        }
+        let callback: GhosttyTerminalWritePtyFn = { _, userdata, data, length in
+            guard let data, length > 0 else { return }
+            Callbacks.from(userdata)?.write?(
+                Array(UnsafeBufferPointer(start: data, count: length))
+            )
+        }
+        set(GHOSTTY_TERMINAL_OPT_WRITE_PTY, unsafeBitCast(callback, to: UnsafeRawPointer.self))
+    }
+
+    /// Installs the handler for everything a program says that is not screen
+    /// content: bells, notifications, progress, program status, and the steps
+    /// of shell commands.
+    ///
+    /// Called synchronously from inside ``write(_:)``, so whoever holds the
+    /// terminal's lock holds it for the handler too: record the event and
+    /// return. Passing nil unregisters every one of these callbacks, so a
+    /// terminal nobody listens to pays nothing for them.
+    public func setEventHandler(_ handler: ((TerminalEvent) -> Void)?) {
+        callbacks.takeUnretainedValue().event = handler
+        let options = [
+            GHOSTTY_TERMINAL_OPT_BELL, GHOSTTY_TERMINAL_OPT_DESKTOP_NOTIFICATION,
+            GHOSTTY_TERMINAL_OPT_PROGRESS_REPORT, GHOSTTY_TERMINAL_OPT_PROGRAM_STATUS,
+            GHOSTTY_TERMINAL_OPT_SEMANTIC_PROMPT, GHOSTTY_TERMINAL_OPT_PWD_CHANGED,
+        ]
+        guard handler != nil else {
+            for option in options { _ = ghostty_terminal_set(handle, option, nil) }
             return
         }
 
-        let box = Unmanaged.passRetained(WriteHandlerBox(handler))
-        writeHandlerBox = box
-        _ = ghostty_terminal_set(
-            handle, GHOSTTY_TERMINAL_OPT_USERDATA, box.toOpaque()
-        )
-
-        let callback: GhosttyTerminalWritePtyFn = { _, userdata, data, length in
-            guard let userdata, let data, length > 0 else { return }
-            let box = Unmanaged<WriteHandlerBox>.fromOpaque(userdata).takeUnretainedValue()
-            box.handler(Array(UnsafeBufferPointer(start: data, count: length)))
+        let bell: GhosttyTerminalBellFn = { _, userdata in
+            Callbacks.from(userdata)?.event?(.bell)
         }
-        _ = ghostty_terminal_set(
-            handle,
-            GHOSTTY_TERMINAL_OPT_WRITE_PTY,
-            unsafeBitCast(callback, to: UnsafeRawPointer.self)
-        )
+        let notification: GhosttyTerminalDesktopNotificationFn = { _, userdata, value in
+            guard let value else { return }
+            Callbacks.from(userdata)?.event?(.notification(
+                title: String(copying: value.pointee.title),
+                body: String(copying: value.pointee.body)
+            ))
+        }
+        let progress: GhosttyTerminalProgressReportFn = { _, userdata, value in
+            guard let value else { return }
+            Callbacks.from(userdata)?.event?(.progress(.init(value.pointee)))
+        }
+        let status: GhosttyTerminalProgramStatusFn = { _, userdata, value in
+            guard let value, let report = TerminalEvent.ProgramStatus(value.pointee) else {
+                return
+            }
+            Callbacks.from(userdata)?.event?(.programStatus(report))
+        }
+        let prompt: GhosttyTerminalSemanticPromptFn = { _, userdata, value in
+            guard let value, let step = TerminalEvent.CommandStep(value.pointee) else {
+                return
+            }
+            Callbacks.from(userdata)?.event?(.command(step))
+        }
+        let pwd: GhosttyTerminalPwdChangedFn = { _, userdata in
+            Callbacks.from(userdata)?.event?(.workingDirectoryChanged)
+        }
+
+        set(GHOSTTY_TERMINAL_OPT_BELL, unsafeBitCast(bell, to: UnsafeRawPointer.self))
+        set(GHOSTTY_TERMINAL_OPT_DESKTOP_NOTIFICATION,
+            unsafeBitCast(notification, to: UnsafeRawPointer.self))
+        set(GHOSTTY_TERMINAL_OPT_PROGRESS_REPORT,
+            unsafeBitCast(progress, to: UnsafeRawPointer.self))
+        set(GHOSTTY_TERMINAL_OPT_PROGRAM_STATUS,
+            unsafeBitCast(status, to: UnsafeRawPointer.self))
+        set(GHOSTTY_TERMINAL_OPT_SEMANTIC_PROMPT,
+            unsafeBitCast(prompt, to: UnsafeRawPointer.self))
+        set(GHOSTTY_TERMINAL_OPT_PWD_CHANGED, unsafeBitCast(pwd, to: UnsafeRawPointer.self))
+    }
+
+    private func set(_ option: GhosttyTerminalOption, _ value: UnsafeRawPointer) {
+        _ = ghostty_terminal_set(handle, option, value)
     }
 
     /// Feeds VT-encoded bytes through the parser.

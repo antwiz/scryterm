@@ -32,6 +32,9 @@ public struct ResolvedTheme: Equatable, Sendable {
     public var dividerColor: ThemeColor?
     public var dividerThickness: Int
     public var focusBorderColor: ThemeColor?
+    /// The ring around a pane that needs the user. Nil leaves the choice to
+    /// the app, which still has to show something.
+    public var attentionBorderColor: ThemeColor?
     public var unfocusedDim: Double
     /// Dimming of the focused pane, almost always zero. Separate so that a
     /// theme dimming every pane can still say what the focused one does.
@@ -62,6 +65,7 @@ public struct ResolvedTheme: Equatable, Sendable {
         dividerColor = nil
         dividerThickness = 1
         focusBorderColor = nil
+        attentionBorderColor = nil
         unfocusedDim = 0
         focusedDim = 0
         tabs = TabBarStyle()

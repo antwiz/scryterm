@@ -277,6 +277,33 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   are built separately, so forgetting it leaves a correctly coloured terminal
   inside a system-coloured tab bar.
 
+## Working with attention
+
+- **Terminal callbacks share one userdata pointer.** `Terminal` sets it once,
+  to a box holding every handler. Setting `OPT_USERDATA` anywhere else breaks
+  the write-pty handler along with the events.
+- **Events fire inside `vt_write`, under the session's terminal lock, on the
+  pty read queue.** Handlers only record. `TerminalSession` buffers events and
+  hands them over after the lock is released; the view hops to the main actor
+  once per batch.
+- **Do not deliver attention through the frame loop.** A hidden tab's views
+  stay alive, but nothing guarantees their display link fires, and background
+  tabs are the case attention exists for. Events are pushed; only "a pane
+  printed something" is polled, on the title timer's beat.
+- **"Visible" means key window, active app, and first responder.** A pane
+  marks itself seen when it becomes first responder in a key window, and the
+  window marks its focused pane seen when the window or app comes back.
+- `PaneAttention` follows the OSC 7501 record rules in `terminal.h`: a report
+  replaces its record, `clear` removes a subtree, a new prompt ends `working`
+  and `blocked`, `done` and `error` stay until seen. Change the rules there,
+  with a test, not in the view.
+- **Program text is untrusted.** Anything shown outside the grid goes through
+  `Untrusted.text` first: no control or format characters (bidi overrides
+  live there), a length cap. Alerts are rate-limited per pane.
+- No system notifications yet: `UNUserNotificationCenter` needs a bundled
+  app, and `ttyterm` runs as a bare executable. The dock badge and a single
+  bounce stand in.
+
 ## Working with themes
 
 - **`TTYTheme` depends on nothing.** A theme is a document; keeping it free of
@@ -309,6 +336,10 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   there, so it survives a hot reload and shows in diagnostics.
 - The selector type is `StyleSelector` because `Selector` is an Objective-C
   type, and the name becomes ambiguous in any file that imports AppKit.
+- **The cascade resolves every declaration's `var()`s once, when it is
+  built.** Variables are global, so per-style resolution repeated the same
+  work for every element and state; adding three states pushed
+  `theme.resolve` over its tolerance until it moved.
 - A watched theme is every file in its cascade. Imports change on reload, so
   the watch set is reconciled after each successful load.
 

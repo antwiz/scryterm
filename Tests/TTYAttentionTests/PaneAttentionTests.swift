@@ -1,0 +1,237 @@
+import Testing
+import TTYVT
+@testable import TTYAttention
+
+private typealias Status = TerminalEvent.ProgramStatus
+
+private func status(
+    _ state: Status.State, id: String = "", app: String = "", message: String = "",
+    need: Status.Need = .none, progress: Int? = nil
+) -> TerminalEvent {
+    .programStatus(.init(state: state, need: need, progress: progress, id: id, app: app,
+                         message: message))
+}
+
+// MARK: - Bells, notifications, visibility
+
+@Test func aBellWhileLookingIsAlreadySeen() {
+    var attention = PaneAttention()
+    let raised1 = attention.apply(.bell, visible: true, now: 0)
+    #expect(!raised1)
+    #expect(attention.level == .none)
+}
+
+@Test func aBellInTheBackgroundIsAnAlert() {
+    var attention = PaneAttention()
+    let raised2 = attention.apply(.bell, visible: false, now: 10)
+    #expect(raised2)
+    #expect(attention.level == .alert)
+    #expect(attention.lastAlert == 10)
+    #expect(attention.summary == "Bell")
+}
+
+@Test func notificationsAreSummarisedWithTheirTitle() {
+    var attention = PaneAttention()
+    attention.apply(.notification(title: "Tests", body: "all green"), visible: false, now: 0)
+    #expect(attention.summary == "Tests: all green")
+    attention.markSeen()
+    attention.apply(.notification(title: "", body: "done"), visible: false, now: 1)
+    #expect(attention.summary == "done")
+}
+
+@Test func lookingClearsWhatWasWaitingToBeSeen() {
+    var attention = PaneAttention()
+    attention.apply(.bell, visible: false, now: 0)
+    attention.apply(.notification(title: "", body: "hi"), visible: false, now: 0)
+    attention.noteOutput(visible: false)
+    attention.markSeen()
+    #expect(attention.level == .none)
+    #expect(attention.lastAlert == nil)
+}
+
+@Test func outputInTheBackgroundIsActivity() {
+    var attention = PaneAttention()
+    attention.noteOutput(visible: true)
+    #expect(attention.level == .none)
+    attention.noteOutput(visible: false)
+    #expect(attention.level == .activity)
+}
+
+@Test func levelsAreOrdered() {
+    #expect(PaneAttention.Level.alert > .finished)
+    #expect(PaneAttention.Level.finished > .activity)
+    #expect(PaneAttention.Level.activity > .none)
+}
+
+// MARK: - Commands
+
+@Test func aFailedCommandInTheBackgroundIsAnAlert() {
+    var attention = PaneAttention()
+    attention.apply(.command(.outputStarted(command: "make test")), visible: true, now: 0)
+    #expect(attention.runningCommand == "make test")
+    let raised3 = attention.apply(.command(.finished(exitCode: 2)), visible: false, now: 5)
+    #expect(raised3)
+    #expect(attention.level == .alert)
+    #expect(attention.summary == "make test exited 2")
+    #expect(attention.runningCommand == nil)
+}
+
+@Test func aSucceededCommandInTheBackgroundIsFinished() {
+    var attention = PaneAttention()
+    attention.apply(.command(.outputStarted(command: "cargo build")), visible: true, now: 0)
+    let raised4 = attention.apply(.command(.finished(exitCode: 0)), visible: false, now: 5)
+    #expect(!raised4)
+    #expect(attention.level == .finished)
+    #expect(attention.summary == "cargo build finished")
+}
+
+@Test func aPromptRedrawIsNotACommandFinishing() {
+    // A shell redraws its prompt on resize; without a command having started
+    // there is nothing to report.
+    var attention = PaneAttention()
+    attention.apply(.command(.finished(exitCode: 1)), visible: false, now: 0)
+    #expect(attention.level == .none)
+}
+
+// MARK: - Program status (OSC 7501)
+
+@Test func aReportReplacesItsRecordCompletely() {
+    var attention = PaneAttention()
+    attention.apply(status(.working, app: "cargo", message: "compiling"), visible: true, now: 0)
+    attention.apply(status(.working), visible: true, now: 1)
+    #expect(attention.records[""]?.message == "")
+    #expect(attention.records[""]?.app == "")
+}
+
+@Test func clearRemovesARecordAndEverythingBeneathIt() {
+    var attention = PaneAttention()
+    for id in ["build", "build/test", "build/lint", "deploy"] {
+        attention.apply(status(.working, id: id), visible: true, now: 0)
+    }
+    attention.apply(status(.clear, id: "build"), visible: true, now: 1)
+    #expect(Set(attention.records.keys) == ["deploy"])
+    attention.apply(status(.clear), visible: true, now: 2)
+    #expect(attention.records.isEmpty)
+}
+
+@Test func aRecordWithoutAnAppTakesItsNearestAncestors() {
+    var attention = PaneAttention()
+    attention.apply(status(.working, app: "deploy"), visible: true, now: 0)
+    attention.apply(status(.working, id: "us-east/db"), visible: true, now: 0)
+    #expect(attention.app(of: "us-east/db") == "deploy")
+}
+
+@Test func aNewPromptEndsWorkingAndBlockedButKeepsResults() {
+    var attention = PaneAttention()
+    attention.apply(status(.working, id: "a"), visible: false, now: 0)
+    attention.apply(status(.blocked, id: "b"), visible: false, now: 0)
+    attention.apply(status(.done, id: "c"), visible: false, now: 0)
+    attention.apply(status(.error, id: "d"), visible: false, now: 0)
+    attention.apply(.command(.promptStarted), visible: false, now: 1)
+    #expect(Set(attention.records.keys) == ["c", "d"])
+}
+
+@Test func blockedNeedsYouEvenWhileYouAreLooking() {
+    var attention = PaneAttention()
+    attention.apply(
+        status(.blocked, app: "terraform", message: "Apply?", need: .permission),
+        visible: true, now: 0
+    )
+    #expect(attention.level == .alert)
+    #expect(attention.isBlocked)
+    #expect(attention.summary == "terraform needs permission: Apply?")
+    attention.markSeen()
+    #expect(attention.isBlocked, "looking does not answer the question")
+}
+
+@Test func doneAndErrorStayUntilSeen() {
+    var attention = PaneAttention()
+    let raised5 = attention.apply(status(.error, app: "deploy", message: "eu-west timed out"),
+                            visible: false, now: 3)
+    #expect(raised5)
+    #expect(attention.level == .alert)
+    #expect(attention.summary == "deploy failed: eu-west timed out")
+    attention.markSeen()
+    #expect(attention.records.isEmpty)
+
+    attention.apply(status(.done, app: "deploy"), visible: false, now: 4)
+    #expect(attention.level == .finished)
+}
+
+@Test func recordsAreCappedOldestFirst() {
+    var attention = PaneAttention()
+    for index in 0..<300 {
+        attention.apply(status(.working, id: "job\(index)"), visible: true, now: 0)
+    }
+    #expect(attention.records.count == PaneAttention.recordLimit)
+    #expect(attention.records["job0"] == nil)
+    #expect(attention.records["job299"] != nil)
+}
+
+@Test func theProgramExitingEndsItsWork() {
+    var attention = PaneAttention()
+    attention.apply(status(.working), visible: true, now: 0)
+    attention.programExited()
+    #expect(attention.records.isEmpty)
+}
+
+// MARK: - Progress
+
+@Test func progressComesFromReportsOrTheProgressSequence() {
+    var attention = PaneAttention()
+    attention.apply(.progress(.value(42)), visible: true, now: 0)
+    #expect(attention.progress == .fraction(0.42))
+    attention.apply(status(.working, progress: 80), visible: true, now: 0)
+    #expect(attention.progress == .fraction(0.8), "a program's own report wins")
+    attention.apply(status(.clear), visible: true, now: 0)
+    attention.apply(.progress(.indeterminate), visible: true, now: 0)
+    #expect(attention.progress == .indeterminate)
+    attention.apply(.progress(.removed), visible: true, now: 0)
+    #expect(attention.progress == nil)
+}
+
+// MARK: - Untrusted text
+
+@Test func textIsStrippedOfControlAndDirectionCharacters() {
+    // A right-to-left override can make a notification read as something
+    // else entirely; zero-width characters hide text.
+    #expect(Untrusted.text("safe\u{202E}txet.exe\u{200B}\u{07}", limit: 100) == "safetxet.exe")
+    #expect(Untrusted.text("  two\n\tlines  ", limit: 100) == "two lines")
+}
+
+@Test func textIsCappedOnACharacterBoundary() {
+    let long = String(repeating: "é", count: 200)
+    let capped = Untrusted.text(long, limit: 128)
+    #expect(capped.utf8.count <= 128)
+    #expect(capped.hasSuffix("…"))
+}
+
+@Test func notificationTextIsCleanedOnTheWayIn() {
+    var attention = PaneAttention()
+    attention.apply(.notification(title: "\u{202E}evil", body: String(repeating: "x", count: 5000)),
+                    visible: false, now: 0)
+    #expect(attention.notification?.title == "evil")
+    #expect((attention.notification?.body.utf8.count ?? 0) <= 1024)
+}
+
+// MARK: - Rate limiting
+
+@Test func aBellStormRaisesOnlyAFewAlerts() {
+    // A program spinning on BEL must not bounce the dock forever.
+    var attention = PaneAttention()
+    let raised = (0..<20).filter { attention.apply(.bell, visible: false, now: Double($0) * 0.01) }
+    #expect(raised.count == 5)
+    let raised6 = attention.apply(.bell, visible: false, now: 3)
+    #expect(raised6, "the budget refills")
+}
+
+@Test func anIdenticalNotificationIsCollapsed() {
+    var attention = PaneAttention()
+    let note = TerminalEvent.notification(title: "", body: "same")
+    let raised7 = attention.apply(note, visible: false, now: 0)
+    #expect(raised7)
+    let raised8 = attention.apply(note, visible: false, now: 2)
+    #expect(!raised8)
+    let raised9 = attention.apply(note, visible: false, now: 6)
+    #expect(raised9)
+}

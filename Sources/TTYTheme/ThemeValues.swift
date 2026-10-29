@@ -162,6 +162,13 @@ public struct TabBarStyle: Equatable, Sendable {
     public var showWithSingleTab = false
     /// Longest a tab label may be before it is truncated.
     public var maxTitleLength: Int = 24
+    /// A tab whose panes need the user: its badge, and its colours when it
+    /// is not the active tab. Nil badge colours leave the choice to the app.
+    public var attentionColor: ThemeColor?
+    public var attentionBackground: ThemeColor?
+    public var attentionForeground: ThemeColor?
+    /// The quieter badge for a tab with new output.
+    public var activityColor: ThemeColor?
 
     public init() {}
 

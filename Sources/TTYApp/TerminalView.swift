@@ -5,6 +5,7 @@ import ImageIO
 import Metal
 import QuartzCore
 import UniformTypeIdentifiers
+import TTYAttention
 import TTYPty
 import TTYRender
 import TTYSession
@@ -114,6 +115,67 @@ public final class TerminalView: NSView {
 
         let pending = outputPending
         session.setOutputAppliedHandler { pending.set() }
+
+        // Events arrive on the read queue in batches; attention is main-actor
+        // state, so each batch hops once.
+        session.setEventHandler { [weak self] events in
+            Task { @MainActor in self?.receive(events) }
+        }
+    }
+
+    // MARK: - Attention
+
+    /// Whether this pane needs the user, and why.
+    public private(set) var attention = PaneAttention()
+
+    /// Called whenever ``attention`` changes. `raised` is true when the
+    /// change was a new alert worth more than a badge.
+    public var onAttentionChanged: ((TerminalView, _ raised: Bool) -> Void)?
+
+    /// Whether the user is looking at this pane right now: its window is key,
+    /// the app is frontmost, and it has focus.
+    public var isVisibleToUser: Bool {
+        guard let window else { return false }
+        return window.isKeyWindow && NSApp.isActive && window.firstResponder === self
+    }
+
+    /// Applies a batch of terminal events. `visible` overrides the real
+    /// answer, for tests that have no key window to give.
+    func receive(_ events: [TerminalEvent], visible: Bool? = nil) {
+        let looking = visible ?? isVisibleToUser
+        let now = ProcessInfo.processInfo.systemUptime
+        let before = attention
+        var raised = false
+        for event in events {
+            if attention.apply(event, visible: looking, now: now) { raised = true }
+        }
+        if attention != before { onAttentionChanged?(self, raised) }
+    }
+
+    /// Notes background output since the last poll. Polled by the tab host,
+    /// on the same beat as titles.
+    func pollActivity(visible: Bool? = nil) {
+        guard session.takeOutputActivity() else { return }
+        let before = attention
+        attention.noteOutput(visible: visible ?? isVisibleToUser)
+        if attention != before { onAttentionChanged?(self, false) }
+    }
+
+    /// The user looked at this pane.
+    public func markAttentionSeen() {
+        let before = attention
+        attention.markSeen()
+        if attention != before { onAttentionChanged?(self, false) }
+    }
+
+    public override func becomeFirstResponder() -> Bool {
+        let accepted = super.becomeFirstResponder()
+        // Focus moves before the window is key while a window opens, so only
+        // count it as looking when the user can actually see the pane.
+        if accepted, window?.isKeyWindow == true, NSApp.isActive {
+            markAttentionSeen()
+        }
+        return accepted
     }
 
     @available(*, unavailable)

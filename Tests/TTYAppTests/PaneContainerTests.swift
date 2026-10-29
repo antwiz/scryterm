@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import Testing
+import TTYAttention
 import TTYPanes
 import TTYPty
 import TTYRender
@@ -347,4 +348,87 @@ private func atlases(_ container: PaneContainerView) -> [GlyphAtlas] {
     #expect(all[0] !== old)
     // Nothing draws with it any more, so it is not kept around.
     #expect(old == nil)
+}
+
+// MARK: - Attention
+
+@MainActor
+@Test func anAlertInAPaneYouAreNotInRingsIt() throws {
+    let container = try makeContainer()
+    defer { teardown(container) }
+    let first = container.focused
+    container.splitFocused(axis: .horizontal)
+    let quiet = try #require(container.view(for: first))
+
+    #expect(container.attentionRing(for: first) == nil)
+    quiet.receive([.bell], visible: false)
+    let ring = try #require(container.attentionRing(for: first))
+    #expect(ring.frame == quiet.frame)
+    #expect(container.attentionLevel == .alert)
+    #expect(container.attentionSummary == "Bell")
+    // Topmost, or a later split would cover it.
+    #expect(container.subviews.last === ring || container.subviews.contains(ring))
+}
+
+@MainActor
+@Test func theFocusedPaneNeverGetsAnAttentionRing() throws {
+    let container = try makeContainer()
+    defer { teardown(container) }
+    container.splitFocused(axis: .horizontal)
+    let focused = try #require(container.focusedView)
+    focused.receive([.bell], visible: false)
+    #expect(container.attentionRing(for: container.focused) == nil)
+}
+
+@MainActor
+@Test func lookingAtAPaneTakesItsRingAway() throws {
+    let container = try makeContainer()
+    defer { teardown(container) }
+    let first = container.focused
+    container.splitFocused(axis: .horizontal)
+    let quiet = try #require(container.view(for: first))
+    quiet.receive([.notification(title: "", body: "done")], visible: false)
+    #expect(container.attentionRing(for: first) != nil)
+
+    container.focus(first)
+    #expect(container.attentionRing(for: first) == nil, "focus alone removes the ring")
+    quiet.markAttentionSeen()
+    #expect(container.attentionLevel == .none)
+}
+
+@MainActor
+@Test func theLatestAlertIsTheMostRecentOne() throws {
+    let container = try makeContainer()
+    defer { teardown(container) }
+    let first = container.focused
+    container.splitFocused(axis: .horizontal)
+    let second = container.focused
+    container.splitFocused(axis: .vertical)
+
+    try #require(container.view(for: first)).receive([.bell], visible: false)
+    try #require(container.view(for: second))
+        .receive([.notification(title: "build", body: "failed")], visible: false)
+    #expect(container.latestAlert?.pane == second)
+    #expect(container.attentionSummary == "build: failed")
+}
+
+@MainActor
+@Test func aThemeColoursTheAttentionRing() throws {
+    let container = try makeContainer()
+    defer { teardown(container) }
+    container.apply(try stylesheet("pane:attention { border-color: #00ff00; }"))
+    let first = container.focused
+    container.splitFocused(axis: .horizontal)
+    try #require(container.view(for: first)).receive([.bell], visible: false)
+    let ring = try #require(container.attentionRing(for: first) as? FocusRingView)
+    let color = try #require(ring.color.usingColorSpace(.sRGB))
+    #expect(color.greenComponent > 0.9 && color.redComponent < 0.1)
+}
+
+@MainActor
+@Test func progressReachesTheContainer() throws {
+    let container = try makeContainer()
+    defer { teardown(container) }
+    try #require(container.focusedView).receive([.progress(.value(30))], visible: true)
+    #expect(container.attentionProgress == .fraction(0.3))
 }

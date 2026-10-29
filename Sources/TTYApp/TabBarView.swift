@@ -1,4 +1,5 @@
 import AppKit
+import TTYAttention
 import TTYTheme
 
 /// The tab bar.
@@ -12,10 +13,18 @@ public final class TabBarView: NSView {
     public struct Tab {
         public let title: String
         public let isActive: Bool
+        /// The most urgent attention among the tab's panes.
+        public let attention: PaneAttention.Level
+        public let progress: PaneAttention.Progress?
 
-        public init(title: String, isActive: Bool) {
+        public init(
+            title: String, isActive: Bool,
+            attention: PaneAttention.Level = .none, progress: PaneAttention.Progress? = nil
+        ) {
             self.title = title
             self.isActive = isActive
+            self.attention = attention
+            self.progress = progress
         }
     }
 
@@ -122,10 +131,12 @@ public final class TabBarView: NSView {
                     in: frame, radius: radius,
                     fill: activeBackground, accent: accent, context: context
                 )
-            } else if let inactiveBackground {
+            } else if let fill = tab.attention == .alert
+                        ? style.attentionBackground.map(Self.color) ?? inactiveBackground
+                        : inactiveBackground {
                 // Unset means the bar shows through, which is how a theme
                 // gets tabs that are only labels.
-                context.setFillColor(inactiveBackground.cgColor)
+                context.setFillColor(fill.cgColor)
                 context.addPath(CGPath(
                     roundedRect: frame, cornerWidth: radius, cornerHeight: radius,
                     transform: nil
@@ -133,8 +144,17 @@ public final class TabBarView: NSView {
                 context.fillPath()
             }
 
-            let color = tab.isActive ? activeForeground : inactiveForeground
-            draw(title: tab.title, in: frame, color: color)
+            let color = tab.isActive
+                ? activeForeground
+                : tab.attention == .alert
+                    ? style.attentionForeground.map(Self.color) ?? inactiveForeground
+                    : inactiveForeground
+            draw(title: tab.title, in: frame, color: color,
+                 trailingReserve: tab.attention == .none ? 0 : 14)
+            drawBadge(tab.attention, in: frame, context: context)
+            if let progress = tab.progress {
+                drawProgress(progress, in: frame, accent: accent, context: context)
+            }
         }
 
         if let border = style.borderColor.map(Self.color) {
@@ -223,7 +243,65 @@ public final class TabBarView: NSView {
         }
     }
 
-    private func draw(title: String, in frame: CGRect, color: NSColor) {
+    /// A dot at the tab's trailing edge saying what its panes are up to.
+    /// Drawn on the active tab too: a split beside the one you are typing in
+    /// can need you as much as a tab you cannot see.
+    private func drawBadge(_ level: PaneAttention.Level, in frame: CGRect, context: CGContext) {
+        guard level != .none else { return }
+        let attention = style.attentionColor.map(Self.color) ?? Self.attentionFallback
+        let quiet = style.activityColor.map(Self.color)
+            ?? fallbackForeground.withAlphaComponent(0.5)
+        let size: CGFloat = level == .activity ? 5 : 7
+        let inset = max(6, CGFloat(style.padding) / 2)
+        let dot = CGRect(
+            x: frame.maxX - inset - size, y: frame.midY - size / 2, width: size, height: size
+        )
+        switch level {
+        case .alert:
+            context.setFillColor(attention.cgColor)
+            context.fillEllipse(in: dot)
+        case .finished:
+            // Hollow: worth a look, not urgent.
+            context.setStrokeColor(quiet.cgColor)
+            context.setLineWidth(1.5)
+            context.strokeEllipse(in: dot.insetBy(dx: 0.75, dy: 0.75))
+        case .activity:
+            context.setFillColor(quiet.cgColor)
+            context.fillEllipse(in: dot)
+        case .none:
+            break
+        }
+    }
+
+    /// A thin bar along the tab's edge nearest the terminal, filled to the
+    /// fraction done. Indeterminate work fills it faintly rather than
+    /// animating: an animation would need frames of its own forever.
+    private func drawProgress(
+        _ progress: PaneAttention.Progress, in frame: CGRect, accent: NSColor, context: CGContext
+    ) {
+        let thickness: CGFloat = 2
+        let track: CGRect = switch style.position {
+        case .bottom: CGRect(x: frame.minX, y: frame.minY, width: frame.width, height: thickness)
+        default: CGRect(x: frame.minX, y: frame.maxY - thickness, width: frame.width, height: thickness)
+        }
+        let (fraction, color): (Double, NSColor) = switch progress {
+        case .fraction(let value): (value, accent)
+        case .indeterminate: (1, accent.withAlphaComponent(0.35))
+        case .failed(let value): (value ?? 1, .systemRed)
+        case .paused(let value): (value ?? 1, .systemYellow)
+        }
+        context.setFillColor(color.cgColor)
+        context.fill(CGRect(
+            x: track.minX, y: track.minY,
+            width: track.width * min(max(fraction, 0), 1), height: track.height
+        ))
+    }
+
+    static let attentionFallback = NSColor.systemOrange
+
+    private func draw(
+        title: String, in frame: CGRect, color: NSColor, trailingReserve: CGFloat = 0
+    ) {
         let text = Self.truncate(title, to: style.maxTitleLength)
 
         let paragraph = NSMutableParagraphStyle()
@@ -242,7 +320,9 @@ public final class TabBarView: NSView {
         // height. Drawing into the whole tab would top-align it, and the
         // line-fragment options change what the origin means.
         let inset = CGFloat(style.padding)
-        let available = frame.insetBy(dx: inset, dy: 0)
+        var available = frame.insetBy(dx: inset, dy: 0)
+        // Room for the badge, so a long title truncates before it.
+        available.size.width -= max(0, trailingReserve - inset / 2)
         guard available.width > 0 else { return }
         let height = string.size().height
         string.draw(in: CGRect(

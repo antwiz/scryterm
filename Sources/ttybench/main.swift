@@ -144,6 +144,21 @@ try run("vt.write") {
     }
 }
 
+// The same stream with an event handler installed, as every pane in the app
+// has one. The stream's OSC 133 marks raise real command events, so this is
+// what attention costs the parser: callbacks on events, nothing per byte.
+try run("vt.write.handled") {
+    try Harness.throughput(
+        "vt.write.handled", bytes: stream.count, iterations: iterations(20)
+    ) {
+        let terminal = try Terminal(columns: columns, rows: rows)
+        var events = 0
+        terminal.setEventHandler { _ in events += 1 }
+        terminal.write(stream)
+        withExtendedLifetime(events) {}
+    }
+}
+
 // Snapshotting the viewport, which happens under the terminal lock and so
 // directly costs the pty reader.
 try run("renderstate.update") {

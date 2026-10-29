@@ -150,7 +150,9 @@ public enum ThemeVocabulary {
             element: "pane",
             properties: ["opacity": .number(0...1), "border-color": .color],
             classes: [],
-            states: ["focused"]
+            // `attention`: a pane that needs the user and is not the one
+            // they are looking at.
+            states: ["focused", "attention"]
         ),
         ElementSchema(
             element: "divider",
@@ -184,7 +186,9 @@ public enum ThemeVocabulary {
                 "indicator-thickness": .number(0...20),
             ],
             classes: [],
-            states: ["active"]
+            // `attention` and `activity` describe what is happening in a
+            // tab's panes; the active tab still draws as active.
+            states: ["active", "attention", "activity"]
         ),
     ]
 

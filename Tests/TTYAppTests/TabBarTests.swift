@@ -184,3 +184,48 @@ func everyIndicatorDrawsWithoutCrashing(_ indicator: TabBarStyle.Indicator) {
     )
     #expect(color.blueComponent - max(color.redComponent, color.greenComponent) > 0.5)
 }
+
+// MARK: - Attention
+
+@MainActor
+private func pixel(_ rep: NSBitmapImageRep, _ view: NSView, x: CGFloat, y: CGFloat) -> NSColor? {
+    let scale = CGFloat(rep.pixelsWide) / view.bounds.width
+    return rep.colorAt(x: Int(x * scale), y: Int(y * scale))?.usingColorSpace(.sRGB)
+}
+
+@MainActor
+@Test func aTabThatNeedsYouCarriesABadge() throws {
+    var style = TabBarStyle()
+    style.background = ThemeColor(hex: "#000000")
+    style.attentionColor = ThemeColor(hex: "#ff0000")
+    let view = TabBarView()
+    view.style = style
+    view.frame = CGRect(x: 0, y: 0, width: 600, height: 30)
+    view.tabs = [
+        TabBarView.Tab(title: "one", isActive: true),
+        TabBarView.Tab(title: "two", isActive: false, attention: .alert),
+    ]
+    let rep = try #require(render(view))
+    // The badge sits at the trailing edge of the second tab.
+    let badge = try #require(pixel(rep, view, x: 600 - 6 - 3.5, y: 15))
+    #expect(badge.redComponent - max(badge.greenComponent, badge.blueComponent) > 0.5)
+    let quiet = try #require(pixel(rep, view, x: 300 - 6 - 3.5, y: 15))
+    #expect(quiet.redComponent < 0.5, "the first tab has nothing to report")
+}
+
+@MainActor
+@Test func progressFillsItsShareOfTheTab() throws {
+    var style = TabBarStyle()
+    style.background = ThemeColor(hex: "#000000")
+    style.indicatorColor = ThemeColor(hex: "#00ff00")
+    let view = TabBarView()
+    view.style = style
+    view.frame = CGRect(x: 0, y: 0, width: 400, height: 30)
+    view.tabs = [TabBarView.Tab(title: "", isActive: false, progress: .fraction(0.5))]
+    let rep = try #require(render(view))
+    // Along the edge nearest the terminal: the bottom, for a top bar.
+    let filled = try #require(pixel(rep, view, x: 100, y: 29))
+    let empty = try #require(pixel(rep, view, x: 300, y: 29))
+    #expect(filled.greenComponent - max(filled.redComponent, filled.blueComponent) > 0.5)
+    #expect(empty.greenComponent < 0.5)
+}

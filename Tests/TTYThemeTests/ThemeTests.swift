@@ -234,3 +234,26 @@ func shippedThemesExplainThemselves(_ name: String) throws {
     #expect(fantasy.isVertical)
     #expect(!cyber.isVertical)
 }
+
+// MARK: - Attention
+
+@Test func attentionStylesResolve() throws {
+    let theme = try resolve("""
+        pane:attention { border-color: #ff8800; }
+        tab { background: #111111; color: #888888; }
+        tab:attention { indicator-color: #ff8800; color: #ffffff; }
+        tab:activity { indicator-color: #446688; }
+        """)
+    #expect(theme.attentionBorderColor == ThemeColor(hex: "#ff8800"))
+    #expect(theme.tabs.attentionColor == ThemeColor(hex: "#ff8800"))
+    #expect(theme.tabs.attentionForeground == ThemeColor(hex: "#ffffff"))
+    #expect(theme.tabs.attentionBackground == ThemeColor(hex: "#111111"),
+            "inherited from tab, so the tab itself does not change")
+    #expect(theme.tabs.activityColor == ThemeColor(hex: "#446688"))
+}
+
+@Test func attentionIsTheAppsChoiceWhenAThemeSaysNothing() throws {
+    let theme = try resolve("")
+    #expect(theme.attentionBorderColor == nil)
+    #expect(theme.tabs.attentionColor == nil)
+}

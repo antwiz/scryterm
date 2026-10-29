@@ -314,6 +314,7 @@ final class PaneCommands: NSObject {
     @objc func focusDown(_ sender: Any?) { window?.moveFocus(.down) }
     @objc func cycleForward(_ sender: Any?) { window?.cycleFocus() }
     @objc func cycleBack(_ sender: Any?) { window?.cycleFocus(reversed: true) }
+    @objc func jumpToAlert(_ sender: Any?) { window?.jumpToLatestAlert() }
 
     @objc func newTab(_ sender: Any?) { window?.newTab() }
     @objc func closeTab(_ sender: Any?) { window?.closeTab() }
@@ -389,6 +390,9 @@ addPaneItem("Focus Down", #selector(PaneCommands.focusDown(_:)), "\u{2193}", [.c
 paneMenu.addItem(.separator())
 addPaneItem("Next Pane", #selector(PaneCommands.cycleForward(_:)), "]")
 addPaneItem("Previous Pane", #selector(PaneCommands.cycleBack(_:)), "[")
+paneMenu.addItem(.separator())
+// The pane whose alert arrived most recently, in whichever tab it is.
+addPaneItem("Jump to Latest Alert", #selector(PaneCommands.jumpToAlert(_:)), "u", [.command, .shift])
 
 paneMenuItem.submenu = paneMenu
 mainMenu.addItem(paneMenuItem)

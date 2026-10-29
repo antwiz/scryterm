@@ -17,6 +17,7 @@ let package = Package(
         .library(name: "TTYApp", targets: ["TTYApp"]),
         .library(name: "TTYTheme", targets: ["TTYTheme"]),
         .library(name: "TTYPanes", targets: ["TTYPanes"]),
+        .library(name: "TTYAttention", targets: ["TTYAttention"]),
         .executable(name: "ttyvt-dump", targets: ["ttyvt-dump"]),
         .executable(name: "ttyrun", targets: ["ttyrun"]),
         .executable(name: "ttyshot", targets: ["ttyshot"]),
@@ -102,12 +103,21 @@ let package = Package(
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),
 
+        // Which panes need the user, and why. Value logic over terminal
+        // events -- the program-status protocol's record rules, bells,
+        // notifications, failed commands -- testable without a window.
+        .target(
+            name: "TTYAttention",
+            dependencies: ["TTYVT"],
+            swiftSettings: [.swiftLanguageMode(.v6)]
+        ),
+
         // AppKit surface: the Metal-backed view, the frame loop, key encoding,
         // and the window. Everything platform-specific lives here so the
         // renderer stays a pure drawing library.
         .target(
             name: "TTYApp",
-            dependencies: ["TTYRender", "TTYSession", "TTYTheme", "TTYPanes"],
+            dependencies: ["TTYRender", "TTYSession", "TTYTheme", "TTYPanes", "TTYAttention"],
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),
 
@@ -161,6 +171,12 @@ let package = Package(
         .testTarget(
             name: "TTYPanesTests",
             dependencies: ["TTYPanes"],
+            swiftSettings: [.swiftLanguageMode(.v6)]
+        ),
+
+        .testTarget(
+            name: "TTYAttentionTests",
+            dependencies: ["TTYAttention"],
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),
 

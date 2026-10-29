@@ -43,6 +43,8 @@ cell.hyperlink { color: var(--ultra); text-decoration: underline; emphasis: 180;
 
 pane         { opacity: 0.65; }
 pane:focused { opacity: 1; border-color: var(--neon); }
+/* A pane that needs you glows ice-blue, never mistaken for the focus. */
+pane:attention { border-color: var(--ice); }
 divider      { background: var(--violet); thickness: 1; }
 
 /* A row of glowing signs along the bottom edge. */
@@ -70,3 +72,7 @@ tab:active {
   indicator-color: var(--neon);
   indicator-thickness: 2;
 }
+
+/* Badges: what a tab's panes are up to. */
+tab:attention { indicator-color: var(--ice); }
+tab:activity  { indicator-color: var(--ultra); }

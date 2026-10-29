@@ -159,6 +159,9 @@ extension ResolvedTheme {
         // Only the focused pane draws a border, so that is where it is read;
         // a bare `pane { border-color }` reaches it through the cascade.
         focusBorderColor = reader.color(focused, "border-color")
+        attentionBorderColor = reader.color(
+            reader.style("pane", states: ["attention"]), "border-color"
+        )
 
         let divider = reader.style("divider")
         dividerColor = reader.color(divider, "background")
@@ -201,6 +204,17 @@ extension ResolvedTheme {
         tabs.indicatorColor = reader.color(active, "indicator-color")
         tabs.indicatorThickness = reader.number(active, "indicator-thickness")
             .map { Int($0.rounded()) } ?? tabs.indicatorThickness
+
+        // `tab:attention` matches `tab` too, so an attention tab that says
+        // nothing about its colours keeps the plain tab's: the badge alone
+        // carries the news.
+        let attention = reader.style("tab", states: ["attention"])
+        tabs.attentionColor = reader.color(attention, "indicator-color")
+        tabs.attentionBackground = reader.color(attention, "background")
+        tabs.attentionForeground = reader.color(attention, "color")
+        tabs.activityColor = reader.color(
+            reader.style("tab", states: ["activity"]), "indicator-color"
+        )
         self.tabs = tabs
 
         reads = reader.reads

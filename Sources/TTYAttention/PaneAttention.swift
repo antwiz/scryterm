@@ -1,0 +1,336 @@
+import TTYVT
+
+/// Whether a pane needs the user, and why.
+///
+/// Built from the events its terminal raises: bells, notifications, the steps
+/// of shell commands, and program-status reports (OSC 7501). A value type, so
+/// the rules are testable without a window, a process or a clock -- the
+/// caller says whether the pane is visible and what time it is.
+///
+/// "Visible" means the user is looking at this pane: its window is key, the
+/// app is active, and it has focus. An event the user watched happen needs no
+/// reminder; one that happened elsewhere waits until they look.
+public struct PaneAttention: Equatable, Sendable {
+    public enum Level: Int, Comparable, Sendable {
+        case none
+        /// Output arrived while the user was elsewhere.
+        case activity
+        /// Something finished while the user was elsewhere.
+        case finished
+        /// Something needs the user: a bell, a notification, a failed
+        /// command, a program blocked on them or reporting an error.
+        case alert
+
+        public static func < (a: Level, b: Level) -> Bool { a.rawValue < b.rawValue }
+    }
+
+    public struct Notice: Equatable, Hashable, Sendable {
+        public var title: String
+        public var body: String
+    }
+
+    /// One OSC 7501 record. Text fields are already cleaned.
+    public struct Record: Equatable, Sendable {
+        public var state: TerminalEvent.ProgramStatus.State
+        public var need: TerminalEvent.ProgramStatus.Need
+        public var progress: Int?
+        public var app: String
+        public var title: String
+        public var message: String
+        /// Update order, for "the oldest goes first" and "the latest wins".
+        var stamp: Int
+    }
+
+    public enum Progress: Equatable, Sendable {
+        case fraction(Double)
+        case indeterminate
+        case failed(Double?)
+        case paused(Double?)
+    }
+
+    /// The protocol says keep at most 256 records and allow at least 64.
+    static let recordLimit = 256
+
+    public private(set) var records: [String: Record] = [:]
+    public private(set) var bell = false
+    public private(set) var notification: Notice?
+    public private(set) var activity = false
+    /// The command line of the command running now, when the shell said.
+    public private(set) var runningCommand: String?
+    /// When the latest alert arrived, for jumping to the most recent one.
+    public private(set) var lastAlert: Double?
+
+    private var failure: (command: String, exitCode: Int32)?
+    private var finishedCommand: String?
+    private var commandRunning = false
+    private var terminalProgress: TerminalEvent.Progress?
+    private var nextStamp = 0
+
+    // The alert budget: a burst of five, refilling at one a second, so a
+    // program spinning on BEL cannot bounce the dock forever.
+    private var tokens = 5.0
+    private var refilledAt: Double?
+    private var lastRaised: (notice: Notice, at: Double)?
+
+    public init() {}
+
+    public static func == (a: PaneAttention, b: PaneAttention) -> Bool {
+        a.records == b.records && a.bell == b.bell && a.notification == b.notification
+            && a.activity == b.activity && a.runningCommand == b.runningCommand
+            && a.lastAlert == b.lastAlert && a.failure?.command == b.failure?.command
+            && a.failure?.exitCode == b.failure?.exitCode
+            && a.finishedCommand == b.finishedCommand && a.terminalProgress == b.terminalProgress
+    }
+
+    // MARK: - Input
+
+    /// Applies one event. Returns true when it raised a new alert the user
+    /// has not seen -- the cue for anything louder than a badge.
+    @discardableResult
+    public mutating func apply(_ event: TerminalEvent, visible: Bool, now: Double) -> Bool {
+        switch event {
+        case .bell:
+            guard !visible else { return false }
+            bell = true
+            return raise(now)
+
+        case .notification(let title, let body):
+            guard !visible else { return false }
+            let notice = Notice(
+                title: Untrusted.text(title, limit: 128),
+                body: Untrusted.text(body, limit: 1024)
+            )
+            notification = notice
+            return raise(now, notice: notice)
+
+        case .progress(let progress):
+            terminalProgress = progress == .removed ? nil : progress
+            return false
+
+        case .programStatus(let report):
+            return apply(report, visible: visible, now: now)
+
+        case .command(let step):
+            return apply(step, visible: visible, now: now)
+
+        case .workingDirectoryChanged:
+            return false
+        }
+    }
+
+    /// Output arrived. Only matters when nobody was looking.
+    public mutating func noteOutput(visible: Bool) {
+        if !visible { activity = true }
+    }
+
+    /// The user looked at the pane.
+    ///
+    /// Clears everything that was waiting to be seen. A blocked program stays
+    /// blocked: looking does not answer its question.
+    public mutating func markSeen() {
+        bell = false
+        notification = nil
+        failure = nil
+        finishedCommand = nil
+        activity = false
+        records = records.filter { $0.value.state != .done && $0.value.state != .error }
+        if !isBlocked { lastAlert = nil }
+    }
+
+    /// The program running in the pane exited, which ends any work it was
+    /// reporting.
+    public mutating func programExited() {
+        records = records.filter { $0.value.state != .working && $0.value.state != .blocked }
+        runningCommand = nil
+        commandRunning = false
+    }
+
+    private mutating func apply(
+        _ report: TerminalEvent.ProgramStatus, visible: Bool, now: Double
+    ) -> Bool {
+        let id = Untrusted.text(report.id, limit: 256)
+        guard report.state != .clear else {
+            // An empty id clears everything; otherwise the record and every
+            // record beneath it.
+            records = id.isEmpty ? [:] : records.filter {
+                $0.key != id && !$0.key.hasPrefix(id + "/")
+            }
+            return false
+        }
+
+        // A report replaces its record completely: anything it leaves out is
+        // gone, not kept from before.
+        records[id] = Record(
+            state: report.state,
+            need: report.need,
+            progress: report.progress,
+            app: Untrusted.text(report.app, limit: 64),
+            title: Untrusted.text(report.title, limit: 128),
+            message: Untrusted.text(report.message, limit: 1024),
+            stamp: nextStamp
+        )
+        nextStamp += 1
+        if records.count > Self.recordLimit,
+           let oldest = records.min(by: { $0.value.stamp < $1.value.stamp })?.key {
+            records.removeValue(forKey: oldest)
+        }
+
+        switch report.state {
+        case .blocked:
+            lastAlert = now
+            return visible ? false : raise(now)
+        case .error:
+            if visible {
+                records.removeValue(forKey: id)
+                return false
+            }
+            return raise(now)
+        case .done:
+            if visible { records.removeValue(forKey: id) }
+            return false
+        case .idle, .working, .clear:
+            return false
+        }
+    }
+
+    private mutating func apply(
+        _ step: TerminalEvent.CommandStep, visible: Bool, now: Double
+    ) -> Bool {
+        switch step {
+        case .promptStarted:
+            // The protocol: a new prompt ends any work the last command was
+            // reporting. Results stay until they are seen.
+            records = records.filter {
+                $0.value.state != .working && $0.value.state != .blocked
+            }
+            return false
+        case .inputStarted:
+            return false
+        case .outputStarted(let command):
+            runningCommand = Untrusted.text(command, limit: 256)
+            commandRunning = true
+            return false
+        case .finished(let exitCode):
+            // Shells redraw a prompt on resize; without a command having
+            // started, nothing finished.
+            guard commandRunning else { return false }
+            let command = runningCommand ?? ""
+            runningCommand = nil
+            commandRunning = false
+            guard !visible else { return false }
+            if let exitCode, exitCode != 0 {
+                failure = (command, exitCode)
+                return raise(now)
+            }
+            finishedCommand = command
+            return false
+        }
+    }
+
+    /// Records an alert and decides whether it is worth raising.
+    private mutating func raise(_ now: Double, notice: Notice? = nil) -> Bool {
+        lastAlert = now
+        if let notice, let last = lastRaised, last.notice == notice, now - last.at < 5 {
+            return false
+        }
+        if let refilledAt { tokens = min(5, tokens + (now - refilledAt)) }
+        refilledAt = now
+        guard tokens >= 1 else { return false }
+        tokens -= 1
+        if let notice { lastRaised = (notice, now) }
+        return true
+    }
+
+    // MARK: - Reading
+
+    public var isBlocked: Bool { records.values.contains { $0.state == .blocked } }
+
+    public var level: Level {
+        if bell || notification != nil || failure != nil || isBlocked
+            || records.values.contains(where: { $0.state == .error }) {
+            return .alert
+        }
+        if finishedCommand != nil || records.values.contains(where: { $0.state == .done }) {
+            return .finished
+        }
+        return activity ? .activity : .none
+    }
+
+    /// One line saying why the pane wants the user, most urgent reason first.
+    public var summary: String? {
+        if let (id, record) = latest(.blocked) {
+            let who = name(of: id, record)
+            let need: String = switch record.need {
+            case .permission: "needs permission"
+            case .question: "has a question"
+            case .auth: "needs you to sign in"
+            case .none: "is waiting for you"
+            }
+            return line("\(who) \(need)", record.message)
+        }
+        if let (id, record) = latest(.error) {
+            return line("\(name(of: id, record)) failed", record.message)
+        }
+        if let failure {
+            return "\(failure.command.isEmpty ? "Command" : failure.command) exited \(failure.exitCode)"
+        }
+        if let notification {
+            return notification.title.isEmpty
+                ? notification.body : line(notification.title, notification.body)
+        }
+        if bell { return "Bell" }
+        if let finishedCommand {
+            return "\(finishedCommand.isEmpty ? "Command" : finishedCommand) finished"
+        }
+        if let (id, record) = latest(.done) {
+            return line("\(name(of: id, record)) done", record.message)
+        }
+        return nil
+    }
+
+    /// How far along the pane's work is. A program's own report wins over the
+    /// generic progress sequence, and the program itself over its parts.
+    public var progress: Progress? {
+        let reporting = records.filter {
+            ($0.value.state == .working || $0.value.state == .blocked) && $0.value.progress != nil
+        }
+        if let value = reporting[""]?.progress
+            ?? reporting.max(by: { $0.value.stamp < $1.value.stamp })?.value.progress {
+            return .fraction(Double(value) / 100)
+        }
+        switch terminalProgress {
+        case .value(let value): return .fraction(Double(value) / 100)
+        case .indeterminate: return .indeterminate
+        case .error(let value): return .failed(value.map { Double($0) / 100 })
+        case .paused(let value): return .paused(value.map { Double($0) / 100 })
+        case .removed, nil: return nil
+        }
+    }
+
+    /// The app a record belongs to: its own, or its nearest ancestor's.
+    public func app(of id: String) -> String {
+        var current: String? = id
+        while let key = current {
+            if let app = records[key]?.app, !app.isEmpty { return app }
+            if key.isEmpty { break }
+            current = key.lastIndex(of: "/").map { String(key[..<$0]) } ?? ""
+        }
+        return ""
+    }
+
+    private func latest(_ state: TerminalEvent.ProgramStatus.State) -> (String, Record)? {
+        records.filter { $0.value.state == state }
+            .max(by: { $0.value.stamp < $1.value.stamp })
+            .map { ($0.key, $0.value) }
+    }
+
+    private func name(of id: String, _ record: Record) -> String {
+        let app = app(of: id)
+        if !app.isEmpty { return app }
+        return record.title.isEmpty ? "Program" : record.title
+    }
+
+    private func line(_ head: String, _ detail: String) -> String {
+        detail.isEmpty ? head : "\(head): \(detail)"
+    }
+}

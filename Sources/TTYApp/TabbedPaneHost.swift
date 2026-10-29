@@ -1,4 +1,5 @@
 import AppKit
+import TTYAttention
 import TTYPanes
 import TTYTheme
 
@@ -35,6 +36,10 @@ public final class TabbedPaneHost: NSView {
     /// Called when the active tab or its title changes, so a window can
     /// retitle itself.
     public var onActiveChanged: ((String?) -> Void)?
+
+    /// Called when attention changes anywhere in any tab. `raised` is true
+    /// for a new alert worth more than a badge.
+    public var onAttentionChanged: ((_ raised: Bool) -> Void)?
 
     public init(first: PaneContainerView, makeTab: @escaping @MainActor () throws -> PaneContainerView) {
         self.makeTab = makeTab
@@ -75,6 +80,10 @@ public final class TabbedPaneHost: NSView {
             self.closeTab(at: index)
         }
         panes.onFocusChanged = { [weak self] _ in self?.refreshTitles() }
+        panes.onAttentionChanged = { [weak self] raised in
+            self?.updateBar()
+            self?.onAttentionChanged?(raised)
+        }
     }
 
     @discardableResult
@@ -181,7 +190,10 @@ public final class TabbedPaneHost: NSView {
             return
         }
         let timer = Timer(timeInterval: 1.0, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.refreshTitles() }
+            Task { @MainActor in
+                self?.refreshTitles()
+                self?.pollActivity()
+            }
         }
         RunLoop.main.add(timer, forMode: .common)
         titleTimer = timer
@@ -195,8 +207,49 @@ public final class TabbedPaneHost: NSView {
         tabBar.tabs = tabs.enumerated().map { index, tab in
             TabBarView.Tab(
                 title: tab.title ?? "Tab \(index + 1)",
-                isActive: index == activeIndex
+                isActive: index == activeIndex,
+                attention: tab.panes.attentionLevel,
+                progress: tab.panes.attentionProgress
             )
+        }
+    }
+
+    // MARK: - Attention
+
+    /// Panes, in every tab, that need the user.
+    public var alertCount: Int {
+        tabs.reduce(0) { count, tab in
+            count + tab.panes.tree.leaves.filter {
+                tab.panes.view(for: $0)?.attention.level == .alert
+            }.count
+        }
+    }
+
+    /// Why the most recent alert anywhere wants the user, in one line.
+    public var latestAlertSummary: String? {
+        tabs.compactMap { tab in tab.panes.latestAlert.map { (tab.panes, $0.at) } }
+            .max { $0.1 < $1.1 }?.0.attentionSummary
+    }
+
+    /// Moves to the pane whose alert arrived most recently, switching tabs
+    /// if it has to. Returns false when nothing needs the user.
+    @discardableResult
+    public func jumpToLatestAlert() -> Bool {
+        let candidates = tabs.enumerated().compactMap { index, tab in
+            tab.panes.latestAlert.map { (index, $0.pane, $0.at) }
+        }
+        guard let (index, pane, _) = candidates.max(by: { $0.2 < $1.2 }) else { return false }
+        if index != activeIndex { select(index) }
+        tabs[index].panes.focus(pane)
+        return true
+    }
+
+    /// Notes which panes printed something since the last beat.
+    func pollActivity() {
+        for tab in tabs {
+            for leaf in tab.panes.tree.leaves {
+                tab.panes.view(for: leaf)?.pollActivity()
+            }
         }
     }
 

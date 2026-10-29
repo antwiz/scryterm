@@ -41,6 +41,8 @@ cell.hyperlink { color: var(--woad); text-decoration: underline; }
 
 pane         { opacity: 0.82; }
 pane:focused { opacity: 1; border-color: var(--gold); }
+/* A summons is sealed in oxblood. */
+pane:attention { border-color: var(--oxblood); }
 divider      { background: var(--umber); thickness: 2; }
 
 /* A column of labels down the left margin, ruled in gold. */
@@ -69,3 +71,7 @@ tab:active {
   indicator-color: var(--gold);
   indicator-thickness: 3;
 }
+
+/* Badges: what a tab's panes are up to. */
+tab:attention { indicator-color: var(--oxblood); }
+tab:activity  { indicator-color: #8a7657; }

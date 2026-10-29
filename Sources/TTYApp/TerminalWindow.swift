@@ -85,6 +85,48 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
             // which is what a shell with no title integration leaves you.
             self.window.title = title ?? self.themeName
         }
+        host.onAttentionChanged = { [weak self] raised in
+            self?.attentionChanged(raised: raised)
+        }
+
+        // Coming back to the window, or to the app, is looking at the pane
+        // that has focus there.
+        let center = NotificationCenter.default
+        for name in [NSWindow.didBecomeKeyNotification, NSApplication.didBecomeActiveNotification] {
+            center.addObserver(
+                forName: name, object: name == NSWindow.didBecomeKeyNotification ? window : nil,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.userReturned() }
+            }
+        }
+    }
+
+    // MARK: - Attention
+
+    /// Moves to the pane whose alert arrived most recently.
+    @discardableResult
+    public func jumpToLatestAlert() -> Bool {
+        let jumped = host.jumpToLatestAlert()
+        if jumped { updateResizeIncrements() }
+        return jumped
+    }
+
+    private func userReturned() {
+        guard window.isKeyWindow, NSApp.isActive else { return }
+        (window.firstResponder as? TerminalView)?.markAttentionSeen()
+    }
+
+    /// The dock carries a count of panes that need the user, and bounces once
+    /// for a new alert while the app is in the background. The window's
+    /// subtitle says why, so the reason is readable without hunting.
+    private func attentionChanged(raised: Bool) {
+        let count = host.alertCount
+        NSApp.dockTile.badgeLabel = count > 0 ? "\(count)" : nil
+        window.subtitle = host.latestAlertSummary ?? ""
+        if raised, !NSApp.isActive {
+            NSApp.requestUserAttention(.informationalRequest)
+        }
     }
 
     // MARK: - Tabs
@@ -188,6 +230,17 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
             context.draw(image, in: flipped(frame))
         }
         context.setAlpha(1)
+
+        // Attention rings, like the focus ring, are AppKit overlays the
+        // renderer never sees.
+        for ring in panes.visibleAttentionRings {
+            guard let rep = ring.bitmapImageRepForCachingDisplay(in: ring.bounds) else { continue }
+            ring.cacheDisplay(in: ring.bounds, to: rep)
+            if let image = rep.cgImage {
+                let frame = ring.frame.offsetBy(dx: panes.frame.minX, dy: panes.frame.minY)
+                context.draw(image, in: flipped(frame))
+            }
+        }
 
         if let ring = panes.visibleFocusRing,
            let rep = ring.bitmapImageRepForCachingDisplay(in: ring.bounds) {

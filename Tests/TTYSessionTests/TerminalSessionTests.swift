@@ -169,3 +169,31 @@ private let size = PtySize(columns: 40, rows: 6, cellWidthPx: 8, cellHeightPx: 1
 
     #expect(try wait { try frame(session).contains { $0.contains("line 399") } })
 }
+
+// MARK: - Events
+
+@Test func eventsFromARealProgramReachTheHandler() async throws {
+    let session = try TerminalSession(
+        .init(executable: "/bin/sh",
+              arguments: ["/bin/sh", "-c", "sleep 0.3; printf '\\a'; printf '\\033]9;hello\\007'; sleep 1"]),
+        size: PtySize(columns: 40, rows: 5, cellWidthPx: 8, cellHeightPx: 16)
+    )
+    defer { session.terminate() }
+    let received = EventLog()
+    session.setEventHandler { received.append($0) }
+
+    for _ in 0..<40 where received.events.count < 2 {
+        try await Task.sleep(for: .milliseconds(50))
+    }
+    #expect(received.events.contains(.bell))
+    #expect(received.events.contains(.notification(title: "", body: "hello")))
+    #expect(session.takeOutputActivity())
+    #expect(!session.takeOutputActivity(), "taking it clears it")
+}
+
+private final class EventLog: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: [TerminalEvent] = []
+    var events: [TerminalEvent] { lock.withLock { stored } }
+    func append(_ batch: [TerminalEvent]) { lock.withLock { stored += batch } }
+}

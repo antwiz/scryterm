@@ -65,6 +65,8 @@ cell.hyperlink { color: var(--lapis); text-decoration: underline; }
 
 pane         { opacity: 0.9; }
 pane:focused { opacity: 1; border-color: var(--gold); }
+/* A page that wants reading is marked in red, as a rubricator would. */
+pane:attention { border-color: var(--vermilion); }
 /* The binding between two pages. */
 divider      { background: var(--leather); thickness: 3; }
 
@@ -94,3 +96,7 @@ tab:active {
   indicator-color: var(--vermilion);
   indicator-thickness: 3;
 }
+
+/* Badges: what a tab's panes are up to. */
+tab:attention { indicator-color: var(--vermilion); }
+tab:activity  { indicator-color: #b39560; }

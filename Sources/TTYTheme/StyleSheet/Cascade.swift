@@ -21,12 +21,33 @@ public struct Cascade: Sendable {
     /// Custom properties from `:root`, unresolved.
     let variables: [String: [StyleToken]]
 
+    /// Every rule in precedence order, each declaration's `var()`s already
+    /// substituted. Variables are global, so a declaration resolves the same
+    /// way for every element; doing it once here rather than per computed
+    /// style is what keeps resolving a theme cheap as its vocabulary grows.
+    private let rules: [ResolvedRule]
+
+    private struct ResolvedRule: Sendable {
+        let selectors: [StyleSelector]
+        let declarations: [(declaration: Declaration, tokens: [StyleToken]?)]
+    }
+
     public init(_ sheets: [StyleSheet], files: [String] = []) {
         self.sheets = sheets
         self.files = files
         self.name = sheets.last { $0.name != nil }?.name
         self.description = sheets.last { $0.description != nil }?.description
-        self.variables = Self.collectVariables(sheets)
+        let variables = Self.collectVariables(sheets)
+        self.variables = variables
+        self.rules = sheets.flatMap(\.rules).map { rule in
+            ResolvedRule(
+                selectors: rule.selectors,
+                declarations: rule.declarations.map { declaration in
+                    (declaration, declaration.property.hasPrefix("--")
+                        ? nil : Self.resolve(declaration.value, variables: variables))
+                }
+            )
+        }
     }
 
     // MARK: - Loading
@@ -112,42 +133,40 @@ public struct Cascade: Sendable {
         classes: Set<String> = [],
         states: Set<String> = []
     ) -> ComputedStyle {
-        var winners: [String: (rank: Rank, declaration: Declaration)] = [:]
+        var winners: [String: (rank: Rank, value: ComputedStyle.Value)] = [:]
         var order = 0
 
-        for sheet in sheets {
-            for rule in sheet.rules {
-                var best: Specificity?
-                for selector in rule.selectors
-                where selector.matches(element: element, classes: classes, states: states) {
-                    let specificity = selector.specificity
-                    if best == nil || best! < specificity { best = specificity }
-                }
+        for rule in rules {
+            var best: Specificity?
+            for selector in rule.selectors
+            where selector.matches(element: element, classes: classes, states: states) {
+                let specificity = selector.specificity
+                if best == nil || best! < specificity { best = specificity }
+            }
+            // Order counts every declaration, matched or not, so a rule that
+            // does not apply still moves the ones after it later.
+            guard let best else {
+                order += rule.declarations.count
+                continue
+            }
 
-                for declaration in rule.declarations {
-                    order += 1
-                    // Custom properties belong to :root, not to the element.
-                    guard let best, !declaration.property.hasPrefix("--") else { continue }
+            for (declaration, tokens) in rule.declarations {
+                order += 1
+                // Custom properties belong to :root, not to the element.
+                guard !declaration.property.hasPrefix("--") else { continue }
 
-                    let rank = Rank(
-                        important: declaration.important, specificity: best, order: order
-                    )
-                    if let existing = winners[declaration.property], !(existing.rank < rank) {
-                        continue
-                    }
-                    winners[declaration.property] = (rank, declaration)
+                let rank = Rank(
+                    important: declaration.important, specificity: best, order: order
+                )
+                if let existing = winners[declaration.property], !(existing.rank < rank) {
+                    continue
                 }
+                winners[declaration.property] = (
+                    rank, ComputedStyle.Value(tokens: tokens, location: declaration.location)
+                )
             }
         }
-
-        var values: [String: ComputedStyle.Value] = [:]
-        for (property, winner) in winners {
-            values[property] = ComputedStyle.Value(
-                tokens: resolve(winner.declaration.value),
-                location: winner.declaration.location
-            )
-        }
-        return ComputedStyle(element: element, values: values)
+        return ComputedStyle(element: element, values: winners.mapValues(\.value))
     }
 
     // MARK: - Variables
@@ -174,11 +193,19 @@ public struct Cascade: Sendable {
     /// an undefined variable with no fallback, or a cycle. CSS treats such a
     /// declaration as unset rather than as an error, and so does this.
     func resolve(_ tokens: [StyleToken]) -> [StyleToken]? {
-        var expanding: Set<String> = []
-        return resolve(tokens, expanding: &expanding)
+        Self.resolve(tokens, variables: variables)
     }
 
-    private func resolve(_ tokens: [StyleToken], expanding: inout Set<String>) -> [StyleToken]? {
+    private static func resolve(
+        _ tokens: [StyleToken], variables: [String: [StyleToken]]
+    ) -> [StyleToken]? {
+        var expanding: Set<String> = []
+        return resolve(tokens, variables: variables, expanding: &expanding)
+    }
+
+    private static func resolve(
+        _ tokens: [StyleToken], variables: [String: [StyleToken]], expanding: inout Set<String>
+    ) -> [StyleToken]? {
         // The common case has no variables at all; skip the rebuild.
         guard tokens.contains(where: { if case .variable = $0 { true } else { false } }) else {
             return tokens
@@ -193,7 +220,7 @@ public struct Cascade: Sendable {
 
             if let value = variables[name], !expanding.contains(name) {
                 expanding.insert(name)
-                let resolved = resolve(value, expanding: &expanding)
+                let resolved = resolve(value, variables: variables, expanding: &expanding)
                 expanding.remove(name)
                 if let resolved {
                     result += resolved
@@ -201,7 +228,9 @@ public struct Cascade: Sendable {
                 }
             }
 
-            guard let fallback, let resolved = resolve(fallback, expanding: &expanding) else {
+            guard let fallback,
+                  let resolved = resolve(fallback, variables: variables, expanding: &expanding)
+            else {
                 return nil
             }
             result += resolved

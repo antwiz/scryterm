@@ -1,4 +1,5 @@
 import AppKit
+import TTYAttention
 import TTYPanes
 import TTYRender
 import TTYSession
@@ -33,6 +34,11 @@ public final class PaneContainerView: NSView {
     private var views: [PaneID: TerminalView] = [:]
     private var dividers: [DividerView] = []
     private let focusRing = FocusRingView()
+    private var attentionRings: [PaneID: FocusRingView] = [:]
+
+    /// Called when any pane's attention changes. `raised` is true for a new
+    /// alert worth more than a badge.
+    public var onAttentionChanged: ((_ raised: Bool) -> Void)?
     private let makePane: @MainActor (PaneID) throws -> TerminalView
 
     private var theme: ResolvedTheme?
@@ -80,6 +86,10 @@ public final class PaneContainerView: NSView {
 
     private func adopt(_ view: TerminalView, as id: PaneID) {
         views[id] = view
+        view.onAttentionChanged = { [weak self] _, raised in
+            self?.placeAttentionRings()
+            self?.onAttentionChanged?(raised)
+        }
         // A program ending takes its pane with it, the way closing a shell
         // closes the pane you ran it in.
         view.session.setExitHandler { [weak self] _ in
@@ -189,6 +199,7 @@ public final class PaneContainerView: NSView {
             view.alphaValue = id == focused ? 1 - focusedDim : 1 - unfocused
         }
         placeFocusRing()
+        placeAttentionRings()
     }
 
     /// With one pane there is nothing to tell apart, so the ring would only
@@ -245,6 +256,7 @@ public final class PaneContainerView: NSView {
             return view
         }
         placeFocusRing()
+        placeAttentionRings()
     }
 
     private func resize(splitAt index: Int, to ratio: Double) {
@@ -272,21 +284,85 @@ public final class PaneContainerView: NSView {
     }
 }
 
+// MARK: - Attention
+
+extension PaneContainerView {
+    /// The most urgent level among this container's panes.
+    public var attentionLevel: PaneAttention.Level {
+        views.values.map(\.attention.level).max() ?? .none
+    }
+
+    /// The pane whose alert arrived most recently, and when.
+    public var latestAlert: (pane: PaneID, at: Double)? {
+        views.compactMap { id, view -> (PaneID, Double)? in
+            guard view.attention.level == .alert, let at = view.attention.lastAlert else {
+                return nil
+            }
+            return (id, at)
+        }.max { $0.1 < $1.1 }
+    }
+
+    /// Why the most recent alert wants the user, in one line.
+    public var attentionSummary: String? {
+        latestAlert.flatMap { views[$0.pane]?.attention.summary }
+    }
+
+    /// Progress to show for the container: the focused pane's, or else the
+    /// first pane reporting any.
+    public var attentionProgress: PaneAttention.Progress? {
+        if let progress = focusedView?.attention.progress { return progress }
+        return tree.leaves.lazy.compactMap { self.views[$0]?.attention.progress }.first
+    }
+
+    /// The ring around a pane that needs the user, when one is showing.
+    public func attentionRing(for id: PaneID) -> NSView? { attentionRings[id] }
+
+    /// Every attention ring on screen, for capture.
+    public var visibleAttentionRings: [NSView] { Array(attentionRings.values) }
+
+    /// Panes that need the user get a ring, except the one with focus: that
+    /// one they are already looking at, or will be the moment they return.
+    func placeAttentionRings() {
+        let color = theme?.attentionBorderColor.map(Self.nsColor) ?? Self.attentionFallback
+        var placed: [PaneID: FocusRingView] = [:]
+        for (id, view) in views where id != focused && view.attention.level == .alert {
+            let ring = attentionRings[id] ?? FocusRingView()
+            ring.color = color
+            ring.lineWidth = 2
+            ring.frame = view.frame
+            addSubview(ring, positioned: .above, relativeTo: nil)
+            placed[id] = ring
+        }
+        for (id, ring) in attentionRings where placed[id] == nil {
+            ring.removeFromSuperview()
+        }
+        attentionRings = placed
+    }
+
+    /// What a theme that says nothing about attention gets. It has to be
+    /// something: an alert nobody can see is no alert.
+    static let attentionFallback = NSColor.systemOrange
+}
+
 // MARK: - Focus ring
 
 /// A line around the focused pane. Drawn rather than a layer border so a
 /// capture can cache it like the rest of the chrome.
 @MainActor
-private final class FocusRingView: NSView {
+final class FocusRingView: NSView {
     var color: NSColor = .controlAccentColor {
+        didSet { needsDisplay = true }
+    }
+    var lineWidth: CGFloat = 1 {
         didSet { needsDisplay = true }
     }
 
     override func draw(_ dirtyRect: NSRect) {
         // Inside the pane's frame, over its padding, so it never pushes a
         // neighbour or covers a divider.
-        let path = NSBezierPath(rect: bounds.insetBy(dx: 0.5, dy: 0.5))
-        path.lineWidth = 1
+        let inset = lineWidth / 2
+        let path = NSBezierPath(rect: bounds.insetBy(dx: inset, dy: inset))
+        path.lineWidth = lineWidth
         color.setStroke()
         path.stroke()
     }

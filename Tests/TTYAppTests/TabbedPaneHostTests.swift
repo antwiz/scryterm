@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import Testing
+import TTYAttention
 import TTYPanes
 import TTYPty
 import TTYRender
@@ -243,4 +244,44 @@ private func teardown(_ host: TabbedPaneHost) {
     host.newTab()
     let fresh = try #require(host.activePanes?.focusedView)
     #expect(fresh.renderer.options.padding == 17)
+}
+
+// MARK: - Attention
+
+@MainActor
+@Test func jumpingToTheLatestAlertSwitchesTabAndFocus() throws {
+    let host = try makeHost()
+    defer { teardown(host) }
+    let firstTab = try #require(host.activePanes)
+    let target = firstTab.focused
+    host.newTab()
+    #expect(host.activePanes !== firstTab)
+
+    try #require(firstTab.view(for: target)).receive([.bell], visible: false)
+    #expect(host.alertCount == 1)
+    #expect(host.latestAlertSummary == "Bell")
+
+    #expect(host.jumpToLatestAlert())
+    #expect(host.activePanes === firstTab)
+    #expect(firstTab.focused == target)
+}
+
+@MainActor
+@Test func withNothingWaitingThereIsNowhereToJump() throws {
+    let host = try makeHost()
+    defer { teardown(host) }
+    #expect(!host.jumpToLatestAlert())
+    #expect(host.alertCount == 0)
+}
+
+@MainActor
+@Test func aHiddenTabsAttentionReachesTheBar() throws {
+    let host = try makeHost()
+    defer { teardown(host) }
+    let firstTab = try #require(host.activePanes)
+    host.newTab()
+    try #require(firstTab.focusedView)
+        .receive([.notification(title: "", body: "ready")], visible: false)
+    #expect(host.tabBar.tabs.first?.attention == .alert)
+    #expect(host.tabBar.tabs.last?.attention == PaneAttention.Level.none)
 }
