@@ -322,3 +322,20 @@ private func mouseEvent(type: NSEvent.EventType, at point: NSPoint) -> NSEvent {
         pressure: 1
     )!
 }
+
+// MARK: - Particles
+
+@MainActor
+@Test func aKeystrokeSparksWhenTheThemeHasTypingParticles() throws {
+    let view = try makeView(script: "cat")
+    defer { view.session.terminate() }
+    view.apply(try stylesheet("particles.typing { count: 7; lifetime: 2; }"))
+    let key = NSEvent.keyEvent(
+        with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+        context: nil, characters: "a", charactersIgnoringModifiers: "a", isARepeat: false,
+        keyCode: 0
+    )!
+    view.keyDown(with: key)
+    #expect(view.renderer.liveParticles == 7)
+    #expect(view.renderer.particlesAnimating)
+}
