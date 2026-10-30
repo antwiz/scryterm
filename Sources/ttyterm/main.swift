@@ -34,10 +34,15 @@ struct Options {
     var splits: [String] = []
     /// Open this many extra tabs before capturing.
     var extraTabs = 0
+    /// Unsettled features asked for, here or in TTYTERM_EXPERIMENTAL.
+    var experiments: Experiments = []
 }
 
 func parseOptions() -> Options {
     var options = Options()
+    let fromEnvironment = Experiments.fromEnvironment()
+    options.experiments = fromEnvironment.experiments
+    reportUnknownExperiments(fromEnvironment.unknown)
     var arguments = Array(CommandLine.arguments.dropFirst())
     while let first = arguments.first {
         if first == "--" {
@@ -81,13 +86,28 @@ func parseOptions() -> Options {
         case "--capture": options.capture = value()
         case "--capture-after": options.captureAfter = number()
         case "--split": options.splits = value().split(separator: ",").map(String.init)
-        case "--tabs": options.extraTabs = Int(number())
+        case "--tabs":
+            options.extraTabs = Int(number())
+            // Capturing tabs means wanting them.
+            options.experiments.insert(.tabs)
+        case "--experimental":
+            let parsed = Experiments.parse(value())
+            options.experiments.formUnion(parsed.experiments)
+            reportUnknownExperiments(parsed.unknown)
         default:
             FileHandle.standardError.write(Data("unknown option \(first)\n".utf8))
             exit(2)
         }
     }
     return options
+}
+
+func reportUnknownExperiments(_ names: [String]) {
+    guard !names.isEmpty else { return }
+    let known = Experiments.names.map(\.name).joined(separator: ", ")
+    FileHandle.standardError.write(Data(
+        "unknown experiment \(names.joined(separator: ", ")); known: \(known)\n".utf8
+    ))
 }
 
 func report(_ diagnostics: [Diagnostic]) {
@@ -215,6 +235,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 options: ThemeBridge.rendererOptions(for: theme),
                 makePane: { try factory.makePane() }
             )
+            window.host.tabsEnabled = options.experiments.contains(.tabs)
             // Renderer options were built from the theme above, but the
             // chrome -- tab bar, dividers, focus ring -- only learns it here.
             window.apply(theme)
@@ -397,6 +418,8 @@ addPaneItem("Jump to Latest Alert", #selector(PaneCommands.jumpToAlert(_:)), "u"
 paneMenuItem.submenu = paneMenu
 mainMenu.addItem(paneMenuItem)
 
+let options = parseOptions()
+
 let tabMenuItem = NSMenuItem()
 let tabMenu = NSMenu(title: "Tabs")
 
@@ -429,10 +452,11 @@ for ordinal in 1...9 {
 }
 
 tabMenuItem.submenu = tabMenu
-mainMenu.addItem(tabMenuItem)
+// An experiment that is off leaves no menu and no shortcut behind.
+if options.experiments.contains(.tabs) { mainMenu.addItem(tabMenuItem) }
 
 application.mainMenu = mainMenu
 
-let delegate = AppDelegate(options: parseOptions())
+let delegate = AppDelegate(options: options)
 application.delegate = delegate
 application.run()

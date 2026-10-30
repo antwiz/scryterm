@@ -331,3 +331,18 @@ private func teardown(_ host: TabbedPaneHost) {
     host.updateBar()
     #expect(host.tabBar.tabs.first?.details.isEmpty == true)
 }
+
+@MainActor
+@Test func withTabsOffAHostIsOnePaneTreeWithNoBar() throws {
+    let host = try makeHost()
+    defer { teardown(host) }
+    var theme = ResolvedTheme.defaults
+    theme.tabs.showWithSingleTab = true
+    host.apply(theme)
+    host.tabsEnabled = false
+    host.layoutSubtreeIfNeeded()
+    #expect(!host.newTab(), "no second tab")
+    #expect(host.tabCount == 1)
+    #expect(host.tabBar.isHidden, "even a theme that shows a single tab's bar")
+    #expect(host.activePanes?.frame == host.bounds, "the panes get the whole window")
+}

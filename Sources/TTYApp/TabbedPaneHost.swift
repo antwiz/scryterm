@@ -41,6 +41,13 @@ public final class TabbedPaneHost: NSView {
     /// for a new alert worth more than a badge.
     public var onAttentionChanged: ((_ raised: Bool) -> Void)?
 
+    /// Whether this host may hold more than one tab. Off, it is one pane
+    /// tree with no bar, whatever the theme says about tabs: tabs are an
+    /// experiment (``Experiments/tabs``), and the default is for tests.
+    public var tabsEnabled = true {
+        didSet { needsLayout = true }
+    }
+
     public init(first: PaneContainerView, makeTab: @escaping @MainActor () throws -> PaneContainerView) {
         self.makeTab = makeTab
         super.init(frame: .zero)
@@ -88,6 +95,7 @@ public final class TabbedPaneHost: NSView {
 
     @discardableResult
     public func newTab() -> Bool {
+        guard tabsEnabled else { return false }
         do {
             let panes = try makeTab()
             if let theme { panes.apply(theme) }
@@ -279,7 +287,7 @@ public final class TabbedPaneHost: NSView {
         updateBar()
 
         let style = theme?.tabs ?? .init()
-        let visible = tabBar.isVisible(tabCount: tabs.count)
+        let visible = tabsEnabled && tabBar.isVisible(tabCount: tabs.count)
         tabBar.isHidden = !visible
         let thickness = visible ? tabBar.thickness : 0
 

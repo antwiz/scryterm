@@ -132,6 +132,10 @@ swift run ttyshot --glow 1.5 --glow-decay 1.2 --out /tmp/glow.png -- /bin/sh
 
 ## Tabs
 
+Tabs are **experimental** and off by default. Turn them on with
+`ttyterm --experimental tabs` or `TTYTERM_EXPERIMENTAL=tabs`; without that, a
+window is one tree of panes, with no tab bar and no Tabs menu.
+
 | Shortcut | |
 | --- | --- |
 | `Cmd-T` | new tab |

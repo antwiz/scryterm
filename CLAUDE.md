@@ -4,6 +4,10 @@ A macOS terminal on libghostty-vt with its own renderer. Read
 `docs/architecture-analysis.md` first — it explains why we own the renderer
 instead of embedding libghostty, and what each layer costs.
 
+**`docs/features.md` is the feature list: shipped, in progress, queued and
+researched.** Read it before starting work, add a request to it when one is
+made, and move a feature's entry in the same commit that changes its status.
+
 ## Build
 
 `./scripts/bootstrap.sh` then `swift build` / `swift test`.
