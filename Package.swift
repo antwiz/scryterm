@@ -22,6 +22,7 @@ let package = Package(
         .executable(name: "ttyvt-dump", targets: ["ttyvt-dump"]),
         .executable(name: "ttyrun", targets: ["ttyrun"]),
         .executable(name: "ttyshot", targets: ["ttyshot"]),
+        .executable(name: "ttysprite", targets: ["ttysprite"]),
         .executable(name: "ttyterm", targets: ["ttyterm"]),
         .executable(name: "ttybench", targets: ["ttybench"]),
     ],
@@ -136,6 +137,14 @@ let package = Package(
         .executableTarget(
             name: "ttyshot",
             dependencies: ["TTYApp", "TTYRender", "TTYSession", "TTYTheme"],
+            swiftSettings: [.swiftLanguageMode(.v6)]
+        ),
+
+        // Renders a .sprite file's every animation to a contact sheet, so a
+        // sprite can be looked at while it is drawn, without a theme.
+        .executableTarget(
+            name: "ttysprite",
+            dependencies: ["TTYTheme"],
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),
 

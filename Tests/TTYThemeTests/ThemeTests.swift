@@ -193,7 +193,7 @@ private func shipped(_ name: String) throws -> ResolvedTheme? {
 
 // MARK: - Shipped themes
 
-@Test(arguments: ["cyberpunk", "fantasy"])
+@Test(arguments: ["cyberpunk", "fantasy", "cyberpunk-skull", "fantasy-mimic"])
 func shippedThemesExplainThemselves(_ name: String) throws {
     // These are the documentation as much as the code.
     let path = FileManager.default.currentDirectoryPath + "/themes/\(name).css"

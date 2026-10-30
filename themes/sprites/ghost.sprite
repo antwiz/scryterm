@@ -1,0 +1,135 @@
+# A glitch ghost: it bobs while idle, streaks along while a command runs,
+# flashes red when something waits on you, smiles when work is done, and
+# breaks up into static when it failed.
+colors
+  c #7df9ff
+  C #c8fdff
+  d #0a0812
+  m #ff2e88
+  u #c264ff
+  r #ff3b3b
+
+animation idle 3
+  ...cccc...
+  ..cCCCCc..
+  .cCCCCCCc.
+  .cCddCddc.
+  .cCddCddc.
+  .cCCCCCCc.
+  .cCCCCCCc.
+  .cCCCCCCc.
+  .cCCCCCCc.
+  .cc.cc.cc.
+  ..........
+
+  ..........
+  ...cccc...
+  ..cCCCCc..
+  .cCCCCCCc.
+  .cCddCddc.
+  .cCddCddc.
+  .cCCCCCCc.
+  .cCCCCCCc.
+  .cCCCCCCc.
+  .cCCCCCCc.
+  .c.cc.cc..
+
+animation working 8
+  ...cccc...
+  ..cCCCCc..
+  .cCCCCCCc.
+  .cCCdCCdc.
+  .cCCdCCdc.
+  ucCCCCCCc.
+  .cCCCCCCc.
+  uucCCCCCCc
+  .cCCCCCCc.
+  ..cc.cc.cc
+  ..........
+
+  ...cccc...
+  ..cCCCCc..
+  .cCCCCCCc.
+  .cCCdCCdc.
+  .cCCdCCdc.
+  .cCCCCCCc.
+  uucCCCCCCc
+  .cCCCCCCc.
+  u.cCCCCCCc
+  .cc.cc.cc.
+  ..........
+
+animation waiting 6
+  ...rrrr...
+  ..rCCCCr..
+  .rCCCCCCr.
+  .rCddCddr.
+  .rCddCddr.
+  .rCCCCCCr.
+  .rCCddCCr.
+  .rCCddCCr.
+  .rCCCCCCr.
+  .rr.rr.rr.
+  ..........
+
+  ...cccc...
+  ..cCCCCc..
+  .cCCCCCCc.
+  .cCddCddc.
+  .cCddCddc.
+  .cCCCCCCc.
+  .cCCddCCc.
+  .cCCddCCc.
+  .cCCCCCCc.
+  .cc.cc.cc.
+  ..........
+
+animation done 4
+  ..........
+  ...cccc...
+  ..cCCCCc..
+  .cCCCCCCc.
+  .cCdCCdCc.
+  .cCCCCCCc.
+  .cCdCCdCc.
+  .cCCddCCc.
+  .cCCCCCCc.
+  .cCCCCCCc.
+  .c.cc.cc..
+
+  ...cccc...
+  ..cCCCCc..
+  .cCCCCCCc.
+  .cCdCCdCc.
+  .cCCCCCCc.
+  .cCdCCdCc.
+  .cCCddCCc.
+  .cCCCCCCc.
+  .cCCCCCCc.
+  .cc.cc.cc.
+  ..........
+
+animation failed 8
+  ...cccc...
+  .cCCCCc...
+  ..cCCCCCCc
+  .cCddCddc.
+  cCddCddc..
+  .cCCCCCCc.
+  ...cCCCCCC
+  .cCmmmmCc.
+  .cCCCCCCc.
+  .cc.cc.cc.
+  ..........
+
+  ...m.u....
+  ..u...m...
+  .m.u.m..u.
+  ...m...m..
+  .u..m.u...
+  ...u...m..
+  .m...u..m.
+  ..u.m...u.
+  .m...u.m..
+  ..m.u...m.
+  ..........

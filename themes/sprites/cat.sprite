@@ -1,0 +1,125 @@
+# A cyber-cat, facing right: it sits and flicks its tail, runs while a
+# command does, puffs up with flashing eyes when something waits on you,
+# purrs when work is done, and glitches when it failed.
+colors
+  d #3a2d55
+  D #5a4a80
+  c #7df9ff
+  m #ff2e88
+  u #c264ff
+  r #ff3b3b
+
+animation idle 4
+  ................
+  ...........d..d.
+  ...........dddd.
+  ...........dcdcd
+  ...........DdDdd
+  .u.........dDd..
+  u.u.dddddddmDd..
+  ...uDDuDDuDDdd..
+  ...dDDDDDDDDd...
+  ...dd.d...dd.d..
+
+  ................
+  ...........d..d.
+  ...........dddd.
+  ...........dcdcd
+  .u.........DdDdd
+  u.u........dDd..
+  ....dddddddmDd..
+  ...uDDuDDuDDdd..
+  ...dDDDDDDDDd...
+  ...dd.d...dd.d..
+
+animation working 10
+  ................
+  ................
+  ...........d..d.
+  ...........dddd.
+  um.........dcdcd
+  .mdddddddddddmd.
+  ..dDDuDDuDDuDd..
+  ..dDDDDDDDDDd...
+  ..d.d.....d.d...
+  ..u.u.....u.u...
+
+  ................
+  ................
+  ...........d..d.
+  ...........dddd.
+  .m.........dcdcd
+  u.mddddddddddmd.
+  ..dDDuDDuDDuDd..
+  ...dDDDDDDDDd...
+  ....dd...dd.....
+  ...u..u.u..u....
+
+animation waiting 6
+  .m.m.......d..d.
+  ..m........dddd.
+  .m.m.......drdrd
+  ..m.ddddd..ddddd
+  ..mdDDDDDdddmd..
+  ..dDDDDDDDDDd...
+  ..dDD....DDd....
+  ..dd......dd....
+  ..d.......d.....
+  ..u.......u.....
+
+  m.m........d..d.
+  ..m........dddd.
+  m.m.m......dcdcd
+  ..m.ddddd..ddddd
+  ..mdDDDDDdddmd..
+  ..dDDDDDDDDDd...
+  ..dDD....DDd....
+  ..dd......dd....
+  ..d.......d.....
+  ..u.......u.....
+
+animation done 4
+  ........m.......
+  .......mmm.d..d.
+  ........m..dddd.
+  ...........dmdmd
+  ...........DdDdd
+  .u.........dDd..
+  u.u.dddddddmDd..
+  ...uDDuDDuDDdd..
+  ...dDDDDDDDDd...
+  ...dd.d...dd.d..
+
+  ................
+  ...........d..d.
+  ...........dddd.
+  ...........dmdmd
+  ...........DdDdd
+  .u.........dDd..
+  u.u.dddddddmDd..
+  ...uDDuDDuDDdd..
+  ...dDDDDDDDDd...
+  ...dd.d...dd.d..
+
+animation failed 6
+  ................
+  ...........d..d.
+  ............dddd
+  ...........drdrd
+  ...........DdDdd
+  .u.........dDd..
+  u.u.dddmmmmdDd..
+  ...uDDuDDuDDdd..
+  ..dDDDDDDDDd....
+  ...dd.d...dd.d..
+
+  ................
+  ...........d..d.
+  ...........dddd.
+  ...........dcdcd
+  ...........DdDdd
+  .u.........dDd..
+  u.u.dddddddmDd..
+  ...uDDuDDuDDdd..
+  ...dDDDDDDDDd...
+  ...dd.d...dd.d..

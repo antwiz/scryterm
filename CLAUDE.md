@@ -37,6 +37,7 @@ the detail.
 - `Sources/ttyrun` — smoke test on a real program; the renderer's corpus.
 - `Sources/TTYRender` — the glyph atlas and the Metal passes. The part this
   project exists to own.
+- `Sources/ttysprite` — renders a `.sprite` file to a contact sheet.
 - `Sources/ttyshot` — renders a frame to a PNG. Use it to *look* at renderer
   changes; a screenshot catches what a test does not think to assert.
 - `Sources/TTYPanes` — the pane layout tree. Pure value logic, no AppKit, so
@@ -412,6 +413,16 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   `lastExitCode` exists for it.
 - Rows in a `.sprite` file are indented for reading, so leading spaces are
   not pixels; a clear pixel at a row's start is `.`.
+- **A sheet's size is its first frame's**: widest row, row count. A later
+  frame drawn wider is clipped without a word -- the dragon's fire was, until
+  its first frame was padded. Look at a sprite with `ttysprite` before
+  shipping it; a test cannot tell a dragon from a lizard.
+- A shipped theme's sprites are checked by
+  `everyShippedThemesSpritesExistAndHaveTheirAnimations`: a missing file or
+  an animation the sheet lacks otherwise draws nothing and says nothing.
+- A theme variant is an `@import` and the rules that differ. Sprite sources
+  resolve against the file that declared them, so a variant in the same
+  folder can name `sprites/…` like its base.
 
 ## Working with settings
 

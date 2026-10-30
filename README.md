@@ -569,6 +569,25 @@ animation idle 6        # name, frames per second
   .kkkk.
 ```
 
+The shipped themes keep a cast in `themes/sprites/`:
+
+| Theme | Pane corner | Tab tracker | Window edge |
+| --- | --- | --- | --- |
+| `fantasy.css` | a candle that dances, flares and gutters out | a dragon whelp that dozes, flies and breathes fire | an owl that blinks, flaps and paces |
+| `cyberpunk.css` | a drone that spins up and flashes its visor | a glitch ghost, there only while work is | a cyber-cat that prowls, arches and glitches |
+| `fantasy-mimic.css` | | | a mimic chest that chomps |
+| `cyberpunk-skull.css` | a hologram skull that chatters and glares | | |
+
+The last two are variants: an `@import` of the base theme and the one rule
+that differs, which is also how to make your own.
+
+To see a sprite while you draw it, `ttysprite` renders every animation as a
+contact sheet, optionally on the theme's background:
+
+```bash
+swift run ttysprite themes/sprites/dragon.sprite dragon.png --background "#3b2416"
+```
+
 Sprites follow the frame loop's rule: nothing animates unless it is acting
 something out. A looping mood ticks; a resting one wakes once for its next
 play; a held frame and a hidden tab's panes run no timer at all.

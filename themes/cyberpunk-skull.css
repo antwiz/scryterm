@@ -1,0 +1,13 @@
+/*
+ * Neon Sublevel, with a hologram skull
+ *
+ * The sublevel as it is, except that the drone in each pane's corner is a
+ * flickering magenta skull: a scanline crosses it now and then, it
+ * chatters while a command runs, glares red when something waits on you,
+ * grins when work is done, and cracks when it failed.
+ */
+@import "cyberpunk.css";
+@theme "Neon Sublevel (Skull)";
+@description "The neon sublevel, with a hologram skull in each pane's corner instead of the drone. It chatters while commands run and glares red when something waits on you.";
+
+sprite.pane          { source: "sprites/skull.sprite"; rest: 3; }

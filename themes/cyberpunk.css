@@ -125,20 +125,32 @@ tab-detail           { banner: sign; glow: 4; color: #6a5a8c; font-size: 11;
 tab-detail:active    { color: var(--ultra); }
 tab-detail.status    { color: var(--ice); font-weight: bold; }
 
-/* A drone hovers in each pane's corner, in the padding below the grid: it
+/* A drone hovers in each pane's top corner, in the padding above the grid: it
    looks around while idle, spins up while a command runs, flashes its
    visor when something waits on you, bounces when it is done, and shorts
    out when it failed. */
-sprite.pane          { source: "sprites/drone.sprite"; position: bottom-right; scale: 2;
+sprite.pane          { source: "sprites/drone.sprite"; position: top-right; scale: 2;
                        inset: 1; animation: idle; rest: 5; }
 sprite.pane:working  { animation: working; loop: true; }
 sprite.pane:waiting  { animation: waiting; loop: true; }
 sprite.pane:done     { animation: done; rest: 0; }
 sprite.pane:failed   { animation: failed; rest: 0; }
 
-/* In a tab, a smaller one only flies while the tab's panes are working:
-   a tracker crossing the top of the tab, gone when the work is. */
-sprite.tab           { source: "sprites/drone.sprite"; position: top-left; scale: 1;
+/* In a tab, a glitch ghost only appears while the tab's panes are
+   working: a tracker streaking across the top of the tab, gone when the
+   work is. */
+sprite.tab           { source: "sprites/ghost.sprite"; position: top-left; scale: 1;
                        inset: 2; track: pace; speed: 40; animation: none; }
 sprite.tab:working   { animation: working; loop: true; }
 sprite.tab:waiting   { animation: waiting; loop: true; }
+
+/* A cyber-cat prowls the bottom edge of the window, for every pane in
+   every tab: it sits and flicks its tail, runs while anything works,
+   arches with its tail up when something waits on you, purrs when work is
+   done, and glitches when it failed. */
+sprite.window          { source: "sprites/cat.sprite"; position: bottom-left; scale: 2;
+                         inset: 1; track: pace; speed: 60; animation: idle; rest: 5; }
+sprite.window:working  { animation: working; loop: true; }
+sprite.window:waiting  { animation: waiting; loop: true; }
+sprite.window:done     { animation: done; rest: 0; }
+sprite.window:failed   { animation: failed; rest: 0; }

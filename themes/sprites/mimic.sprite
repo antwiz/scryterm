@@ -1,0 +1,134 @@
+# A treasure chest that is not one: it sits still, chomps while a command
+# runs, opens an eye on you when something waits, spits a coin when work is
+# done, and slams shut, dazed, when it failed.
+colors
+  B #3b2416
+  b #6b4422
+  g #c0913a
+  G #e3b862
+  k #24150c
+  w #f7ecd0
+  r #a5301b
+  e #f2c46d
+
+animation idle 4
+  ..............
+  ..............
+  ..............
+  .BBBBBBBBBBBB.
+  BbbbbbgGbbbbbB
+  BbbbbbgGbbbbbB
+  BggggggggggggB
+  BbbbbbgkgbbbbB
+  BbbbbbgggbbbbB
+  BbbbbbbbbbbbbB
+  BggggggggggggB
+  .BBBBBBBBBBBB.
+
+  ..............
+  ..............
+  ..............
+  .BBBBBBBBBBBB.
+  BbbbbbgGbbbbbB
+  BbbbbbgGbbbbbB
+  BgggggwgwggggB
+  BbbbbbgkgbbbbB
+  BbbbbbgggbbbbB
+  BbbbbbbbbbbbbB
+  BggggggggggggB
+  .BBBBBBBBBBBB.
+
+animation working 6
+  ..............
+  ..............
+  ..............
+  .BBBBBBBBBBBB.
+  BbbbbbgGbbbbbB
+  BbbbbbgGbbbbbB
+  BggggggggggggB
+  BbbbbbgkgbbbbB
+  BbbbbbgggbbbbB
+  BbbbbbbbbbbbbB
+  BggggggggggggB
+  .BBBBBBBBBBBB.
+
+  .BBBBBBBBBBBB.
+  BbbbbbgGbbbbbB
+  BggggggggggggB
+  BwkwkwkwkwkwkB
+  BkkkkkkkkkkkkB
+  BkkkkrrrrkkkkB
+  BwkwkwkwkwkwkB
+  BbbbbbgkgbbbbB
+  BbbbbbgggbbbbB
+  BbbbbbbbbbbbbB
+  BggggggggggggB
+  .BBBBBBBBBBBB.
+
+animation waiting 4
+  .BBBBBBBBBBBB.
+  BbbbbbgGbbbbbB
+  BggggggggggggB
+  BwkwkwkwkwkwkB
+  BkkekkkkkkekkB
+  BkkkkkkkkkkkkB
+  BwkwkwkwkwkwkB
+  BbbbbbgkgbbbbB
+  BbbbbbgggbbbbB
+  BbbbbbbbbbbbbB
+  BggggggggggggB
+  .BBBBBBBBBBBB.
+
+  .BBBBBBBBBBBB.
+  BbbbbbgGbbbbbB
+  BggggggggggggB
+  BwkwkwkwkwkwkB
+  BkkkkkkkkkkkkB
+  BkkkkkkkkkkkkB
+  BwkwkwkwkwkwkB
+  BbbbbbgkgbbbbB
+  BbbbbbgggbbbbB
+  BbbbbbbbbbbbbB
+  BggggggggggggB
+  .BBBBBBBBBBBB.
+
+animation done 6
+  ......G.......
+  .....GeG......
+  .BBBBBGBBBBBB.
+  BbbbbbgGbbbbbB
+  BggggggggggggB
+  BwkwkwkwkwkwkB
+  BkkkkrrrrkkkkB
+  BwkwkwkwkwkwkB
+  BbbbbbgggbbbbB
+  BbbbbbbbbbbbbB
+  BggggggggggggB
+  .BBBBBBBBBBBB.
+
+  ..............
+  ..............
+  ..............
+  .BBBBBBBBBBBB.
+  BbbbbbgGbbbbbB
+  BbbbbbgGbbbbbB
+  BggggggggggggB
+  BbbbbbgkgbbbbB
+  BbbbbbgggbbbbB
+  BbbbbbbbbbbbbB
+  BggggggggggggB
+  .BBBBBBBBBBBB.
+
+animation failed 1
+  ..e....e......
+  ...........e..
+  ..............
+  .BBBBBBBBBBBB.
+  BbbbbbgGbbbbbB
+  BbbbbbgGbbbbbB
+  BgggggrgrggggB
+  BbbbbbgkgbbbbB
+  BbbbbbgggbbbbB
+  BbbbbbbbbbbbbB
+  BggggggggggggB
+  .BBBBBBBBBBBB.

@@ -163,3 +163,24 @@ sprite.window:working  { animation: working; loop: true; }
 sprite.window:waiting  { animation: waiting; loop: true; }
 sprite.window:done     { animation: done; rest: 0; }
 sprite.window:failed   { animation: failed; rest: 0; }
+
+/* A candle burns in the top corner of every page: it flickers now and
+   then, dances while that page's command runs, flares red when something
+   there waits on you, throws a spark when it is done, and gutters out in
+   smoke when it failed. */
+sprite.pane          { source: "sprites/candle.sprite"; position: top-right; scale: 2;
+                       inset: 1; animation: idle; rest: 4; }
+sprite.pane:working  { animation: working; loop: true; }
+sprite.pane:waiting  { animation: waiting; loop: true; }
+sprite.pane:done     { animation: done; rest: 0; }
+sprite.pane:failed   { animation: failed; rest: 0; }
+
+/* Each entry in the ledger has a dragon whelp curled in its corner: it
+   dozes, takes wing while the entry's work runs, breathes fire when
+   something there waits on you, and sulks in smoke when it failed. */
+sprite.tab           { source: "sprites/dragon.sprite"; position: top-right; scale: 2;
+                       inset: 4; animation: idle; rest: 3; }
+sprite.tab:working   { animation: working; loop: true; }
+sprite.tab:waiting   { animation: waiting; loop: true; }
+sprite.tab:done      { animation: done; rest: 0; }
+sprite.tab:failed    { animation: failed; rest: 0; }

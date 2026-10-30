@@ -117,10 +117,32 @@ private func player(loop: Bool = false, rest: Double = 0) -> SpritePlayer {
 @Test func theShippedSpritesParse() throws {
     let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
         .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("themes/sprites")
-    for name in ["owl", "drone"] {
+    let names = try FileManager.default.contentsOfDirectory(atPath: root.path)
+        .filter { $0.hasSuffix(".sprite") }.map { String($0.dropLast(7)) }
+    #expect(names.count >= 8)
+    for name in names {
         let sheet = try SpriteSheet(contentsOf: root.appendingPathComponent("\(name).sprite").path)
         for mood in SpriteMood.allCases {
             #expect(sheet.animations[mood.rawValue] != nil, "\(name) acts out \(mood)")
+        }
+    }
+}
+
+@MainActor
+@Test func everyShippedThemesSpritesExistAndHaveTheirAnimations() throws {
+    // A theme naming a sprite file that is missing, or an animation the
+    // sheet lacks, draws nothing and says nothing; catch it here instead.
+    let themes = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("themes")
+    let files = try FileManager.default.contentsOfDirectory(atPath: themes.path).filter { $0.hasSuffix(".css") }
+    for file in files {
+        let theme = ResolvedTheme(try Cascade.load(contentsOf: themes.appendingPathComponent(file).path))
+        for (anchor, sprite) in theme.sprites {
+            let sheet = try SpriteSheet(contentsOf: sprite.source)
+            for (mood, act) in sprite.acts {
+                guard let name = act.animation else { continue }
+                #expect(sheet.animations[name] != nil, "\(file): \(anchor) \(mood) plays '\(name)'")
+            }
         }
     }
 }

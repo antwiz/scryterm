@@ -1,0 +1,16 @@
+/*
+ * Candlelit Scriptorium, with a mimic
+ *
+ * The scriptorium as it is, except that the owl at the foot of the page
+ * has been replaced by a treasure chest that is not one. It sits still,
+ * chomps while a command runs, opens an eye on you when something waits,
+ * spits a coin when work is done, and slams shut, dazed, when it failed.
+ *
+ * A variant is only an import and what differs, which is how to make your
+ * own: copy this file, change the sprite, keep the rest.
+ */
+@import "fantasy.css";
+@theme "Candlelit Scriptorium (Mimic)";
+@description "The parchment scriptorium, with a mimic chest at the foot of the page instead of the owl. It chomps while commands run and opens an eye when something waits on you.";
+
+sprite.window          { source: "sprites/mimic.sprite"; track: none; rest: 9; }
