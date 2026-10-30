@@ -306,6 +306,23 @@ and a recency glow; [fantasy.css](themes/fantasy.css) is iron-gall ink on a
 textured sheet of aged paper, browned at the edges, with its tabs kept as a
 ledger down the margin, and glows at nothing.
 
+**Programs inside carry the theme.** A TUI decides its own colours, and what
+it can learn from the terminal is what reaches it:
+
+- The palette's first sixteen are the theme's, and entries 16-255 -- the
+  colour cube and grey ramp -- are derived from them and the theme's
+  background (`palette-generate: false` keeps xterm's instead).
+- Asked whether the terminal is light or dark (CSI ? 996 n), it answers from
+  the theme's background, and a program that opted in (mode 2031) is told
+  when a theme change flips it.
+- OSC 4, 10 and 11 queries return the theme's colours.
+- `COLORTERM=truecolor` and `TERM_PROGRAM=ttyerminal` are set for children.
+
+What a program does with that is up to it. opencode's `system` theme and
+Claude Code's `dark-ansi`/`light-ansi` themes follow the terminal; their
+default themes are hard-coded truecolor and do not. `docs/features.md` has
+the survey.
+
 **Surfaces** are what a theme paints *under* the grid. A flat colour makes a
 beige terminal, not paper; paper is uneven tone, fibres, grain and an edge that
 has aged. So `terminal` takes a texture and a vignette:

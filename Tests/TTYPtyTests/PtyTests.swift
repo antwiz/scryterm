@@ -131,6 +131,8 @@ private final class Collected: @unchecked Sendable {
     // the real tty, and some programs trust the environment over the ioctl.
     let result = try run("printf 'TERM=%s COLUMNS=[%s] LINES=[%s]' \"$TERM\" \"$COLUMNS\" \"$LINES\"")
     #expect(result.output.contains("TERM=xterm-256color"))
+    let identity = try run("printf '%s %s' \"$COLORTERM\" \"$TERM_PROGRAM\"")
+    #expect(identity.output.contains("truecolor ttyerminal"))
     #expect(result.output.contains("COLUMNS=[]"))
     #expect(result.output.contains("LINES=[]"))
 }

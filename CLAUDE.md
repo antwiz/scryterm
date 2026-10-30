@@ -64,6 +64,11 @@ the detail.
 - Dirty state has two independent layers, global and per-row, and an update
   only ever sets them. `markClean()` clears both; clearing one alone is a bug.
 - Read the palette once per frame, not per cell — it is 768 bytes.
+- Palette generation is *not* harmonious: on a light theme the cube still
+  runs dark to light, because programs pick 16 for black and 231 for white.
+- The colour scheme lives in the callback box and is answered from there;
+  `setDefaultColors` is the only thing that changes it, and the only place
+  that may send the unsolicited mode 2031 report.
 
 ## Working with ptys on macOS
 

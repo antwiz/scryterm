@@ -21,6 +21,9 @@ public struct ResolvedTheme: Equatable, Sendable {
     public var selectionBackground: ThemeColor?
     public var selectionForeground: ThemeColor?
     public var ansi: [ThemeColor]
+    /// Derive palette entries 16-255 from `ansi` and the default colours,
+    /// so programs that use the 256-colour cube match the theme too.
+    public var paletteGenerate: Bool
 
     // Typography.
     public var fontFamily: String?
@@ -66,6 +69,7 @@ public struct ResolvedTheme: Equatable, Sendable {
         selectionBackground = nil
         selectionForeground = nil
         ansi = Self.defaultAnsi
+        paletteGenerate = true
         fontFamily = nil
         fontSize = 13
         pixel = .off

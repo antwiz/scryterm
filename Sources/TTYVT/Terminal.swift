@@ -36,6 +36,17 @@ public final class Terminal {
         _ = ghostty_terminal_set(
             handle, GHOSTTY_TERMINAL_OPT_USERDATA, callbacks.toOpaque()
         )
+        // Programs ask whether the terminal is light or dark (CSI ? 996 n)
+        // to pick their own theme. The answer follows the background set in
+        // `setDefaultColors`.
+        let scheme: GhosttyTerminalColorSchemeFn = { _, userdata, out in
+            guard let box = Callbacks.from(userdata), let out else { return false }
+            out.pointee = box.scheme
+            return true
+        }
+        _ = ghostty_terminal_set(
+            handle, GHOSTTY_TERMINAL_OPT_COLOR_SCHEME, unsafeBitCast(scheme, to: UnsafeRawPointer.self)
+        )
     }
 
     private let callbacks = Unmanaged.passRetained(Callbacks())
@@ -43,6 +54,7 @@ public final class Terminal {
     private final class Callbacks {
         var write: (([UInt8]) -> Void)?
         var event: ((TerminalEvent) -> Void)?
+        var scheme = GHOSTTY_COLOR_SCHEME_DARK
 
         static func from(_ userdata: UnsafeMutableRawPointer?) -> Callbacks? {
             userdata.map { Unmanaged<Callbacks>.fromOpaque($0).takeUnretainedValue() }
@@ -264,11 +276,18 @@ public final class Terminal {
     /// The palette is what a program addresses when it asks for "red", so
     /// setting it here is what lets a theme change what red means without
     /// overriding anything a program explicitly chose.
+    ///
+    /// - Parameter generate: derive entries 16-255 -- the colour cube and
+    ///   the grey ramp -- from the first sixteen and the default colours,
+    ///   rather than keeping xterm's. xterm's clash with nearly every theme
+    ///   and run the wrong way on a light one, and TUIs that use the cube
+    ///   (or a 256-colour fallback for truecolor) look out of place.
     public func setDefaultColors(
         background: GhosttyColorRgb,
         foreground: GhosttyColorRgb,
         cursor: GhosttyColorRgb?,
-        palette ansi: [GhosttyColorRgb]
+        palette ansi: [GhosttyColorRgb],
+        generate: Bool = true
     ) {
         var background = background
         _ = ghostty_terminal_set(handle, GHOSTTY_TERMINAL_OPT_COLOR_BACKGROUND, &background)
@@ -277,18 +296,47 @@ public final class Terminal {
         if var cursor {
             _ = ghostty_terminal_set(handle, GHOSTTY_TERMINAL_OPT_COLOR_CURSOR, &cursor)
         }
+        setColorScheme(
+            ghostty_color_perceived_luminance(&background) > 0.5
+                ? GHOSTTY_COLOR_SCHEME_LIGHT : GHOSTTY_COLOR_SCHEME_DARK
+        )
 
-        guard !ansi.isEmpty else { return }
+        guard !ansi.isEmpty || generate else { return }
         // The palette is set as a whole 256 entries; a theme names the first
-        // sixteen and the rest keep the standard cube and greyscale ramp.
+        // sixteen.
         var palette = [GhosttyColorRgb](repeating: GhosttyColorRgb(), count: 256)
         ghostty_color_palette_default(&palette)
         for (index, color) in ansi.prefix(16).enumerated() { palette[index] = color }
+        if generate {
+            // Not harmonious: a light theme's cube still runs dark to light,
+            // because programs pick index 16 for black and 231 for white.
+            ghostty_color_palette_generate(palette, nil, &background, &foreground, false, &palette)
+        }
         palette.withUnsafeMutableBufferPointer { buffer in
             _ = ghostty_terminal_set(
                 handle, GHOSTTY_TERMINAL_OPT_COLOR_PALETTE, buffer.baseAddress
             )
         }
+    }
+
+    /// Whether the terminal reports itself light or dark.
+    public var isLight: Bool {
+        callbacks.takeUnretainedValue().scheme == GHOSTTY_COLOR_SCHEME_LIGHT
+    }
+
+    /// Records the scheme, and tells a program that asked to be told
+    /// (mode 2031) when it changes -- a theme switch should restyle a
+    /// running TUI, not only the next one.
+    private func setColorScheme(_ scheme: GhosttyColorScheme) {
+        let box = callbacks.takeUnretainedValue()
+        guard box.scheme != scheme else { return }
+        box.scheme = scheme
+        guard isModeEnabled(ghostty_mode_new(2031, false)), let write = box.write else { return }
+        var bytes = [CChar](repeating: 0, count: 16)
+        var written = 0
+        guard ghostty_color_scheme_report_encode(scheme, &bytes, bytes.count, &written)
+                == GHOSTTY_SUCCESS else { return }
+        write(bytes.prefix(written).map { UInt8(bitPattern: $0) })
     }
 
     /// Full reset (RIS).

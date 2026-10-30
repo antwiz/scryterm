@@ -82,6 +82,7 @@ extension ResolvedTheme {
         // glow of zero buys nothing.
         effectsEnabled = recencyStrength > 0
 
+        paletteGenerate = reader.boolean(terminal, "palette-generate") ?? paletteGenerate
         if let palette = reader.colors(terminal, "palette") {
             // Padded rather than rejected: a theme that cares about the first
             // eight colours should not have to spell out the bright ones.

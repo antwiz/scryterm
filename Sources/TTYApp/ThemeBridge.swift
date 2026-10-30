@@ -155,7 +155,8 @@ public enum ThemeBridge {
             background: rgb(theme.background),
             foreground: rgb(theme.foreground),
             cursor: theme.cursor.map(rgb),
-            palette: theme.ansi.map(rgb)
+            palette: theme.ansi.map(rgb),
+            generate: theme.paletteGenerate
         )
     }
 

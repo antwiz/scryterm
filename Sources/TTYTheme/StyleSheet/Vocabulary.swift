@@ -129,6 +129,7 @@ public enum ThemeVocabulary {
                 "recency-glow": .number(0...4),
                 "recency-decay": .number(0.1...100),
                 "palette": .colorList(max: 16),
+                "palette-generate": .boolean,
                 "pixel-mode": .keyword(["off", "threshold", "bitmap"]),
                 "pixel-scale": .number(1...8),
                 "pixel-threshold": .number(0...255),
