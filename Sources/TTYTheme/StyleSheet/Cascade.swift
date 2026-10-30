@@ -324,6 +324,17 @@ public struct ComputedStyle: Sendable {
         return word
     }
 
+    /// Every keyword in a space-separated list, in order.
+    public func keywords(_ property: String) -> [String]? {
+        guard let tokens = tokens(property), !tokens.isEmpty else { return nil }
+        var words: [String] = []
+        for token in tokens {
+            guard case .keyword(let word) = token else { return nil }
+            words.append(word)
+        }
+        return words
+    }
+
     /// `true`/`false`, `yes`/`no` or `on`/`off`.
     public func boolean(_ property: String) -> Bool? {
         switch keyword(property) {

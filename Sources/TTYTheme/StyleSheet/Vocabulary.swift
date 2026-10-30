@@ -7,6 +7,8 @@ public enum ValueKind: Sendable {
     /// A quoted string or a bare word: font families, file paths.
     case text
     case keyword([String])
+    /// One or more of `allowed`, in an order that matters.
+    case keywordList([String])
     case boolean
     case colorList(max: Int)
 
@@ -40,6 +42,17 @@ public enum ValueKind: Sendable {
             guard allowed.contains(word) else {
                 return "expects one of: \(choices), not '\(word)'"
             }
+        case .keywordList(let allowed):
+            let choices = allowed.joined(separator: ", ")
+            guard !tokens.isEmpty else { return "expects one or more of: \(choices)" }
+            for token in tokens {
+                guard case .keyword(let word) = token else {
+                    return "expects one or more of: \(choices)"
+                }
+                if !allowed.contains(word) {
+                    return "expects one or more of: \(choices), not '\(word)'"
+                }
+            }
         case .boolean:
             let allowed = ["true", "false", "yes", "no", "on", "off"]
             guard tokens.count == 1, case .keyword(let word) = tokens[0], allowed.contains(word) else {
@@ -63,6 +76,7 @@ public enum ValueKind: Sendable {
         case .number(let range): return Self.format((range.lowerBound + range.upperBound) / 2)
         case .text: return "\"sample\""
         case .keyword(let allowed): return allowed.last ?? "x"
+        case .keywordList(let allowed): return allowed.prefix(2).joined(separator: " ")
         case .boolean: return "true"
         case .colorList: return "#111111 #222222"
         }
@@ -198,6 +212,10 @@ public enum ThemeVocabulary {
                 "indicator-glow-opacity": .number(0...1),
                 "font-family": .text,
                 "font-weight": .keyword(["normal", "bold"]),
+                // What a tab shows, top to bottom. More than a title makes the
+                // bar grow to fit.
+                "lines": .keywordList(["title", "directory", "branch", "command", "status", "panes"]),
+                "line-spacing": .number(0...20),
             ],
             classes: [],
             // `attention`, `finished` and `activity` describe what is
@@ -208,6 +226,18 @@ public enum ThemeVocabulary {
                 "finished": ["background", "color"],
                 "activity": ["background", "color"],
             ]
+        ),
+        // A line under a tab's title, one class per kind of line.
+        ElementSchema(
+            element: "tab-detail",
+            properties: [
+                "color": .color,
+                "font-size": .number(4...100),
+                "font-family": .text,
+                "font-weight": .keyword(["normal", "bold"]),
+            ],
+            classes: ["directory", "branch", "command", "status", "panes"],
+            states: ["active"]
         ),
         // The mark on a tab saying what its panes are up to.
         ElementSchema(

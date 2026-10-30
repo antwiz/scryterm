@@ -10,21 +10,26 @@ import TTYTheme
 /// would make each of those a fight with a control's own idea of how it looks.
 @MainActor
 public final class TabBarView: NSView {
-    public struct Tab {
+    public struct Tab: Equatable {
         public let title: String
         public let isActive: Bool
         /// The most urgent attention among the tab's panes.
         public let attention: PaneAttention.Level
         public let progress: PaneAttention.Progress?
+        /// Text for each line under the title the theme asks for. A line
+        /// with no text is left out.
+        public let details: [TabLine: String]
 
         public init(
             title: String, isActive: Bool,
-            attention: PaneAttention.Level = .none, progress: PaneAttention.Progress? = nil
+            attention: PaneAttention.Level = .none, progress: PaneAttention.Progress? = nil,
+            details: [TabLine: String] = [:]
         ) {
             self.title = title
             self.isActive = isActive
             self.attention = attention
             self.progress = progress
+            self.details = details
         }
     }
 
@@ -64,7 +69,36 @@ public final class TabBarView: NSView {
     /// How thick the bar is: height when horizontal, width when vertical.
     public var thickness: CGFloat {
         guard isVisible(tabCount: tabs.count) else { return 0 }
-        return CGFloat(style.size)
+        // Across the top or bottom, the bar grows to hold every line a tab
+        // shows; the theme's size is a minimum. Down a side, its width is
+        // the theme's and long lines truncate.
+        return style.isVertical ? CGFloat(style.size) : max(CGFloat(style.size), contentHeight)
+    }
+
+    /// The height a tab needs for every line the theme configures, whether
+    /// or not each has text now -- so the bar holds still as a directory or
+    /// a status comes and goes.
+    var contentHeight: CGFloat {
+        let heights = style.lines.map { line in
+            ceil(Self.font(for: line, style: style, bold: false).boundingRectForFont.height)
+        }
+        let spacing = CGFloat(style.lineSpacing) * CGFloat(max(0, heights.count - 1))
+        // A margin above and below the block, so lines never touch the edge.
+        return heights.reduce(0, +) + spacing + 12
+    }
+
+    /// The font a line is drawn in: the title's own, or a detail's, which
+    /// defaults to the title's family two points smaller.
+    static func font(for line: TabLine, style: TabBarStyle, bold: Bool) -> NSFont {
+        guard line != .title else {
+            return font(family: style.fontFamily, size: CGFloat(style.fontSize), bold: bold)
+        }
+        let detail = style.details[line] ?? TabDetailStyle()
+        return font(
+            family: detail.fontFamily ?? style.fontFamily,
+            size: CGFloat(detail.fontSize ?? max(7, style.fontSize - 2)),
+            bold: detail.bold
+        )
     }
 
     public func isVisible(tabCount: Int) -> Bool {
@@ -80,7 +114,7 @@ public final class TabBarView: NSView {
             // Down a side: every tab the same height, stacked. The height is
             // its own setting -- deriving it from the bar's width would make
             // a wide sidebar give enormously tall tabs.
-            let height = CGFloat(style.tabSize)
+            let height = max(CGFloat(style.tabSize), contentHeight)
             return tabs.indices.map { index in
                 CGRect(
                     x: 0,
@@ -148,8 +182,8 @@ public final class TabBarView: NSView {
                 : stateColors(tab.attention)?.foreground.map(Self.color) ?? inactiveForeground
             let badge = badgeStyle(tab.attention)
             let reserve = badge.map { CGFloat($0.size + $0.glow * 4) + 7 } ?? 0
-            draw(
-                title: tab.title, in: frame, color: color,
+            drawLabel(
+                tab, in: frame, color: color,
                 bold: tab.isActive ? style.activeBold : style.bold,
                 leadingReserve: badge?.position == .leading ? reserve : 0,
                 trailingReserve: badge?.position == .trailing ? reserve : 0
@@ -348,41 +382,61 @@ public final class TabBarView: NSView {
         ))
     }
 
-    private func draw(
-        title: String, in frame: CGRect, color: NSColor, bold: Bool = false,
-        leadingReserve: CGFloat = 0, trailingReserve: CGFloat = 0
+    /// The title and the lines under it, as one block centred in the tab.
+    private func drawLabel(
+        _ tab: Tab, in frame: CGRect, color: NSColor, bold: Bool,
+        leadingReserve: CGFloat, trailingReserve: CGFloat
     ) {
-        let text = Self.truncate(title, to: style.maxTitleLength)
-
-        let paragraph = NSMutableParagraphStyle()
-        // A vertical bar reads as a list, so its labels line up on the left;
-        // a horizontal one reads as a row of tabs, so they centre.
-        paragraph.alignment = style.isVertical ? .left : .center
-        paragraph.lineBreakMode = .byTruncatingTail
-
-        let string = NSAttributedString(string: text, attributes: [
-            .font: Self.font(family: style.fontFamily, size: CGFloat(style.fontSize), bold: bold),
-            .foregroundColor: color,
-            .paragraphStyle: paragraph,
-        ])
-
-        // Centred vertically by giving the draw rect exactly the text's
-        // height. Drawing into the whole tab would top-align it, and the
-        // line-fragment options change what the origin means.
         let inset = CGFloat(style.padding)
         var available = frame.insetBy(dx: inset, dy: 0)
-        // Room for the badge, so a long title truncates before it.
+        // Room for the badge, so a long line truncates before it.
         let leading = max(0, leadingReserve - inset / 2)
         available.origin.x += leading
         available.size.width -= leading + max(0, trailingReserve - inset / 2)
         guard available.width > 0 else { return }
-        let height = string.size().height
-        string.draw(in: CGRect(
-            x: available.minX,
-            y: frame.midY - height / 2,
-            width: available.width,
-            height: height
-        ))
+
+        let lines: [NSAttributedString] = style.lines.compactMap { line in
+            let text: String
+            if line == .title {
+                text = Self.truncate(tab.title, to: style.maxTitleLength)
+            } else {
+                guard let value = tab.details[line], !value.isEmpty else { return nil }
+                text = value
+            }
+            let paragraph = NSMutableParagraphStyle()
+            // A vertical bar reads as a list, so its labels line up on the
+            // left; a horizontal one reads as a row of tabs, so they centre.
+            paragraph.alignment = style.isVertical ? .left : .center
+            // A path's distinguishing part is its end; everything else reads
+            // from the front.
+            paragraph.lineBreakMode = line == .directory ? .byTruncatingHead : .byTruncatingTail
+            return NSAttributedString(string: text, attributes: [
+                .font: Self.font(for: line, style: style, bold: line == .title && bold),
+                .foregroundColor: lineColour(line, tab: tab, title: color),
+                .paragraphStyle: paragraph,
+            ])
+        }
+        guard !lines.isEmpty else { return }
+
+        // Centred vertically by giving each line exactly its own height.
+        // Drawing into the whole tab would top-align it, and the
+        // line-fragment options change what the origin means.
+        let spacing = CGFloat(style.lineSpacing)
+        let heights = lines.map { ceil($0.size().height) }
+        let total = heights.reduce(0, +) + spacing * CGFloat(lines.count - 1)
+        var y = frame.midY - total / 2
+        for (line, height) in zip(lines, heights) {
+            line.draw(in: CGRect(x: available.minX, y: y, width: available.width, height: height))
+            y += height + spacing
+        }
+    }
+
+    /// A detail's own colour if the theme gave one, else the title's, faded.
+    private func lineColour(_ line: TabLine, tab: Tab, title: NSColor) -> NSColor {
+        guard line != .title else { return title }
+        let detail = style.details[line] ?? TabDetailStyle()
+        let themed = tab.isActive ? detail.activeColor ?? detail.color : detail.color
+        return themed.map(Self.color) ?? title.withAlphaComponent(0.65)
     }
 
     /// Shortens a title from the front, keeping the end.

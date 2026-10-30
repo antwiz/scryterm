@@ -30,6 +30,11 @@ private struct Reader {
         return style.string(property)
     }
 
+    mutating func keywords(_ style: ComputedStyle, _ property: String) -> [String]? {
+        if recording { reads.insert("\(style.element).\(property)") }
+        return style.keywords(property)
+    }
+
     mutating func keyword(_ style: ComputedStyle, _ property: String) -> String? {
         if recording { reads.insert("\(style.element).\(property)") }
         return style.keyword(property)
@@ -237,6 +242,25 @@ extension ResolvedTheme {
         tabs.indicatorGlowOpacity = reader.number(active, "indicator-glow-opacity")
             ?? tabs.indicatorGlowOpacity
         tabs.borderWidth = reader.number(bar, "border-width") ?? tabs.borderWidth
+        let lines = (reader.keywords(tab, "lines") ?? []).compactMap(TabLine.init)
+        tabs.lines = lines.isEmpty ? tabs.lines : lines
+        tabs.lineSpacing = reader.number(tab, "line-spacing") ?? tabs.lineSpacing
+        // Styles only for the lines the bar shows: each is two cascade
+        // queries, and a line nobody draws has no use for one.
+        for line in tabs.lines where line != .title {
+            let style = reader.style("tab-detail", classes: [line.rawValue])
+            let active = reader.style("tab-detail", classes: [line.rawValue], states: ["active"])
+            let detail = TabDetailStyle(
+                color: reader.color(style, "color"),
+                activeColor: reader.color(active, "color"),
+                fontSize: reader.number(style, "font-size"),
+                fontFamily: reader.string(style, "font-family"),
+                bold: reader.keyword(style, "font-weight") == "bold"
+            )
+            // Only what a theme said: a missing entry already means "follow
+            // the title", and an empty theme must equal the defaults.
+            if detail != TabDetailStyle() { tabs.details[line] = detail }
+        }
         tabs.fontFamily = reader.string(tab, "font-family")
         tabs.bold = reader.keyword(tab, "font-weight") == "bold"
         tabs.activeBold = reader.keyword(active, "font-weight") == "bold"

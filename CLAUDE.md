@@ -276,6 +276,18 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
 - `window.apply(theme)` is what hands the chrome its theme. Renderer options
   are built separately, so forgetting it leaves a correctly coloured terminal
   inside a system-coloured tab bar.
+- **The bar's thickness comes from the lines a theme asks for, not the ones
+  that have something to say.** A status appearing or a directory leaving a
+  git repo would otherwise resize the bar and reflow every pane's grid.
+- A tab's directory prefers OSC 7 and falls back to the *foreground* process
+  group's cwd (`tcgetpgrp`), not the shell's: while a program runs, the shell
+  is not where the user is looking.
+- **The branch is read from `.git/HEAD`, never by running git.** Details are
+  gathered on the title timer for every tab; a subprocess per tab per beat is
+  a fork storm. Worktrees and submodules point `.git` at a `gitdir:` file;
+  follow it. `BranchCache` holds an answer for two seconds.
+- Detail styles are resolved only for the lines in `tab { lines }`. Each is
+  two cascade queries, and resolving all of them cost `theme.resolve` a third.
 
 ## Working with attention
 

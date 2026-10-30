@@ -1,0 +1,118 @@
+import Foundation
+import TTYAttention
+import TTYTheme
+
+/// The text behind each line a tab can show, gathered from its panes.
+///
+/// Read from what the app already has -- the terminal, the process, the
+/// attention model -- and the filesystem for the branch. Nothing here runs a
+/// program: a watcher per pane would be churn in every shell.
+@MainActor
+enum TabDetails {
+    /// The details `lines` asks for, for one tab.
+    static func gather(
+        _ lines: [TabLine], panes: PaneContainerView, branches: inout BranchCache
+    ) -> [TabLine: String] {
+        guard lines.contains(where: { $0 != .title }) else { return [:] }
+        let view = panes.focusedView
+        var details: [TabLine: String] = [:]
+        let directory = lines.contains(.directory) || lines.contains(.branch)
+            ? view.flatMap(workingDirectory) : nil
+
+        for line in lines {
+            switch line {
+            case .title:
+                continue
+            case .directory:
+                details[line] = directory.map(abbreviate)
+            case .branch:
+                details[line] = directory.flatMap { branches.branch(for: $0) }
+            case .command:
+                details[line] = view?.attention.runningCommand.flatMap { $0.isEmpty ? nil : $0 }
+            case .status:
+                details[line] = panes.attentionSummary ?? view?.attention.summary
+            case .panes:
+                details[line] = panes.paneCount > 1 ? "\(panes.paneCount) panes" : nil
+            }
+        }
+        return details
+    }
+
+    /// What the shell reported (OSC 7), else what the kernel says the
+    /// foreground process's directory is.
+    static func workingDirectory(of view: TerminalView) -> String? {
+        if let reported = view.session.withTerminal({ $0.workingDirectory }),
+           let path = path(fromReported: reported) {
+            return path
+        }
+        return view.session.process.workingDirectory
+    }
+
+    /// OSC 7 carries a `file://host/path` URL; some programs send a bare path.
+    static func path(fromReported value: String) -> String? {
+        if value.hasPrefix("/") { return value }
+        guard let url = URL(string: value), url.isFileURL else { return nil }
+        let path = url.path
+        return path.isEmpty ? nil : path
+    }
+
+    /// `~` for the home directory, the way a prompt shows it.
+    static func abbreviate(_ path: String) -> String {
+        let home = NSHomeDirectory()
+        if path == home { return "~" }
+        if path.hasPrefix(home + "/") { return "~" + path.dropFirst(home.count) }
+        return path
+    }
+}
+
+/// Git branches by directory, read from `.git/HEAD` and kept for a moment,
+/// so a bar refreshing every second does not walk the filesystem each time.
+struct BranchCache {
+    private var entries: [String: (branch: String?, at: Date)] = [:]
+    var lifetime: TimeInterval = 2
+
+    mutating func branch(for directory: String, now: Date = Date()) -> String? {
+        if let entry = entries[directory], now.timeIntervalSince(entry.at) < lifetime {
+            return entry.branch
+        }
+        let branch = Self.read(from: directory)
+        entries[directory] = (branch, now)
+        return branch
+    }
+
+    /// The branch checked out in the repository containing `directory`, or a
+    /// short commit for a detached HEAD.
+    static func read(from directory: String) -> String? {
+        let manager = FileManager.default
+        var current = URL(fileURLWithPath: directory)
+        for _ in 0..<64 {
+            let dotGit = current.appendingPathComponent(".git")
+            var isDirectory: ObjCBool = false
+            if manager.fileExists(atPath: dotGit.path, isDirectory: &isDirectory) {
+                var gitDirectory = dotGit
+                // A worktree or submodule has a file pointing at its git dir.
+                if !isDirectory.boolValue,
+                   let pointer = try? String(contentsOf: dotGit, encoding: .utf8),
+                   let line = pointer.split(separator: "\n").first,
+                   line.hasPrefix("gitdir: ") {
+                    let target = String(line.dropFirst("gitdir: ".count))
+                    gitDirectory = target.hasPrefix("/")
+                        ? URL(fileURLWithPath: target)
+                        : current.appendingPathComponent(target)
+                }
+                guard let head = try? String(
+                    contentsOf: gitDirectory.appendingPathComponent("HEAD"), encoding: .utf8
+                ) else { return nil }
+                let trimmed = head.trimmingCharacters(in: .whitespacesAndNewlines)
+                if trimmed.hasPrefix("ref: refs/heads/") {
+                    return String(trimmed.dropFirst("ref: refs/heads/".count))
+                }
+                return trimmed.isEmpty ? nil : String(trimmed.prefix(7))
+            }
+            let parent = current.deletingLastPathComponent()
+            if parent.path == current.path { return nil }
+            current = parent
+        }
+        return nil
+    }
+}

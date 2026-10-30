@@ -169,6 +169,28 @@ scriptorium a quiet column of labels down the left with a gold inner rule. A
 theme that says nothing about tabs still gets a bar that belongs to it,
 because the fallbacks come from the terminal palette rather than the system.
 
+A tab can carry more than its title. `lines` picks what it shows, in order,
+and the bar grows to fit: a horizontal bar thickens past `size`, a vertical
+tab grows past `tab-size`. Each extra line is a `tab-detail`, styled by class:
+
+```css
+tab { lines: title directory branch status; line-spacing: 1; }
+tab-detail           { color: #6c6487; font-size: 10; }
+tab-detail:active    { color: #b9b0d8; }
+tab-detail.status    { color: #7df9ff; font-weight: bold; }
+```
+
+| Line | Shows |
+| --- | --- |
+| `title` | the terminal's title (OSC 0/2) |
+| `directory` | the focused pane's directory: OSC 7 if the shell reports it, else the foreground process's own |
+| `branch` | the git branch of that directory, read from `.git/HEAD` without running git |
+| `command` | the command running at the prompt (OSC 133) |
+| `status` | why the tab wants you, from the attention system |
+| `panes` | "3 panes", when there is more than one |
+
+A line with nothing to say is left out, not drawn blank.
+
 ## Panes
 
 | Shortcut | |

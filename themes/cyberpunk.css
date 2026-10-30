@@ -93,3 +93,9 @@ particles.bell   { count: 32; color: var(--ice) var(--neon) var(--ultra); shape:
 
 /* The active tab's halo, wider and in neon. */
 tab:active { indicator-glow: 14; indicator-glow-color: var(--neon); indicator-glow-opacity: 0.9; }
+
+/* Each sign carries its directory and, when something wants you, why. */
+tab { lines: title directory status; line-spacing: 1; }
+tab-detail           { color: #6c6487; font-size: 10; }
+tab-detail:active    { color: #b9b0d8; }
+tab-detail.status    { color: var(--ice); font-weight: bold; }

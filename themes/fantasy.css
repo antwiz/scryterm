@@ -90,3 +90,12 @@ particles.bell { count: 20; color: var(--gold) var(--oxblood) #f2c46d; shape: do
 /* Typing lifts a spark or two, no more. */
 particles.typing { count: 3; color: var(--gold) #f2c46d; shape: dot; size: 0.18;
                    lifetime: 0.8; speed: 1.8; spread: 50; direction: 270; gravity: -1; }
+
+/* The margin keeps a ledger for each page: where, on which branch, and any
+   summons waiting. */
+tabbar { size: 200; }
+tab { lines: title directory branch status; line-spacing: 2; }
+tab-detail           { color: #6f5f47; font-size: 10; }
+tab-detail:active    { color: #a99272; }
+tab-detail.branch    { color: #8f7a3c; }
+tab-detail.status    { color: var(--oxblood); font-weight: bold; }

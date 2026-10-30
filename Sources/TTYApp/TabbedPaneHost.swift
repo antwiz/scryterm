@@ -193,6 +193,8 @@ public final class TabbedPaneHost: NSView {
             Task { @MainActor in
                 self?.refreshTitles()
                 self?.pollActivity()
+                // Directories and branches change without telling anyone.
+                self?.updateBar()
             }
         }
         RunLoop.main.add(timer, forMode: .common)
@@ -203,15 +205,22 @@ public final class TabbedPaneHost: NSView {
     // it. The timer holds only a weak reference and is invalidated when the
     // view leaves its window, which is the moment that actually matters.
 
-    private func updateBar() {
-        tabBar.tabs = tabs.enumerated().map { index, tab in
+    private var branches = BranchCache()
+
+    func updateBar() {
+        let lines = theme?.tabs.lines ?? [.title]
+        let updated = tabs.enumerated().map { index, tab in
             TabBarView.Tab(
                 title: tab.title ?? "Tab \(index + 1)",
                 isActive: index == activeIndex,
                 attention: tab.panes.attentionLevel,
-                progress: tab.panes.attentionProgress
+                progress: tab.panes.attentionProgress,
+                details: TabDetails.gather(lines, panes: tab.panes, branches: &branches)
             )
         }
+        // Assigning redraws the bar; on the one-second beat nothing has
+        // usually changed, and an unchanged bar should cost nothing.
+        if updated != tabBar.tabs { tabBar.tabs = updated }
     }
 
     // MARK: - Attention
@@ -272,7 +281,7 @@ public final class TabbedPaneHost: NSView {
         let style = theme?.tabs ?? .init()
         let visible = tabBar.isVisible(tabCount: tabs.count)
         tabBar.isHidden = !visible
-        let thickness = visible ? CGFloat(style.size) : 0
+        let thickness = visible ? tabBar.thickness : 0
 
         let barFrame: CGRect
         let contentFrame: CGRect

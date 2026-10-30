@@ -346,3 +346,33 @@ private func withCStringVector<T>(
     defer { for pointer in pointers where pointer != nil { free(pointer) } }
     return pointers.withUnsafeMutableBufferPointer { body($0.baseAddress!) }
 }
+
+// MARK: - Working directory
+
+extension PtyProcess {
+    /// The working directory of whatever runs in the foreground of this pty,
+    /// asked of the kernel.
+    ///
+    /// The terminal learns a directory only when the shell reports it (OSC 7),
+    /// and most shells do not without integration installed. The foreground
+    /// process group's leader is what the user is looking at -- the shell at
+    /// a prompt, an editor while one runs -- so its directory is the honest
+    /// answer, falling back to the child we spawned.
+    public var workingDirectory: String? {
+        let foreground = tcgetpgrp(pty.masterFD)
+        return Self.workingDirectory(of: foreground > 0 ? foreground : pid)
+            ?? Self.workingDirectory(of: pid)
+    }
+
+    static func workingDirectory(of pid: pid_t) -> String? {
+        var info = proc_vnodepathinfo()
+        let size = Int32(MemoryLayout<proc_vnodepathinfo>.size)
+        guard proc_pidinfo(pid, PROC_PIDVNODEPATHINFO, 0, &info, size) == size else {
+            return nil
+        }
+        return withUnsafeBytes(of: info.pvi_cdir.vip_path) { buffer in
+            let bytes = buffer.prefix { $0 != 0 }
+            return bytes.isEmpty ? nil : String(decoding: bytes, as: UTF8.self)
+        }
+    }
+}

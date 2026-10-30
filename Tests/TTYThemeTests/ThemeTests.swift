@@ -383,3 +383,36 @@ func shippedThemesExplainThemselves(_ name: String) throws {
 @Test func anEmitterWithNoCountIsNotKept() throws {
     #expect(try resolve("particles.typing { color: #ffffff; }").particles.isEmpty)
 }
+
+// MARK: - Tab lines
+
+@Test func aTabShowsOnlyItsTitleUnlessAThemeSaysMore() throws {
+    let tabs = try resolve("").tabs
+    #expect(tabs.lines == [.title])
+}
+
+@Test func tabLinesAndDetailsResolve() throws {
+    let tabs = try resolve("""
+        tab { lines: title directory branch status; line-spacing: 4; }
+        tab-detail { color: #888888; font-size: 10; }
+        tab-detail.status { color: #ff4444; font-weight: bold; }
+        tab-detail.status:active { color: #ffffff; }
+        """).tabs
+    #expect(tabs.lines == [.title, .directory, .branch, .status])
+    #expect(tabs.lineSpacing == 4)
+    let status = try #require(tabs.details[.status])
+    #expect(status.color == ThemeColor(hex: "#ff4444"))
+    #expect(status.activeColor == ThemeColor(hex: "#ffffff"))
+    #expect(status.bold)
+    #expect(status.fontSize == 10, "a bare tab-detail rule reaches every line")
+    #expect(tabs.details[.directory]?.color == ThemeColor(hex: "#888888"))
+    #expect(tabs.details[.directory]?.activeColor == ThemeColor(hex: "#888888"),
+            "tab-detail:active matches tab-detail, so it inherits")
+}
+
+@Test func anUnknownTabLineIsReported() throws {
+    let diagnostics = ThemeVocabulary.validate(Cascade([try StyleSheetParser.parse(
+        "tab { lines: title weather; }", file: "t.css"
+    )]))
+    #expect(diagnostics.contains { $0.message.contains("weather") })
+}

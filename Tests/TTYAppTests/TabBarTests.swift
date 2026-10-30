@@ -311,3 +311,66 @@ private func isRed(_ color: NSColor?) -> Bool {
     #expect(isRed(try edge(inset: 2)))
     #expect(!isRed(try edge(inset: 8)))
 }
+
+// MARK: - Lines
+
+@MainActor
+@Test func aBarGrowsToHoldEveryLineATabShows() {
+    var style = TabBarStyle()
+    style.size = 28
+    let view = TabBarView()
+    view.style = style
+    view.tabs = [TabBarView.Tab(title: "one", isActive: true),
+                 TabBarView.Tab(title: "two", isActive: false)]
+    let single = view.thickness
+    #expect(single == 28, "one line fits the theme's size")
+
+    style.lines = [.title, .directory, .status]
+    view.style = style
+    #expect(view.thickness > single + 15, "three lines need more than one")
+
+    style.size = 200
+    view.style = style
+    #expect(view.thickness == 200, "the theme's size is a minimum")
+}
+
+@MainActor
+@Test func verticalTabsGrowToo() {
+    var style = TabBarStyle()
+    style.position = .left
+    style.size = 170
+    style.tabSize = 20
+    style.lines = [.title, .directory, .branch]
+    let view = TabBarView()
+    view.style = style
+    view.frame = CGRect(x: 0, y: 0, width: 170, height: 500)
+    view.tabs = [TabBarView.Tab(title: "one", isActive: true),
+                 TabBarView.Tab(title: "two", isActive: false)]
+    #expect(view.thickness == 170, "a sidebar keeps its width")
+    #expect(view.contentHeight > 40)
+    #expect(view.tabIndex(at: CGPoint(x: 50, y: view.contentHeight - 2)) == 0)
+}
+
+@MainActor
+@Test func detailLinesAreDrawnBelowTheTitle() throws {
+    var style = TabBarStyle()
+    style.background = ThemeColor(hex: "#000000")
+    style.lines = [.title, .directory]
+    style.showWithSingleTab = true
+    style.details[.directory] = TabDetailStyle(color: ThemeColor(hex: "#ff0000"), fontSize: 14)
+    let view = TabBarView()
+    view.style = style
+    view.frame = CGRect(x: 0, y: 0, width: 300, height: view.thickness)
+    view.tabs = [TabBarView.Tab(title: "", isActive: false, details: [.directory: "WWWWWWWW"])]
+    view.frame.size.height = view.thickness
+    let rep = try #require(render(view))
+    let scale = CGFloat(rep.pixelsWide) / view.bounds.width
+    var red = 0
+    for y in 0..<rep.pixelsHigh {
+        for x in stride(from: 0, to: rep.pixelsWide, by: 2) {
+            if let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
+               c.redComponent > 0.6, c.greenComponent < 0.3 { red += 1 }
+        }
+    }
+    #expect(red > Int(20 * scale), "the directory line is drawn in its theme colour")
+}

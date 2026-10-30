@@ -111,3 +111,8 @@ particles.typing { count: 5; color: var(--ink) var(--ink-faded); size: 0.16; lif
                    speed: 3.5; spread: 160; direction: 270; gravity: 14; }
 particles.bell   { count: 16; color: var(--vermilion) #c2432a; size: 0.2;
                    lifetime: 0.7; speed: 5; spread: 360; gravity: 10; }
+
+/* Each ribbon is labelled with its place and branch, in a smaller hand. */
+tab { lines: title directory branch; line-spacing: 1; }
+tab-detail           { color: #8a7250; font-size: 10; }
+tab-detail:active    { color: #e6d3a8; }

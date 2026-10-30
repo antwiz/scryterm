@@ -59,6 +59,42 @@ public struct SurfaceStyle: Equatable, Sendable {
     public var isActive: Bool { texture != .none || vignette > 0 }
 }
 
+/// A kind of line a tab can show.
+public enum TabLine: String, CaseIterable, Sendable {
+    case title
+    /// The focused pane's working directory, shortened to ~.
+    case directory
+    /// The git branch of that directory.
+    case branch
+    /// The command running in the focused pane, when the shell says.
+    case command
+    /// Why the tab needs you, or what just finished.
+    case status
+    /// How many panes the tab holds, when more than one.
+    case panes
+}
+
+/// How one line under a tab's title looks. Nil values follow the title,
+/// smaller and fainter.
+public struct TabDetailStyle: Equatable, Sendable {
+    public var color: ThemeColor?
+    public var activeColor: ThemeColor?
+    public var fontSize: Double?
+    public var fontFamily: String?
+    public var bold: Bool
+
+    public init(
+        color: ThemeColor? = nil, activeColor: ThemeColor? = nil,
+        fontSize: Double? = nil, fontFamily: String? = nil, bold: Bool = false
+    ) {
+        self.color = color
+        self.activeColor = activeColor
+        self.fontSize = fontSize
+        self.fontFamily = fontFamily
+        self.bold = bold
+    }
+}
+
 public struct TabColors: Equatable, Sendable {
     public var background: ThemeColor?
     public var foreground: ThemeColor?
@@ -293,6 +329,12 @@ public struct TabBarStyle: Equatable, Sendable {
     public var activity = TabColors()
     public var badges = BadgeStyles()
     public var progress = ProgressStyles()
+    /// What a tab shows, top to bottom.
+    public var lines: [TabLine] = [.title]
+    /// Points between lines.
+    public var lineSpacing: Double = 2
+    /// How each line below the title looks.
+    public var details: [TabLine: TabDetailStyle] = [:]
 
     public init() {}
 

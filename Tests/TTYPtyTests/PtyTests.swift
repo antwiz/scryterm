@@ -189,3 +189,20 @@ private final class Collected: @unchecked Sendable {
     #expect(xs == count)
     #expect(result.exit == .exited(code: 0))
 }
+
+@Test func theForegroundProcessesWorkingDirectoryIsReadable() async throws {
+    let process = try PtyProcess(
+        .init(executable: "/bin/sh", arguments: ["/bin/sh", "-c", "cd /tmp && exec sleep 5"]),
+        size: PtySize(columns: 40, rows: 5, cellWidthPx: 8, cellHeightPx: 16),
+        onOutput: { _ in }, onExit: { _ in }
+    )
+    defer { process.terminate() }
+    var directory: String?
+    for _ in 0..<40 {
+        directory = process.workingDirectory
+        if directory?.hasSuffix("/tmp") == true { break }
+        try await Task.sleep(for: .milliseconds(50))
+    }
+    // /tmp is a symlink to /private/tmp; the kernel reports the real path.
+    #expect(directory == "/private/tmp")
+}

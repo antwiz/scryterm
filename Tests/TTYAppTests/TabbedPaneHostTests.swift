@@ -298,3 +298,36 @@ private func teardown(_ host: TabbedPaneHost) {
     #expect(host.tabBar.style.badges.attention.shape == .diamond)
     #expect(host.tabBar.style.badges.attention.glow == 2)
 }
+
+@MainActor
+@Test func tabsShowTheDetailsTheThemeAsksFor() async throws {
+    let host = try makeHost(script: "printf '\\033]7;file://localhost/tmp\\007'; sleep 30")
+    defer { teardown(host) }
+    host.apply(try stylesheet("tab { lines: title directory panes; }"))
+    host.newTab()
+    host.select(0)
+
+    var details: [TabLine: String] = [:]
+    for _ in 0..<40 {
+        host.updateBar()
+        details = host.tabBar.tabs.first?.details ?? [:]
+        // The kernel's answer arrives first; the shell's report then wins.
+        if details[.directory] == "/tmp" { break }
+        try await Task.sleep(for: .milliseconds(50))
+    }
+    #expect(details[.directory] == "/tmp")
+    #expect(details[.panes] == nil, "one pane is not worth a line")
+
+    try #require(host.activePanes).splitFocused(axis: .horizontal)
+    host.updateBar()
+    #expect(host.tabBar.tabs.first?.details[.panes] == "2 panes")
+}
+
+@MainActor
+@Test func aThemeAskingForOnlyTitlesGathersNothing() throws {
+    let host = try makeHost()
+    defer { teardown(host) }
+    host.apply(try stylesheet(""))
+    host.updateBar()
+    #expect(host.tabBar.tabs.first?.details.isEmpty == true)
+}
