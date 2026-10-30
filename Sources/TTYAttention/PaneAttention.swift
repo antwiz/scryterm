@@ -60,6 +60,11 @@ public struct PaneAttention: Equatable, Sendable {
     /// When the latest alert arrived, for jumping to the most recent one.
     public private(set) var lastAlert: Double?
 
+    /// The last command's exit status, seen or not, until the next starts.
+    /// Unlike `failure`, which is an alert and so only for panes no one was
+    /// looking at, this is for things that react to every command.
+    public private(set) var lastExitCode: Int32?
+
     private var failure: (command: String, exitCode: Int32)?
     private var finishedCommand: String?
     private var commandRunning = false
@@ -80,6 +85,7 @@ public struct PaneAttention: Equatable, Sendable {
             && a.lastAlert == b.lastAlert && a.failure?.command == b.failure?.command
             && a.failure?.exitCode == b.failure?.exitCode
             && a.finishedCommand == b.finishedCommand && a.terminalProgress == b.terminalProgress
+            && a.lastExitCode == b.lastExitCode && a.commandRunning == b.commandRunning
     }
 
     // MARK: - Input
@@ -209,6 +215,7 @@ public struct PaneAttention: Equatable, Sendable {
         case .outputStarted(let command):
             runningCommand = Untrusted.text(command, limit: 256)
             commandRunning = true
+            lastExitCode = nil
             return false
         case .finished(let exitCode):
             // Shells redraw a prompt on resize; without a command having
@@ -217,6 +224,7 @@ public struct PaneAttention: Equatable, Sendable {
             let command = runningCommand ?? ""
             runningCommand = nil
             commandRunning = false
+            lastExitCode = exitCode
             guard !visible else { return false }
             if let exitCode, exitCode != 0 {
                 failure = (command, exitCode)
@@ -242,6 +250,44 @@ public struct PaneAttention: Equatable, Sendable {
     }
 
     // MARK: - Reading
+
+    /// What the pane is doing, for things that act it out. Most pressing
+    /// first: a program waiting on you outranks a failure, which outranks
+    /// work in progress.
+    public enum Mood: String, CaseIterable, Sendable {
+        case idle, working, waiting, done, failed
+
+        /// The mood of several panes together: the most pressing one's.
+        public static func mostPressing(_ moods: some Sequence<Mood>) -> Mood {
+            moods.max { $0.urgency < $1.urgency } ?? .idle
+        }
+
+        private var urgency: Int {
+            switch self {
+            case .idle: 0
+            case .done: 1
+            case .working: 2
+            case .failed: 3
+            case .waiting: 4
+            }
+        }
+    }
+
+    public var mood: Mood {
+        if isBlocked { return .waiting }
+        if failure != nil || records.values.contains(where: { $0.state == .error })
+            || (lastExitCode.map { $0 != 0 } ?? false) {
+            return .failed
+        }
+        if commandRunning || records.values.contains(where: { $0.state == .working }) || progress != nil {
+            return .working
+        }
+        if lastExitCode == 0 || finishedCommand != nil
+            || records.values.contains(where: { $0.state == .done }) {
+            return .done
+        }
+        return .idle
+    }
 
     public var isBlocked: Bool { records.values.contains { $0.state == .blocked } }
 

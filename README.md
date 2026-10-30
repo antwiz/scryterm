@@ -523,6 +523,56 @@ particle's motion from its birth values, the CPU touches it only at birth and
 death, and the frame loop rests the moment the last one dies. A frame with
 1024 alive (`frame.draw.particles`) costs the same as one without.
 
+## Sprites
+
+Themes can keep small pixel-art sprites that act out what the terminal is
+doing, the way a pet would. One can live in three places:
+
+| Anchor | Where | Acts out |
+| --- | --- | --- |
+| `sprite.pane` | a corner of each pane | that pane |
+| `sprite.tab` | inside each tab, as a tracker | that tab's panes |
+| `sprite.window` | the window's bottom edge | every pane in every tab |
+
+Each picks an animation per mood -- `:idle`, `:working` (a command running,
+or a program reporting work or progress), `:waiting` (a program blocked on
+you), `:done` and `:failed` (the last command's exit status) -- and whether
+it loops or rests between plays:
+
+```css
+sprite.window          { source: "sprites/owl.sprite"; position: bottom-right; scale: 2;
+                         track: pace; animation: idle; rest: 7; }   /* blink every 7s */
+sprite.window:working  { animation: working; loop: true; }           /* flap and pace */
+sprite.window:failed   { animation: failed; rest: 0; }               /* play once, hold */
+sprite.tab             { source: "sprites/drone.sprite"; animation: none; }  /* hidden... */
+sprite.tab:working     { animation: working; loop: true; }           /* ...until work */
+```
+
+`position` is a corner or edge; `scale` is points per sprite pixel, whole so
+pixels stay square; `track: pace` walks it back and forth along its edge,
+facing its way, while it plays, and `track: progress` stands it at the
+fraction of OSC 9;4 progress reported. `source` is relative to the theme.
+
+A sprite is a `.sprite` file: a key from characters to colours, then
+animations of frames drawn in those characters (`themes/sprites/` has an owl
+and a drone):
+
+```
+colors
+  k #2b2119
+  o #a7791b
+animation idle 6        # name, frames per second
+  .k..k.
+  .oooo.
+                        # a blank line ends a frame
+  .k..k.
+  .kkkk.
+```
+
+Sprites follow the frame loop's rule: nothing animates unless it is acting
+something out. A looping mood ticks; a resting one wakes once for its next
+play; a held frame and a hidden tab's panes run no timer at all.
+
 ## Prompt symbols
 
 Prompt themes (Powerlevel10k, Starship, oh-my-posh) draw their icons from

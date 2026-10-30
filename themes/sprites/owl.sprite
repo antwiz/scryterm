@@ -1,0 +1,145 @@
+# The scriptorium's owl: blinks while you work, flaps while a command runs,
+# hoots red-eyed when something waits on you, hops when it is done, and
+# droops when it failed.
+colors
+  k #2b2119
+  o #a7791b
+  g #e3b862
+  w #f7ecd0
+  b #c9922c
+  r #c2432a
+
+animation idle 6
+  ..k........k..
+  ..kk......kk..
+  ..kokkkkkkok..
+  .kooooooooook.
+  .kowwwoowwwok.
+  .kowkwoowkwok.
+  .kowwwbbwwwok.
+  .kooooboooook.
+  .kogogogogook.
+  ..kogogogook..
+  ...kooooook...
+  ....bb..bb....
+
+  ..k........k..
+  ..kk......kk..
+  ..kokkkkkkok..
+  .kooooooooook.
+  .kooooooooook.
+  .kokkkookkkok.
+  .koooobbooook.
+  .kooooboooook.
+  .kogogogogook.
+  ..kogogogook..
+  ...kooooook...
+  ....bb..bb....
+
+  ..k........k..
+  ..kk......kk..
+  ..kokkkkkkok..
+  .kooooooooook.
+  .kowwwoowwwok.
+  .kowkwoowkwok.
+  .kowwwbbwwwok.
+  .kooooboooook.
+  .kogogogogook.
+  ..kogogogook..
+  ...kooooook...
+  ....bb..bb....
+
+animation working 6
+  ..k........k..
+  ..kk......kk..
+  ..kokkkkkkok..
+  .kooooooooook.
+  .kowwwoowwwok.
+  .kowkwoowkwok.
+  kkowwwbbwwwokk
+  okooooboooooko
+  .kogogogogook.
+  ..kogogogook..
+  ...kooooook...
+  ....bb..bb....
+
+  ..k........k..
+  ..kk......kk..
+  ..kokkkkkkok..
+  kkooooooooookk
+  okowwwoowwwoko
+  .kowkwoowkwok.
+  .kowwwbbwwwok.
+  .kooooboooook.
+  .kogogogogook.
+  ..kogogogook..
+  ...kooooook...
+  ....bb..bb....
+
+animation waiting 10
+  ..k........k..
+  ..kk......kk..
+  ..kokkkkkkok..
+  kkooooooooookk
+  okowwwoowwwoko
+  .kowrwoowrwok.
+  .kowwwbbwwwok.
+  .kooooboooook.
+  .kogogogogook.
+  ..kogogogook..
+  ...kooooook...
+  ....bb..bb....
+
+  ..k........k..
+  ..kk......kk..
+  ..kokkkkkkok..
+  .kooooooooook.
+  .kowwwoowwwok.
+  .kowkwoowkwok.
+  kkowwwbbwwwokk
+  okooooboooooko
+  .kogogogogook.
+  ..kogogogook..
+  ...kooooook...
+  ....bb..bb....
+
+animation done 6
+  ..kk......kk..
+  ..kokkkkkkok..
+  .kooooooooook.
+  .kooooooooook.
+  .kokkkookkkok.
+  .koooobbooook.
+  .kooooboooook.
+  .kogogogogook.
+  ..kogogogook..
+  ...kooooook...
+  ....bb..bb....
+  ..............
+
+  ..k........k..
+  ..kk......kk..
+  ..kokkkkkkok..
+  .kooooooooook.
+  .kooooooooook.
+  .kokkkookkkok.
+  .koooobbooook.
+  .kooooboooook.
+  .kogogogogook.
+  ..kogogogook..
+  ...kooooook...
+  ....bb..bb....
+
+animation failed 1
+  ..............
+  ..............
+  ..kkkkkkkkkk..
+  .kooooooooook.
+  .kokkkookkkok.
+  .kowkwoowkwok.
+  .kowwwbbwwwok.
+  .kooooboooook.
+  .kogogogogook.
+  ..kogogogook..
+  ...kooooook...
+  ....bb..bb....

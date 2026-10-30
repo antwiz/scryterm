@@ -1,0 +1,115 @@
+# A hover drone: looks around while idle, spins up while a command runs,
+# flashes its visor when something waits on you, bounces when it is done,
+# and shorts out when it failed.
+colors
+  m #ff2e88
+  c #7df9ff
+  u #c264ff
+  d #2a1f3d
+  g #6c6487
+  w #ffffff
+  r #ff3b3b
+
+animation idle 3
+  ............
+  .d........d.
+  .dddddddddd.
+  ddggggggggdd
+  dgdccccccdgd
+  dgdcwccccdgd
+  ddggggggggdd
+  .dddddddddd.
+  ............
+  ............
+
+  ............
+  .d........d.
+  .dddddddddd.
+  ddggggggggdd
+  dgdccccccdgd
+  dgdccccwcdgd
+  ddggggggggdd
+  .dddddddddd.
+  ............
+  ............
+
+animation working 10
+  mmm......mmm
+  .d........d.
+  .dddddddddd.
+  ddggggggggdd
+  dgdccccccdgd
+  dgdcccwccdgd
+  ddggggggggdd
+  .dddddddddd.
+  ...u....u...
+  ...c....c...
+
+  .mm......mm.
+  .d........d.
+  .dddddddddd.
+  ddggggggggdd
+  dgdccccccdgd
+  dgdcccwccdgd
+  ddggggggggdd
+  .dddddddddd.
+  ...c....c...
+  ...u....u...
+
+animation waiting 6
+  mmm......mmm
+  .d........d.
+  .dddddddddd.
+  ddggggggggdd
+  dgdrrrrrrdgd
+  dgdrrwrrrdgd
+  ddggggggggdd
+  .dddddddddd.
+  ...u....u...
+  ............
+
+  .mm......mm.
+  .d........d.
+  .dddddddddd.
+  ddggggggggdd
+  dgdmmmmmmdgd
+  dgdmmwmmmdgd
+  ddggggggggdd
+  .dddddddddd.
+  ...u....u...
+  ............
+
+animation done 6
+  .d........d.
+  .dddddddddd.
+  ddggggggggdd
+  dgdcwccwcdgd
+  dgdccccccdgd
+  ddggggggggdd
+  .dddddddddd.
+  ...u....u...
+  ...c....c...
+  ............
+
+  ............
+  .d........d.
+  .dddddddddd.
+  ddggggggggdd
+  dgdcwccwcdgd
+  dgdccccccdgd
+  ddggggggggdd
+  .dddddddddd.
+  ............
+  ............
+
+animation failed 1
+  ..m.........
+  .d.m......d.
+  .dddddddddd.
+  ddggggggggdd
+  dgdrddddrdgd
+  dgddrrrrddgd
+  ddggggggggdd
+  .dddddddddd.
+  ............
+  ............

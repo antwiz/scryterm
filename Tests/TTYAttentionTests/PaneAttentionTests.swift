@@ -235,3 +235,27 @@ private func status(
     let raised9 = attention.apply(note, visible: false, now: 6)
     #expect(raised9)
 }
+
+// MARK: - Mood
+
+@Test func theMoodFollowsACommandEvenWhileWatched() {
+    var attention = PaneAttention()
+    #expect(attention.mood == .idle)
+    attention.apply(.command(.outputStarted(command: "make")), visible: true, now: 0)
+    #expect(attention.mood == .working)
+    attention.apply(.command(.finished(exitCode: 2)), visible: true, now: 1)
+    #expect(attention.level == .none, "seen, so not an alert")
+    #expect(attention.mood == .failed, "but a sprite still reacts")
+    attention.apply(.command(.outputStarted(command: "make")), visible: true, now: 2)
+    attention.apply(.command(.finished(exitCode: 0)), visible: true, now: 3)
+    #expect(attention.mood == .done)
+}
+
+@Test func waitingOnYouOutranksEverything() {
+    var attention = PaneAttention()
+    attention.apply(.command(.outputStarted(command: "claude")), visible: true, now: 0)
+    attention.apply(status(.blocked, need: .permission), visible: true, now: 1)
+    #expect(attention.mood == .waiting)
+    attention.apply(status(.working), visible: true, now: 2)
+    #expect(attention.mood == .working)
+}

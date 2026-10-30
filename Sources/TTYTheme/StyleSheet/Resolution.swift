@@ -30,6 +30,18 @@ private struct Reader {
         return style.string(property)
     }
 
+    /// A file path, made absolute against the file that declared it, as
+    /// `@import` is: a theme and its assets move together.
+    mutating func path(_ style: ComputedStyle, _ property: String) -> String? {
+        guard let value = string(style, property) else { return nil }
+        let expanded = (value as NSString).expandingTildeInPath
+        guard !expanded.hasPrefix("/"), let file = style.location(of: property)?.file,
+              file.hasPrefix("/")
+        else { return expanded }
+        return ((file as NSString).deletingLastPathComponent as NSString)
+            .appendingPathComponent(expanded)
+    }
+
     mutating func keywords(_ style: ComputedStyle, _ property: String) -> [String]? {
         if recording { reads.insert("\(style.element).\(property)") }
         return style.keywords(property)
@@ -151,6 +163,35 @@ extension ResolvedTheme {
             }
             emitter.pixel = reader.number(style, "pixel") ?? emitter.pixel
             if emitter.isActive { particles[trigger] = emitter }
+        }
+
+        // Sprites: one per anchor, each a class on `sprite`, its acts the
+        // moods as states. A mood that names no animation plays the bare
+        // rule's, since `sprite.pane:working` matches `sprite.pane` too.
+        for anchor in SpriteAnchor.allCases {
+            let base = reader.style("sprite", classes: [anchor.rawValue])
+            guard let source = reader.path(base, "source") else { continue }
+            var sprite = SpriteStyle(source: source)
+            if let position = reader.keyword(base, "position").flatMap(SpriteStyle.Position.init) {
+                sprite.position = position
+            }
+            sprite.scale = reader.number(base, "scale").map { Int($0.rounded()) } ?? sprite.scale
+            sprite.inset = reader.number(base, "inset") ?? sprite.inset
+            if let track = reader.keyword(base, "track").flatMap(SpriteStyle.Track.init) {
+                sprite.track = track
+            }
+            sprite.speed = reader.number(base, "speed") ?? sprite.speed
+            sprite.opacity = reader.number(base, "opacity") ?? sprite.opacity
+            for mood in SpriteMood.allCases {
+                let style = reader.style("sprite", classes: [anchor.rawValue], states: [mood.rawValue])
+                let name = reader.string(style, "animation") ?? reader.keyword(style, "animation")
+                sprite.acts[mood] = SpriteStyle.Act(
+                    animation: name == "none" ? nil : name,
+                    loop: reader.boolean(style, "loop") ?? false,
+                    rest: reader.number(style, "rest") ?? 0
+                )
+            }
+            sprites[anchor] = sprite
         }
 
         // Cursor and selection.

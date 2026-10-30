@@ -49,6 +49,8 @@ public struct ResolvedTheme: Equatable, Sendable {
     public var surface: SurfaceStyle
     /// Bursts of particles by trigger. Empty, unless a theme asks.
     public var particles: [ParticleTrigger: ParticleStyle]
+    /// Sprites by where they live. Empty, unless a theme asks.
+    public var sprites: [SpriteAnchor: SpriteStyle]
     public var effectsEnabled: Bool
     public var minimumContrast: Double
     public var recencyStrength: Double
@@ -85,6 +87,7 @@ public struct ResolvedTheme: Equatable, Sendable {
         tabs = TabBarStyle()
         surface = SurfaceStyle()
         particles = [:]
+        sprites = [:]
         effectsEnabled = false
         minimumContrast = 1
         recencyStrength = 0

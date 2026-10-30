@@ -251,6 +251,18 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
             }
         }
 
+        // Sprites are overlays too: each pane's, then the window's. A tab's
+        // live inside the bar and were cached with it.
+        var overlays = panes.visibleSprites.map {
+            ($0, $0.frame.offsetBy(dx: panes.frame.minX, dy: panes.frame.minY))
+        }
+        if !host.windowSprite.isHidden { overlays.append((host.windowSprite, host.windowSprite.frame)) }
+        for (overlay, frame) in overlays where overlay.bounds.width > 0 {
+            guard let rep = overlay.bitmapImageRepForCachingDisplay(in: overlay.bounds) else { continue }
+            overlay.cacheDisplay(in: overlay.bounds, to: rep)
+            if let image = rep.cgImage { context.draw(image, in: flipped(frame)) }
+        }
+
         guard let image = context.makeImage(),
               let destination = CGImageDestinationCreateWithURL(
                 URL(fileURLWithPath: path) as CFURL,

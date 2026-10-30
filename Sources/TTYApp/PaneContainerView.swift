@@ -35,6 +35,7 @@ public final class PaneContainerView: NSView {
     private var dividers: [DividerView] = []
     private let focusRing = FocusRingView()
     private var attentionRings: [PaneID: FocusRingView] = [:]
+    private var sprites: [PaneID: SpriteView] = [:]
 
     /// Called when any pane's attention changes. `raised` is true for a new
     /// alert worth more than a badge.
@@ -88,6 +89,7 @@ public final class PaneContainerView: NSView {
         views[id] = view
         view.onAttentionChanged = { [weak self] _, raised in
             self?.placeAttentionRings()
+            self?.placeSprites()
             self?.onAttentionChanged?(raised)
         }
         // A program ending takes its pane with it, the way closing a shell
@@ -200,6 +202,7 @@ public final class PaneContainerView: NSView {
         }
         placeFocusRing()
         placeAttentionRings()
+        placeSprites()
     }
 
     /// With one pane there is nothing to tell apart, so the ring would only
@@ -313,6 +316,38 @@ extension PaneContainerView {
     public var attentionProgress: PaneAttention.Progress? {
         if let progress = focusedView?.attention.progress { return progress }
         return tree.leaves.lazy.compactMap { self.views[$0]?.attention.progress }.first
+    }
+
+    /// What this container's panes are doing together: the most pressing.
+    public var mood: PaneAttention.Mood {
+        .mostPressing(views.values.map(\.attention.mood))
+    }
+
+    /// Every pane's sprite, for capture.
+    public var visibleSprites: [NSView] { Array(sprites.values) }
+
+    /// A sprite over each pane, when the theme has one, acting out that
+    /// pane's mood. Over everything, rings included: it is the pane's.
+    func placeSprites() {
+        guard let style = theme?.sprites[.pane] else {
+            for sprite in sprites.values { sprite.removeFromSuperview() }
+            sprites.removeAll()
+            return
+        }
+        var placed: [PaneID: SpriteView] = [:]
+        for (id, view) in views {
+            let sprite = sprites[id] ?? SpriteView()
+            sprite.frame = view.frame
+            sprite.style = style
+            sprite.mood = SpriteMood(view.attention.mood)
+            sprite.progress = view.attention.progress?.fraction
+            if sprite.superview == nil || subviews.last !== sprite {
+                addSubview(sprite, positioned: .above, relativeTo: nil)
+            }
+            placed[id] = sprite
+        }
+        for (id, sprite) in sprites where placed[id] == nil { sprite.removeFromSuperview() }
+        sprites = placed
     }
 
     /// The ring around a pane that needs the user, when one is showing.

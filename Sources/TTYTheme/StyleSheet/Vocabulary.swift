@@ -284,6 +284,24 @@ public enum ThemeVocabulary {
             classes: Set(ParticleTrigger.allCases.map(\.rawValue)),
             states: []
         ),
+        // Pixel-art sprites, by where they live, acting out what they watch.
+        ElementSchema(
+            element: "sprite",
+            properties: [
+                "source": .text,
+                "position": .keyword(SpriteStyle.Position.allCases.map(\.rawValue)),
+                "scale": .number(1...8),
+                "inset": .number(0...100),
+                "track": .keyword(SpriteStyle.Track.allCases.map(\.rawValue)),
+                "speed": .number(0...400),
+                "opacity": .number(0...1),
+                "animation": .text,
+                "loop": .boolean,
+                "rest": .number(0...600),
+            ],
+            classes: Set(SpriteAnchor.allCases.map(\.rawValue)),
+            states: Set(SpriteMood.allCases.map(\.rawValue))
+        ),
         // The bar along a tab's edge filled to how far its work is.
         ElementSchema(
             element: "progress",

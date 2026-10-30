@@ -401,3 +401,74 @@ public struct TabBarStyle: Equatable, Sendable {
     /// Whether the bar runs down a side rather than across.
     public var isVertical: Bool { position == .left }
 }
+
+/// Where a sprite lives.
+public enum SpriteAnchor: String, CaseIterable, Sendable {
+    /// Inside each tab, as a tracker of that tab's panes.
+    case tab
+    /// A corner of each pane.
+    case pane
+    /// The bottom edge of the window, for everything in it.
+    case window
+}
+
+/// What a sprite is acting out: the state of what it watches.
+public enum SpriteMood: String, CaseIterable, Sendable {
+    case idle
+    /// A command is running, or a program reports working or progress.
+    case working
+    /// A program is blocked on you.
+    case waiting
+    /// The last command succeeded, or a program reported done.
+    case done
+    /// The last command failed, or a program reported an error.
+    case failed
+}
+
+/// One sprite: its sheet, where it sits, how it moves, and which animation
+/// each mood plays.
+public struct SpriteStyle: Equatable, Sendable {
+    public enum Position: String, CaseIterable, Sendable {
+        case topLeft = "top-left", top, topRight = "top-right"
+        case left, right
+        case bottomLeft = "bottom-left", bottom, bottomRight = "bottom-right"
+    }
+
+    /// How a sprite moves along its edge.
+    public enum Track: String, CaseIterable, Sendable {
+        case none
+        /// Walks back and forth while its animation loops, facing its way.
+        case pace
+        /// Stands at the fraction of OSC 9;4 progress reported.
+        case progress
+    }
+
+    public struct Act: Equatable, Sendable {
+        /// Nil hides the sprite in this mood.
+        public var animation: String?
+        public var loop: Bool
+        /// Seconds between plays of an animation that does not loop; zero
+        /// plays it once and holds the last frame.
+        public var rest: Double
+        public init(animation: String? = nil, loop: Bool = false, rest: Double = 0) {
+            self.animation = animation
+            self.loop = loop
+            self.rest = rest
+        }
+    }
+
+    /// An absolute path to the `.sprite` file.
+    public var source: String
+    public var position: Position = .bottomRight
+    /// Points per sprite pixel. Whole, so pixels stay square and crisp.
+    public var scale: Int = 2
+    /// Points from the edges it sits against.
+    public var inset: Double = 4
+    public var track: Track = .none
+    /// Points per second, for `pace`.
+    public var speed: Double = 24
+    public var opacity: Double = 1
+    public var acts: [SpriteMood: Act] = [:]
+
+    public init(source: String) { self.source = source }
+}

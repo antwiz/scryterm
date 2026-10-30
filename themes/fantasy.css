@@ -152,3 +152,14 @@ particles.failure { count: 3; color: var(--ink); shape: dot; size: 0.7; lifetime
 /* A summons is sealed: a ring of wax spreads from where you were writing. */
 particles.alert   { count: 1; color: var(--vermilion); shape: ring; size: 0.6; lifetime: 0.7;
                     speed: 0; growth: 5; variation: 0; }
+
+/* The scriptorium's owl keeps watch along the foot of the page: it blinks
+   now and then, flaps along the margin while a command runs, hoots
+   red-eyed when something waits on you, hops when work is done, and
+   droops when it failed. */
+sprite.window          { source: "sprites/owl.sprite"; position: bottom-right; scale: 2;
+                         inset: 3; track: pace; speed: 30; animation: idle; rest: 7; }
+sprite.window:working  { animation: working; loop: true; }
+sprite.window:waiting  { animation: waiting; loop: true; }
+sprite.window:done     { animation: done; rest: 0; }
+sprite.window:failed   { animation: failed; rest: 0; }

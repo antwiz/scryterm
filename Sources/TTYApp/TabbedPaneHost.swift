@@ -225,9 +225,12 @@ public final class TabbedPaneHost: NSView {
                 isActive: index == activeIndex,
                 attention: tab.panes.attentionLevel,
                 progress: tab.panes.attentionProgress,
-                details: TabDetails.gather(lines, panes: tab.panes, branches: &branches)
+                details: TabDetails.gather(lines, panes: tab.panes, branches: &branches),
+                mood: SpriteMood(tab.panes.mood)
             )
         }
+        windowSprite.mood = SpriteMood(.mostPressing(tabs.map(\.panes.mood)))
+        windowSprite.progress = activePanes?.attentionProgress?.fraction
         // Assigning redraws the bar; on the one-second beat nothing has
         // usually changed, and an unchanged bar should cost nothing.
         if updated != tabBar.tabs { tabBar.tabs = updated }
@@ -320,13 +323,24 @@ public final class TabbedPaneHost: NSView {
 
         tabBar.frame = barFrame
         for tab in tabs { tab.panes.frame = contentFrame }
+        // The window's sprite walks the content's edge, above every pane.
+        windowSprite.frame = contentFrame
+        windowSprite.style = theme?.sprites[.window]
+        windowSprite.isHidden = windowSprite.style == nil
+        if subviews.last !== windowSprite { addSubview(windowSprite, positioned: .above, relativeTo: nil) }
     }
+
+    /// The sprite for the whole window, when the theme has one: the most
+    /// pressing mood of every pane in every tab, since a background tab is
+    /// what it is most useful for.
+    public let windowSprite = SpriteView()
 
     // MARK: - Theme
 
     public func apply(_ theme: ResolvedTheme) {
         self.theme = theme
         tabBar.style = theme.tabs
+        tabBar.spriteStyle = theme.sprites[.tab]
         // A theme that says nothing about tabs still gets a bar that belongs
         // to it, taken from the terminal palette rather than the system's.
         tabBar.fallbackBackground = Self.color(theme.background)

@@ -393,6 +393,26 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
 - A watched theme is every file in its cascade. Imports change on reload, so
   the watch set is reconciled after each successful load.
 
+## Working with sprites
+
+- **A sprite schedules its own redraw, and only for a change.**
+  `SpritePlayer.nextChange` says when the frame next changes, or nil; the
+  view sleeps until then. A looping act ticks, a resting one wakes once per
+  play, a held frame runs nothing. Never drive sprites from the frame loop
+  or a free-running timer.
+- A sprite out of sight runs no timer: `isHiddenOrHasHiddenAncestor` covers
+  a background tab's panes, and `viewDidUnhide` restarts it. Tab sprites
+  live in the bar and keep running for background tabs -- that is what a
+  tracker is for -- but only while their tab is acting something out.
+- Sprites are AppKit overlays, never renderer passes, so capture composites
+  them like the rings: pane and window sprites explicitly, tab sprites with
+  the bar they live in.
+- `PaneAttention.mood` is not `level`. A level is an alert and ignores what
+  the user was looking at; a mood reacts to every command, seen or not.
+  `lastExitCode` exists for it.
+- Rows in a `.sprite` file are indented for reading, so leading spaces are
+  not pixels; a clear pixel at a row's start is `.`.
+
 ## Working with settings
 
 - **The config file is the source of truth; the window is an editor of

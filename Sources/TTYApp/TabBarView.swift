@@ -19,23 +19,36 @@ public final class TabBarView: NSView {
         /// Text for each line under the title the theme asks for. A line
         /// with no text is left out.
         public let details: [TabLine: String]
+        /// What the tab's panes are doing together, for its sprite.
+        public let mood: SpriteMood
 
         public init(
             title: String, isActive: Bool,
             attention: PaneAttention.Level = .none, progress: PaneAttention.Progress? = nil,
-            details: [TabLine: String] = [:]
+            details: [TabLine: String] = [:], mood: SpriteMood = .idle
         ) {
             self.title = title
             self.isActive = isActive
             self.attention = attention
             self.progress = progress
             self.details = details
+            self.mood = mood
         }
     }
 
     public var tabs: [Tab] = [] {
-        didSet { needsDisplay = true }
+        didSet {
+            needsDisplay = true
+            placeSprites()
+        }
     }
+
+    /// A sprite inside each tab, tracking that tab's panes. Its own view per
+    /// tab, over the drawn bar, so it animates without redrawing the bar.
+    public var spriteStyle: SpriteStyle? {
+        didSet { if spriteStyle != oldValue { placeSprites() } }
+    }
+    private var sprites: [SpriteView] = []
 
     public var style: TabBarStyle = .init() {
         didSet { needsDisplay = true }
@@ -520,6 +533,34 @@ public final class TabBarView: NSView {
             blue: CGFloat(color.blue) / 255,
             alpha: 1
         )
+    }
+
+    // MARK: - Sprites
+
+    public override func layout() {
+        super.layout()
+        placeSprites()
+    }
+
+    private func placeSprites() {
+        guard let spriteStyle else {
+            for sprite in sprites { sprite.removeFromSuperview() }
+            sprites.removeAll()
+            return
+        }
+        let frames = layoutTabs()
+        while sprites.count > tabs.count { sprites.removeLast().removeFromSuperview() }
+        while sprites.count < tabs.count {
+            let sprite = SpriteView()
+            addSubview(sprite)
+            sprites.append(sprite)
+        }
+        for (index, sprite) in sprites.enumerated() where index < frames.count {
+            sprite.frame = frames[index]
+            sprite.style = spriteStyle
+            sprite.mood = tabs[index].mood
+            sprite.progress = tabs[index].progress?.fraction
+        }
     }
 
     // MARK: - Input
