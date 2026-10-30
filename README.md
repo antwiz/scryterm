@@ -195,6 +195,23 @@ tab-detail.status    { color: #7df9ff; font-weight: bold; }
 
 A line with nothing to say is left out, not drawn blank.
 
+A line can sit on a banner. `plate` is a small filled plate, `ribbon` a band
+with a notch cut into each end, and `sign` a neon sign: a lit tube around the
+text, which glows with it.
+
+```css
+tab-detail        { banner: sign; glow: 4; background: #0d0a18; }   /* tube = text colour */
+tab-detail.branch { banner: ribbon; background: #a8822f; border-color: #6b4a22; }
+tab-detail:active { background: #2e1b10; border-color: #c0913a; }
+```
+
+**Pixel art.** `tabbar { pixel: 2 }` draws the whole bar as pixel art, two
+points to an art pixel: every shape is filled art pixel by art pixel on one
+lattice, so corners step instead of curving, glows are flat bands instead of
+blur, and text is drawn aliased at one pixel per point -- the look of a pixel
+font, from any font. Nothing in the bar is antialiased, which a test checks
+by counting colours.
+
 ## Panes
 
 | Shortcut | |

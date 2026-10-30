@@ -81,6 +81,7 @@ public final class TabBarView: NSView {
     var contentHeight: CGFloat {
         let heights = style.lines.map { line in
             ceil(Self.font(for: line, style: style, bold: false).boundingRectForFont.height)
+                + 2 * bannerPadding(line).height
         }
         let spacing = CGFloat(style.lineSpacing) * CGFloat(max(0, heights.count - 1))
         // A margin above and below the block, so lines never touch the edge.
@@ -143,10 +144,52 @@ public final class TabBarView: NSView {
 
     public override func draw(_ dirtyRect: NSRect) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
+        let pixel = CGFloat(max(0, style.pixel))
+        guard pixel > 0 else {
+            paint(ChromePainter(context: context, pixel: 0))
+            return
+        }
 
+        // Pixel art: the bar is drawn at one bitmap pixel per point with
+        // antialiasing off, then enlarged with nearest sampling. On a Retina
+        // display every point is a crisp block, and text is aliased at 1x --
+        // the look of a pixel font from any font. Shapes use a coarser
+        // lattice of `pixel` points, which the painter enforces.
+        let width = Int(ceil(bounds.width)), height = Int(ceil(bounds.height))
+        guard width > 0, height > 0,
+              let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let bitmap = CGContext(
+                  data: nil, width: width, height: height, bitsPerComponent: 8,
+                  bytesPerRow: 0, space: space,
+                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+              )
+        else { return }
+        // Flipped to match the view, so one drawing path serves both.
+        bitmap.translateBy(x: 0, y: CGFloat(height))
+        bitmap.scaleBy(x: 1, y: -1)
+        bitmap.setShouldAntialias(false)
+        bitmap.setAllowsAntialiasing(false)
+        bitmap.setShouldSmoothFonts(false)
+        bitmap.interpolationQuality = .none
+
+        let previous = NSGraphicsContext.current
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: bitmap, flipped: true)
+        paint(ChromePainter(context: bitmap, pixel: pixel))
+        NSGraphicsContext.current = previous
+
+        guard let image = bitmap.makeImage() else { return }
+        context.saveGState()
+        context.interpolationQuality = .none
+        // An image draws top-up; the view is flipped, so flip it back.
+        context.translateBy(x: 0, y: CGFloat(height))
+        context.scaleBy(x: 1, y: -1)
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        context.restoreGState()
+    }
+
+    private func paint(_ painter: ChromePainter) {
         let background = style.background.map(Self.color) ?? fallbackBackground
-        context.setFillColor(background.cgColor)
-        context.fill(bounds)
+        painter.fill(.rect(bounds), background)
 
         tabFrames = layoutTabs()
         let accent = style.indicatorColor.map(Self.color) ?? fallbackAccent
@@ -162,19 +205,13 @@ public final class TabBarView: NSView {
 
             if tab.isActive {
                 drawActiveBackground(
-                    in: frame, radius: radius,
-                    fill: activeBackground, accent: accent, context: context
+                    in: frame, radius: radius, fill: activeBackground, accent: accent, painter: painter
                 )
             } else if let fill = stateColors(tab.attention)?.background.map(Self.color)
                         ?? inactiveBackground {
                 // Unset means the bar shows through, which is how a theme
                 // gets tabs that are only labels.
-                context.setFillColor(fill.cgColor)
-                context.addPath(CGPath(
-                    roundedRect: frame, cornerWidth: radius, cornerHeight: radius,
-                    transform: nil
-                ))
-                context.fillPath()
+                painter.fill(.rect(frame, radius: radius), fill)
             }
 
             let color = tab.isActive
@@ -186,31 +223,28 @@ public final class TabBarView: NSView {
                 tab, in: frame, color: color,
                 bold: tab.isActive ? style.activeBold : style.bold,
                 leadingReserve: badge?.position == .leading ? reserve : 0,
-                trailingReserve: badge?.position == .trailing ? reserve : 0
+                trailingReserve: badge?.position == .trailing ? reserve : 0,
+                painter: painter
             )
             if let badge {
-                drawBadge(badge, in: frame, fade: color, context: context)
+                drawBadge(badge, in: frame, fade: color, painter: painter)
             }
             if let progress = tab.progress {
-                drawProgress(progress, in: frame, accent: accent, context: context)
+                drawProgress(progress, in: frame, accent: accent, painter: painter)
             }
         }
 
         if let border = style.borderColor.map(Self.color), style.borderWidth > 0 {
-            context.setFillColor(border.cgColor)
             let width = CGFloat(style.borderWidth)
             // Along the edge the bar meets the terminal, so it reads as a
             // seam between the two rather than an outline around the bar.
-            switch style.position {
-            case .top:
-                context.fill(CGRect(x: 0, y: bounds.maxY - width, width: bounds.width, height: width))
-            case .bottom:
-                context.fill(CGRect(x: 0, y: 0, width: bounds.width, height: width))
-            case .left:
-                context.fill(CGRect(x: bounds.maxX - width, y: 0, width: width, height: bounds.height))
-            case .hidden:
-                break
+            let seam: CGRect? = switch style.position {
+            case .top: CGRect(x: 0, y: bounds.maxY - width, width: bounds.width, height: width)
+            case .bottom: CGRect(x: 0, y: 0, width: bounds.width, height: width)
+            case .left: CGRect(x: bounds.maxX - width, y: 0, width: width, height: bounds.height)
+            case .hidden: nil
             }
+            if let seam { painter.fill(.rect(seam), border) }
         }
     }
 
@@ -219,69 +253,39 @@ public final class TabBarView: NSView {
         radius: CGFloat,
         fill: NSColor?,
         accent: NSColor,
-        context: CGContext
+        painter: ChromePainter
     ) {
         let thickness = CGFloat(style.indicatorThickness)
 
         switch style.indicator {
         case .none:
-            if let fill {
-                context.setFillColor(fill.cgColor)
-                context.addPath(CGPath(
-                    roundedRect: frame, cornerWidth: radius, cornerHeight: radius,
-                    transform: nil
-                ))
-                context.fillPath()
-            }
+            if let fill { painter.fill(.rect(frame, radius: radius), fill) }
 
         case .underline:
-            if let fill {
-                context.setFillColor(fill.cgColor)
-                context.fill(frame)
-            }
+            if let fill { painter.fill(.rect(frame), fill) }
             // The line sits on the edge nearest the terminal, so it reads as
             // the tab reaching into the content it owns.
-            let line: CGRect
-            switch style.position {
-            case .bottom:
-                line = CGRect(x: frame.minX, y: frame.minY,
-                              width: frame.width, height: thickness)
-            case .left:
-                line = CGRect(x: frame.maxX - thickness, y: frame.minY,
-                              width: thickness, height: frame.height)
-            default:
-                line = CGRect(x: frame.minX, y: frame.maxY - thickness,
-                              width: frame.width, height: thickness)
+            let line: CGRect = switch style.position {
+            case .bottom: CGRect(x: frame.minX, y: frame.minY, width: frame.width, height: thickness)
+            case .left: CGRect(x: frame.maxX - thickness, y: frame.minY, width: thickness, height: frame.height)
+            default: CGRect(x: frame.minX, y: frame.maxY - thickness, width: frame.width, height: thickness)
             }
-            context.setFillColor(accent.cgColor)
-            context.fill(line)
+            painter.fill(.rect(line), accent)
 
         case .pill, .glow:
             let margin = CGFloat(style.indicatorInset)
             let inset = frame.insetBy(dx: margin, dy: margin)
-            let shape = CGPath(
-                roundedRect: inset,
-                cornerWidth: radius > 0 ? radius : inset.height / 2,
-                cornerHeight: radius > 0 ? radius : inset.height / 2,
-                transform: nil
-            )
+            let shape = ChromeShape.rect(inset, radius: radius > 0 ? radius : inset.height / 2)
             if style.indicator == .glow {
                 // Drawn before the fill so the halo sits behind it.
-                context.saveGState()
                 let halo = style.indicatorGlowColor.map(Self.color) ?? accent
-                context.setShadow(
-                    offset: .zero,
-                    blur: style.indicatorGlow.map { CGFloat($0) } ?? max(4, thickness * 4),
-                    color: halo.withAlphaComponent(style.indicatorGlowOpacity).cgColor
+                painter.glow(
+                    shape,
+                    radius: style.indicatorGlow.map { CGFloat($0) } ?? max(4, thickness * 4),
+                    halo.withAlphaComponent(style.indicatorGlowOpacity)
                 )
-                context.setFillColor((fill ?? accent).cgColor)
-                context.addPath(shape)
-                context.fillPath()
-                context.restoreGState()
             }
-            context.setFillColor((fill ?? accent).cgColor)
-            context.addPath(shape)
-            context.fillPath()
+            painter.fill(shape, fill ?? accent)
         }
     }
 
@@ -314,7 +318,7 @@ public final class TabBarView: NSView {
     /// so a theme that styles only the loud state still gets quiet ones that
     /// belong to it.
     private func drawBadge(
-        _ badge: BadgeStyle, in frame: CGRect, fade: NSColor, context: CGContext
+        _ badge: BadgeStyle, in frame: CGRect, fade: NSColor, painter: ChromePainter
     ) {
         let color = badge.color.map(Self.color) ?? fade.withAlphaComponent(0.6)
         let size = CGFloat(badge.size)
@@ -322,41 +326,25 @@ public final class TabBarView: NSView {
         let x = badge.position == .leading ? frame.minX + inset : frame.maxX - inset - size
         let rect = CGRect(x: x, y: frame.midY - size / 2, width: size, height: size)
 
-        context.saveGState()
-        defer { context.restoreGState() }
-        if badge.glow > 0 {
-            context.setShadow(
-                offset: .zero, blur: CGFloat(badge.glow) * 4, color: color.cgColor
-            )
+        let shape: ChromeShape? = switch badge.shape {
+        case .dot, .ring: .ellipse(rect)
+        case .square: .rect(rect)
+        case .diamond: .diamond(rect)
+        case .none: nil
         }
-        context.setFillColor(color.cgColor)
-        context.setStrokeColor(color.cgColor)
-        let stroke = CGFloat(badge.borderWidth)
-        context.setLineWidth(stroke)
-
-        switch badge.shape {
-        case .dot:
-            context.fillEllipse(in: rect)
-        case .ring:
-            context.strokeEllipse(in: rect.insetBy(dx: stroke / 2, dy: stroke / 2))
-        case .square:
-            context.fill(rect)
-        case .diamond:
-            context.addLines(between: [
-                CGPoint(x: rect.midX, y: rect.minY), CGPoint(x: rect.maxX, y: rect.midY),
-                CGPoint(x: rect.midX, y: rect.maxY), CGPoint(x: rect.minX, y: rect.midY),
-            ])
-            context.closePath()
-            context.fillPath()
-        case .none:
-            break
+        guard let shape else { return }
+        if badge.glow > 0 { painter.glow(shape, radius: CGFloat(badge.glow) * 4, color) }
+        if badge.shape == .ring {
+            painter.stroke(shape, width: max(CGFloat(badge.borderWidth), painter.pixel), color)
+        } else {
+            painter.fill(shape, color)
         }
     }
 
     /// A bar along the tab's edge nearest the terminal, filled to the
     /// fraction done.
     private func drawProgress(
-        _ progress: PaneAttention.Progress, in frame: CGRect, accent: NSColor, context: CGContext
+        _ progress: PaneAttention.Progress, in frame: CGRect, accent: NSColor, painter: ChromePainter
     ) {
         let (look, fraction): (ProgressStyle, Double) = switch progress {
         case .fraction(let value): (style.progress.normal, value)
@@ -371,21 +359,19 @@ public final class TabBarView: NSView {
         default: CGRect(x: frame.minX, y: frame.maxY - thickness, width: frame.width, height: thickness)
         }
         if let background = look.background.map(Self.color) {
-            context.setFillColor(background.cgColor)
-            context.fill(track)
+            painter.fill(.rect(track), background)
         }
         let color = (look.color.map(Self.color) ?? accent).withAlphaComponent(look.opacity)
-        context.setFillColor(color.cgColor)
-        context.fill(CGRect(
+        painter.fill(.rect(CGRect(
             x: track.minX, y: track.minY,
             width: track.width * min(max(fraction, 0), 1), height: track.height
-        ))
+        )), color)
     }
 
     /// The title and the lines under it, as one block centred in the tab.
     private func drawLabel(
         _ tab: Tab, in frame: CGRect, color: NSColor, bold: Bool,
-        leadingReserve: CGFloat, trailingReserve: CGFloat
+        leadingReserve: CGFloat, trailingReserve: CGFloat, painter: ChromePainter
     ) {
         let inset = CGFloat(style.padding)
         var available = frame.insetBy(dx: inset, dy: 0)
@@ -395,7 +381,7 @@ public final class TabBarView: NSView {
         available.size.width -= leading + max(0, trailingReserve - inset / 2)
         guard available.width > 0 else { return }
 
-        let lines: [NSAttributedString] = style.lines.compactMap { line in
+        let lines: [(line: TabLine, text: NSAttributedString)] = style.lines.compactMap { line in
             let text: String
             if line == .title {
                 text = Self.truncate(tab.title, to: style.maxTitleLength)
@@ -410,11 +396,11 @@ public final class TabBarView: NSView {
             // A path's distinguishing part is its end; everything else reads
             // from the front.
             paragraph.lineBreakMode = line == .directory ? .byTruncatingHead : .byTruncatingTail
-            return NSAttributedString(string: text, attributes: [
+            return (line, NSAttributedString(string: text, attributes: [
                 .font: Self.font(for: line, style: style, bold: line == .title && bold),
                 .foregroundColor: lineColour(line, tab: tab, title: color),
                 .paragraphStyle: paragraph,
-            ])
+            ]))
         }
         guard !lines.isEmpty else { return }
 
@@ -422,13 +408,81 @@ public final class TabBarView: NSView {
         // Drawing into the whole tab would top-align it, and the
         // line-fragment options change what the origin means.
         let spacing = CGFloat(style.lineSpacing)
-        let heights = lines.map { ceil($0.size().height) }
+        let heights = lines.map { ceil($0.text.size().height) + 2 * bannerPadding($0.line).height }
         let total = heights.reduce(0, +) + spacing * CGFloat(lines.count - 1)
-        var y = frame.midY - total / 2
-        for (line, height) in zip(lines, heights) {
-            line.draw(in: CGRect(x: available.minX, y: y, width: available.width, height: height))
+        // Whole points, so aliased pixel-art text lands on the lattice.
+        var y = (frame.midY - total / 2).rounded()
+        for ((line, text), height) in zip(lines, heights) {
+            let slot = CGRect(x: available.minX, y: y, width: available.width, height: height)
+            drawLine(text, line: line, tab: tab, in: slot, painter: painter)
             y += height + spacing
         }
+    }
+
+    /// Room a banner needs around its text, per side.
+    func bannerPadding(_ line: TabLine) -> CGSize {
+        guard line != .title, let detail = style.details[line], detail.banner != .none else {
+            return .zero
+        }
+        let glow = CGFloat(detail.glow ?? 0)
+        return CGSize(width: 5 + glow, height: 2 + (detail.banner == .sign ? min(glow, 3) : 0))
+    }
+
+    /// One line, on its banner if the theme gives it one.
+    private func drawLine(
+        _ text: NSAttributedString, line: TabLine, tab: Tab, in slot: CGRect, painter: ChromePainter
+    ) {
+        let padding = bannerPadding(line)
+        guard padding != .zero, let detail = style.details[line] else {
+            painter.draw(text, in: slot)
+            return
+        }
+
+        let textHeight = slot.height - 2 * padding.height
+        let notch = detail.banner == .ribbon ? (textHeight / 2).rounded() : 0
+        let room = slot.width - 2 * (padding.width + notch)
+        guard room > 0 else { return }
+        let width = min(ceil(text.size().width), room)
+        let textRect = CGRect(
+            x: style.isVertical ? slot.minX + padding.width + notch : (slot.midX - width / 2).rounded(),
+            y: slot.minY + padding.height, width: width, height: textHeight
+        )
+        let plate = textRect.insetBy(dx: -(padding.width - CGFloat(detail.glow ?? 0)) - notch, dy: -1)
+        let textColour = (text.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor)
+            ?? fallbackForeground
+        let fill = (tab.isActive ? detail.activeBackground ?? detail.background : detail.background)
+            .map(Self.color)
+        let edge = (tab.isActive ? detail.activeBorderColor ?? detail.borderColor : detail.borderColor)
+            .map(Self.color)
+        let glow = CGFloat(detail.glow ?? 0)
+        // Art pixels are whole points, and so is a tube's thinnest line.
+        let line = max(1, painter.pixel)
+
+        switch detail.banner {
+        case .none:
+            break
+        case .plate:
+            let shape = ChromeShape.rect(plate, radius: line)
+            if let fill { painter.glow(shape, radius: glow, fill) }
+            painter.fill(shape, fill ?? textColour.withAlphaComponent(0.15))
+            if let edge { painter.stroke(shape, width: line, edge) }
+        case .ribbon:
+            let shape = ChromeShape.ribbon(plate, notch: notch)
+            if let fill { painter.glow(shape, radius: glow, fill) }
+            painter.fill(shape, fill ?? textColour.withAlphaComponent(0.2))
+            if let edge { painter.stroke(shape, width: line, edge) }
+        case .sign:
+            // A neon sign is light, not paint: the tube lights the wall, and
+            // the letters are tubes too, so they glow in their own colour.
+            let tube = edge ?? textColour
+            let shape = ChromeShape.rect(plate, radius: 2 * line)
+            if let fill { painter.fill(shape, fill) }
+            painter.glow(outline: shape, width: line, radius: glow, tube.withAlphaComponent(0.7))
+            painter.stroke(shape, width: line, tube)
+            painter.draw(text, in: textRect, glow: textColour, radius: glow)
+            return
+        }
+        painter.draw(text, in: textRect)
     }
 
     /// A detail's own colour if the theme gave one, else the title's, faded.

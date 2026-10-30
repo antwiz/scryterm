@@ -374,3 +374,79 @@ private func isRed(_ color: NSColor?) -> Bool {
     }
     #expect(red > Int(20 * scale), "the directory line is drawn in its theme colour")
 }
+
+@MainActor
+private func count(_ rep: NSBitmapImageRep, where match: (NSColor) -> Bool) -> Int {
+    var total = 0
+    for y in 0..<rep.pixelsHigh {
+        for x in 0..<rep.pixelsWide {
+            if let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB), match(c) { total += 1 }
+        }
+    }
+    return total
+}
+
+@MainActor
+private func bannerBar(_ banner: TabDetailStyle.Banner, pixel: Int = 0) throws -> NSBitmapImageRep {
+    var style = TabBarStyle()
+    style.background = ThemeColor(hex: "#000000")
+    style.lines = [.title, .directory]
+    style.showWithSingleTab = true
+    style.pixel = pixel
+    style.details[.directory] = TabDetailStyle(
+        color: ThemeColor(hex: "#ffffff"), banner: banner,
+        background: ThemeColor(hex: "#0000ff"), borderColor: ThemeColor(hex: "#00ff00")
+    )
+    let view = TabBarView()
+    view.style = style
+    view.tabs = [TabBarView.Tab(title: "t", isActive: false, details: [.directory: "~/src"])]
+    view.frame = CGRect(x: 0, y: 0, width: 300, height: view.thickness)
+    return try #require(render(view))
+}
+
+@MainActor
+@Test func aBannerSitsBehindItsLine() throws {
+    let blue: (NSColor) -> Bool = { $0.blueComponent > 0.8 && $0.redComponent < 0.2 && $0.greenComponent < 0.2 }
+    let green: (NSColor) -> Bool = { $0.greenComponent > 0.8 && $0.redComponent < 0.2 && $0.blueComponent < 0.2 }
+    #expect(count(try bannerBar(.none), where: blue) == 0)
+    #expect(count(try bannerBar(.plate), where: blue) > 100, "a plate is filled")
+    #expect(count(try bannerBar(.plate), where: green) > 20, "and edged")
+    #expect(count(try bannerBar(.ribbon), where: blue) > 100)
+    #expect(count(try bannerBar(.ribbon), where: green) > 20)
+    // A sign's tube is its border colour, and it is lit: a halo of it.
+    let sign = try bannerBar(.sign)
+    #expect(count(sign, where: green) > 20)
+}
+
+@MainActor
+@Test func aBannerMakesRoomForItself() {
+    var style = TabBarStyle()
+    style.lines = [.title, .directory]
+    let view = TabBarView()
+    view.style = style
+    let plain = view.contentHeight
+    style.details[.directory] = TabDetailStyle(banner: .plate)
+    view.style = style
+    #expect(view.contentHeight > plain)
+}
+
+@MainActor
+@Test func aPixelArtBarIsDrawnWithoutSmoothing() throws {
+    // Antialiasing blends an edge with what is behind it, which makes new
+    // colours; pixel art has only the ones the theme named. Counted rather
+    // than compared, since colour management shifts each named one a little.
+    func colours(_ rep: NSBitmapImageRep) -> Int {
+        var seen = Set<UInt32>()
+        for y in 0..<rep.pixelsHigh {
+            for x in 0..<rep.pixelsWide {
+                guard let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+                seen.insert(UInt32(c.redComponent * 255) << 16 | UInt32(c.greenComponent * 255) << 8
+                            | UInt32(c.blueComponent * 255))
+            }
+        }
+        return seen.count
+    }
+    // Background, plate, edge, text.
+    #expect(colours(try bannerBar(.ribbon, pixel: 2)) == 4)
+    #expect(colours(try bannerBar(.ribbon, pixel: 0)) > 10, "a smooth one's edges and text blend")
+}

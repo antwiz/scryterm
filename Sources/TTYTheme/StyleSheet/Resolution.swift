@@ -253,6 +253,7 @@ extension ResolvedTheme {
         tabs.indicatorGlowOpacity = reader.number(active, "indicator-glow-opacity")
             ?? tabs.indicatorGlowOpacity
         tabs.borderWidth = reader.number(bar, "border-width") ?? tabs.borderWidth
+        tabs.pixel = reader.number(bar, "pixel").map { Int($0.rounded()) } ?? tabs.pixel
         let lines = (reader.keywords(tab, "lines") ?? []).compactMap(TabLine.init)
         tabs.lines = lines.isEmpty ? tabs.lines : lines
         tabs.lineSpacing = reader.number(tab, "line-spacing") ?? tabs.lineSpacing
@@ -266,7 +267,13 @@ extension ResolvedTheme {
                 activeColor: reader.color(active, "color"),
                 fontSize: reader.number(style, "font-size"),
                 fontFamily: reader.string(style, "font-family"),
-                bold: reader.keyword(style, "font-weight") == "bold"
+                bold: reader.keyword(style, "font-weight") == "bold",
+                banner: reader.keyword(style, "banner").flatMap(TabDetailStyle.Banner.init) ?? .none,
+                background: reader.color(style, "background"),
+                activeBackground: reader.color(active, "background"),
+                borderColor: reader.color(style, "border-color"),
+                activeBorderColor: reader.color(active, "border-color"),
+                glow: reader.number(style, "glow")
             )
             // Only what a theme said: a missing entry already means "follow
             // the title", and an empty theme must equal the defaults.

@@ -114,8 +114,13 @@ particles.alert  { count: 2; color: var(--neon) var(--ice); shape: ring; size: 0
 /* The active tab's halo, wider and in neon. */
 tab:active { indicator-glow: 14; indicator-glow-color: var(--neon); indicator-glow-opacity: 0.9; }
 
-/* Each sign carries its directory and, when something wants you, why. */
-tab { lines: title directory status; line-spacing: 1; }
-tab-detail           { color: #6c6487; font-size: 10; }
-tab-detail:active    { color: #b9b0d8; }
+/* The bar is pixel art: crisp blocks, haloes in flat bands. */
+tabbar { pixel: 2; }
+
+/* Each tab hangs neon signs: where it is and, when something wants you,
+   why. A dark tab's signs are dimmed, the open one's lit. */
+tab { lines: title directory status; line-spacing: 3; }
+tab-detail           { banner: sign; glow: 4; color: #6a5a8c; font-size: 11;
+                       background: #0d0a18; }
+tab-detail:active    { color: var(--ultra); }
 tab-detail.status    { color: var(--ice); font-weight: bold; }

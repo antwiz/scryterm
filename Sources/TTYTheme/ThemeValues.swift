@@ -77,21 +77,51 @@ public enum TabLine: String, CaseIterable, Sendable {
 /// How one line under a tab's title looks. Nil values follow the title,
 /// smaller and fainter.
 public struct TabDetailStyle: Equatable, Sendable {
+    /// What a line sits on.
+    public enum Banner: String, CaseIterable, Sendable {
+        case none
+        /// A small filled plate, an art pixel's chamfer at the corners.
+        case plate
+        /// A band with a notch cut into each end.
+        case ribbon
+        /// A neon sign: a lit tube around the text, which glows with it.
+        case sign
+    }
+
     public var color: ThemeColor?
     public var activeColor: ThemeColor?
     public var fontSize: Double?
     public var fontFamily: String?
     public var bold: Bool
+    public var banner: Banner
+    /// A banner's fill; a sign's backing, if it has one.
+    public var background: ThemeColor?
+    public var activeBackground: ThemeColor?
+    /// A plate's edge, or a sign's tube. A sign's tube defaults to its text.
+    public var borderColor: ThemeColor?
+    public var activeBorderColor: ThemeColor?
+    /// Halo width in points: a sign's light, or a soft edge on the others.
+    public var glow: Double?
 
     public init(
         color: ThemeColor? = nil, activeColor: ThemeColor? = nil,
-        fontSize: Double? = nil, fontFamily: String? = nil, bold: Bool = false
+        fontSize: Double? = nil, fontFamily: String? = nil, bold: Bool = false,
+        banner: Banner = .none,
+        background: ThemeColor? = nil, activeBackground: ThemeColor? = nil,
+        borderColor: ThemeColor? = nil, activeBorderColor: ThemeColor? = nil,
+        glow: Double? = nil
     ) {
         self.color = color
         self.activeColor = activeColor
         self.fontSize = fontSize
         self.fontFamily = fontFamily
         self.bold = bold
+        self.banner = banner
+        self.background = background
+        self.activeBackground = activeBackground
+        self.borderColor = borderColor
+        self.activeBorderColor = activeBorderColor
+        self.glow = glow
     }
 }
 
@@ -315,6 +345,9 @@ public struct TabBarStyle: Equatable, Sendable {
     /// its width between tabs instead, and deriving a vertical tab's height
     /// from the bar's width gives 160pt-tall tabs.
     public var tabSize: Int = 30
+    /// Points per art pixel; zero draws smoothly. Set, the bar is pixel art:
+    /// shapes on a shared lattice, glows in flat bands, aliased text.
+    public var pixel: Int = 0
     public var background: ThemeColor?
     /// Fill behind tabs that are not active. Nil leaves the bar showing.
     public var inactiveBackground: ThemeColor?

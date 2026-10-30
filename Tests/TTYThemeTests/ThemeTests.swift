@@ -400,6 +400,25 @@ func shippedThemesExplainThemselves(_ name: String) throws {
     #expect(particles[.erase]?.blend == .normal && particles[.erase]?.origin == .cursor)
 }
 
+@Test func bannersAndPixelArtChromeResolve() throws {
+    let tabs = try resolve("""
+        tabbar { pixel: 2; }
+        tab { lines: title directory status; }
+        tab-detail { banner: sign; glow: 4; background: #000000; border-color: #ff2e88; }
+        tab-detail:active { background: #111111; border-color: #7df9ff; }
+        tab-detail.status { banner: ribbon; }
+        """).tabs
+    #expect(tabs.pixel == 2)
+    let directory = try #require(tabs.details[.directory])
+    #expect(directory.banner == .sign && directory.glow == 4)
+    #expect(directory.background == ThemeColor(hex: "#000000"))
+    #expect(directory.activeBackground == ThemeColor(hex: "#111111"))
+    #expect(directory.borderColor == ThemeColor(hex: "#ff2e88"))
+    #expect(directory.activeBorderColor == ThemeColor(hex: "#7df9ff"))
+    #expect(tabs.details[.status]?.banner == .ribbon)
+    #expect(try resolve("").tabs.pixel == 0, "smooth unless a theme asks")
+}
+
 @Test func anEmitterWithNoCountIsNotKept() throws {
     #expect(try resolve("particles.typing { color: #ffffff; }").particles.isEmpty)
 }

@@ -191,6 +191,7 @@ public enum ThemeVocabulary {
                 "border-color": .color,
                 "border-width": .number(0...20),
                 "show-single": .boolean,
+                "pixel": .number(0...8),
             ],
             classes: [], states: []
         ),
@@ -235,6 +236,10 @@ public enum ThemeVocabulary {
                 "font-size": .number(4...100),
                 "font-family": .text,
                 "font-weight": .keyword(["normal", "bold"]),
+                "banner": .keyword(TabDetailStyle.Banner.allCases.map(\.rawValue)),
+                "background": .color,
+                "border-color": .color,
+                "glow": .number(0...24),
             ],
             classes: ["directory", "branch", "command", "status", "panes"],
             states: ["active"]

@@ -83,6 +83,8 @@ tabbar {
   background: var(--hide);
   border-color: var(--gold);
   show-single: true;
+  /* Pixel art, like the particles: crisp blocks and stepped corners. */
+  pixel: 2;
 }
 
 tab {
@@ -104,10 +106,17 @@ tab:active {
   indicator-thickness: 3;
 }
 
-tab-detail           { color: #8a7250; font-size: 10; }
-tab-detail:active    { color: #e6d3a8; }
-tab-detail.branch    { color: var(--gold); }
-tab-detail.status    { color: #d0533a; font-weight: bold; }
+/* Each entry's particulars are lettered on small plates and ribbons: the
+   place on a leather plate edged in gold, the branch on a gold ribbon,
+   and a summons on a vermilion one. */
+tab-detail           { banner: plate; color: #b39a6c; font-size: 10;
+                       background: #2e1b10; border-color: #6b4a22; }
+tab-detail:active    { color: #e6d3a8; border-color: var(--gold); }
+tab-detail.branch    { banner: ribbon; color: var(--hide); background: #a8822f;
+                       font-weight: bold; }
+tab-detail.branch:active { background: var(--gold-hi); }
+tab-detail.status    { banner: ribbon; color: var(--paper-hi); background: var(--vermilion);
+                       font-weight: bold; }
 
 /* Marks in the margin before each entry: a wax seal for a summons, a gold
    ring for work done. */

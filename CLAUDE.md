@@ -272,6 +272,17 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
 - **The bar is drawn, not built from controls.** A theme decides its placement,
   thickness, corner radius and indicator style, and a stack of NSButtons would
   make each of those a fight with a control's own idea of how it looks.
+- **Everything the bar draws goes through `ChromePainter`.** It fills the
+  same polygons smoothly or art pixel by art pixel, which is the only way a
+  pixel-art bar stays pixel art: a direct CoreGraphics call bypasses the
+  lattice and brings antialiasing back. A pixel-art bar renders into a 1x
+  bitmap and is enlarged with nearest sampling.
+- A pixel-art text halo is copies one *point* out, not one art pixel: a
+  glyph stroke is a point wide, and a copy further out reads as a second
+  letter.
+- Tests of drawn chrome cannot compare against the theme's exact colours:
+  colour management shifts them (pure blue reads back as 0.02, 0.20, 1.0).
+  Count colours, or match loosely.
 - `size` is the bar's thickness; `tabSize` is a vertical tab's height. Deriving
   the latter from the former gives 160pt-tall tabs on a wide sidebar.
 - Titles are polled, not pushed: a title arrives as an OSC the terminal absorbs
