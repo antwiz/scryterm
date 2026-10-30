@@ -101,6 +101,35 @@ or when something structural changed.
 renderer's own path. That works with no screen-recording permission and
 captures the surface rather than whatever is composited over it.
 
+## Settings
+
+**ttyerminal → Settings…** (⌘,) edits `~/.config/ttyerminal/config`, a plain
+file of `key = value` lines that you can just as well edit by hand:
+
+```
+# ~/.config/ttyerminal/config
+theme = fantasy            # a name from the themes folders, or a path
+font-size = 15             # overrides the theme
+experimental = tabs
+```
+
+The file is the source of truth. The window writes changes back into it,
+editing lines in place so your comments and order survive; an edit saved in
+an editor applies the moment it lands, and shows in the window. Problems are
+reported by line rather than refusing the file. Flags on the command line win
+over it (the window marks which), so `ttyterm --theme x.css` still means x.
+
+| Pane | |
+| --- | --- |
+| Appearance | the theme, from a gallery of everything in `~/.config/ttyerminal/themes` and the shipped `themes/`; font and size; minimum contrast and recency glow; pixel-art grid |
+| Terminal | what a new pane runs; the size a window opens at; theme hot reload |
+| Experiments | tabs |
+| Config File | where it is, Open in Editor, and any problems |
+
+Settings that override the theme are off until ticked: unticked, the theme
+decides. `ttyterm --config <file>` uses another file, and **Reload
+Configuration** (⇧⌘,) rereads it.
+
 ## Rendering
 
 Two instanced passes -- cell backgrounds, then text. What differs is the vertex payload.

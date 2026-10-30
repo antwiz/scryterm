@@ -1,0 +1,238 @@
+import Foundation
+import TTYTheme
+
+/// One thing a config file can say.
+public struct SettingKey: Sendable {
+    public enum Kind: Sendable, Equatable {
+        case text
+        case number(ClosedRange<Double>)
+        case integer(ClosedRange<Int>)
+        case boolean
+        case keyword([String])
+        /// Comma-separated, from a fixed set; repeating the key adds to it.
+        case list([String])
+    }
+
+    public let name: String
+    public let kind: Kind
+    /// One line for the settings window and for `ttyterm --help`.
+    public let summary: String
+}
+
+/// Everything a config file can say, in one table.
+///
+/// As with the theme vocabulary, one list drives parsing and the settings
+/// window, and a test checks that every key reaches `Settings` -- a key that
+/// parses and then does nothing is worse than an unknown one, because no one
+/// is told.
+public enum SettingsSchema {
+    public static let keys: [SettingKey] = [
+        SettingKey(name: "theme", kind: .text,
+                   summary: "A theme by name, from the themes folders, or a path to a .css file."),
+        SettingKey(name: "theme-watch", kind: .boolean,
+                   summary: "Reapply the theme when it, or anything it imports, is saved."),
+        SettingKey(name: "font-family", kind: .text,
+                   summary: "Overrides the theme's font."),
+        SettingKey(name: "font-size", kind: .number(4...100),
+                   summary: "Overrides the theme's font size, in points."),
+        SettingKey(name: "minimum-contrast", kind: .number(1...21),
+                   summary: "Overrides the theme's minimum contrast ratio between text and background."),
+        SettingKey(name: "recency-glow", kind: .number(0...4),
+                   summary: "Overrides how brightly just-changed cells glow; 0 turns it off."),
+        SettingKey(name: "recency-decay", kind: .number(0.1...100),
+                   summary: "Overrides how fast the glow settles."),
+        SettingKey(name: "pixel-mode", kind: .keyword(["off", "threshold"]),
+                   summary: "Overrides the theme's pixel-art rendering of the grid."),
+        SettingKey(name: "pixel-scale", kind: .integer(1...8),
+                   summary: "Overrides how many screen pixels make one art pixel."),
+        SettingKey(name: "bitmap-font", kind: .text,
+                   summary: "A BDF font to draw the grid with, as pixel art."),
+        SettingKey(name: "window-width", kind: .integer(10...1000),
+                   summary: "Columns in a new window."),
+        SettingKey(name: "window-height", kind: .integer(4...500),
+                   summary: "Rows in a new window."),
+        SettingKey(name: "command", kind: .text,
+                   summary: "What a new pane runs, through /bin/sh; empty runs your login shell."),
+        SettingKey(name: "experimental", kind: .list(["tabs"]),
+                   summary: "Features that work but are not settled."),
+    ]
+
+    public static func key(_ name: String) -> SettingKey? { keys.first { $0.name == name } }
+}
+
+/// A problem in a config file, by line.
+public struct ConfigDiagnostic: Sendable, Equatable, CustomStringConvertible {
+    public let line: Int
+    public let message: String
+    public var description: String { "line \(line): \(message)" }
+}
+
+/// What a config file says, typed. Nil means "not said": the theme, or the
+/// built-in default, decides.
+public struct Settings: Sendable, Equatable {
+    public var theme: String?
+    public var themeWatch: Bool?
+    public var fontFamily: String?
+    public var fontSize: Double?
+    public var minimumContrast: Double?
+    public var recencyGlow: Double?
+    public var recencyDecay: Double?
+    public var pixelMode: String?
+    public var pixelScale: Int?
+    public var bitmapFont: String?
+    public var windowWidth: Int?
+    public var windowHeight: Int?
+    public var command: String?
+    public var experimental: [String] = []
+
+    public init() {}
+
+    /// Reads a config file, reporting what it could not use rather than
+    /// refusing it: one typo should not cost every other setting.
+    public init(_ file: ConfigFile, diagnostics: inout [ConfigDiagnostic]) {
+        for (line, text) in file.malformedLines {
+            diagnostics.append(.init(line: line, message: "expected `key = value`, not '\(text)'"))
+        }
+        for entry in file.entries {
+            guard let key = SettingsSchema.key(entry.key) else {
+                diagnostics.append(.init(line: entry.line, message: "unknown setting '\(entry.key)'"))
+                continue
+            }
+            // An empty value resets.
+            if entry.value.isEmpty {
+                assign(key.name, nil)
+                continue
+            }
+            switch Self.validate(entry.value, as: key.kind) {
+            case .success(let value): assign(key.name, value)
+            case .failure(let problem):
+                diagnostics.append(.init(line: entry.line, message: "\(key.name): \(problem.message)"))
+            }
+        }
+    }
+
+    public init(_ file: ConfigFile) {
+        var ignored: [ConfigDiagnostic] = []
+        self.init(file, diagnostics: &ignored)
+    }
+
+    /// Writes every setting into `file`, leaving the rest of it alone.
+    public func write(into file: inout ConfigFile) {
+        for key in SettingsSchema.keys { file.set(key.name, value(for: key.name)) }
+    }
+
+    /// The theme overrides these settings make. Command-line flags are a
+    /// separate layer, laid over this one.
+    public var overrides: ThemeOverrides {
+        var overrides = ThemeOverrides()
+        overrides.fontFamily = fontFamily
+        overrides.fontSize = fontSize
+        overrides.minimumContrast = minimumContrast
+        overrides.recencyGlow = recencyGlow
+        overrides.recencyDecay = recencyDecay
+        overrides.pixelMode = pixelMode
+        overrides.pixelScale = pixelScale
+        overrides.bitmapFont = bitmapFont
+        return overrides
+    }
+
+    // MARK: - Keys and values
+
+    private struct Problem: Error { let message: String }
+
+    private enum Value {
+        case text(String), number(Double), integer(Int), boolean(Bool), list([String])
+    }
+
+    private static func validate(_ text: String, as kind: SettingKey.Kind) -> Result<Value, Problem> {
+        switch kind {
+        case .text:
+            return .success(.text(text))
+        case .number(let range):
+            guard let number = Double(text) else { return .failure(Problem(message: "'\(text)' is not a number")) }
+            guard range.contains(number) else {
+                return .failure(Problem(message: "\(text) is outside \(range.lowerBound)-\(range.upperBound)"))
+            }
+            return .success(.number(number))
+        case .integer(let range):
+            guard let number = Int(text) else { return .failure(Problem(message: "'\(text)' is not a whole number")) }
+            guard range.contains(number) else {
+                return .failure(Problem(message: "\(text) is outside \(range.lowerBound)-\(range.upperBound)"))
+            }
+            return .success(.integer(number))
+        case .boolean:
+            switch text.lowercased() {
+            case "true": return .success(.boolean(true))
+            case "false": return .success(.boolean(false))
+            default: return .failure(Problem(message: "expected true or false, not '\(text)'"))
+            }
+        case .keyword(let allowed):
+            guard allowed.contains(text) else {
+                return .failure(Problem(message: "expected one of \(allowed.joined(separator: ", ")), not '\(text)'"))
+            }
+            return .success(.text(text))
+        case .list(let allowed):
+            let words = text.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
+                .filter { !$0.isEmpty }
+            if let stray = words.first(where: { !allowed.contains($0) }) {
+                return .failure(Problem(message: "unknown '\(stray)'; known: \(allowed.joined(separator: ", "))"))
+            }
+            return .success(.list(words))
+        }
+    }
+
+    private mutating func assign(_ name: String, _ value: Value?) {
+        func text() -> String? { if case .text(let v)? = value { v } else { nil } }
+        func number() -> Double? { if case .number(let v)? = value { v } else { nil } }
+        func integer() -> Int? { if case .integer(let v)? = value { v } else { nil } }
+        func boolean() -> Bool? { if case .boolean(let v)? = value { v } else { nil } }
+        switch name {
+        case "theme": theme = text()
+        case "theme-watch": themeWatch = boolean()
+        case "font-family": fontFamily = text()
+        case "font-size": fontSize = number()
+        case "minimum-contrast": minimumContrast = number()
+        case "recency-glow": recencyGlow = number()
+        case "recency-decay": recencyDecay = number()
+        case "pixel-mode": pixelMode = text()
+        case "pixel-scale": pixelScale = integer()
+        case "bitmap-font": bitmapFont = text()
+        case "window-width": windowWidth = integer()
+        case "window-height": windowHeight = integer()
+        case "command": command = text()
+        case "experimental":
+            // Repeating the key adds to the list; an
+            // empty value cleared it above.
+            if case .list(let words)? = value {
+                experimental += words.filter { !experimental.contains($0) }
+            } else {
+                experimental = []
+            }
+        default: break
+        }
+    }
+
+    /// The text a key is written back as, or nil when it is unset.
+    func value(for name: String) -> String? {
+        func number(_ value: Double?) -> String? {
+            value.map { $0.rounded() == $0 ? String(Int($0)) : String($0) }
+        }
+        return switch name {
+        case "theme": theme
+        case "theme-watch": themeWatch.map { $0 ? "true" : "false" }
+        case "font-family": fontFamily
+        case "font-size": number(fontSize)
+        case "minimum-contrast": number(minimumContrast)
+        case "recency-glow": number(recencyGlow)
+        case "recency-decay": number(recencyDecay)
+        case "pixel-mode": pixelMode
+        case "pixel-scale": pixelScale.map(String.init)
+        case "bitmap-font": bitmapFont
+        case "window-width": windowWidth.map(String.init)
+        case "window-height": windowHeight.map(String.init)
+        case "command": command
+        case "experimental": experimental.isEmpty ? nil : experimental.joined(separator: ", ")
+        default: nil
+        }
+    }
+}

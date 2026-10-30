@@ -4,9 +4,13 @@
 //   swift run ttyterm --theme themes/cyberpunk.css
 //   swift run ttyterm --theme themes/fantasy.css --size 15
 //   swift run ttyterm --font "SF Mono" --glow 1.2 -- vim
+//
+// Settings live in ~/.config/ttyerminal/config (`key = value` lines), edited by
+// hand or in the Settings window; flags here win over it.
 
 import AppKit
 import TTYApp
+import TTYConfig
 import TTYPanes
 import TTYPty
 import TTYRender
@@ -14,14 +18,19 @@ import TTYSession
 import TTYTheme
 
 struct Options {
-    var columns = 96
-    var rows = 28
+    /// Nil leaves it to the config file, then the default.
+    var columns: Int?
+    var rows: Int?
     var command: [String] = []
 
     /// A stylesheet that sets palette, typography, chrome and effects.
     var theme: String?
-    /// Reapply the theme when it, or anything it imports, is saved.
-    var watchTheme = true
+    /// False when --no-watch was given; nil leaves it to the config file.
+    var watchTheme: Bool?
+    /// The config file; nil means the standard place.
+    var config: String?
+    /// The config keys these flags set, which win over the file.
+    var pinned: Set<String> = []
     /// Appearance flags. Each one given becomes an !important declaration
     /// layered over the theme; ones not given contribute nothing.
     var overrides = ThemeOverrides()
@@ -34,6 +43,9 @@ struct Options {
     var splits: [String] = []
     /// Open this many extra tabs before capturing.
     var extraTabs = 0
+    /// Write a PNG of the settings window, on this pane, and exit.
+    var captureSettings: String?
+    var captureSettingsPane = 0
     /// Unsettled features asked for, here or in TTYTERM_EXPERIMENTAL.
     var experiments: Experiments = []
 }
@@ -71,18 +83,24 @@ func parseOptions() -> Options {
             return parsed
         }
         switch first {
-        case "--columns": options.columns = Int(number())
-        case "--rows": options.rows = Int(number())
-        case "--theme": options.theme = value()
-        case "--no-watch": options.watchTheme = false
-        case "--font": options.overrides.fontFamily = value()
-        case "--size": options.overrides.fontSize = number()
-        case "--glow": options.overrides.recencyGlow = number()
-        case "--glow-decay": options.overrides.recencyDecay = number()
-        case "--min-contrast": options.overrides.minimumContrast = number()
-        case "--pixelize": options.overrides.pixelMode = "threshold"
-        case "--pixel-scale": options.overrides.pixelScale = Int(number())
-        case "--bdf": options.overrides.bitmapFont = value()
+        case "--columns": options.columns = Int(number()); options.pinned.insert("window-width")
+        case "--rows": options.rows = Int(number()); options.pinned.insert("window-height")
+        case "--theme": options.theme = value(); options.pinned.insert("theme")
+        case "--no-watch": options.watchTheme = false; options.pinned.insert("theme-watch")
+        case "--config": options.config = value()
+        case "--capture-settings": options.captureSettings = value()
+        case "--capture-settings-pane": options.captureSettingsPane = Int(number())
+        case "--font": options.overrides.fontFamily = value(); options.pinned.insert("font-family")
+        case "--size": options.overrides.fontSize = number(); options.pinned.insert("font-size")
+        case "--glow": options.overrides.recencyGlow = number(); options.pinned.insert("recency-glow")
+        case "--glow-decay":
+            options.overrides.recencyDecay = number(); options.pinned.insert("recency-decay")
+        case "--min-contrast":
+            options.overrides.minimumContrast = number(); options.pinned.insert("minimum-contrast")
+        case "--pixelize": options.overrides.pixelMode = "threshold"; options.pinned.insert("pixel-mode")
+        case "--pixel-scale":
+            options.overrides.pixelScale = Int(number()); options.pinned.insert("pixel-scale")
+        case "--bdf": options.overrides.bitmapFont = value(); options.pinned.insert("bitmap-font")
         case "--capture": options.capture = value()
         case "--capture-after": options.captureAfter = number()
         case "--split": options.splits = value().split(separator: ",").map(String.init)
@@ -99,7 +117,48 @@ func parseOptions() -> Options {
             exit(2)
         }
     }
+    if !options.command.isEmpty { options.pinned.insert("command") }
+    if !options.experiments.isEmpty { options.pinned.insert("experimental") }
     return options
+}
+
+/// What the app runs with: the config file's settings, with the command
+/// line's flags laid over them. Worked out in one place, so launching and
+/// every later settings change agree on what wins.
+struct Effective: Equatable {
+    var themePath: String?
+    var overrides: ThemeOverrides
+    var watchTheme: Bool
+    var experiments: Experiments
+    var command: [String]
+    var columns: Int
+    var rows: Int
+    /// A `theme` setting that names nothing.
+    var problems: [String] = []
+
+    init(options: Options, settings: Settings, catalog: ThemeCatalog) {
+        if let path = options.theme {
+            themePath = path
+        } else if let name = settings.theme {
+            themePath = catalog.resolve(name)
+            if themePath == nil { problems.append("no theme named '\(name)'") }
+        }
+        overrides = options.overrides.layered(over: settings.overrides)
+        watchTheme = options.watchTheme ?? settings.themeWatch ?? true
+        var experiments = options.experiments
+        let configured = Experiments.parse(settings.experimental.joined(separator: ","))
+        experiments.formUnion(configured.experiments)
+        self.experiments = experiments
+        command = !options.command.isEmpty
+            ? options.command
+            : settings.command.map { ["/bin/sh", "-c", $0] } ?? []
+        columns = options.columns ?? settings.windowWidth ?? 96
+        rows = options.rows ?? settings.windowHeight ?? 28
+    }
+
+    var configuration: PtyProcess.Configuration {
+        command.isEmpty ? .loginShell() : .init(executable: command[0], arguments: command)
+    }
 }
 
 func reportUnknownExperiments(_ names: [String]) {
@@ -123,9 +182,10 @@ func report(_ diagnostics: [Diagnostic]) {
 /// the old glyphs and then rebuilt.
 @MainActor
 final class PaneFactory {
-    let configuration: PtyProcess.Configuration
-    let columns: Int
-    let rows: Int
+    /// Variable, so a settings change applies to the next pane.
+    var configuration: PtyProcess.Configuration
+    var columns: Int
+    var rows: Int
     private(set) var theme: ResolvedTheme
     /// Held so the current typography's atlas outlives a moment with no panes
     /// using it, ready for the next one.
@@ -191,29 +251,56 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var themeWatcher: ThemeWatcher?
     var factory: PaneFactory?
 
+    let catalog = ThemeCatalog.standard()
+    let configFile: URL
+    private(set) var settings: SettingsModel
+    private var settingsWindow: SettingsWindowController?
+    private var configWatcher: ConfigWatcher?
+    private var effective: Effective
+
     init(options: Options) {
         self.options = options
+        configFile = options.config.map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath) }
+            ?? ConfigLocation.file()
+        let text = try? String(contentsOf: configFile, encoding: .utf8)
+        settings = SettingsModel(file: configFile, text: text, catalog: catalog, pinned: options.pinned)
+        for diagnostic in settings.diagnostics {
+            FileHandle.standardError.write(Data("config: \(configFile.path): \(diagnostic)\n".utf8))
+        }
+        effective = Effective(options: options, settings: settings.settings, catalog: catalog)
+        super.init()
+
+        settings.themeProblems = effective.problems
+        settings.onSave = { [weak self] saved, text in
+            self?.configWatcher?.noteWritten(text)
+            self?.apply(saved)
+        }
+        let watcher = ConfigWatcher(file: configFile) { text in
+            Task { @MainActor in
+                guard let delegate = NSApp.delegate as? AppDelegate else { return }
+                delegate.settings.reload(from: text)
+                delegate.apply(delegate.settings.settings)
+            }
+        }
+        watcher.start(current: text)
+        configWatcher = watcher
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         do {
+            for problem in effective.problems {
+                FileHandle.standardError.write(Data("config: \(problem)\n".utf8))
+            }
             // One path, with or without a theme file: flags are a layer over
             // the defaults or over the theme, never a separate code path.
-            let loaded = try ThemeLoading.load(path: options.theme, overrides: options.overrides)
+            let loaded = try ThemeLoading.load(path: effective.themePath, overrides: effective.overrides)
             report(loaded.diagnostics)
             let theme = loaded.theme
 
-            let configuration: PtyProcess.Configuration =
-                if options.command.isEmpty {
-                    .loginShell()
-                } else {
-                    .init(executable: options.command[0], arguments: options.command)
-                }
-
             let factory = try PaneFactory(
-                configuration: configuration,
-                columns: options.columns,
-                rows: options.rows,
+                configuration: effective.configuration,
+                columns: effective.columns,
+                rows: effective.rows,
                 theme: theme
             )
             self.factory = factory
@@ -235,15 +322,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 options: ThemeBridge.rendererOptions(for: theme),
                 makePane: { try factory.makePane() }
             )
-            window.host.tabsEnabled = options.experiments.contains(.tabs)
             // Renderer options were built from the theme above, but the
             // chrome -- tab bar, dividers, focus ring -- only learns it here.
             window.apply(theme)
             window.onClose = { NSApp.terminate(nil) }
             window.show()
             terminal = window
+            applyExperiments()
 
-            if let path = options.theme, options.watchTheme {
+            if let path = effective.themePath, effective.watchTheme {
                 startWatching(path)
             }
 
@@ -254,6 +341,75 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             exit(1)
         }
     }
+
+    // MARK: - Settings
+
+    @objc func showSettings(_ sender: Any?) {
+        if settingsWindow == nil { settingsWindow = SettingsWindowController(model: settings) }
+        settingsWindow?.present()
+    }
+
+    @objc func openConfigFile(_ sender: Any?) {
+        if !FileManager.default.fileExists(atPath: configFile.path) { settings.saveNow() }
+        let probe = URL(fileURLWithPath: "/tmp/ttyerminal.txt")
+        if let editor = NSWorkspace.shared.urlForApplication(toOpen: probe) {
+            NSWorkspace.shared.open([configFile], withApplicationAt: editor,
+                                    configuration: NSWorkspace.OpenConfiguration())
+        }
+    }
+
+    @objc func reloadConfig(_ sender: Any?) {
+        let text = (try? String(contentsOf: configFile, encoding: .utf8)) ?? ""
+        settings.reload(from: text)
+        apply(settings.settings)
+    }
+
+    /// Applies what the settings now say, changing only what moved: a
+    /// theme reload rebuilds glyphs, which a toggled experiment should not.
+    func apply(_ saved: Settings) {
+        let previous = effective
+        effective = Effective(options: options, settings: saved, catalog: catalog)
+        settings.themeProblems = effective.problems
+
+        if effective.themePath != previous.themePath || effective.overrides != previous.overrides {
+            reloadTheme()
+        }
+        if effective.themePath != previous.themePath || effective.watchTheme != previous.watchTheme
+            || effective.overrides != previous.overrides {
+            themeWatcher?.stop()
+            themeWatcher = nil
+            if let path = effective.themePath, effective.watchTheme { startWatching(path) }
+        }
+        if effective.experiments != previous.experiments { applyExperiments() }
+        factory?.configuration = effective.configuration
+        factory?.columns = effective.columns
+        factory?.rows = effective.rows
+    }
+
+    private func reloadTheme() {
+        do {
+            let loaded = try ThemeLoading.load(path: effective.themePath, overrides: effective.overrides)
+            report(loaded.diagnostics)
+            settings.themeProblems = effective.problems + loaded.diagnostics.prefix(5).map(\.description)
+            factory?.update(loaded.theme)
+            terminal?.apply(loaded.theme)
+            terminal?.window.title = loaded.cascade.name ?? "ttyerminal"
+        } catch {
+            settings.themeProblems = effective.problems + ["could not load the theme: \(error)"]
+        }
+    }
+
+    /// An experiment that is off leaves no menu and no shortcut behind.
+    private func applyExperiments() {
+        let tabs = effective.experiments.contains(.tabs)
+        terminal?.host.tabsEnabled = tabs
+        guard let menu = NSApp.mainMenu else { return }
+        let present = menu.items.contains(tabMenuItem)
+        if tabs, !present { menu.addItem(tabMenuItem) }
+        if !tabs, present { menu.removeItem(tabMenuItem) }
+    }
+
+    // MARK: - Capture
 
     private func runCaptureHooks(_ window: TerminalWindow) {
         if !options.splits.isEmpty || options.extraTabs > 0 {
@@ -267,6 +423,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     window.newTab()
                     try? await Task.sleep(for: .milliseconds(500))
                 }
+            }
+        }
+
+        if let path = options.captureSettings {
+            Task { @MainActor in
+                self.showSettings(nil)
+                self.settingsWindow?.select(pane: self.options.captureSettingsPane)
+                try? await Task.sleep(for: .seconds(1))
+                do {
+                    try self.settingsWindow?.capturePNG(to: path)
+                    print("wrote \(path)")
+                } catch {
+                    FileHandle.standardError.write(Data("capture failed: \(error)\n".utf8))
+                }
+                NSApp.terminate(nil)
             }
         }
 
@@ -290,7 +461,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// good version and printing the problem means a stray comma never blanks
     /// the terminal you are looking at.
     private func startWatching(_ path: String) {
-        let watcher = ThemeWatcher(path: path, overrides: options.overrides) { result in
+        let watcher = ThemeWatcher(path: path, overrides: effective.overrides) { result in
             switch result {
             case .success(let cascade):
                 report(ThemeVocabulary.validate(cascade))
@@ -355,6 +526,15 @@ let mainMenu = NSMenu()
 
 let appMenuItem = NSMenuItem()
 let appMenu = NSMenu()
+// Nil targets: the responder chain ends at the app's delegate, which owns
+// the settings. The shortcuts follow macOS conventions.
+appMenu.addItem(withTitle: "Settings…", action: #selector(AppDelegate.showSettings(_:)), keyEquivalent: ",")
+appMenu.addItem(withTitle: "Open Config File", action: #selector(AppDelegate.openConfigFile(_:)), keyEquivalent: "")
+let reloadItem = appMenu.addItem(
+    withTitle: "Reload Configuration", action: #selector(AppDelegate.reloadConfig(_:)), keyEquivalent: ","
+)
+reloadItem.keyEquivalentModifierMask = [.command, .shift]
+appMenu.addItem(.separator())
 appMenu.addItem(
     withTitle: "Quit ttyerminal", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"
 )
@@ -452,8 +632,8 @@ for ordinal in 1...9 {
 }
 
 tabMenuItem.submenu = tabMenu
-// An experiment that is off leaves no menu and no shortcut behind.
-if options.experiments.contains(.tabs) { mainMenu.addItem(tabMenuItem) }
+// Added by the delegate when the tabs experiment is on, from the command
+// line or the config file.
 
 application.mainMenu = mainMenu
 

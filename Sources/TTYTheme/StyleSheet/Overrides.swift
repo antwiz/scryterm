@@ -8,7 +8,7 @@ import Foundation
 /// "apply the flag if it differs from its default" -- which could not set a
 /// value equal to the default: `--glow-decay 12` could not override a theme's
 /// 9, and `--min-contrast 1` could not turn contrast adjustment off.
-public struct ThemeOverrides: Sendable {
+public struct ThemeOverrides: Sendable, Equatable {
     public var fontFamily: String?
     public var fontSize: Double?
     public var recencyGlow: Double?
@@ -20,6 +20,21 @@ public struct ThemeOverrides: Sendable {
     public var bitmapFont: String?
 
     public init() {}
+
+    /// These overrides with `base` filling what they leave unset: the
+    /// command line laid over the config file.
+    public func layered(over base: ThemeOverrides) -> ThemeOverrides {
+        var merged = ThemeOverrides()
+        merged.fontFamily = fontFamily ?? base.fontFamily
+        merged.fontSize = fontSize ?? base.fontSize
+        merged.recencyGlow = recencyGlow ?? base.recencyGlow
+        merged.recencyDecay = recencyDecay ?? base.recencyDecay
+        merged.minimumContrast = minimumContrast ?? base.minimumContrast
+        merged.pixelMode = pixelMode ?? base.pixelMode
+        merged.pixelScale = pixelScale ?? base.pixelScale
+        merged.bitmapFont = bitmapFont ?? base.bitmapFont
+        return merged
+    }
 
     /// Built as declarations rather than generated CSS text, so a value can
     /// never break out of its string.

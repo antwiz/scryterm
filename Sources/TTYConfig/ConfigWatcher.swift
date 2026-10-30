@@ -1,0 +1,76 @@
+import Dispatch
+import Foundation
+
+/// Reports the config file's text whenever it changes.
+///
+/// Watches the folder rather than the file. An editor's atomic save renames
+/// a new file over the old, which strands a watch on the file's descriptor
+/// (see `ThemeWatcher`); a folder's descriptor sees every rename into it, and
+/// sees the file appear when there was none. Content is compared, so the
+/// settings window's own saves and unrelated files in the folder report
+/// nothing.
+public final class ConfigWatcher: @unchecked Sendable {
+    public let file: URL
+    private let queue = DispatchQueue(label: "dev.ttyerminal.config-watch")
+    private let onChange: @Sendable (String) -> Void
+    // Touched only on `queue`.
+    private var source: DispatchSourceFileSystemObject?
+    private var pending: DispatchWorkItem?
+    private var last: String?
+
+    public init(file: URL, onChange: @escaping @Sendable (String) -> Void) {
+        self.file = file
+        self.onChange = onChange
+    }
+
+    deinit { source?.cancel() }
+
+    /// Starts watching. `current` is the text already applied, so it is not
+    /// reported again.
+    public func start(current: String?) {
+        queue.async { [self] in
+            last = current
+            let directory = file.deletingLastPathComponent()
+            try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let descriptor = open(directory.path, O_EVTONLY)
+            guard descriptor >= 0 else { return }
+            let source = DispatchSource.makeFileSystemObjectSource(
+                fileDescriptor: descriptor, eventMask: [.write, .rename, .delete, .extend, .attrib],
+                queue: queue
+            )
+            source.setEventHandler { [weak self] in self?.schedule() }
+            source.setCancelHandler { close(descriptor) }
+            source.resume()
+            self.source = source
+        }
+    }
+
+    public func stop() {
+        queue.async { [self] in
+            source?.cancel()
+            source = nil
+            pending?.cancel()
+        }
+    }
+
+    /// Records text written by the app itself, so its own save is not
+    /// reported back as an edit.
+    public func noteWritten(_ text: String) {
+        queue.async { [self] in last = text }
+    }
+
+    private func schedule() {
+        pending?.cancel()
+        // A save is several writes; reading between them yields half a file.
+        let work = DispatchWorkItem { [weak self] in self?.check() }
+        pending = work
+        queue.asyncAfter(deadline: .now() + .milliseconds(80), execute: work)
+    }
+
+    private func check() {
+        let text = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
+        guard text != last else { return }
+        last = text
+        onChange(text)
+    }
+}

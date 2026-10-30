@@ -44,6 +44,8 @@ public final class TabbedPaneHost: NSView {
     /// Whether this host may hold more than one tab. Off, it is one pane
     /// tree with no bar, whatever the theme says about tabs: tabs are an
     /// experiment (``Experiments/tabs``), and the default is for tests.
+    /// Turned off with several tabs open, the bar stays until one is left,
+    /// so no tab is stranded out of reach.
     public var tabsEnabled = true {
         didSet { needsLayout = true }
     }
@@ -287,7 +289,7 @@ public final class TabbedPaneHost: NSView {
         updateBar()
 
         let style = theme?.tabs ?? .init()
-        let visible = tabsEnabled && tabBar.isVisible(tabCount: tabs.count)
+        let visible = (tabsEnabled || tabs.count > 1) && tabBar.isVisible(tabCount: tabs.count)
         tabBar.isHidden = !visible
         let thickness = visible ? tabBar.thickness : 0
 

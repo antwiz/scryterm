@@ -1,0 +1,44 @@
+import Foundation
+import Testing
+import TTYConfig
+@testable import TTYApp
+
+@MainActor
+private func temporaryConfig(_ text: String) throws -> URL {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let file = folder.appendingPathComponent("config")
+    try text.write(to: file, atomically: true, encoding: .utf8)
+    return file
+}
+
+@MainActor
+@Test func aChangeIsSavedIntoTheFileKeepingItsComments() throws {
+    let file = try temporaryConfig("# mine\ntheme = fantasy\n")
+    defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+    let model = SettingsModel(file: file, text: try String(contentsOf: file, encoding: .utf8),
+                              catalog: ThemeCatalog(directories: []))
+    var saved: [Settings] = []
+    model.onSave = { settings, _ in saved.append(settings) }
+
+    model.settings.fontSize = 15
+    model.saveNow()
+    #expect(try String(contentsOf: file, encoding: .utf8) == "# mine\ntheme = fantasy\nfont-size = 15\n")
+    #expect(saved.last?.fontSize == 15, "the app is told what was saved")
+}
+
+@MainActor
+@Test func anOutsideEditReloadsWithoutBeingWrittenBack() throws {
+    let file = try temporaryConfig("theme = fantasy\n")
+    defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+    let model = SettingsModel(file: file, text: "theme = fantasy\n", catalog: ThemeCatalog(directories: []))
+    var saves = 0
+    model.onSave = { _, _ in saves += 1 }
+
+    model.reload(from: "theme = cyberpunk\nfont-size = nope\n")
+    #expect(model.settings.theme == "cyberpunk")
+    #expect(model.diagnostics.map(\.line) == [2])
+    #expect(saves == 0)
+    #expect(try String(contentsOf: file, encoding: .utf8) == "theme = fantasy\n",
+            "the file is the editor's; reading it does not rewrite it")
+}

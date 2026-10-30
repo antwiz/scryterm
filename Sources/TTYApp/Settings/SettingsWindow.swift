@@ -1,0 +1,435 @@
+import AppKit
+import SwiftUI
+import TTYConfig
+import TTYTheme
+
+/// The settings window: one per app, brought forward rather than reopened.
+@MainActor
+public final class SettingsWindowController: NSWindowController, NSWindowDelegate {
+    public let model: SettingsModel
+
+    public init(model: SettingsModel) {
+        self.model = model
+        // Toolbar tabs, the way macOS settings windows look: each pane is
+        // its own SwiftUI form, and the window resizes to the one shown.
+        let tabs = NSTabViewController()
+        tabs.tabStyle = .toolbar
+        let panes: [(String, String, AnyView)] = [
+            ("Appearance", "paintpalette", AnyView(AppearancePane(model: model))),
+            ("Terminal", "terminal", AnyView(TerminalPane(model: model))),
+            ("Experiments", "flask", AnyView(ExperimentsPane(model: model))),
+            ("Config File", "doc.text", AnyView(ConfigPane(model: model))),
+        ]
+        for (title, symbol, view) in panes {
+            let controller = NSHostingController(rootView: view.frame(width: 620).padding(.vertical, 8))
+            controller.title = title
+            let item = NSTabViewItem(viewController: controller)
+            item.label = title
+            item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: title)
+            tabs.addTabViewItem(item)
+        }
+        self.tabs = tabs
+        let window = NSWindow(contentViewController: tabs)
+        window.styleMask = [.titled, .closable, .miniaturizable]
+        window.toolbarStyle = .preference
+        window.setContentSize(NSSize(width: 620, height: 560))
+        window.center()
+        // Cmd-, again finds this window; closing only hides it.
+        window.isReleasedWhenClosed = false
+        super.init(window: window)
+        window.delegate = self
+    }
+
+    private let tabs: NSTabViewController
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not supported") }
+
+    public func present() {
+        model.refreshThemes()
+        showWindow(nil)
+        window?.makeKeyAndOrderFront(nil)
+    }
+
+    public func windowWillClose(_ notification: Notification) {
+        model.saveNow()
+    }
+
+    /// Shows a pane by its position, for a capture.
+    public func select(pane: Int) {
+        tabs.selectedTabViewItemIndex = min(max(pane, 0), tabs.tabViewItems.count - 1)
+    }
+
+    /// Draws the window's content to a PNG, the way `capturePNG` does for a
+    /// terminal window: through the views, needing no screen recording.
+    public func capturePNG(to path: String) throws {
+        guard let view = window?.contentView,
+              let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds)
+        else { throw CocoaError(.fileWriteUnknown) }
+        view.cacheDisplay(in: view.bounds, to: rep)
+        guard let data = rep.representation(using: .png, properties: [:])
+        else { throw CocoaError(.fileWriteUnknown) }
+        try data.write(to: URL(fileURLWithPath: path))
+    }
+}
+
+// MARK: - Panes
+
+private struct AppearancePane: View {
+    @ObservedObject var model: SettingsModel
+
+    var body: some View {
+        Form {
+            Section {
+                ThemeGallery(model: model)
+                HStack {
+                    Button("Choose File…") { chooseTheme() }
+                    Button("Show Themes Folder") { revealThemesFolder() }
+                    Spacer()
+                    Pinned(model: model, key: "theme")
+                }
+                ForEach(model.themeProblems, id: \.self) { problem in
+                    Label(problem, systemImage: "exclamationmark.triangle")
+                        .font(.caption).foregroundStyle(.orange)
+                }
+            } header: { Text("Theme") }
+
+            Section {
+                Picker("Font", selection: $model.settings.fontFamily) {
+                    Text("The theme's").tag(String?.none)
+                    Divider()
+                    ForEach(SettingsModel.monospacedFamilies, id: \.self) { family in
+                        Text(family).tag(String?.some(family))
+                    }
+                }
+                OverrideRow(model: model, key: "font-size", label: "Size",
+                            value: $model.settings.fontSize, fallback: 13) { value in
+                    Stepper(value: value, in: 6...72, step: 1) {
+                        Text("\(Int(value.wrappedValue)) pt").monospacedDigit()
+                    }
+                }
+            } header: { Text("Text") }
+
+            Section {
+                OverrideRow(model: model, key: "minimum-contrast", label: "Minimum contrast",
+                            value: $model.settings.minimumContrast, fallback: 1) { value in
+                    Slider(value: value, in: 1...21) {
+                        Text(String(format: "%.1f : 1", value.wrappedValue)).monospacedDigit()
+                    }
+                }
+                OverrideRow(model: model, key: "recency-glow", label: "Recency glow",
+                            value: $model.settings.recencyGlow, fallback: 0) { value in
+                    Slider(value: value, in: 0...2) {
+                        Text(String(format: "%.2f", value.wrappedValue)).monospacedDigit()
+                    }
+                }
+            } header: { Text("Effects") } footer: {
+                Text("Unticked, the theme decides.").font(.caption).foregroundStyle(.secondary)
+            }
+
+            Section {
+                Picker("Grid", selection: $model.settings.pixelMode) {
+                    Text("The theme's").tag(String?.none)
+                    Text("Smooth").tag(String?.some("off"))
+                    Text("Pixelized").tag(String?.some("threshold"))
+                }
+                OverrideRow(model: model, key: "pixel-scale", label: "Art pixel size",
+                            value: Binding(
+                                get: { model.settings.pixelScale.map(Double.init) },
+                                set: { model.settings.pixelScale = $0.map { Int($0.rounded()) } }
+                            ), fallback: 2) { value in
+                    Stepper(value: value, in: 1...8, step: 1) {
+                        Text("\(Int(value.wrappedValue)) px").monospacedDigit()
+                    }
+                }
+                HStack {
+                    Text("Bitmap font")
+                    Spacer()
+                    Text(model.settings.bitmapFont.map { ($0 as NSString).lastPathComponent } ?? "None")
+                        .foregroundStyle(.secondary)
+                    Button("Choose…") { chooseBitmapFont() }
+                    if model.settings.bitmapFont != nil {
+                        Button("Clear") { model.settings.bitmapFont = nil }
+                    }
+                }
+            } header: { Text("Pixel Art") }
+        }
+        .formStyle(.grouped)
+    }
+
+    private func chooseTheme() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.init(filenameExtension: "css")!]
+        panel.directoryURL = model.catalog.directories.first
+        if panel.runModal() == .OK, let url = panel.url { model.choose(themeAt: url.path) }
+    }
+
+    private func chooseBitmapFont() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.init(filenameExtension: "bdf")!]
+        if panel.runModal() == .OK, let url = panel.url { model.settings.bitmapFont = url.path }
+    }
+
+    private func revealThemesFolder() {
+        guard let folder = model.catalog.directories.first else { return }
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        NSWorkspace.shared.activateFileViewerSelecting([folder])
+    }
+}
+
+private struct TerminalPane: View {
+    @ObservedObject var model: SettingsModel
+
+    var body: some View {
+        Form {
+            Section {
+                HStack {
+                    TextField("Command", text: Binding(
+                        get: { model.settings.command ?? "" },
+                        set: { model.settings.command = $0.isEmpty ? nil : $0 }
+                    ), prompt: Text("Your login shell"))
+                    Pinned(model: model, key: "command")
+                }
+            } header: { Text("New Panes") } footer: {
+                Text("Run through /bin/sh. Applies to panes opened from now on.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+
+            Section {
+                OverrideRow(model: model, key: "window-width", label: "Columns",
+                            value: integer(\.windowWidth), fallback: 96) { value in
+                    Stepper(value: value, in: 20...400, step: 1) {
+                        Text("\(Int(value.wrappedValue))").monospacedDigit()
+                    }
+                }
+                OverrideRow(model: model, key: "window-height", label: "Rows",
+                            value: integer(\.windowHeight), fallback: 28) { value in
+                    Stepper(value: value, in: 5...200, step: 1) {
+                        Text("\(Int(value.wrappedValue))").monospacedDigit()
+                    }
+                }
+            } header: { Text("New Windows") } footer: {
+                Text("The size a window opens at. Applies the next time ttyerminal starts.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+
+            Section {
+                Toggle("Reload the theme when it is saved", isOn: Binding(
+                    get: { model.settings.themeWatch ?? true },
+                    set: { model.settings.themeWatch = $0 ? nil : false }
+                ))
+            } header: { Text("Themes") }
+        }
+        .formStyle(.grouped)
+    }
+
+    private func integer(_ path: WritableKeyPath<TTYConfig.Settings, Int?>) -> Binding<Double?> {
+        Binding(
+            get: { model.settings[keyPath: path].map(Double.init) },
+            set: { model.settings[keyPath: path] = $0.map { Int($0.rounded()) } }
+        )
+    }
+}
+
+private struct ExperimentsPane: View {
+    @ObservedObject var model: SettingsModel
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle(isOn: experiment("tabs")) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Tabs")
+                        Text("More than one tab per window: the tab bar, the Tabs menu and its shortcuts.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            } footer: {
+                Text("Experiments work, but are not settled. Off, they leave no trace in the app.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private func experiment(_ name: String) -> Binding<Bool> {
+        Binding(
+            get: { model.settings.experimental.contains(name) },
+            set: { on in
+                model.settings.experimental.removeAll { $0 == name }
+                if on { model.settings.experimental.append(name) }
+            }
+        )
+    }
+}
+
+private struct ConfigPane: View {
+    @ObservedObject var model: SettingsModel
+
+    var body: some View {
+        Form {
+            Section {
+                Text(model.file.path).font(.system(.body, design: .monospaced)).textSelection(.enabled)
+                HStack {
+                    Button("Open in Editor") { openInEditor() }
+                    Button("Reveal in Finder") {
+                        NSWorkspace.shared.activateFileViewerSelecting([model.file])
+                    }
+                }
+            } header: { Text("File") } footer: {
+                Text("Settings live in this file, as `key = value` lines. Edits made "
+                     + "here or in an editor apply as soon as they are saved, and comments are kept.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+
+            Section {
+                if model.diagnostics.isEmpty {
+                    Label("No problems", systemImage: "checkmark.circle").foregroundStyle(.secondary)
+                }
+                ForEach(model.diagnostics, id: \.description) { diagnostic in
+                    Label(diagnostic.description, systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(.orange)
+                }
+            } header: { Text("Problems") }
+
+            if !model.pinned.isEmpty {
+                Section {
+                    Text(model.pinned.sorted().joined(separator: ", "))
+                        .font(.system(.body, design: .monospaced))
+                } header: { Text("Set on the Command Line") } footer: {
+                    Text("These win over the file until ttyerminal restarts.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    /// The user's default editor for text: the file has no extension, so asking for its own default app finds
+    /// nothing useful.
+    private func openInEditor() {
+        if !FileManager.default.fileExists(atPath: model.file.path) { model.saveNow() }
+        let probe = URL(fileURLWithPath: "/tmp/ttyerminal.txt")
+        if let editor = NSWorkspace.shared.urlForApplication(toOpen: probe) {
+            NSWorkspace.shared.open([model.file], withApplicationAt: editor, configuration: NSWorkspace.OpenConfiguration())
+        } else {
+            NSWorkspace.shared.open(model.file)
+        }
+    }
+}
+
+// MARK: - Pieces
+
+/// Themes as cards: each one's background, its palette and its type.
+private struct ThemeGallery: View {
+    @ObservedObject var model: SettingsModel
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 6) {
+                card(title: "Built-in", summary: "No theme: the default colours.", entry: nil)
+                ForEach(model.themes) { entry in
+                    card(title: entry.title, summary: entry.summary, entry: entry)
+                }
+            }
+        }
+        .frame(height: 190)
+    }
+
+    private func card(title: String, summary: String?, entry: ThemeCatalog.Entry?) -> some View {
+        let selected = model.selectedTheme == entry?.path
+        return Button { model.choose(themeAt: entry?.path) } label: {
+            HStack(spacing: 10) {
+                Swatch(entry: entry).frame(width: 120, height: 44)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.headline)
+                    if let summary {
+                        Text(summary).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                    }
+                }
+                Spacer()
+                if selected { Image(systemName: "checkmark.circle.fill").foregroundStyle(.tint) }
+            }
+            .padding(6)
+            .contentShape(Rectangle())
+            .background(RoundedRectangle(cornerRadius: 6)
+                .fill(selected ? Color.accentColor.opacity(0.12) : Color.clear))
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// A theme in miniature: its background, a line of text in its foreground,
+/// and its eight normal colours.
+private struct Swatch: View {
+    let entry: ThemeCatalog.Entry?
+
+    var body: some View {
+        let background = entry.map { color($0.background) } ?? Color.black
+        let foreground = entry.map { color($0.foreground) } ?? Color.white
+        ZStack(alignment: .topLeading) {
+            RoundedRectangle(cornerRadius: 4).fill(background)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("$ ls").font(.system(size: 11, design: .monospaced)).foregroundStyle(foreground)
+                HStack(spacing: 2) {
+                    ForEach(0..<8, id: \.self) { index in
+                        Rectangle()
+                            .fill(entry.map { color($0.palette[safe: index] ?? $0.foreground) }
+                                  ?? Color(white: Double(index) / 8))
+                            .frame(width: 11, height: 9)
+                    }
+                }
+            }
+            .padding(6)
+        }
+        .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color.secondary.opacity(0.3)))
+    }
+
+    private func color(_ color: ThemeColor) -> Color {
+        Color(.sRGB, red: Double(color.red) / 255, green: Double(color.green) / 255,
+              blue: Double(color.blue) / 255)
+    }
+}
+
+/// A setting the theme decides unless ticked.
+private struct OverrideRow<Control: View>: View {
+    @ObservedObject var model: SettingsModel
+    let key: String
+    let label: String
+    @Binding var value: Double?
+    let fallback: Double
+    @ViewBuilder let control: (Binding<Double>) -> Control
+
+    var body: some View {
+        HStack {
+            Toggle(label, isOn: Binding(
+                get: { value != nil },
+                set: { value = $0 ? (value ?? fallback) : nil }
+            ))
+            Spacer()
+            if value != nil {
+                control(Binding(get: { value ?? fallback }, set: { value = $0 }))
+                    .frame(maxWidth: 260)
+            }
+            Pinned(model: model, key: key)
+        }
+    }
+}
+
+/// A note that the command line has the final say on a setting.
+private struct Pinned: View {
+    @ObservedObject var model: SettingsModel
+    let key: String
+
+    var body: some View {
+        if model.pinned.contains(key) {
+            Image(systemName: "terminal")
+                .foregroundStyle(.secondary)
+                .help("Set on the command line, which wins until ttyerminal restarts.")
+        }
+    }
+}
+
+private extension Array {
+    subscript(safe index: Int) -> Element? { indices.contains(index) ? self[index] : nil }
+}

@@ -393,6 +393,28 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
 - A watched theme is every file in its cascade. Imports change on reload, so
   the watch set is reconciled after each successful load.
 
+## Working with settings
+
+- **The config file is the source of truth; the window is an editor of
+  it.** A change made in the window goes into the file, and the app applies
+  what the file says -- the same path a hand edit takes. Applying settings
+  straight from the window would let the two disagree.
+- `ConfigFile` keeps every line it does not own byte for byte. A save that
+  reformatted someone's file would make hand-editing and the window fight.
+- **Every key in `SettingsSchema` must reach `Settings`**;
+  `everyKeyRoundTripsThroughSettings` fails for one that parses and does
+  nothing. A setting with no effect yet does not go in the schema.
+- What wins is worked out once, in `Effective` (`ttyterm/main.swift`): flags,
+  then the file, then defaults. `apply` compares the new `Effective` with
+  the last and changes only what moved; reloading the theme for a toggled
+  experiment rebuilds glyph atlases for nothing.
+- The config watcher watches the folder, not the file, for the same reason
+  the theme watcher re-arms: editors save by renaming over. It compares
+  content, and the window tells it what it wrote, so a save is not reported
+  back as an edit.
+- SwiftUI's `Settings` scene type shadows ours in any file importing both;
+  write `TTYConfig.Settings`.
+
 ## Benchmarking
 
 - **Run `scripts/bench.sh --compare` before committing anything on the frame

@@ -18,6 +18,7 @@ let package = Package(
         .library(name: "TTYTheme", targets: ["TTYTheme"]),
         .library(name: "TTYPanes", targets: ["TTYPanes"]),
         .library(name: "TTYAttention", targets: ["TTYAttention"]),
+        .library(name: "TTYConfig", targets: ["TTYConfig"]),
         .executable(name: "ttyvt-dump", targets: ["ttyvt-dump"]),
         .executable(name: "ttyrun", targets: ["ttyrun"]),
         .executable(name: "ttyshot", targets: ["ttyshot"]),
@@ -112,12 +113,21 @@ let package = Package(
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),
 
+        // The config file, as `key = value` lines, and the settings it holds;
+        // the theme catalog a settings window picks from. No AppKit, so the
+        // file round-trips are testable and a linter could use it.
+        .target(
+            name: "TTYConfig",
+            dependencies: ["TTYTheme"],
+            swiftSettings: [.swiftLanguageMode(.v6)]
+        ),
+
         // AppKit surface: the Metal-backed view, the frame loop, key encoding,
         // and the window. Everything platform-specific lives here so the
         // renderer stays a pure drawing library.
         .target(
             name: "TTYApp",
-            dependencies: ["TTYRender", "TTYSession", "TTYTheme", "TTYPanes", "TTYAttention"],
+            dependencies: ["TTYRender", "TTYSession", "TTYTheme", "TTYPanes", "TTYAttention", "TTYConfig"],
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),
 
@@ -140,7 +150,7 @@ let package = Package(
         // The terminal, in a window.
         .executableTarget(
             name: "ttyterm",
-            dependencies: ["TTYApp"],
+            dependencies: ["TTYApp", "TTYConfig"],
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),
 
@@ -177,6 +187,12 @@ let package = Package(
         .testTarget(
             name: "TTYAttentionTests",
             dependencies: ["TTYAttention"],
+            swiftSettings: [.swiftLanguageMode(.v6)]
+        ),
+
+        .testTarget(
+            name: "TTYConfigTests",
+            dependencies: ["TTYConfig"],
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),
 
