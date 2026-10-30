@@ -148,12 +148,19 @@ public final class TerminalView: NSView {
         var raised = false
         for event in events {
             if attention.apply(event, visible: looking, now: now) { raised = true }
-            // A visual bell, when the theme has one -- seen or not, since
-            // the user may be looking right at it.
-            if event == .bell, renderer.emitParticles(.bell, atCell: cursorCell) {
+            // Bursts fire seen or not: the user may be looking right at it.
+            let trigger: TerminalRenderer.Options.ParticleTrigger? = switch event {
+            case .bell: .bell
+            // An unknown status is neither: a shell that reports none would
+            // otherwise celebrate every command.
+            case .command(.finished(exitCode: let code?)): code == 0 ? .success : .failure
+            default: nil
+            }
+            if let trigger, renderer.emitParticles(trigger, atCell: cursorCell) {
                 needsRedraw = true
             }
         }
+        if raised, renderer.emitParticles(.alert, atCell: cursorCell) { needsRedraw = true }
         if attention != before { onAttentionChanged?(self, raised) }
     }
 
@@ -381,14 +388,25 @@ public final class TerminalView: NSView {
             try session.send(bytes)
             // A burst at the cursor, when the theme has one. The program
             // still decides what is echoed; this marks that a key went in.
-            if action != .release, renderer.emitParticles(.typing, atCell: cursorCell) {
-                needsRedraw = true
-            }
+            if action != .release, emitKeyParticles(for: event) { needsRedraw = true }
             return true
         } catch {
             NSLog("could not send input: \(error)")
             return false
         }
+    }
+
+    /// Return and Backspace get bursts of their own when the theme gives
+    /// them one; every other key, and those two without, get typing's.
+    private func emitKeyParticles(for event: NSEvent) -> Bool {
+        let cell = cursorCell
+        let own: TerminalRenderer.Options.ParticleTrigger? = switch event.keyCode {
+        case 36, 76: .enter      // Return, keypad Enter
+        case 51, 117: .erase     // Delete (backspace), forward delete
+        default: nil
+        }
+        if let own, renderer.emitParticles(own, atCell: cell) { return true }
+        return renderer.emitParticles(.typing, atCell: cell)
     }
 
     /// Renders the current terminal contents to an image, offscreen.

@@ -266,9 +266,16 @@ public enum ThemeVocabulary {
                 "direction": .number(0...360),
                 "gravity": .number(-200...200),
                 "variation": .number(0...1),
-                "shape": .keyword(["square", "dot"]),
+                "shape": .keyword(ParticleStyle.Shape.allCases.map(\.rawValue)),
+                "origin": .keyword(ParticleStyle.Origin.allCases.map(\.rawValue)),
+                "drag": .number(0...20),
+                "growth": .number(-1...10),
+                "flicker": .number(0...1),
+                "wobble": .number(0...4),
+                "blend": .keyword(ParticleStyle.Blend.allCases.map(\.rawValue)),
+                "pixel": .number(0...1),
             ],
-            classes: ["typing", "bell"],
+            classes: Set(ParticleTrigger.allCases.map(\.rawValue)),
             states: []
         ),
         // The bar along a tab's edge filled to how far its work is.

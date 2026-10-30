@@ -49,7 +49,8 @@ public final class RenderResources {
             library: library,
             vertex: "particle_vertex",
             fragment: "particle_fragment",
-            pixelFormat: pixelFormat
+            pixelFormat: pixelFormat,
+            premultiplied: true
         )
         particle = built
         return built
@@ -111,7 +112,8 @@ public final class RenderResources {
         library: MTLLibrary,
         vertex: String,
         fragment: String,
-        pixelFormat: MTLPixelFormat
+        pixelFormat: MTLPixelFormat,
+        premultiplied: Bool = false
     ) throws -> MTLRenderPipelineState {
         let descriptor = MTLRenderPipelineDescriptor()
         descriptor.vertexFunction = library.makeFunction(name: vertex)
@@ -125,7 +127,9 @@ public final class RenderResources {
         // blends gamma-incorrectly -- which is what nearly every terminal does
         // and what makes text weight look normal. Doing it in linear space is
         // more correct and looks thinner; both are defensible, so it will need to become a setting.
-        attachment.sourceRGBBlendFactor = .sourceAlpha
+        // A premultiplied fragment has already weighted its colour, which is
+        // what lets an alpha of zero mean "add" rather than "invisible".
+        attachment.sourceRGBBlendFactor = premultiplied ? .one : .sourceAlpha
         attachment.destinationRGBBlendFactor = .oneMinusSourceAlpha
         attachment.sourceAlphaBlendFactor = .one
         attachment.destinationAlphaBlendFactor = .oneMinusSourceAlpha

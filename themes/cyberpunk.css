@@ -84,12 +84,32 @@ progress        { color: var(--neon); background: var(--violet); thickness: 2; }
 progress:failed { color: #ff5555; }
 
 /* Sparks off the cursor as you type, and a burst for a bell. Short-lived:
-   they fall back and are gone before the next keystroke's. */
+   they fall back and are gone before the next keystroke's. Everything here
+   adds light, so where sparks cross they burn brighter, as neon does, and
+   all of it is drawn in hard pixels that fade by dithering. */
+particles        { blend: add; pixel: 0.08; }
 particles.typing { count: 10; color: var(--neon) var(--ice); shape: dot; size: 0.28;
                    lifetime: 0.6; speed: 7; spread: 120; direction: 270; gravity: 22;
                    variation: 0.35; }
+/* Return throws streaks, like a grinder on steel. */
+particles.enter  { count: 14; color: var(--ice) #ffffff; shape: spark; size: 0.12;
+                   lifetime: 0.45; speed: 16; spread: 100; direction: 270; gravity: 40;
+                   drag: 2; }
+/* Deleting glitches: square pixels that drop and stutter. */
+particles.erase  { count: 6; color: var(--neon) var(--ultra); size: 0.22; lifetime: 0.4;
+                   speed: 3; spread: 360; flicker: 0.9; drag: 5; growth: 0; }
 particles.bell   { count: 32; color: var(--ice) var(--neon) var(--ultra); shape: dot;
                    size: 0.3; lifetime: 0.9; speed: 9; spread: 360; gravity: 6; }
+/* A command that succeeds runs a scan along its line. */
+particles.success { count: 24; color: var(--ice); shape: glow; size: 0.9; lifetime: 0.7;
+                    origin: line; speed: 0.5; spread: 360; growth: -0.8; flicker: 0.3; }
+/* One that fails shorts out: red sparks off the whole line. */
+particles.failure { count: 20; color: #ff3b3b var(--neon); shape: spark; size: 0.22;
+                    lifetime: 0.6; origin: line; speed: 9; spread: 140; direction: 270;
+                    gravity: 30; flicker: 0.6; }
+/* A pane that wants you sends out a shockwave. */
+particles.alert  { count: 2; color: var(--neon) var(--ice); shape: ring; size: 0.8;
+                   lifetime: 0.8; speed: 0; growth: 6; variation: 0.3; }
 
 /* The active tab's halo, wider and in neon. */
 tab:active { indicator-glow: 14; indicator-glow-color: var(--neon); indicator-glow-opacity: 0.9; }

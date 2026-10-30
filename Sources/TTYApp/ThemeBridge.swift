@@ -92,10 +92,29 @@ public enum ThemeBridge {
             emitter.direction = Float(style.direction)
             emitter.gravity = Float(style.gravity)
             emitter.variation = Float(style.variation)
-            emitter.shape = style.shape == .dot ? .dot : .square
+            emitter.shape = switch style.shape {
+            case .square: .square
+            case .dot: .dot
+            case .spark: .spark
+            case .star: .star
+            case .ring: .ring
+            case .glow: .glow
+            }
+            emitter.origin = style.origin == .line ? .line : .cursor
+            emitter.drag = Float(style.drag)
+            emitter.growth = Float(style.growth)
+            emitter.flicker = Float(style.flicker)
+            emitter.wobble = Float(style.wobble)
+            emitter.additive = style.blend == .add
+            emitter.pixel = Float(style.pixel)
             let key: TerminalRenderer.Options.ParticleTrigger = switch trigger {
             case .typing: .typing
+            case .enter: .enter
+            case .erase: .erase
             case .bell: .bell
+            case .success: .success
+            case .failure: .failure
+            case .alert: .alert
             }
             options.particles[key] = emitter
         }

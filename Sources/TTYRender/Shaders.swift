@@ -263,14 +263,23 @@ enum Shaders {
         float  size;
         float  gravity;
         uchar4 color;
-        uint   shape;
+        uint   style;
+        float  drag;
+        float  growth;
+        float  flicker;
+        float  wobble;
+        float  seed;
+        float  pixel;
     };
 
     struct ParticleOut {
         float4 position [[position]];
         float4 color;
-        float2 local;
-        uint   shape [[flat]];
+        float2 center [[flat]];
+        float2 axis [[flat]];
+        float2 extent [[flat]];
+        float  pixel [[flat]];
+        uint   style [[flat]];
     };
 
     /// Where a particle is now, from what it was born with: the CPU never
@@ -282,26 +291,122 @@ enum Shaders {
         ParticleVertex p = particles[instance_id];
         float age = u.time - p.born;
         float life = clamp(age / max(p.lifetime, 0.001), 0.0, 1.0);
-        float2 center = u.grid_origin + p.origin + p.velocity * age
-                      + float2(0.0, 0.5 * p.gravity * age * age);
-        // Shrinks as it fades, so a burst thins out rather than just dimming.
-        float size = p.size * (1.0 - 0.5 * life);
-        float2 corner = quad_corner(vertex_id);
+
+        float2 gravity = float2(0.0, p.gravity);
+        float2 travelled;
+        float2 velocity;
+        if (p.drag > 0.0) {
+            // Linear drag, solved rather than stepped: the shader has no
+            // previous frame to step from. A burst slows toward the speed
+            // gravity alone holds it at instead of coasting forever.
+            float decay = exp(-p.drag * age);
+            float reach = (1.0 - decay) / p.drag;
+            travelled = p.velocity * reach + gravity / p.drag * (age - reach);
+            velocity = p.velocity * decay + gravity / p.drag * (1.0 - decay);
+        } else {
+            travelled = p.velocity * age + 0.5 * gravity * age * age;
+            velocity = p.velocity + gravity * age;
+        }
+        float2 center = u.grid_origin + p.origin + travelled;
+
+        if (p.wobble > 0.0) {
+            // Across the direction of birth, so snow sways sideways as it
+            // falls and a bubble sideways as it rises.
+            float launch = length(p.velocity);
+            float2 heading = launch > 0.001 ? p.velocity / launch : float2(0.0, 1.0);
+            float phase = age * 6.2832 * (0.7 + 0.6 * p.seed) + p.seed * 6.2832;
+            center += float2(-heading.y, heading.x) * p.wobble * sin(phase);
+        }
+
+        uint shape = p.style & 0xFF;
+        float size = p.size * max(0.0, 1.0 + p.growth * life);
+        float2 axis = float2(1.0, 0.0);
+        float2 extent = float2(0.5 * size);
+        if (shape == 2) {
+            // A spark is a streak along its motion, longer the faster it goes.
+            float speed = length(velocity);
+            axis = speed > 0.001 ? velocity / speed : axis;
+            extent = 0.5 * float2(size + speed * 0.05, size * 0.4);
+        } else if (shape == 3) {
+            float turn = p.seed * 6.2832;
+            axis = float2(cos(turn), sin(turn));
+        }
+
+        // An upright square that holds the shape however it is turned, plus
+        // an art pixel: a snapped sample can sit half of one outside.
+        float reach = (shape == 2 || shape == 3) ? length(extent) : max(extent.x, extent.y);
+        reach += p.pixel;
+        float2 corner = quad_corner(vertex_id) * 2.0 - 1.0;
 
         ParticleOut out;
         out.position = (age < 0.0 || age > p.lifetime)
             ? float4(0.0)
-            : pixel_to_clip(center + (corner - 0.5) * size, u.screen_size);
+            : pixel_to_clip(center + corner * reach, u.screen_size);
         out.color = float4(p.color) / 255.0;
-        out.color.a *= 1.0 - life;
-        out.local = corner * 2.0 - 1.0;
-        out.shape = p.shape;
+        // A flicker steps rather than glides, like a flame, and needs no
+        // frame of its own: a particle is animating while it lives anyway.
+        float noise = fract(sin(floor(age * 24.0) + p.seed * 97.0) * 43758.5453);
+        out.color.a *= (1.0 - life) * (1.0 - p.flicker * noise);
+        out.center = center;
+        out.axis = axis;
+        out.extent = max(extent, float2(0.001));
+        out.pixel = p.pixel;
+        out.style = p.style;
         return out;
     }
 
+    /// The shape is evaluated in screen space, so a pixel-art particle can
+    /// sample it once per art pixel: every fragment in one samples the same
+    /// point, and the particle comes out in hard-edged blocks on a lattice
+    /// all particles share, whatever its size or turn.
+    ///
+    /// Premultiplied out, so one pipeline both covers and adds: an additive
+    /// particle reports no coverage and its colour lands on top of whatever
+    /// is there.
     fragment float4 particle_fragment(ParticleOut in [[stage_in]]) {
-        if (in.shape == 1 && dot(in.local, in.local) > 1.0) { discard_fragment(); }
-        return in.color;
+        float2 at = in.position.xy;
+        if (in.pixel > 0.0) { at = (floor(at / in.pixel) + 0.5) * in.pixel; }
+        float2 d = at - in.center;
+        float2 q = float2(dot(d, in.axis), dot(d, float2(-in.axis.y, in.axis.x))) / in.extent;
+        if (abs(q.x) > 1.0 || abs(q.y) > 1.0) { discard_fragment(); }
+
+        float r2 = dot(q, q);
+        float alpha = in.color.a;
+        switch (in.style & 0xFF) {
+        case 1:  // dot
+            if (r2 > 1.0) { discard_fragment(); }
+            break;
+        case 2:  // spark: a bright head and a tail that thins away
+            alpha *= (1.0 - abs(q.y)) * (0.2 + 0.8 * (q.x * 0.5 + 0.5));
+            break;
+        case 3: {  // star: four points, an astroid
+            float2 arms = sqrt(abs(q));
+            if (arms.x + arms.y > 1.0) { discard_fragment(); }
+            break;
+        }
+        case 4:  // ring
+            if (r2 > 1.0 || r2 < 0.55) { discard_fragment(); }
+            break;
+        case 5: {  // glow: soft all the way to the edge
+            if (r2 > 1.0) { discard_fragment(); }
+            float falloff = 1.0 - sqrt(r2);
+            alpha *= falloff * falloff;
+            break;
+        }
+        default:
+            break;
+        }
+
+        if (in.pixel > 0.0) {
+            // Pixel art has no translucency, so partial cover is ordered
+            // dither: a fade thins out block by block, as on old hardware.
+            const float bayer[16] = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };
+            uint2 cell = uint2(floor(in.position.xy / in.pixel)) & 3;
+            if (alpha <= (bayer[cell.y * 4 + cell.x] + 0.5) / 16.0) { discard_fragment(); }
+            alpha = 1.0;
+        }
+        bool additive = (in.style & 0x100) != 0;
+        return float4(in.color.rgb * alpha, additive ? 0.0 : alpha);
     }
 
     // -------------------------------------------------------------- upscale

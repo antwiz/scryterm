@@ -279,11 +279,11 @@ glyph atlas and re-derives the grid. A theme being edited is invalid a lot of
 the time, so a parse failure keeps the last good version and logs — a stray
 brace never blanks the terminal you are looking at. `--no-watch` turns it off.
 
-Three examples ship, deliberately far apart:
+Two examples ship, deliberately far apart:
 [cyberpunk.css](themes/cyberpunk.css) is violet-black with a magenta prompt
-and a recency glow; [fantasy.css](themes/fantasy.css) is ink on vellum, lit by
-one candle, and glows at nothing; [parchment.css](themes/parchment.css) is
-iron-gall ink on a textured sheet of aged paper, browned at the edges.
+and a recency glow; [fantasy.css](themes/fantasy.css) is iron-gall ink on a
+textured sheet of aged paper, browned at the edges, with its tabs kept as a
+ledger down the margin, and glows at nothing.
 
 **Surfaces** are what a theme paints *under* the grid. A flat colour makes a
 beige terminal, not paper; paper is uneven tone, fibres, grain and an edge that
@@ -420,14 +420,41 @@ with every callback registered, runs at the same speed as `vt.write`.
 
 ## Particles
 
-Themes can add bursts of particles: `particles.typing` at the cursor on each
-keystroke, `particles.bell` on a bell. Each takes `count`, `color` (a list),
-`size`, `lifetime`, `speed`, `spread`, `direction`, `gravity`, `variation` and
-`shape` (square or dot), in cell heights so they look the same on any display
-and magnify in pixel mode. They are bursts, never ambient: the GPU computes
-each particle's motion from its birth values, the CPU touches it only at birth
-and death, and the frame loop rests the moment the last one dies. A frame
-with 1024 alive (`frame.draw.particles`) costs the same as one without.
+Themes can add bursts of particles, each a class on `particles` for what sets
+it off:
+
+| Trigger | Fires |
+| --- | --- |
+| `typing` | on each keystroke, at the cursor |
+| `enter`, `erase` | on Return, and on Backspace or Delete; without one, those keys are `typing` |
+| `bell` | on a bell |
+| `success`, `failure` | when a shell command finishes (OSC 133), by its exit status |
+| `alert` | when a pane raises an alert: a notification, or a program blocked on you |
+
+```css
+particles         { pixel: 0.08; blend: add; }   /* a bare rule reaches every trigger */
+particles.enter   { count: 14; shape: spark; speed: 16; gravity: 40; drag: 2; }
+particles.success { count: 24; shape: glow; origin: line; growth: -0.8; flicker: 0.3; }
+particles.alert   { count: 2; shape: ring; growth: 6; speed: 0; }
+```
+
+| Property | |
+| --- | --- |
+| `count`, `color`, `size`, `lifetime`, `variation` | how many, picked from which colours, how big, for how long, how unevenly |
+| `speed`, `spread`, `direction`, `gravity` | the launch: `direction` 0 is right, 90 down, 270 up; negative gravity rises |
+| `shape` | `square`, `dot`, `spark` (a streak along its motion), `star`, `ring`, `glow` |
+| `origin` | `cursor`, or `line`: anywhere along the cursor's row |
+| `drag` | how fast the launch speed bleeds away, per second |
+| `growth` | size change over a lifetime: -0.5, the default, ends at half; 6 makes a ring a shockwave |
+| `flicker`, `wobble` | stepped flicker in opacity; sway across the line of flight |
+| `blend` | `normal` covers, `add` makes light -- right on a dark ground, a smudge on paper |
+| `pixel` | cell heights per art pixel: hard-edged blocks on a shared lattice that fade by dithering |
+
+Units are cell heights, so a theme's sparks look the same on any display and
+magnify in pixel mode. They are bursts, never ambient: the GPU computes each
+particle's motion from its birth values, the CPU touches it only at birth and
+death, and the frame loop rests the moment the last one dies. A frame with
+1024 alive (`frame.draw.particles`) costs the same as one without.
 
 ## Prompt symbols
 

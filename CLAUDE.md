@@ -320,6 +320,16 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   never dies would make the frame loop unconditional. Motion is computed in
   the vertex shader from birth values; bursts start at the cursor asked of
   the terminal, since a hidden pane draws no frames to remember it from.
+- **The particle fragment shader is premultiplied, and the pipeline blends
+  `one, oneMinusSourceAlpha`.** That is what lets normal and additive
+  particles share one draw: an additive one reports zero coverage. Do not
+  move particles onto the shared source-alpha pipeline.
+- A pixel-art particle evaluates its shape in screen space at the centre of
+  its art pixel, on a lattice anchored to the target, not the particle. Snap
+  the quad instead and two particles' blocks interleave; rotate the quad and
+  the blocks rotate with it.
+- `success` and `failure` fire only on a known exit status. A shell that
+  reports none would otherwise celebrate every command.
 
 ## Working with themes
 
@@ -387,6 +397,10 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   property to a type that crosses module boundaries can leave a copy helper
   compiled against the old layout, which then retains garbage. `rm -rf .build`
   before chasing it any further.
+- **A test run where every test starts and none finishes is the font
+  daemon**: parallel tests building `FontStack`s stall in a CoreText XPC
+  call to `fontd`. Rerun with `swift test --no-parallel`, which has never
+  stalled. It is not the change under test.
 - The same cause also shows up as a SIGSEGV in `_ArrayBuffer.count` while
   iterating an array that sits in a struct from another module -- seen after
   adding `surface` to `ResolvedTheme`, in `ttyterm` reading

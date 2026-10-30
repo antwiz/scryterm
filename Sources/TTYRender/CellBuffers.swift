@@ -214,8 +214,22 @@ public struct ParticleVertex: Equatable, Sendable {
     /// Pixels per second squared, downward.
     public var gravity: Float
     public var color: SIMD4<UInt8>
-    /// 0 square, 1 dot.
-    public var shape: UInt32
+    /// `ParticleEmitter.Shape`'s raw value in the low byte; bit 8 set adds
+    /// light to what is under it rather than covering it.
+    public var style: UInt32
+    /// Per second: how fast the birth velocity bleeds away.
+    public var drag: Float
+    /// How much the size changes over a lifetime: -0.5 ends at half.
+    public var growth: Float
+    /// How much of the opacity a flicker can take, 0-1.
+    public var flicker: Float
+    /// Pixels either side of the path a particle sways.
+    public var wobble: Float
+    /// Per-particle random, 0-1: the phase of a sway and a flicker, and the
+    /// turn of a star.
+    public var seed: Float
+    /// Device pixels per art pixel; zero draws smooth.
+    public var pixel: Float
 }
 
 /// Constants for the surface.

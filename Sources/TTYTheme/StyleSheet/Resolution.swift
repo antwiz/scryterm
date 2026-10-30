@@ -138,6 +138,17 @@ extension ResolvedTheme {
             if let shape = reader.keyword(style, "shape").flatMap(ParticleStyle.Shape.init) {
                 emitter.shape = shape
             }
+            if let origin = reader.keyword(style, "origin").flatMap(ParticleStyle.Origin.init) {
+                emitter.origin = origin
+            }
+            emitter.drag = reader.number(style, "drag") ?? emitter.drag
+            emitter.growth = reader.number(style, "growth") ?? emitter.growth
+            emitter.flicker = reader.number(style, "flicker") ?? emitter.flicker
+            emitter.wobble = reader.number(style, "wobble") ?? emitter.wobble
+            if let blend = reader.keyword(style, "blend").flatMap(ParticleStyle.Blend.init) {
+                emitter.blend = blend
+            }
+            emitter.pixel = reader.number(style, "pixel") ?? emitter.pixel
             if emitter.isActive { particles[trigger] = emitter }
         }
 

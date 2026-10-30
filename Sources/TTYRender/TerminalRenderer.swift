@@ -63,8 +63,18 @@ public final class TerminalRenderer {
         public enum ParticleTrigger: Hashable, Sendable {
             /// A keystroke that sent input, at the cursor.
             case typing
+            /// Return. Falls back to `typing` when a theme gives it nothing.
+            case enter
+            /// Backspace or delete. Falls back to `typing` likewise.
+            case erase
             /// BEL, at the cursor.
             case bell
+            /// A shell command finished with status zero (OSC 133).
+            case success
+            /// A shell command finished with any other status.
+            case failure
+            /// A pane raised an alert: a notification, or a program blocked.
+            case alert
         }
 
         /// One kind of burst. Sizes, speeds and gravity are in cell heights,
@@ -74,6 +84,22 @@ public final class TerminalRenderer {
             public enum Shape: UInt32, Sendable {
                 case square = 0
                 case dot = 1
+                /// A streak along its motion.
+                case spark = 2
+                /// Four points, turned at random.
+                case star = 3
+                /// Hollow; with growth, a shockwave.
+                case ring = 4
+                /// A soft disc, brightest at its centre.
+                case glow = 5
+            }
+
+            /// Where a burst is born.
+            public enum Origin: Sendable {
+                /// The cursor's cell.
+                case cursor
+                /// Anywhere along the cursor's row.
+                case line
             }
 
             /// Particles per burst.
@@ -94,6 +120,21 @@ public final class TerminalRenderer {
             /// How much speed, size and lifetime vary between particles, 0-1.
             public var variation: Float = 0.4
             public var shape: Shape = .square
+            public var origin: Origin = .cursor
+            /// Per second: how fast the birth velocity bleeds away.
+            public var drag: Float = 0
+            /// Size change over a lifetime: -0.5 ends at half, 3 at four times.
+            public var growth: Float = -0.5
+            /// How much of the opacity a flicker can take, 0-1.
+            public var flicker: Float = 0
+            /// Cell heights either side of the path a particle sways.
+            public var wobble: Float = 0
+            /// Adds light to what is under it instead of covering it.
+            public var additive = false
+            /// Cell heights per art pixel, rounded to whole device pixels;
+            /// zero draws smooth. Set, a particle is hard-edged blocks and
+            /// fades by dithering.
+            public var pixel: Float = 0
 
             public init() {}
 
@@ -200,6 +241,8 @@ public final class TerminalRenderer {
     /// Where the cursor was in the last frame built, for bursts that start
     /// there.
     private var lastCursor: (column: Int, row: Int)?
+    /// The width of the last frame built, for bursts born along a row.
+    private var lastColumns = 0
 
     /// Scratch space for reading one cell's grapheme cluster. Reused for the
     /// whole frame rather than allocated per cell.
@@ -300,6 +343,7 @@ public final class TerminalRenderer {
         }
 
         let now = currentTime()
+        lastColumns = state.columns
         let uniforms = Uniforms(
             screenSize: SIMD2(Float(cellTarget.width), Float(cellTarget.height)),
             cellSize: SIMD2(Float(metrics.cellWidth), Float(metrics.cellHeight)),
@@ -1086,10 +1130,13 @@ public final class TerminalRenderer {
 
         let metrics = glyphs.metrics
         let unit = Float(metrics.cellHeight)
-        let origin = SIMD2<Float>(
-            (Float(cell.column) + 0.5) * Float(metrics.cellWidth),
-            (Float(cell.row) + 0.5) * unit
-        )
+        let cellWidth = Float(metrics.cellWidth)
+        let origin = SIMD2<Float>((Float(cell.column) + 0.5) * cellWidth, (Float(cell.row) + 0.5) * unit)
+        // A row spans the whole grid; without a frame yet there is no row.
+        let rowWidth = emitter.origin == .line && lastColumns > 0
+            ? Float(lastColumns) * cellWidth : 0
+        // Whole device pixels, or the blocks would straddle them and blur.
+        let artPixel = emitter.pixel > 0 ? max(1, (emitter.pixel * unit).rounded()) : 0
         let now = currentTime()
         let colors = emitter.colors.isEmpty ? [cursorColour] : emitter.colors
         let vary = min(max(emitter.variation, 0), 1)
@@ -1099,15 +1146,23 @@ public final class TerminalRenderer {
             let angle = degrees * .pi / 180
             let speed = emitter.speed * unit * (1 - vary * random.unit())
             let lifetime = emitter.lifetime * (1 - vary * 0.5 * random.unit())
+            var birthplace = origin
+            if rowWidth > 0 { birthplace.x = random.unit() * rowWidth }
             particles.append(ParticleVertex(
-                origin: origin,
+                origin: birthplace,
                 velocity: SIMD2(cos(angle), sin(angle)) * speed,
                 born: Float(now),
                 lifetime: lifetime,
                 size: emitter.size * unit * (1 - vary * 0.5 * random.unit()),
                 gravity: emitter.gravity * unit,
                 color: colors[(index + Int(random.unit() * Float(colors.count))) % colors.count],
-                shape: emitter.shape.rawValue
+                style: emitter.shape.rawValue | (emitter.additive ? 0x100 : 0),
+                drag: max(emitter.drag, 0),
+                growth: emitter.growth,
+                flicker: min(max(emitter.flicker, 0), 1),
+                wobble: emitter.wobble * unit,
+                seed: random.unit(),
+                pixel: artPixel
             ))
             particlesEnd = max(particlesEnd, now + Double(lifetime))
         }

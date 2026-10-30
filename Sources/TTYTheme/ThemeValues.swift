@@ -178,14 +178,28 @@ public struct ProgressStyles: Equatable, Sendable {
 public enum ParticleTrigger: String, CaseIterable, Sendable {
     /// A keystroke that sent input, at the cursor.
     case typing
+    /// Return. Without its own burst, a Return is typing like any key.
+    case enter
+    /// Backspace or delete, likewise.
+    case erase
     /// BEL, at the cursor.
     case bell
+    /// A shell command finished with status zero (OSC 133).
+    case success
+    /// A shell command finished with any other status.
+    case failure
+    /// A pane raised an alert: a notification, or a program blocked on you.
+    case alert
 }
 
 /// One kind of burst. Sizes, speeds and gravity are in cell heights, so it
 /// looks the same on any display and magnifies with the grid in pixel mode.
 public struct ParticleStyle: Equatable, Sendable {
-    public enum Shape: String, Sendable { case square, dot }
+    public enum Shape: String, CaseIterable, Sendable { case square, dot, spark, star, ring, glow }
+    /// The cursor's cell, or anywhere along its row.
+    public enum Origin: String, CaseIterable, Sendable { case cursor, line }
+    /// `add` makes light, which glows on a dark ground and smudges a light one.
+    public enum Blend: String, CaseIterable, Sendable { case normal, add }
 
     public var count = 0
     /// Picked from at random; empty uses the cursor colour.
@@ -200,6 +214,19 @@ public struct ParticleStyle: Equatable, Sendable {
     public var gravity = 0.0
     public var variation = 0.4
     public var shape = Shape.square
+    public var origin = Origin.cursor
+    /// Per second: how fast the birth velocity bleeds away.
+    public var drag = 0.0
+    /// Size change over a lifetime: -0.5 ends at half, 3 at four times.
+    public var growth = -0.5
+    /// How much of the opacity a flicker can take, 0-1.
+    public var flicker = 0.0
+    /// Cell heights either side of the path a particle sways.
+    public var wobble = 0.0
+    public var blend = Blend.normal
+    /// Cell heights per art pixel; zero draws smooth. Set, a particle is
+    /// hard-edged blocks that fade by dithering.
+    public var pixel = 0.0
 
     public init() {}
 

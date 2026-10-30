@@ -1,101 +1,145 @@
 /*
  * Candlelit Scriptorium
  *
- * Earth pigments and gold leaf. Nothing glows -- the recency effect is off,
- * which also means the renderer skips tracking it entirely.
+ * A manuscript page: iron-gall ink on aged rag paper, browning toward the
+ * edges, with a ledger of open pages down the left margin. The paper is a
+ * texture, not a colour -- mottled tone, fibres and grain -- and it sits
+ * under the text, so the ink stays crisp.
+ *
+ * Paper is light, which changes what the rest of a theme has to do:
+ *
+ * - The ANSI colours are dark pigments rather than bright lights, and
+ *   min-contrast pushes anything a program chose too pale back toward ink.
+ * - Nothing glows, and no particle adds light. Light on paper reads as a
+ *   smudge; ink, gold leaf and sealing wax are what a scribe had.
  */
 @theme "Candlelit Scriptorium";
-@description "Ink on aged vellum, lit by a single candle. Nothing glows; prompts are illuminated capitals in oxblood, and the palette stays in earth and pigment.";
+@description "Iron-gall ink on aged rag paper, browned at the edges. Prompts are rubricated in vermilion, links are lapis, and the open pages are kept in a leather-bound ledger down the margin.";
 
 :root {
-  --vellum:  #1a1410;
-  --ink:     #e6d7b8;
-  --gold:    #d9a441;
-  --oxblood: #a3341f;
-  --umber:   #4a3421;
-  --woad:    #4a6b8a;
-  --linen:   #f6ecd6;
+  --paper:     #ead9b4;
+  --paper-hi:  #f7ecd0;
+  --ink:       #3a2818;
+  --ink-faded: #7b6650;
+  --vermilion: #a5301b;
+  --lapis:     #25508c;
+  --verdigris: #3d6c4f;
+  --ochre:     #8a6216;
+  --murex:     #6b2b5a;
+  --gold:      #c0913a;
+  --gold-hi:   #e3b862;
+  --leather:   #3b2416;
+  --hide:      #24150c;
 }
 
 terminal {
-  font-family: "Menlo";
-  font-size: 14;
-  background: var(--vellum);
+  font-family: "Courier New";
+  font-size: 15;
+  background: var(--paper);
   color: var(--ink);
-  padding: 22;
-  min-contrast: 1.6;
+  padding: 30;
+  min-contrast: 4.5;
   recency-glow: 0;
 
+  texture: paper;
+  texture-strength: 1;
+  vignette: 0.55;
+  vignette-color: #8c5a2a;
+
+  /* Pigments a scribe had: carbon and iron-gall, vermilion, verdigris,
+     ochre, lapis, murex. The "white" pair is darker paper, so a program
+     that paints a white bar gets a band of aged sheet, not a hole. */
   palette:
-    #2b2119 var(--oxblood) #6b8f43 #c9922c var(--woad) #7c5c93 #5f9ea0 #d6c3a1
-    #5a4a38 #c9553a        #8fb163 #e0b354 #6d8fb0     #9d7cb5 #84bfc0 var(--linen);
+    var(--ink)       var(--vermilion) var(--verdigris) var(--ochre)
+    var(--lapis)     var(--murex)     #2e686a          #b8a37c
+    var(--ink-faded) #c2432a          #4e895d          #a7791b
+    #3a6cae          #884877          #3e898b          #d8c7a0;
 }
 
-cursor    { background: var(--gold); color: var(--vellum); }
-selection { background: var(--umber); color: var(--linen); }
+/* An ink blot, with the letter beneath showing through in paper. */
+cursor    { background: var(--ink); color: var(--paper-hi); }
+/* Gold leaf laid over the selected words. */
+selection { background: #d9b45e; color: var(--ink); }
 
-/* Prompts are illuminated capitals. */
-cell.prompt    { color: var(--oxblood); font-weight: bold; emphasis: 190; }
-cell.input     { color: var(--ink); emphasis: 60; }
-cell.hyperlink { color: var(--woad); text-decoration: underline; }
+/* Rubrication: headings in a manuscript were written in red. */
+cell.prompt    { color: var(--vermilion); font-weight: bold; }
+cell.input     { color: #24170c; }
+cell.hyperlink { color: var(--lapis); text-decoration: underline; }
 
-pane         { opacity: 0.82; }
+pane         { opacity: 0.9; }
 pane:focused { opacity: 1; border-color: var(--gold); }
-/* A summons is sealed in oxblood. */
-pane:attention { border-color: var(--oxblood); }
-divider      { background: var(--umber); thickness: 2; }
+/* A page that wants reading is marked in red, as a rubricator would. */
+pane:attention { border-color: var(--vermilion); }
+/* The binding between two pages. */
+divider      { background: var(--leather); thickness: 3; }
 
-/* A column of labels down the left margin, ruled in gold. */
+/* The ledger: a leather column down the left margin, ruled in gold, with
+   each open page entered by place, branch and any summons waiting. */
 tabbar {
   position: left;
-  size: 170;
+  size: 200;
   tab-size: 34;
   gap: 2;
-  background: #14100c;
-  border-color: var(--umber);
+  background: var(--hide);
+  border-color: var(--gold);
   show-single: true;
 }
 
 tab {
-  color: #8a7657;
+  color: #b39560;
   padding: 14;
   font-size: 12;
   radius: 0;
   max-title-length: 20;
+  lines: title directory branch status;
+  line-spacing: 2;
 }
 
+/* The open page: worn leather, marked by a vermilion ribbon. */
 tab:active {
-  background: #2b2119;
-  color: var(--linen);
+  background: #4d301c;
+  color: var(--paper-hi);
   indicator: underline;
-  indicator-color: var(--gold);
+  indicator-color: var(--vermilion);
   indicator-thickness: 3;
 }
 
-/* Badges sit before the label, like marks in a margin: a wax seal for a
-   summons, a gold ring for work done. */
+tab-detail           { color: #8a7250; font-size: 10; }
+tab-detail:active    { color: #e6d3a8; }
+tab-detail.branch    { color: var(--gold); }
+tab-detail.status    { color: #d0533a; font-weight: bold; }
+
+/* Marks in the margin before each entry: a wax seal for a summons, a gold
+   ring for work done. */
 badge           { position: leading; }
-badge:attention { shape: dot; size: 8; color: var(--oxblood); }
+badge:attention { shape: square; size: 7; color: var(--vermilion); }
 badge:finished  { shape: ring; color: var(--gold); border-width: 1; }
-badge:activity  { shape: dot; size: 4; color: #8a7657; }
+badge:activity  { shape: dot; size: 4; color: #b39560; }
 
-progress        { color: var(--gold); thickness: 3; }
-progress:failed { color: var(--oxblood); }
+progress        { color: var(--gold); background: var(--leather); thickness: 3; }
+progress:failed { color: var(--vermilion); }
 
-/* A bell sends embers up from the cursor, as if a log shifted in the
-   grate. */
-particles.bell { count: 20; color: var(--gold) var(--oxblood) #f2c46d; shape: dot;
-                 size: 0.24; lifetime: 1.4; speed: 2.5; spread: 70; direction: 270;
-                 gravity: -1.5; }
-/* Typing lifts a spark or two, no more. */
-particles.typing { count: 3; color: var(--gold) #f2c46d; shape: dot; size: 0.18;
-                   lifetime: 0.8; speed: 1.8; spread: 50; direction: 270; gravity: -1; }
-
-/* The margin keeps a ledger for each page: where, on which branch, and any
-   summons waiting. */
-tabbar { size: 200; }
-tab { lines: title directory branch status; line-spacing: 2; }
-tab-detail           { color: #6f5f47; font-size: 10; }
-tab-detail:active    { color: #a99272; }
-tab-detail.branch    { color: #8f7a3c; }
-tab-detail.status    { color: var(--oxblood); font-weight: bold; }
+/* Every mark below is drawn in hard pixels, like a woodcut, and fades by
+   dithering rather than translucency. */
+particles         { pixel: 0.07; }
+/* A nib leaves the odd fleck of ink as it writes. */
+particles.typing  { count: 4; color: var(--ink) var(--ink-faded); size: 0.16; lifetime: 0.5;
+                    speed: 3.5; spread: 160; direction: 270; gravity: 14; }
+/* Scraping a letter off the page with a knife leaves crumbs of paper. */
+particles.erase   { count: 6; color: #c9b48a #b39a6c var(--paper-hi); size: 0.14;
+                    lifetime: 0.7; speed: 3; spread: 120; direction: 270; gravity: 18;
+                    drag: 2; }
+/* A bell spatters vermilion, as if the inkpot were knocked. */
+particles.bell    { count: 18; color: var(--vermilion) #c2432a; shape: dot; size: 0.22;
+                    lifetime: 0.8; speed: 6; spread: 360; drag: 4; growth: 0.3; }
+/* A command that succeeds is gilded: flecks of gold leaf drift down the
+   line it finished on. */
+particles.success { count: 14; color: var(--gold) var(--gold-hi); shape: star; size: 0.5;
+                    lifetime: 1.2; origin: line; speed: 0.6; direction: 90; spread: 40;
+                    gravity: 1.5; wobble: 0.25; flicker: 0.5; }
+/* One that fails is blotted. */
+particles.failure { count: 3; color: var(--ink); shape: dot; size: 0.7; lifetime: 0.9;
+                    speed: 0.4; growth: 1.2; variation: 0.6; }
+/* A summons is sealed: a ring of wax spreads from where you were writing. */
+particles.alert   { count: 1; color: var(--vermilion); shape: ring; size: 0.6; lifetime: 0.7;
+                    speed: 0; growth: 5; variation: 0; }
