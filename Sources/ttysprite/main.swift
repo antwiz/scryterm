@@ -94,4 +94,4 @@ guard let image = context.makeImage(),
 else { exit(1) }
 CGImageDestinationAddImage(destination, image, nil)
 guard CGImageDestinationFinalize(destination) else { exit(1) }
-print("wrote \(positional[1]) (\(sheet.width)x\(sheet.height))")
+print("wrote \(positional[1]) (\(width)x\(height) at \(scale)x; the sprite is \(sheet.width)x\(sheet.height))")

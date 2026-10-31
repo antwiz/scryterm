@@ -157,7 +157,7 @@ particles.alert   { count: 1; color: var(--vermilion); shape: ring; size: 0.6; l
    now and then, flaps along the margin while a command runs, hoots
    red-eyed when something waits on you, hops when work is done, and
    droops when it failed. */
-sprite.window          { source: "sprites/owl.sprite"; position: bottom-right; scale: 2;
+sprite.window          { source: "sprites/owl.sprite"; position: bottom-right; scale: 1;
                          inset: 3; track: pace; speed: 30; animation: idle; rest: 7; }
 sprite.window:working  { animation: working; loop: true; }
 sprite.window:waiting  { animation: waiting; loop: true; }
@@ -168,7 +168,7 @@ sprite.window:failed   { animation: failed; rest: 0; }
    then, dances while that page's command runs, flares red when something
    there waits on you, throws a spark when it is done, and gutters out in
    smoke when it failed. */
-sprite.pane          { source: "sprites/candle.sprite"; position: top-right; scale: 2;
+sprite.pane          { source: "sprites/candle.sprite"; position: top-right; scale: 1;
                        inset: 1; animation: idle; rest: 4; }
 sprite.pane:working  { animation: working; loop: true; }
 sprite.pane:waiting  { animation: waiting; loop: true; }
@@ -178,7 +178,7 @@ sprite.pane:failed   { animation: failed; rest: 0; }
 /* Each entry in the ledger has a dragon whelp curled in its corner: it
    dozes, takes wing while the entry's work runs, breathes fire when
    something there waits on you, and sulks in smoke when it failed. */
-sprite.tab           { source: "sprites/dragon.sprite"; position: top-right; scale: 2;
+sprite.tab           { source: "sprites/dragon.sprite"; position: top-right; scale: 1;
                        inset: 4; animation: idle; rest: 3; }
 sprite.tab:working   { animation: working; loop: true; }
 sprite.tab:waiting   { animation: waiting; loop: true; }

@@ -129,7 +129,7 @@ tab-detail.status    { color: var(--ice); font-weight: bold; }
    looks around while idle, spins up while a command runs, flashes its
    visor when something waits on you, bounces when it is done, and shorts
    out when it failed. */
-sprite.pane          { source: "sprites/drone.sprite"; position: top-right; scale: 2;
+sprite.pane          { source: "sprites/drone.sprite"; position: top-right; scale: 1;
                        inset: 1; animation: idle; rest: 5; }
 sprite.pane:working  { animation: working; loop: true; }
 sprite.pane:waiting  { animation: waiting; loop: true; }
@@ -148,7 +148,7 @@ sprite.tab:waiting   { animation: waiting; loop: true; }
    every tab: it sits and flicks its tail, runs while anything works,
    arches with its tail up when something waits on you, purrs when work is
    done, and glitches when it failed. */
-sprite.window          { source: "sprites/cat.sprite"; position: bottom-left; scale: 2;
+sprite.window          { source: "sprites/cat.sprite"; position: bottom-left; scale: 1;
                          inset: 1; track: pace; speed: 60; animation: idle; rest: 5; }
 sprite.window:working  { animation: working; loop: true; }
 sprite.window:waiting  { animation: waiting; loop: true; }

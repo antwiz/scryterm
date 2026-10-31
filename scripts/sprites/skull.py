@@ -1,0 +1,98 @@
+"""A pane sprite for the cyberpunk variant: a hologram skull, flickering."""
+
+from pixel import Canvas, ellipse, poly, rect, stroke, write
+
+W, H = 24, 22
+CX = 11.5
+
+INK = "#0a0614"
+HOLO = ["#3a0a2a", "#7a1a5a", "#b02e80", "#e8509e", "#ff9ccc"]
+RED = ["#33080f", "#8a1424", "#c8283a", "#ff4a4a", "#ffb0b0"]
+GREEN = ["#06301a", "#127a44", "#22b066", "#3cff9a", "#b0ffd8"]
+CYAN = "#7df9ff"
+BEAM = ["#5a1a4a", "#3a1034"]
+
+
+def skull(jaw=0, holo=HOLO, eyes="glow", grin=False, crack=False, scan=0, flicker=False, dy=0):
+    c = Canvas(W, H)
+    top = 1 + dy
+
+    # The projector's beam, faint, under it.
+    for y in range(17, H):
+        spread = (y - 16) * 1.2
+        for x in range(round(CX - spread), round(CX + spread) + 1):
+            if (x + y) % 2 == 0:
+                c.put(x, y, BEAM[(y - 17) // 3 % 2])
+    c.paint(rect(round(CX) - 2, H - 2, 5, 2), [INK, "#3a3a48", "#5a5a6a"], roundness=1)
+    c.put(round(CX), H - 2, CYAN)
+
+    cranium = ellipse(CX, top + 6, 7, 6.5)
+    cheeks = poly((CX - 6.5, top + 7), (CX + 6.5, top + 7), (CX + 5.5, top + 10), (CX + 4, top + 12.5),
+                  (CX - 4, top + 12.5), (CX - 5.5, top + 10))
+    c.paint(cranium | cheeks, holo, rim=holo[4])
+
+    # Sockets, and what burns in them.
+    for side in (-1, 1):
+        sx = CX + side * 3 - 0.5
+        socket = ellipse(sx + 0.5, top + 7.5, 2.6, 2.4)
+        c.fill(socket, INK)
+        if eyes == "glow":
+            c.dots(CYAN, (round(sx), top + 8), (round(sx) + 1, top + 8))
+        elif eyes == "red":
+            c.fill(socket.edge(), RED[2])
+            c.dots(RED[4], (round(sx), top + 7), (round(sx) + 1, top + 7), (round(sx), top + 8),
+                   (round(sx) + 1, top + 8))
+        elif eyes == "happy":
+            c.dots(GREEN[4], (round(sx) - 1, top + 8), (round(sx), top + 7), (round(sx) + 1, top + 7),
+                   (round(sx) + 2, top + 8))
+        elif eyes == "dim":
+            c.put(round(sx), top + 8, holo[1])
+    # Nose.
+    c.fill(poly((CX - 1, top + 11), (CX + 1, top + 11), (CX, top + 9.5)), INK)
+
+    # The jaw, which chatters by dropping away from the skull.
+    jy = top + 13 + jaw
+    jaw_shape = poly((CX - 4.5, jy), (CX + 4.5, jy), (CX + 3.5, jy + 3.5), (CX - 3.5, jy + 3.5))
+    c.paint(jaw_shape, holo, rim=holo[4])
+    for x in range(round(CX - 3), round(CX + 4), 2):
+        c.put(x, top + 12, INK)
+        c.put(x, jy, INK)
+    if jaw:
+        c.fill(rect(round(CX - 3), top + 13, 7, jaw), INK)
+    if grin:
+        c.dots(GREEN[3], (round(CX - 4), top + 12), (round(CX + 4), top + 12))
+
+    if crack:
+        c.fill(stroke([(CX + 1, top), (CX + 2, top + 3), (CX + 0.5, top + 5), (CX + 2, top + 7)]), INK)
+        c.dots(holo[4], (round(CX + 3), top + 3), (round(CX + 2), top + 6))
+
+    # Hologram scanlines, and one bright line that rolls down it.
+    for (x, y), color in list(c.pixels.items()):
+        if y < 17 and color in holo[2:]:
+            if y % 3 == 0:
+                c.put(x, y, holo[holo.index(color) - 1])
+            if y == scan + top:
+                c.put(x, y, holo[4])
+    if flicker:
+        for (x, y), color in list(c.pixels.items()):
+            if y < 17 and (y // 2) % 3 == 1:
+                c.put(x + 1, y, color)
+    return c
+
+
+idle = [skull(scan=s) for s in (2, 6, 10, 14)]
+working = [skull(jaw=2, scan=3), skull(jaw=0, scan=7), skull(jaw=2, scan=11, flicker=True), skull(jaw=0, scan=15)]
+waiting = [skull(holo=RED, eyes="red", scan=4), skull(eyes="red", flicker=True, scan=12)]
+done = [skull(holo=GREEN, eyes="happy", grin=True, scan=s, dy=-1 if s == 8 else 0) for s in (4, 8, 12)]
+failed = [skull(eyes="dim", crack=True, jaw=1, flicker=True, scan=-5)]
+
+write(
+    "themes/sprites/skull.sprite",
+    """
+A hologram skull, flickering in magenta: it idles with a scanline,
+chatters while a command runs, glares red when something waits on you,
+grins when work is done, and cracks when it failed.
+""",
+    [("idle", 4, idle), ("working", 8, working), ("waiting", 6, waiting),
+     ("done", 4, done), ("failed", 1, failed)],
+)

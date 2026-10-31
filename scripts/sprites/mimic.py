@@ -1,0 +1,133 @@
+"""A window sprite for the fantasy variant: a treasure chest that is not one."""
+
+import math
+
+from pixel import Canvas, ellipse, poly, rect, stroke, write
+
+W, H = 28, 28
+
+INK = "#1e120a"
+WOOD = [INK, "#55301a", "#7a4622", "#9c602e", "#c08048"]
+IRON = [INK, "#3a3a42", "#585862", "#80808c", "#b0b0ba"]
+GOLD = [INK, "#8a6216", "#c0913a", "#e3b862", "#fff0b0"]
+MOUTH = "#3a0e0c"
+TONGUE = ["#3a0e0c", "#8a2a3a", "#b84a5a", "#de7a86"]
+TOOTH = ["#6e6048", "#dccfae", "#fffaf0"]
+EYE = ["#3a0e0c", "#c8b23a", "#f2e070", "#fffbd0"]
+STAR = ["#c0913a", "#f2d27a", "#fff6d8"]
+
+
+def teeth(c, y, x0, x1, down):
+    for x in range(x0, x1, 3):
+        if down:
+            c.dots(TOOTH[1], (x, y), (x + 1, y), (x, y + 1))
+            c.put(x + 1, y + 1, TOOTH[0])
+            c.put(x, y, TOOTH[2])
+        else:
+            c.dots(TOOTH[1], (x, y), (x + 1, y), (x + 1, y - 1))
+            c.put(x, y - 1, TOOTH[0])
+
+
+def chest(gap=0, tilt=0, dy=0, eye=None, tongue=False, base_dy=0, lolling=False):
+    """The chest with its lid raised `gap` pixels; `tilt` lifts the lid's right end."""
+    c = Canvas(W, H)
+    base_top = 17 + dy + base_dy
+    lid_bottom = base_top - gap
+
+    # Inside: a mouth, opened as far as the lid is.
+    if gap > 0:
+        c.fill(rect(3, lid_bottom, 22, gap + 1), MOUTH)
+        if tongue:
+            c.paint(ellipse(14, base_top, 6, 2.5) & rect(0, 0, W, base_top + 1), TONGUE, roundness=2)
+            c.fill(stroke([(14, base_top - 1), (15, base_top)]), TONGUE[1])
+    # The base: planks bound in iron, standing on the ground.
+    base = rect(2, base_top, 24, H - base_top)
+    c.paint(base, WOOD, roundness=3)
+    for y in range(base_top + 3, H - 1, 3):
+        c.fill(stroke([(3, y), (24, y)]), WOOD[1])
+    for x in (5, 21):
+        c.paint(rect(x, base_top, 2, H - base_top), IRON, roundness=1)
+        c.dots(IRON[4], (x, base_top + 2), (x, base_top + 6))
+    if gap > 0:
+        teeth(c, base_top, 4, 24, down=False)
+
+    # The lid: a barrel top, hinged at the back.
+    lid = poly((2, lid_bottom), (2, lid_bottom - 5), (5, lid_bottom - 8 - tilt * 0.3), (22, lid_bottom - 8 - tilt),
+               (25, lid_bottom - 5 - tilt), (25, lid_bottom - tilt))
+    c.paint(lid, WOOD, roundness=3)
+    c.fill(stroke([(3, lid_bottom - 4), (24, lid_bottom - 4 - tilt * 0.8)]), WOOD[1])
+    for x in (5, 21):
+        t = tilt * (x - 2) / 23
+        c.paint(poly((x, lid_bottom - t), (x, lid_bottom - 7 - t), (x + 2, lid_bottom - 8 - t),
+                     (x + 2, lid_bottom - t)), IRON, roundness=1)
+    if gap > 0:
+        teeth(c, lid_bottom, 4, 24, down=True)
+    if gap > 0 and eye:
+        ex = 14 + {"left": -2, "center": 0, "right": 2, "shut": 0}[eye]
+        ey = lid_bottom + gap / 2 + 0.5
+        if eye == "shut":
+            c.fill(stroke([(ex - 2, ey), (ex + 2, ey)]), EYE[2])
+        else:
+            c.paint(ellipse(ex, ey, 3.6, 2.6), [TOOTH[0]] + EYE[1:], roundness=2)
+            c.fill(rect(ex, round(ey - 1), 1, 3), INK)
+        c.put(ex - 1, round(ey - 1), EYE[3])
+
+    if lolling:
+        c.paint(poly((15, base_top - 1), (19, base_top - 1), (19, base_top + 4), (17, base_top + 5),
+                     (15, base_top + 3)), TONGUE, roundness=1.5)
+        c.put(17, base_top + 1, TONGUE[1])
+
+    # The lock plate, the one honest-looking thing about it.
+    lt = tilt * 0.5
+    c.paint(rect(12, round(lid_bottom - 3 - lt), 4, 5), GOLD, roundness=1.5)
+    c.dots(INK, (13, round(lid_bottom - 1 - lt)), (14, round(lid_bottom - 1 - lt)), (13, round(lid_bottom - lt)))
+    return c
+
+
+def coin(c, x, y, face=True):
+    if face:
+        c.paint(ellipse(x, y, 2, 2), GOLD, roundness=1.5)
+        c.put(round(x), round(y), GOLD[1])
+    else:
+        c.paint(ellipse(x, y, 0.8, 2), GOLD, roundness=1)
+
+
+def star(c, x, y):
+    c.dots(STAR[1], (x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1))
+    c.put(x, y, STAR[2])
+
+
+# Sitting still, and just once letting its teeth show.
+idle = [chest(), chest(), chest(gap=1), chest()]
+
+# Chomping: wide, half, shut with a bounce, half.
+working = [chest(gap=6, tongue=True, dy=-1), chest(gap=3, tongue=True), chest(base_dy=0, dy=1),
+           chest(gap=3, tongue=True)]
+
+# An eye opens in the dark and looks you over.
+waiting = [chest(gap=9, eye="center"), chest(gap=9, eye="left"), chest(gap=9, eye="right"),
+           chest(gap=9, eye="shut")]
+
+# Spitting out a coin.
+done = [chest(gap=6, tongue=True), chest(gap=4), chest(gap=1), chest()]
+coin(done[0], 14, 13)
+coin(done[1], 21, 5, face=False)
+coin(done[2], 25, 4)
+star(done[3], 22, 2)
+coin(done[3], 26, 7, face=False)
+
+# Slammed shut, crooked, seeing stars.
+failed = [chest(gap=2, lolling=True)]
+for x, y in ((5, 3), (14, 1), (22, 3)):
+    star(failed[0], x, y)
+
+write(
+    "themes/sprites/mimic.sprite",
+    """
+A treasure chest that is not one: it sits still, chomps while a command
+runs, opens an eye on you when something waits, spits a coin when work is
+done, and slams shut, dazed, when it failed.
+""",
+    [("idle", 4, idle), ("working", 6, working), ("waiting", 4, waiting),
+     ("done", 6, done), ("failed", 1, failed)],
+)

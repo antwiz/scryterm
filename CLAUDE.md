@@ -38,6 +38,7 @@ the detail.
 - `Sources/TTYRender` — the glyph atlas and the Metal passes. The part this
   project exists to own.
 - `Sources/ttysprite` — renders a `.sprite` file to a contact sheet.
+- `scripts/sprites` — the generators the shipped `.sprite` files come from.
 - `Sources/ttyshot` — renders a frame to a PNG. Use it to *look* at renderer
   changes; a screenshot catches what a test does not think to assert.
 - `Sources/TTYPanes` — the pane layout tree. Pure value logic, no AppKit, so
@@ -420,6 +421,14 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
 - A shipped theme's sprites are checked by
   `everyShippedThemesSpritesExistAndHaveTheirAnimations`: a missing file or
   an animation the sheet lacks otherwise draws nothing and says nothing.
+- **The shipped sprites are generated**: `scripts/sprites/<name>.py` draws
+  each with `pixel.py` and writes its `.sprite`. Edit the script and rerun
+  it; a hand edit to the output is lost on the next run. Parts thinner than
+  three pixels are painted without an outline -- an outline would be all
+  of them -- and a dark theme's sprite takes a neon `rim` instead of a dark
+  outline, which vanishes against its background.
+- Shipped sprites are drawn at `scale: 1`. Detail comes from more pixels,
+  not bigger ones; `scale` stays the knob for a user who wants them larger.
 - A theme variant is an `@import` and the rules that differ. Sprite sources
   resolve against the file that declared them, so a variant in the same
   folder can name `sprites/…` like its base.
