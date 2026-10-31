@@ -16,6 +16,7 @@ public struct ThemeOverrides: Sendable, Equatable {
     public var minimumContrast: Double?
     public var pixelMode: String?
     public var pixelScale: Int?
+    public var spriteScale: Double?
     /// Implies `pixelMode = "bitmap"`.
     public var bitmapFont: String?
 
@@ -32,6 +33,7 @@ public struct ThemeOverrides: Sendable, Equatable {
         merged.minimumContrast = minimumContrast ?? base.minimumContrast
         merged.pixelMode = pixelMode ?? base.pixelMode
         merged.pixelScale = pixelScale ?? base.pixelScale
+        merged.spriteScale = spriteScale ?? base.spriteScale
         merged.bitmapFont = bitmapFont ?? base.bitmapFont
         return merged
     }
@@ -63,6 +65,7 @@ public struct ThemeOverrides: Sendable, Equatable {
             add("pixel-mode", .keyword(pixelMode))
         }
         if let pixelScale { add("pixel-scale", .number(Double(pixelScale))) }
+        if let spriteScale { add("sprite-scale", .number(spriteScale)) }
 
         guard !declarations.isEmpty else {
             return StyleSheet(name: nil, description: nil, imports: [], rules: [], file: file)

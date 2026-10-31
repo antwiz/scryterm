@@ -44,6 +44,7 @@ public final class PaneContainerView: NSView {
 
     private var theme: ResolvedTheme?
     private var dividerThickness: CGFloat = 1
+    private var dividerOrnament: Ornament?
 
     /// Called when the last pane closes. There is no empty tree, so the window
     /// is what goes away.
@@ -252,7 +253,8 @@ public final class PaneContainerView: NSView {
                 splitIndex: spec.splitIndex,
                 bounds: spec.bounds,
                 color: theme?.dividerColor.map(Self.nsColor)
-                    ?? NSColor.separatorColor
+                    ?? NSColor.separatorColor,
+                ornament: dividerOrnament
             ) { [weak self] index, ratio in
                 self?.resize(splitAt: index, to: ratio)
             }
@@ -272,7 +274,15 @@ public final class PaneContainerView: NSView {
 
     public func apply(_ theme: ResolvedTheme) {
         self.theme = theme
-        dividerThickness = CGFloat(theme.dividerThickness)
+        dividerOrnament = Ornament(theme.ornaments[.divider])
+        // A divider grows to fit its ornament rather than cutting it off.
+        // Both directions are asked, since one tree has both.
+        let backing = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
+        let ornamentThickness = dividerOrnament.map { ornament in
+            let pixel = ornament.pixel(backing: backing)
+            return max(ornament.thickness(.horizontal, pixel: pixel), ornament.thickness(.vertical, pixel: pixel))
+        } ?? 0
+        dividerThickness = max(CGFloat(theme.dividerThickness), ornamentThickness)
         for view in views.values { view.apply(theme) }
         applyFocusAppearance()
         layoutPanes()
@@ -322,6 +332,10 @@ extension PaneContainerView {
     public var mood: PaneAttention.Mood {
         .mostPressing(views.values.map(\.attention.mood))
     }
+
+    /// Every divider, for capture: they draw ornaments, and capture has no
+    /// other way to see a layer's colour.
+    public var visibleDividers: [NSView] { dividers }
 
     /// Every pane's sprite, for capture.
     public var visibleSprites: [NSView] { Array(sprites.values) }
@@ -417,6 +431,8 @@ private final class DividerView: NSView {
     private let splitIndex: Int
     private let splitBounds: CGRect
     private let onDrag: (Int, Double) -> Void
+    private let color: NSColor
+    private let ornament: Ornament?
 
     init(
         frame: CGRect,
@@ -424,15 +440,29 @@ private final class DividerView: NSView {
         splitIndex: Int,
         bounds: CGRect,
         color: NSColor,
+        ornament: Ornament?,
         onDrag: @escaping (Int, Double) -> Void
     ) {
         self.axis = axis
         self.splitIndex = splitIndex
         self.splitBounds = bounds
         self.onDrag = onDrag
+        self.color = color
+        self.ornament = ornament
         super.init(frame: frame)
-        wantsLayer = true
-        layer?.backgroundColor = color.cgColor
+    }
+
+    override var isFlipped: Bool { true }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let context = NSGraphicsContext.current?.cgContext else { return }
+        context.setFillColor(color.cgColor)
+        context.fill(bounds)
+        guard let ornament else { return }
+        let backing = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
+        // A horizontal split puts panes side by side: its divider runs down.
+        ornament.drawRule(in: bounds, axis == .horizontal ? .vertical : .horizontal,
+                          pixel: ornament.pixel(backing: backing), context: context)
     }
 
     @available(*, unavailable)

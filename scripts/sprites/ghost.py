@@ -3,12 +3,17 @@
 import math
 import random
 
-from pixel import Canvas, ellipse, poly, rect, write
+import pixel
+from pixel import Canvas, ellipse, hue_ramp, poly, rect, write
+
+# Drawn on the 18x16 grid it was designed on, at 1.4 times the pixels: it
+# lives in a bar 34 points tall.
+pixel.zoom(1.4)
 
 W, H = 18, 16
 
 INK = "#0a0614"
-BODY = ["#1a0f33", "#5a3a9a", "#8a5ad0", "#b07cf0", "#e0c8ff"]
+BODY = ["#1a0f33"] + hue_ramp("#3e2478", "#f0e0ff", 5, shift=0.05, saturate=0.1)
 RED = ["#33080f", "#8a1424", "#d02a3a", "#ff5a5a", "#ffc0c0"]
 CYAN = "#7df9ff"
 CYAN_DIM = "#2ec4d0"
@@ -35,12 +40,12 @@ def ghost(dy=0, wave=0, body=BODY, eyes="open", mouth=None, trail=0, lean=0):
         x = x0 - 5.5 + i * 0.5
         hem.append((x, top + 10.5 + 2.5 * abs(((i + wave * 2) % 8) / 4 - 1)))
     sheet = poly((x0 - 5.5, top + 5), (x0 + 5.5, top + 5), *reversed(hem))
-    c.paint(head | sheet, body, rim=CYAN)
+    c.paint(head | sheet, body, rim=CYAN, dither=0.5)
 
     # Scanlines: a hologram, not a sheet.
     for (x, y), color in list(c.pixels.items()):
         if (y + dy) % 3 == 2 and color in body[2:]:
-            c.put(x, y, body[body.index(color) - 1])
+            c.native(x, y, body[body.index(color) - 1])
 
     ex, ey = round(x0 - 2.5 + lean * 0.5), top + 5
     if eyes == "open":
@@ -68,15 +73,15 @@ def ghost(dy=0, wave=0, body=BODY, eyes="open", mouth=None, trail=0, lean=0):
 def static(c, seed, amount=0.35):
     """Breaks the ghost into noise: pixels dropped, shifted and miscoloured."""
     rng = random.Random(seed)
-    out = Canvas(W, H)
+    out = Canvas(c.width, c.height, native=True)
     for (x, y), color in c.pixels.items():
         roll = rng.random()
         if roll < amount * 0.5:
             continue
         if roll < amount:
-            out.put(x + rng.choice((-2, -1, 1, 2)), y, rng.choice(STATIC))
+            out.native(x + rng.choice((-2, -1, 1, 2)), y, rng.choice(STATIC))
         else:
-            out.put(x, y, color)
+            out.native(x, y, color)
     return out
 
 
@@ -88,6 +93,23 @@ done = [ghost(eyes="happy", mouth="smile", wave=0), ghost(eyes="happy", mouth="s
 base = ghost(eyes="x", wave=0)
 failed = [static(base, 1, 0.2), static(base, 2, 0.45), static(base, 3, 0.7), base]
 
+# Bursts. It paces, and a burst stays where it was thrown, so ectoplasm
+# dripped while it works is left behind as a trail.
+for f in working:
+    f.emit("ecto", 6, 14)
+waiting[0].emit("alarm", 9, 7)
+failed[1].emit("static", 9, 8)
+
+PARTICLES = {
+    "ecto": {"color": [BODY[4], BODY[3], BODY[2], TRAIL[2]], "count": 2, "life": (0.5, 0.9),
+             "speed": (1, 4), "direction": 90, "spread": 30, "gravity": 12, "size": (2, 1), "jitter": 3,
+             "behind": True},
+    "alarm": {"color": [RED[4], RED[3], RED[2]], "count": 5, "life": (0.2, 0.4), "speed": (12, 18),
+              "direction": 0, "spread": 180, "size": (1, 1), "jitter": 2},
+    "static": {"color": STATIC, "count": 8, "life": (0.2, 0.5), "speed": (10, 24), "direction": 0,
+               "spread": 180, "size": (1, 1), "jitter": 4},
+}
+
 write(
     "themes/sprites/ghost.sprite",
     """
@@ -97,4 +119,5 @@ breaks up into static when it failed.
 """,
     [("idle", 3, idle), ("working", 8, working), ("waiting", 6, waiting),
      ("done", 4, done), ("failed", 8, failed)],
+    particles=PARTICLES,
 )

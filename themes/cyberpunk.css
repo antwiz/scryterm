@@ -47,6 +47,14 @@ pane:focused { opacity: 1; border-color: var(--neon); }
 pane:attention { border-color: var(--ice); }
 divider      { background: var(--violet); thickness: 1; }
 
+/* Pixel-art hardware round the edges: a riveted gunmetal bezel with a
+   magenta tube inside it, a tube in clamps between panes, a light bar
+   between tabs and a circuit trace along the bar's seam. */
+ornament.window  { source: "ornaments/neon-frame.sprite"; }
+ornament.divider { source: "ornaments/neon-tube.sprite"; }
+ornament.tab     { source: "ornaments/neon-tick.sprite"; }
+ornament.tabbar  { source: "ornaments/neon-trace.sprite"; }
+
 /* A row of glowing signs along the bottom edge. */
 tabbar {
   position: bottom;

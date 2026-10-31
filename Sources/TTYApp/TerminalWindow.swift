@@ -252,10 +252,13 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
         }
 
         // Sprites are overlays too: each pane's, then the window's. A tab's
-        // live inside the bar and were cached with it.
-        var overlays = panes.visibleSprites.map {
+        // live inside the bar and were cached with it. Dividers draw their
+        // own colour and ornament, and the window's frame goes over all of
+        // it but the window's sprite.
+        var overlays = (panes.visibleDividers + panes.visibleSprites).map {
             ($0, $0.frame.offsetBy(dx: panes.frame.minX, dy: panes.frame.minY))
         }
+        if !host.ornamentFrame.isHidden { overlays.append((host.ornamentFrame, host.ornamentFrame.frame)) }
         if !host.windowSprite.isHidden { overlays.append((host.windowSprite, host.windowSprite.frame)) }
         for (overlay, frame) in overlays where overlay.bounds.width > 0 {
             guard let rep = overlay.bitmapImageRepForCachingDisplay(in: overlay.bounds) else { continue }

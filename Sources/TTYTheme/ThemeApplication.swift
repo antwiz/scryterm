@@ -51,6 +51,8 @@ public struct ResolvedTheme: Equatable, Sendable {
     public var particles: [ParticleTrigger: ParticleStyle]
     /// Sprites by where they live. Empty, unless a theme asks.
     public var sprites: [SpriteAnchor: SpriteStyle]
+    /// Ornaments by the chrome they decorate. Empty, unless a theme asks.
+    public var ornaments: [OrnamentAnchor: OrnamentStyle]
     public var effectsEnabled: Bool
     public var minimumContrast: Double
     public var recencyStrength: Double
@@ -88,6 +90,7 @@ public struct ResolvedTheme: Equatable, Sendable {
         surface = SurfaceStyle()
         particles = [:]
         sprites = [:]
+        ornaments = [:]
         effectsEnabled = false
         minimumContrast = 1
         recencyStrength = 0

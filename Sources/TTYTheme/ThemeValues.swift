@@ -403,6 +403,39 @@ public struct TabBarStyle: Equatable, Sendable {
 }
 
 /// Where a sprite lives.
+/// Where a pixel-art ornament decorates the chrome.
+public enum OrnamentAnchor: String, CaseIterable, Sendable {
+    /// A frame around the window's content: corners, edges and centrepieces.
+    case window
+    /// Along each divider between panes; the divider grows to fit it.
+    case divider
+    /// Between neighbouring tabs; the gap grows to fit it.
+    case tab
+    /// Along the seam where the tab bar meets the panes.
+    case tabbar
+}
+
+/// A pixel-art decoration for part of the chrome.
+///
+/// Its source is an ordinary `.sprite` file whose animations are the parts,
+/// by name, each its first frame: `top-left`, `top`, `top-right`, `left`,
+/// `right`, `bottom-left`, `bottom`, `bottom-right` and `top-center` and so
+/// on for a frame; `horizontal`, `horizontal-start`, `horizontal-end`,
+/// `horizontal-center` and their `vertical` counterparts for a rule. Edges
+/// tile, corners and caps sit at the ends, a centrepiece in the middle; a
+/// part the sheet lacks is left out. One format, one generator kit and one
+/// previewer serve sprites and ornaments alike.
+public struct OrnamentStyle: Equatable, Sendable {
+    public var source: String
+    /// Points per pixel, rounded to whole device pixels as a sprite's is.
+    public var scale: Double = 1
+    public var opacity: Double = 1
+    /// Points in from the edges, for a window frame.
+    public var inset: Double = 0
+
+    public init(source: String) { self.source = source }
+}
+
 public enum SpriteAnchor: String, CaseIterable, Sendable {
     /// Inside each tab, as a tracker of that tab's panes.
     case tab
@@ -460,14 +493,18 @@ public struct SpriteStyle: Equatable, Sendable {
     /// An absolute path to the `.sprite` file.
     public var source: String
     public var position: Position = .bottomRight
-    /// Points per sprite pixel. Whole, so pixels stay square and crisp.
-    public var scale: Int = 2
+    /// Points per sprite pixel, `terminal { sprite-scale }` already applied.
+    /// The view rounds it to whole device pixels, which is what keeps pixels
+    /// square and crisp: on a Retina display 0.5 and 1.5 are as sharp as 1.
+    public var scale: Double = 2
     /// Points from the edges it sits against.
     public var inset: Double = 4
     public var track: Track = .none
     /// Points per second, for `pace`.
     public var speed: Double = 24
     public var opacity: Double = 1
+    /// Whether the sheet's particle bursts are thrown.
+    public var particles = true
     public var acts: [SpriteMood: Act] = [:]
 
     public init(source: String) { self.source = source }

@@ -1,11 +1,15 @@
 """The cyberpunk theme's window sprite: a cyber-cat, facing right."""
 
-from pixel import Canvas, curve, ellipse, poly, rect, stroke, taper, write
+import pixel
+from pixel import Canvas, curve, ellipse, hue_ramp, poly, rect, stroke, taper, write
+
+# Drawn on the 32x20 grid it was designed on, at 1.5 times the pixels.
+pixel.zoom(1.5)
 
 W, H = 32, 20
 
 INK = "#07050d"
-FUR = [INK, "#3a2e5a", "#54447e", "#7262a6", "#9c8cd0"]
+FUR = [INK] + hue_ramp("#2a2048", "#b8a8ec", 5, shift=0.04, saturate=0.1)
 FUR_FAR = [INK, "#241c3a", "#30264c", "#3e325e"]
 RIM = "#ff2e88"
 # Legs and tail are too thin to outline: an outline would be all of them.
@@ -14,6 +18,11 @@ NEON = ["#0e6670", "#2ec4d0", "#7df9ff", "#e8ffff"]
 MAGENTA = ["#7a1a50", "#ff2e88", "#ff8ac0"]
 GLITCH = ["#ff2e88", "#7df9ff", "#c264ff"]
 HEART = ["#ff2e88", "#ff8ac0"]
+
+
+def fur(x, y):
+    """Short strokes of fur, slanting back along the body."""
+    return -0.13 if (x + 2 * y) % 5 == 0 else 0.05 * ((x + 2 * y) % 5 == 2)
 
 
 def head(c, x, y, eyes="open", ears_back=False, eye_color=NEON):
@@ -61,7 +70,7 @@ def sitting(tail=0, eyes="open", ears_back=False):
     c.paint(ellipse(19, 18, 1.4, 1.5) | rect(18, 13, 2, 6), FUR_FAR[1:], outline=False, roundness=1)
     haunch = ellipse(12.5, 14.5, 6, 4.8)
     chest = poly((14, 17), (16, 8), (21, 8), (22, 14), (21, 18))
-    c.paint(haunch | chest, FUR, rim=RIM)
+    c.paint(haunch | chest, FUR, rim=RIM, texture=fur, dither=0.4)
     c.fill(stroke([(9, 12), (11, 14)]), NEON[1])
     c.fill(stroke([(11, 11), (13, 13)]), NEON[1])
     c.paint(rect(20, 12, 2, 7) | ellipse(21.5, 18.5, 1.8, 1), LIMB, outline=False, roundness=1)
@@ -91,7 +100,7 @@ def running(phase, eyes="open"):
     t = tail_mask(curve((7, 9 + fy), (3, 6 + fy + phase % 2), (0, 7 + (phase % 2) * 2 + fy), steps=8))
     c.paint(t, LIMB, outline=False, roundness=1.5)
     body = ellipse(15, 10.5 + fy, 9, 3.6)
-    c.paint(body, FUR, rim=RIM)
+    c.paint(body, FUR, rim=RIM, texture=fur, dither=0.4)
     for x in (10, 13, 16):
         c.fill(stroke([(x, 8 + fy), (x + 1, 10 + fy)]), NEON[1])
     c.paint(stroke([hip, back_near], 2.6), LIMB, outline=False, roundness=1)
@@ -112,7 +121,7 @@ def arched(flash):
     for x in (10, 21):
         c.paint(rect(x, 10, 2, 9) | ellipse(x + 1, 18.5, 1.6, 1), LIMB, outline=False, roundness=1)
     body = poly((8, 12), (10, 7), (14, 4.5), (19, 5), (23, 9), (22, 12), (16, 10), (11, 12))
-    c.paint(body, FUR, rim=RIM)
+    c.paint(body, FUR, rim=RIM, texture=fur, dither=0.4)
     for x in range(10, 21, 2):
         y = 6 if 12 < x < 19 else 7
         c.put(x, y - 2, FUR[3])
@@ -131,14 +140,14 @@ def heart(c, x, y, color=HEART[0]):
 
 def glitched(c, seed):
     """Tears the frame into horizontal slices, shifted, with colour fringes."""
-    out = Canvas(W, H)
+    out = Canvas(c.width, c.height, native=True)
     shifts = [(0, 0), (2, 1), (-2, 0), (1, 2), (0, 0), (-1, 1)]
     for (x, y), color in c.pixels.items():
         band = (y + seed) // 3 % len(shifts)
         dx, fringe = shifts[band]
-        out.put(x + dx, y, color)
+        out.native(x + dx, y, color)
         if fringe and (x + y + seed) % 5 == 0:
-            out.put(x + dx - fringe, y, GLITCH[(y + seed) % 3])
+            out.native(x + dx - fringe, y, GLITCH[(y + seed) % 3])
     return out
 
 
@@ -154,6 +163,27 @@ heart(done[2], 27, 1)
 base = sitting(ears_back=True, tail=0)
 failed = [glitched(base, 0), base, glitched(base, 2), glitched(base, 5)]
 
+# Bursts: dust kicked up by the back paws as it runs, neon hearts when it
+# is done, a crackle of sparks when it arches, and dead pixels when it
+# glitches.
+working[0].emit("dust", 6, 18)
+working[2].emit("dust", 5, 16)
+waiting[0].emit("crackle", 15, 6)
+done[0].emit("hearts", 26, 3)
+failed[0].emit("pixels", 15, 10)
+failed[2].emit("pixels", 12, 12)
+
+PARTICLES = {
+    "dust": {"color": [FUR[3], FUR[2], FUR[1]], "count": 3, "life": (0.3, 0.6), "speed": (6, 14),
+             "direction": 200, "spread": 25, "gravity": -6, "size": (2, 1), "behind": True, "jitter": 1},
+    "crackle": {"color": [NEON[3], NEON[2], MAGENTA[1]], "count": 5, "life": (0.2, 0.4), "speed": (14, 26),
+                "direction": 270, "spread": 100, "size": (1, 1), "jitter": 4},
+    "hearts": {"color": [HEART[1], HEART[0], MAGENTA[0]], "count": 3, "life": (0.9, 1.4), "speed": (5, 10),
+               "direction": 270, "spread": 35, "gravity": -4, "size": (3, 2), "shape": "diamond"},
+    "pixels": {"color": GLITCH + [FUR[2]], "count": 6, "life": (0.3, 0.7), "speed": (8, 22),
+               "direction": 0, "spread": 180, "size": (2, 1), "jitter": 5},
+}
+
 write(
     "themes/sprites/cat.sprite",
     """
@@ -163,4 +193,5 @@ purrs when work is done, and glitches when it failed.
 """,
     [("idle", 4, idle), ("working", 10, working), ("waiting", 6, waiting),
      ("done", 4, done), ("failed", 6, failed)],
+    particles=PARTICLES,
 )

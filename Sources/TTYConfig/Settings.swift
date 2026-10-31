@@ -45,6 +45,8 @@ public enum SettingsSchema {
                    summary: "Overrides the theme's pixel-art rendering of the grid."),
         SettingKey(name: "pixel-scale", kind: .integer(1...8),
                    summary: "Overrides how many screen pixels make one art pixel."),
+        SettingKey(name: "sprite-scale", kind: .number(0.25...8),
+                   summary: "Multiplies the size of the theme's sprites; pixels stay whole screen pixels."),
         SettingKey(name: "bitmap-font", kind: .text,
                    summary: "A BDF font to draw the grid with, as pixel art."),
         SettingKey(name: "window-width", kind: .integer(10...1000),
@@ -79,6 +81,7 @@ public struct Settings: Sendable, Equatable {
     public var recencyDecay: Double?
     public var pixelMode: String?
     public var pixelScale: Int?
+    public var spriteScale: Double?
     public var bitmapFont: String?
     public var windowWidth: Int?
     public var windowHeight: Int?
@@ -132,6 +135,7 @@ public struct Settings: Sendable, Equatable {
         overrides.recencyDecay = recencyDecay
         overrides.pixelMode = pixelMode
         overrides.pixelScale = pixelScale
+        overrides.spriteScale = spriteScale
         overrides.bitmapFont = bitmapFont
         return overrides
     }
@@ -196,6 +200,7 @@ public struct Settings: Sendable, Equatable {
         case "recency-decay": recencyDecay = number()
         case "pixel-mode": pixelMode = text()
         case "pixel-scale": pixelScale = integer()
+        case "sprite-scale": spriteScale = number()
         case "bitmap-font": bitmapFont = text()
         case "window-width": windowWidth = integer()
         case "window-height": windowHeight = integer()
@@ -227,6 +232,7 @@ public struct Settings: Sendable, Equatable {
         case "recency-decay": number(recencyDecay)
         case "pixel-mode": pixelMode
         case "pixel-scale": pixelScale.map(String.init)
+        case "sprite-scale": number(spriteScale)
         case "bitmap-font": bitmapFont
         case "window-width": windowWidth.map(String.init)
         case "window-height": windowHeight.map(String.init)

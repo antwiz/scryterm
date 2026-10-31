@@ -1,24 +1,40 @@
-"""The fantasy theme's tab sprite: a dragon whelp, facing right."""
+"""The fantasy theme's tab sprite: a dragon whelp.
+
+Drawn facing right and mirrored at the end, so it faces into its tab: it
+sits at the tab's right edge, and fire and embers thrown to the right
+would leave the tab at once. It is lit from the right before the mirror,
+so it ends up lit from the top left like everything else.
+"""
 
 import math
 import random
 
-from pixel import Canvas, curve, ellipse, poly, rect, stroke, taper, write
+import pixel
+from pixel import Canvas, curve, ellipse, hue_ramp, poly, rect, stroke, taper, write
+
+pixel.zoom(1.09)
+pixel.light_from_right()
 
 W, H = 44, 24
 
-SCALE = ["#1b1d12", "#2c5238", "#3d7346", "#5c9a52", "#9cc76a"]
-SCALE_FAR = ["#1b1d12", "#1f3a2a", "#2c5238", "#3d7346"]
-BELLY = ["#4a3216", "#a87a36", "#d4ad5c", "#efd48e"]
-WING = ["#2a1410", "#6e2a22", "#9c3d2c", "#c25e3e", "#de8a56"]
-WING_FAR = ["#2a1410", "#4e1e18", "#6e2a22", "#8a3628"]
-BONE = ["#3b2a18", "#9c8462", "#d6c29a", "#f4e8c8"]
+SCALE = ["#151a10"] + hue_ramp("#1c3a2c", "#c8e27a", 6, shift=0.07, saturate=0.15)
+SCALE_FAR = ["#151a10"] + hue_ramp("#162c22", "#3d7346", 3, shift=0.04)
+BELLY = ["#4a3216"] + hue_ramp("#8a5a26", "#f6e0a0", 4, shift=0.03)
+WING = ["#2a1410"] + hue_ramp("#4a1418", "#f0a066", 5, shift=0.06, saturate=0.1)
+WING_FAR = ["#2a1410"] + hue_ramp("#3a1214", "#8a3628", 3, shift=0.04)
+BONE = ["#3b2a18"] + hue_ramp("#7a6448", "#fbf2d8", 3, shift=0.03)
 INK = "#1b1d12"
 EYE = "#f7ecd0"
 IRIS = "#e8a33a"
 FIRE = ["#a5301b", "#e0602a", "#f2a540", "#f8d878", "#fff6d8"]
 SMOKE = ["#5e574c", "#8a8274", "#b4ab98"]
 GOLD = ["#c0913a", "#f2d27a", "#fff6d8"]
+
+
+def scales(x, y):
+    """Overlapping scales: a dark crescent under each, in staggered rows."""
+    row = y // 2
+    return -0.16 if y % 2 == 1 and (x + row * 2) % 4 in (0, 1) else 0.05 * ((x + row * 2) % 4 == 2)
 
 
 def rotate(v, angle, squash=1.0):
@@ -47,7 +63,7 @@ def wing(canvas, shoulder, angle, squash, ramp, scale=1.0):
         outline.append((mid[0] + (sx - mid[0]) * 0.22, mid[1] + (sy - mid[1]) * 0.22))
         outline.append(b)
     outline.append((sx + 2 * scale, sy + 1))
-    canvas.paint(poly(*outline), ramp, roundness=2, bulge=0.6)
+    canvas.paint(poly(*outline), ramp, roundness=2, bulge=0.6, dither=0.6)
     bone = ramp[1]
     canvas.fill(stroke([(sx, sy), w]), bone)
     for f in fingers:
@@ -62,7 +78,7 @@ def folded_wing(canvas, dy):
     edge = [(19, 11 + dy), (16, 5 + dy), (8, 8 + dy)]
     shape = poly(edge[0], edge[1], edge[2], (9, 10 + dy), (11, 12 + dy), (13, 11 + dy),
                  (15, 13 + dy), (17, 12 + dy), (20, 14 + dy))
-    canvas.paint(shape, WING, roundness=2.5)
+    canvas.paint(shape, WING, roundness=2.5, dither=0.5)
     canvas.fill(stroke([(16, 5 + dy), (12, 11 + dy)]), WING[1])
     canvas.fill(stroke([(16, 5 + dy), (16, 12 + dy)]), WING[1])
     canvas.fill(stroke(edge, 1.2), BONE[1])
@@ -92,17 +108,32 @@ def dragon(dy=0, head=0, eye="open", mouth=False, wings="folded", legs="stand", 
     tx, ty = points[-1]
     spade = poly((tx, ty + 1), (tx - 2.5, ty - 1), (tx, ty - 4), (tx + 2.5, ty - 1))
     c.paint(spade, WING, roundness=1.5)
-    c.paint(tail_mask, SCALE, merge=body | spade, roundness=2.5)
+    c.paint(tail_mask, SCALE, merge=body | spade, roundness=2.5, texture=scales)
 
     neck = poly((19, by - 4), (24, hy + 1), (28, hy + 3), (26, by - 1), (22, by + 1))
-    c.paint(body, SCALE, merge=neck | tail_mask)
+
+    # Spines down the back, before the body so it covers their roots.
+    tops = {}
+    for x, y in body | neck:
+        if y < tops.get(x, 999):
+            tops[x] = y
+    for x in sorted(tops)[3:-4:3]:
+        y = tops[x]
+        c.native(x - 1, y, WING[0])
+        c.native(x, y - 1, WING[0])
+        c.native(x + 1, y, WING[2])
+        c.native(x, y, WING[4])
+        c.native(x + 1, y + 1, WING[2])
+
+    c.paint(body, SCALE, merge=neck | tail_mask, texture=scales, dither=0.4)
     belly = (ellipse(19, by + 3.5, 6.5, 3.2) | poly((22, by), (26, hy + 4), (28, hy + 4),
                                                   (26, by + 1))) & (body | neck)
     c.paint(belly, BELLY, roundness=2)
+    # Belly plates: a band every other row, at full resolution.
     for x, y in belly:
-        if (y - by) % 2 == 0 and c.get(x, y) != BELLY[0]:
-            c.put(x, y, BELLY[1])
-    c.paint(neck - belly, SCALE, merge=body | belly)
+        if (y - round(pixel._z(by))) % 2 == 0 and c.get(x, y) != BELLY[0]:
+            c.native(x, y, BELLY[1])
+    c.paint(neck - belly, SCALE, merge=body | belly, texture=scales)
 
     def leg(x, y_top, foot_y, spread=3.2):
         c.paint(ellipse(x + 2.5, y_top, 3, 2.8), SCALE, roundness=2)
@@ -131,7 +162,7 @@ def dragon(dy=0, head=0, eye="open", mouth=False, wings="folded", legs="stand", 
     if mouth:
         c.fill(poly((30, hy + 3), (36, hy + 2.5), (35, hy + 2 + jaw_drop)), "#5a1a14")
         c.dots(EYE, (33, hy + 3), (35, hy + 3), (34, hy + 3 + jaw_drop))
-    c.paint(skull | snout, SCALE, merge=neck | jaw)
+    c.paint(skull | snout, SCALE, merge=neck | jaw, dither=0.4)
     c.dots(SCALE[4], (26, hy - 3), (27, hy - 4), (25, hy - 2))
     c.put(36, hy + 1, INK)
     c.put(36, hy, SCALE[2])
@@ -143,10 +174,12 @@ def dragon(dy=0, head=0, eye="open", mouth=False, wings="folded", legs="stand", 
 
     ex, ey = 31, round(hy - 1)
     if eye == "open":
-        c.paint(rect(ex - 1, ey - 1, 3, 3), [INK, EYE], roundness=1)
-        c.dots(IRIS, (ex, ey), (ex, ey + 1))
-        c.dots(INK, (ex + 1, ey), (ex + 1, ey + 1))
-        c.put(ex, ey - 1, EYE)
+        c.paint(rect(ex - 1, ey - 1, 3, 3), [INK, IRIS, "#f6cf6a"], roundness=1.5)
+        # A slit pupil and a catchlight, at full resolution.
+        px, py = round(pixel._z(ex + 0.4)), round(pixel._z(ey))
+        c.native(px, py, INK)
+        c.native(px, py + 1, INK)
+        c.native(px - 1, py - 1, EYE)
     elif eye == "closed":
         c.dots(INK, (ex - 1, ey + 1), (ex, ey + 1), (ex + 1, ey + 1), (ex + 2, ey))
     elif eye == "happy":
@@ -192,7 +225,10 @@ def puff(c, x, y, r):
 
 
 def zed(c, x, y, color=INK):
-    c.dots(color, (x, y), (x + 1, y), (x + 2, y), (x + 1, y + 1), (x, y + 2), (x + 1, y + 2), (x + 2, y + 2))
+    """A z four pixels square, drawn at full resolution so it stays a z."""
+    x, y = round(pixel._z(x)), round(pixel._z(y))
+    for dx, dy in ((0, 0), (1, 0), (2, 0), (3, 0), (2, 1), (1, 2), (0, 3), (1, 3), (2, 3), (3, 3)):
+        c.native(x + dx, y + dy, color)
 
 
 def sparkle(c, x, y, big=False):
@@ -208,9 +244,6 @@ for i in range(3):
     f = dragon(dy=0 if i != 1 else 0, eye="closed", head=1, tail=0)
     if i == 1:
         f = dragon(eye="closed", head=1, dy=0, tail=1)
-    zed(f, 37 + i, 4 - i * 2, INK)
-    if i:
-        zed(f, 37, 4, BONE[1])
     idle.append(f)
 
 # Flying: a full wingbeat in four frames, the body rising on the downstroke.
@@ -248,6 +281,39 @@ for i in range(3):
         puff(f, 39 + i, 6 - i * 2, 0.8 + i * 0.3)
     failed.append(f)
 
+# Bursts: embers off the fire, smoke from the nostrils, gold when done, and
+# a gust of air off each downstroke. Directions are for the finished,
+# mirrored sprite: it faces left, so its fire goes left.
+for f in waiting:
+    f.emit("ember", 38, 10)
+working[2].emit("gust", 15, 14)
+done[1].emit("sparkle", 33, 4)
+done[2].emit("sparkle", 30, 3)
+for i, f in enumerate(failed):
+    if i != 1:
+        f.emit("smoke", 37, 12)
+
+idle, working, waiting, done, failed = ([f.mirrored() for f in frames]
+                                        for frames in (idle, working, waiting, done, failed))
+
+# Letters read the same way whichever way the dragon faces.
+for i, f in enumerate(idle):
+    zed(f, W - 40 - i, 4 - i * 2, INK)
+    if i:
+        zed(f, W - 40, 4, BONE[1])
+
+PARTICLES = {
+    "ember": {"color": [FIRE[4], FIRE[3], FIRE[2], FIRE[1], FIRE[0], SMOKE[0]], "count": 5,
+              "life": (0.4, 0.9), "speed": (16, 34), "direction": 195, "spread": 22, "gravity": -14,
+              "size": (2, 1), "jitter": 1},
+    "smoke": {"color": [SMOKE[1], SMOKE[2], SMOKE[1], SMOKE[0]], "count": 2, "life": (1.0, 1.6),
+              "speed": (3, 7), "direction": 250, "spread": 25, "gravity": -5, "size": (1, 3)},
+    "sparkle": {"color": [GOLD[2], GOLD[1], GOLD[0]], "count": 6, "life": (0.5, 0.9), "speed": (10, 22),
+                "direction": 270, "spread": 75, "gravity": 30, "size": (3, 1), "shape": "plus"},
+    "gust": {"color": ["#d8c7a0", "#9c8462"], "count": 3, "life": (0.25, 0.45), "speed": (24, 36),
+             "direction": 0, "spread": 10, "size": (1, 1), "jitter": 2, "behind": True},
+}
+
 write(
     "themes/sprites/dragon.sprite",
     """
@@ -257,4 +323,5 @@ sulks in smoke when it failed.
 """,
     [("idle", 1.5, idle), ("working", 8, working), ("waiting", 8, waiting),
      ("done", 6, done), ("failed", 3, failed)],
+    particles=PARTICLES,
 )

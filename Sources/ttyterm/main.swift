@@ -100,6 +100,8 @@ func parseOptions() -> Options {
         case "--pixelize": options.overrides.pixelMode = "threshold"; options.pinned.insert("pixel-mode")
         case "--pixel-scale":
             options.overrides.pixelScale = Int(number()); options.pinned.insert("pixel-scale")
+        case "--sprite-scale":
+            options.overrides.spriteScale = number(); options.pinned.insert("sprite-scale")
         case "--bdf": options.overrides.bitmapFont = value(); options.pinned.insert("bitmap-font")
         case "--capture": options.capture = value()
         case "--capture-after": options.captureAfter = number()

@@ -145,10 +145,10 @@
     },
     {
       "better" : "lower",
-      "median" : 117.667,
-      "min" : 111.542,
+      "median" : 153.291,
+      "min" : 147.875,
       "name" : "theme.resolve",
-      "p90" : 128.083,
+      "p90" : 164.583,
       "samples" : 200,
       "tolerance" : 0.25,
       "unit" : "µs"

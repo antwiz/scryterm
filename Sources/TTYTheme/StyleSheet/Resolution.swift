@@ -168,6 +168,9 @@ extension ResolvedTheme {
         // Sprites: one per anchor, each a class on `sprite`, its acts the
         // moods as states. A mood that names no animation plays the bare
         // rule's, since `sprite.pane:working` matches `sprite.pane` too.
+        // `sprite-scale` multiplies rather than replaces, so a theme's
+        // sprites keep their sizes relative to each other as they grow.
+        let spriteScale = reader.number(terminal, "sprite-scale") ?? 1
         for anchor in SpriteAnchor.allCases {
             let base = reader.style("sprite", classes: [anchor.rawValue])
             guard let source = reader.path(base, "source") else { continue }
@@ -175,7 +178,8 @@ extension ResolvedTheme {
             if let position = reader.keyword(base, "position").flatMap(SpriteStyle.Position.init) {
                 sprite.position = position
             }
-            sprite.scale = reader.number(base, "scale").map { Int($0.rounded()) } ?? sprite.scale
+            sprite.scale = (reader.number(base, "scale") ?? sprite.scale) * spriteScale
+            sprite.particles = reader.boolean(base, "particles") ?? sprite.particles
             sprite.inset = reader.number(base, "inset") ?? sprite.inset
             if let track = reader.keyword(base, "track").flatMap(SpriteStyle.Track.init) {
                 sprite.track = track
@@ -192,6 +196,16 @@ extension ResolvedTheme {
                 )
             }
             sprites[anchor] = sprite
+        }
+
+        for anchor in OrnamentAnchor.allCases {
+            let style = reader.style("ornament", classes: [anchor.rawValue])
+            guard let source = reader.path(style, "source") else { continue }
+            var ornament = OrnamentStyle(source: source)
+            ornament.scale = reader.number(style, "scale") ?? ornament.scale
+            ornament.opacity = reader.number(style, "opacity") ?? ornament.opacity
+            ornament.inset = reader.number(style, "inset") ?? ornament.inset
+            ornaments[anchor] = ornament
         }
 
         // Cursor and selection.

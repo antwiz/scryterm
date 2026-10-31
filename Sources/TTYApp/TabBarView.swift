@@ -50,6 +50,34 @@ public final class TabBarView: NSView {
     }
     private var sprites: [SpriteView] = []
 
+    /// Pixel art between neighbouring tabs; the gap grows to fit it.
+    var separator: Ornament? {
+        didSet { needsDisplay = true; placeSprites() }
+    }
+    /// Pixel art along the edge the bar meets the panes.
+    var seam: Ornament? {
+        didSet { needsDisplay = true }
+    }
+
+    /// Points per ornament pixel. A pixel-art bar paints at a point per
+    /// bitmap pixel, so there an ornament pixel is whole points; elsewhere,
+    /// whole device pixels, as a sprite's is.
+    private func ornamentPixel(_ ornament: Ornament) -> CGFloat {
+        guard style.pixel > 0 else {
+            return ornament.pixel(backing: window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2)
+        }
+        return ornament.pixel(backing: 1)
+    }
+
+    /// The separator runs across the bar: along a column of tabs it is
+    /// horizontal, along a row of them vertical.
+    private var separatorDirection: Ornament.Direction { style.isVertical ? .horizontal : .vertical }
+
+    private var gap: CGFloat {
+        let ornament = separator.map { $0.thickness(separatorDirection, pixel: ornamentPixel($0)) } ?? 0
+        return max(CGFloat(style.gap), ornament)
+    }
+
     public var style: TabBarStyle = .init() {
         didSet { needsDisplay = true }
     }
@@ -122,7 +150,7 @@ public final class TabBarView: NSView {
 
     private func layoutTabs() -> [CGRect] {
         guard !tabs.isEmpty else { return [] }
-        let gap = CGFloat(style.gap)
+        let gap = self.gap
 
         if style.isVertical {
             // Down a side: every tab the same height, stacked. The height is
@@ -258,6 +286,41 @@ public final class TabBarView: NSView {
             case .hidden: nil
             }
             if let seam { painter.fill(.rect(seam), border) }
+        }
+        paintOrnaments(painter)
+    }
+
+    private func paintOrnaments(_ painter: ChromePainter) {
+        if let separator {
+            let pixel = ornamentPixel(separator)
+            // In each gap, and after the last tab of a column, where the bar
+            // carries on below and the last entry would otherwise float.
+            for (index, frame) in tabFrames.enumerated() {
+                let last = index == tabFrames.count - 1
+                if last && !style.isVertical { continue }
+                let band = style.isVertical
+                    ? CGRect(x: frame.minX, y: frame.maxY, width: frame.width, height: gap)
+                    : CGRect(x: frame.maxX, y: frame.minY, width: gap, height: frame.height)
+                painter.ornament(separator) { context in
+                    separator.drawRule(in: band, separatorDirection, pixel: pixel, context: context)
+                }
+            }
+        }
+        if let seam {
+            let pixel = ornamentPixel(seam)
+            let direction: Ornament.Direction = style.position == .left ? .vertical : .horizontal
+            let thickness = seam.thickness(direction, pixel: pixel)
+            let band: CGRect? = switch style.position {
+            case .top: CGRect(x: 0, y: bounds.maxY - thickness, width: bounds.width, height: thickness)
+            case .bottom: CGRect(x: 0, y: 0, width: bounds.width, height: thickness)
+            case .left: CGRect(x: bounds.maxX - thickness, y: 0, width: thickness, height: bounds.height)
+            case .hidden: nil
+            }
+            if let band {
+                painter.ornament(seam) { context in
+                    seam.drawRule(in: band, direction, pixel: pixel, context: context)
+                }
+            }
         }
     }
 

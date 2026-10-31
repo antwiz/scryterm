@@ -142,6 +142,12 @@ private struct AppearancePane: View {
                         Text("\(Int(value.wrappedValue)) px").monospacedDigit()
                     }
                 }
+                OverrideRow(model: model, key: "sprite-scale", label: "Sprite size",
+                            value: $model.settings.spriteScale, fallback: 1) { value in
+                    Stepper(value: value, in: 0.5...4, step: 0.5) {
+                        Text(String(format: "%g×", value.wrappedValue)).monospacedDigit()
+                    }
+                }
                 HStack {
                     Text("Bitmap font")
                     Spacer()

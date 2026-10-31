@@ -296,33 +296,45 @@ public final class TabbedPaneHost: NSView {
         tabBar.isHidden = !visible
         let thickness = visible ? tabBar.thickness : 0
 
+        // An ornamental frame keeps everything inside its edges.
+        let edges = ornamentFrame.insets
+        let inner = CGRect(
+            x: edges.left, y: edges.top,
+            width: max(0, bounds.width - edges.left - edges.right),
+            height: max(0, bounds.height - edges.top - edges.bottom)
+        )
         let barFrame: CGRect
         let contentFrame: CGRect
         switch style.position {
         case .top:
-            barFrame = CGRect(x: 0, y: 0, width: bounds.width, height: thickness)
+            barFrame = CGRect(x: inner.minX, y: inner.minY, width: inner.width, height: thickness)
             contentFrame = CGRect(
-                x: 0, y: thickness, width: bounds.width, height: bounds.height - thickness
+                x: inner.minX, y: inner.minY + thickness, width: inner.width, height: inner.height - thickness
             )
         case .bottom:
             barFrame = CGRect(
-                x: 0, y: bounds.height - thickness, width: bounds.width, height: thickness
+                x: inner.minX, y: inner.maxY - thickness, width: inner.width, height: thickness
             )
             contentFrame = CGRect(
-                x: 0, y: 0, width: bounds.width, height: bounds.height - thickness
+                x: inner.minX, y: inner.minY, width: inner.width, height: inner.height - thickness
             )
         case .left:
-            barFrame = CGRect(x: 0, y: 0, width: thickness, height: bounds.height)
+            barFrame = CGRect(x: inner.minX, y: inner.minY, width: thickness, height: inner.height)
             contentFrame = CGRect(
-                x: thickness, y: 0, width: bounds.width - thickness, height: bounds.height
+                x: inner.minX + thickness, y: inner.minY, width: inner.width - thickness, height: inner.height
             )
         case .hidden:
             barFrame = .zero
-            contentFrame = bounds
+            contentFrame = inner
         }
 
         tabBar.frame = barFrame
         for tab in tabs { tab.panes.frame = contentFrame }
+        // The frame goes round everything, bar included: it is the window's
+        // edge, not the terminal's, and it decorates the band kept for it.
+        ornamentFrame.frame = bounds
+        ornamentFrame.isHidden = ornamentFrame.ornament == nil
+        addSubview(ornamentFrame, positioned: .above, relativeTo: nil)
         // The window's sprite walks the content's edge, above every pane.
         windowSprite.frame = contentFrame
         windowSprite.style = theme?.sprites[.window]
@@ -335,12 +347,18 @@ public final class TabbedPaneHost: NSView {
     /// what it is most useful for.
     public let windowSprite = SpriteView()
 
+    /// The window's ornamental frame, when the theme has one.
+    public let ornamentFrame = OrnamentFrameView()
+
     // MARK: - Theme
 
     public func apply(_ theme: ResolvedTheme) {
         self.theme = theme
         tabBar.style = theme.tabs
         tabBar.spriteStyle = theme.sprites[.tab]
+        tabBar.separator = Ornament(theme.ornaments[.tab])
+        tabBar.seam = Ornament(theme.ornaments[.tabbar])
+        ornamentFrame.ornament = Ornament(theme.ornaments[.window])
         // A theme that says nothing about tabs still gets a bar that belongs
         // to it, taken from the terminal palette rather than the system's.
         tabBar.fallbackBackground = Self.color(theme.background)

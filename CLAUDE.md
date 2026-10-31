@@ -38,7 +38,8 @@ the detail.
 - `Sources/TTYRender` — the glyph atlas and the Metal passes. The part this
   project exists to own.
 - `Sources/ttysprite` — renders a `.sprite` file to a contact sheet.
-- `scripts/sprites` — the generators the shipped `.sprite` files come from.
+- `scripts/sprites` — the generators the shipped `.sprite` files come from:
+  the casts in `themes/sprites` and the ornaments in `themes/ornaments`.
 - `Sources/ttyshot` — renders a frame to a PNG. Use it to *look* at renderer
   changes; a screenshot catches what a test does not think to assert.
 - `Sources/TTYPanes` — the pane layout tree. Pure value logic, no AppKit, so
@@ -414,8 +415,8 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   `lastExitCode` exists for it.
 - Rows in a `.sprite` file are indented for reading, so leading spaces are
   not pixels; a clear pixel at a row's start is `.`.
-- **A sheet's size is its first frame's**: widest row, row count. A later
-  frame drawn wider is clipped without a word -- the dragon's fire was, until
+- **An animation's size is its first frame's**: widest row, row count. A
+  later frame drawn wider is clipped without a word -- the dragon's fire was, until
   its first frame was padded. Look at a sprite with `ttysprite` before
   shipping it; a test cannot tell a dragon from a lizard.
 - A shipped theme's sprites are checked by
@@ -429,9 +430,52 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   outline, which vanishes against its background.
 - Shipped sprites are drawn at `scale: 1`. Detail comes from more pixels,
   not bigger ones; `scale` stays the knob for a user who wants them larger.
+- **Draw with `pixelSize`, never `style.scale`.** The scale is rounded to
+  whole device pixels -- that is what keeps pixel art crisp, not whole
+  points -- and shrunk until the sprite fits its view. A tab is only so
+  tall; at `sprite-scale: 2` the dragon would otherwise be cut off.
+- `sprite-scale` multiplies each sprite's `scale` at resolution, so a
+  theme's sprites keep their sizes relative to each other.
+- **Particles are bursts a frame throws**, by an `emit` line, once each time
+  the frame is shown. `SpriteParticles` (in `TTYTheme`, so `ttysprite`
+  shares it) computes a particle from its seed and age; nothing is stepped.
+  A burst keeps the anchor it was thrown from, so a pacing sprite leaves its
+  particles behind. The view ticks at `particleTick` only while one lives.
+- A pane sprite sits a point from its pane's top, and its view clips there:
+  particles thrown upward vanish at once. Aim them sideways, or let them
+  hop and fall. The dragon is mirrored to face into its tab for the same
+  reason -- fire to the right would leave the tab.
+- **Under `pixel.zoom`, `put` and `dots` take design coordinates** and fill
+  the block a design pixel covers. A loop over a mask or `c.pixels` holds
+  canvas pixels already and must use `native`, or every pixel is zoomed a
+  second time: the ghost grew streaks to its right that way.
+- A sprite drawn facing one way and mirrored needs `light_from_right()`
+  first, or it ends up lit from the top right.
 - A theme variant is an `@import` and the rules that differ. Sprite sources
   resolve against the file that declared them, so a variant in the same
   folder can name `sprites/…` like its base.
+
+## Working with ornaments
+
+- **An ornament is a `.sprite` file of named parts**, read by the same
+  parser and previewed by the same `ttysprite`. Each animation keeps its own
+  size for this: a corner, an edge tile and a clasp are not one size.
+- **Ornaments decorate; they never cover.** The window lays out inside the
+  frame's edge thickness, a divider grows to its rod and the tab gap to its
+  separator. Keep a frame's corners inside its band too: just past it is a
+  pane's corner, which is where a pane's sprite sits -- the neon brackets
+  hid the drone until they were cut back.
+- **Paint every corner where it sits; never mirror one.** Geometry mirrors,
+  light does not, and a mirrored corner is lit from the wrong side.
+- **Build a tile three long and keep the middle** (`pixel.tile`). Shading
+  reads a shape's outline, so a tile drawn alone shades its cut ends as
+  edges and every join shows.
+- In a pixel-art tab bar an ornament pixel is whole points, because the bar
+  paints at one bitmap pixel per point; elsewhere, whole device pixels.
+- Dividers draw their own colour and ornament rather than holding a layer
+  colour, which is also what lets a capture composite them.
+- `everyShippedThemesOrnamentsExistAndHaveTheirParts` checks a shipped
+  theme's ornaments: a frame needs four edges, a rule both directions.
 
 ## Working with settings
 

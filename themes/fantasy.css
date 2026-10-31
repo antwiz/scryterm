@@ -73,6 +73,16 @@ pane:attention { border-color: var(--vermilion); }
 /* The binding between two pages. */
 divider      { background: var(--leather); thickness: 3; }
 
+/* The book's binding, in gilt pixel art: a tooled leather band round the
+   window with garnet-set corners and a lapis clasp, a gilt rod between
+   pages, a printer's flower between the ledger's entries and a twisted
+   cord down its seam. The window keeps its contents inside the band, and
+   a divider widens to hold its rod. */
+ornament.window  { source: "ornaments/gilt-frame.sprite"; }
+ornament.divider { source: "ornaments/gilt-rod.sprite"; }
+ornament.tab     { source: "ornaments/fleuron.sprite"; }
+ornament.tabbar  { source: "ornaments/gilt-cord.sprite"; }
+
 /* The ledger: a leather column down the left margin, ruled in gold, with
    each open page entered by place, branch and any summons waiting. */
 tabbar {

@@ -2,13 +2,13 @@
 
 import random
 
-from pixel import Canvas, ellipse, poly, rect, stroke, write
+from pixel import Canvas, ellipse, hue_ramp, poly, rect, stroke, write
 
 W, H = 24, 20
 CX = 11.5
 
 INK = "#07050d"
-HULL = [INK, "#3a3358", "#55497e", "#7a6ca8", "#b0a4dc"]
+HULL = [INK] + hue_ramp("#2a2448", "#c8bcf0", 5, shift=0.05, saturate=0.1)
 RIM = "#ff2e88"
 TRIM = [INK, "#3a1838", "#7a2a62", "#c23a8a", "#ff6ab0"]
 VISOR = ["#062a30", "#0e6670", "#2ec4d0", "#7df9ff", "#e8ffff"]
@@ -43,7 +43,11 @@ def drone(dy=0, rotor=0, visor=VISOR, look=0, thrust=1, tilt=0, broken=False, ey
 
     # The body: a sphere with a seam and a lens.
     body = ellipse(CX, hy, 6.2, 6)
-    c.paint(body, HULL, rim=RIM)
+    c.paint(body, HULL, rim=RIM, dither=0.5)
+    # Panel lines and a vent, so it reads as machined rather than a ball.
+    c.fill(stroke([(CX - 4, hy - 3), (CX - 1, hy - 5)]), HULL[2])
+    for x in (CX + 3, CX + 4.5):
+        c.fill(stroke([(x, hy + 0.5), (x, hy + 1.5)]), HULL[1])
     c.fill(stroke([(CX - 5, hy + 2.5), (CX + 5, hy + 2.5)]), HULL[1])
     c.dots(HULL[4], (round(CX - 3), round(hy - 4)), (round(CX - 4), round(hy - 3)))
 
@@ -107,6 +111,25 @@ done = [drone(visor=GREEN, eye="happy", dy=1), drone(visor=GREEN, eye="happy", d
 failed = [drone(visor=RED, eye="x", tilt=1, dy=2, broken=True, thrust=0)]
 sparks(failed[0], 3)
 
+# Bursts: exhaust while it works, red alarm pixels while it waits,
+# confetti when it is done, sparks when it shorts out.
+for f in working:
+    f.emit("exhaust", 11, 17)
+waiting[0].emit("alarm", 12, 10)
+done[1].emit("confetti", 12, 4)
+failed[0].emit("sparks", 13, 11)
+
+PARTICLES = {
+    "exhaust": {"color": [THRUST[2], THRUST[1], THRUST[0], "#3a2470"], "count": 2, "life": (0.25, 0.45),
+                "speed": (14, 24), "direction": 90, "spread": 15, "size": (2, 1), "behind": True},
+    "alarm": {"color": [RED[4], RED[3], RED[2]], "count": 6, "life": (0.25, 0.4), "speed": (12, 20),
+              "direction": 0, "spread": 180, "size": (1, 1), "jitter": 3},
+    "confetti": {"color": [VISOR[3], RIM, GREEN[2], "#ffd166", "#c264ff"], "count": 9, "life": (0.6, 1.1),
+                 "speed": (12, 26), "direction": 270, "spread": 75, "gravity": 40, "size": (1, 1), "jitter": 2},
+    "sparks": {"color": [SPARK[1], SPARK[0], "#ff8a3a"], "count": 6, "life": (0.3, 0.7), "speed": (10, 24),
+               "direction": 270, "spread": 120, "gravity": 45, "size": (1, 1), "jitter": 2},
+}
+
 write(
     "themes/sprites/drone.sprite",
     """
@@ -116,4 +139,5 @@ and shorts out when it failed.
 """,
     [("idle", 3, idle), ("working", 10, working), ("waiting", 6, waiting),
      ("done", 6, done), ("failed", 1, failed)],
+    particles=PARTICLES,
 )

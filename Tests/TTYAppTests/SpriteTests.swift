@@ -146,3 +146,160 @@ private func player(loop: Bool = false, rest: Double = 0) -> SpritePlayer {
         }
     }
 }
+
+private let thrower = try! SpriteSheet(parsing: """
+    colors
+      k #ff0000
+      y #ffff00
+      o #ff8000
+    particles spark
+      color y o
+      count 3
+      life 1
+      speed 10
+      direction 0
+      spread 0
+      size 3 1
+      shape plus
+    animation idle 2
+      emit spark 1 0
+      k.
+      ..
+
+      .k
+      ..
+    """)
+
+@Test func particlesAreParsedAndAttachedToTheirFrame() throws {
+    let emitter = try #require(thrower.emitters["spark"])
+    #expect(emitter.colors == [ThemeColor(hex: "#ffff00")!, ThemeColor(hex: "#ff8000")!])
+    #expect(emitter.count == 3 && emitter.shape == .plus && emitter.startSize == 3 && emitter.endSize == 1)
+    let idle = try #require(thrower.animations["idle"])
+    #expect(idle.emits(at: 0) == [.init(emitter: "spark", x: 1, y: 0)])
+    #expect(idle.emits(at: 1).isEmpty, "an emit belongs to the frame after it, not every frame")
+
+    #expect(throws: SpriteSheet.ParseError.self, "an emit naming nothing") {
+        try SpriteSheet(parsing: "colors\n  k #000000\nanimation a\n  emit fire 0 0\n  k\n")
+    }
+    #expect(throws: SpriteSheet.ParseError.self, "a particle colour not in the palette") {
+        try SpriteSheet(parsing: "colors\n  k #000000\nparticles p\n  color z\nanimation a\n  k\n")
+    }
+    #expect(throws: SpriteSheet.ParseError.self, "an unknown particle property") {
+        try SpriteSheet(parsing: "colors\n  k #000000\nparticles p\n  color k\n  sparkle 3\nanimation a\n  k\n")
+    }
+}
+
+@Test func aBurstFliesOnItsOwnClockAndDies() throws {
+    var particles = SpriteParticles()
+    particles.emit(try #require(thrower.emitters["spark"]), x: 1, y: 0, at: 10)
+    let born = particles.particles(at: 10)
+    #expect(born.count == 3)
+    #expect(born.allSatisfy { $0.particle.x == 1 && $0.particle.size == 3 })
+    #expect(born[0].particle.pixels.count == 5, "a plus three across")
+
+    let later = particles.particles(at: 10.5)
+    #expect(later.allSatisfy { $0.particle.x == 6 }, "ten pixels a second, to the right")
+    #expect(later.allSatisfy { $0.particle.color == ThemeColor(hex: "#ff8000") }, "colour follows its life")
+    #expect(particles.particles(at: 10.5).map(\.particle) == later.map(\.particle),
+            "asking twice gives the same particles")
+
+    var mirrored = SpriteParticles()
+    mirrored.emit(try #require(thrower.emitters["spark"]), x: 1, y: 0, at: 0, mirrored: true)
+    #expect(mirrored.particles(at: 0.5).allSatisfy { $0.particle.x == -4 }, "facing back, thrown back")
+
+    particles.prune(at: 11)
+    #expect(particles.isEmpty, "nothing outlives its life")
+}
+
+@MainActor
+private func spriteFile(_ text: String) throws -> (String, () -> Void) {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let path = folder.appendingPathComponent("s.sprite").path
+    try text.write(toFile: path, atomically: true, encoding: .utf8)
+    return (path, { try? FileManager.default.removeItem(at: folder) })
+}
+
+@MainActor
+@Test func aSpriteScalesInWholeDevicePixelsAndShrinksToFit() throws {
+    let (path, cleanUp) = try spriteFile("colors\n  k #ff0000\nanimation still\n  kkkk\n  kkkk\n")
+    defer { cleanUp() }
+    var style = SpriteStyle(source: path)
+    style.inset = 0
+    style.acts[.idle] = .init(animation: "still")
+    let view = SpriteView(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
+    view.style = style
+    let device = NSScreen.main?.backingScaleFactor ?? 2
+
+    style.scale = 1.3
+    view.style = style
+    #expect((view.pixelSize * device).rounded() == view.pixelSize * device, "never a fraction of a device pixel")
+    #expect(view.pixelSize == (1.3 * device).rounded() / device)
+
+    style.scale = 0.1
+    view.style = style
+    #expect(view.pixelSize == 1 / device, "never smaller than one device pixel")
+
+    // Eight points tall at scale 4, in a view four points tall: it shrinks.
+    style.scale = 4
+    view.style = style
+    view.frame = CGRect(x: 0, y: 0, width: 100, height: 4)
+    #expect(view.pixelSize == 2, "the largest whole-device-pixel size that fits")
+    #expect(view.spriteFrame()?.height == 4)
+}
+
+@MainActor
+@Test func aSpriteThrowsAFramesBurstEachTimeItIsShown() throws {
+    let (path, cleanUp) = try spriteFile("""
+        colors
+          k #ff0000
+        particles p
+          color k
+          count 2
+          life 0.5
+        animation still
+          emit p 0 0
+          k
+        """)
+    defer { cleanUp() }
+    var now = 100.0
+    let view = SpriteView(frame: CGRect(x: 0, y: 0, width: 40, height: 40))
+    view.clock = { now }
+    var style = SpriteStyle(source: path)
+    style.acts[.idle] = .init(animation: "still")
+    view.style = style
+    #expect(view.particles.bursts.count == 1, "its first frame threw a burst")
+
+    now = 101
+    view.mood = .working
+    view.mood = .idle
+    #expect(view.particles.bursts.count == 1, "the dead burst went, the new one came")
+
+    style.particles = false
+    view.style = style
+    now = 102
+    view.mood = .done
+    view.mood = .idle
+    #expect(view.particles.isEmpty, "a theme can turn them off")
+}
+
+@Test func spriteScaleMultipliesEverySprite() throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let theme = folder.appendingPathComponent("t.css")
+    try """
+        terminal { sprite-scale: 2; }
+        sprite.window { source: "a.sprite"; scale: 1.5; }
+        sprite.tab { source: "b.sprite"; scale: 0.5; particles: false; }
+        """.write(to: theme, atomically: true, encoding: .utf8)
+    let resolved = ResolvedTheme(try Cascade.load(contentsOf: theme.path))
+    #expect(resolved.sprites[.window]?.scale == 3)
+    #expect(resolved.sprites[.tab]?.scale == 1)
+    #expect(resolved.sprites[.tab]?.particles == false)
+
+    var overrides = ThemeOverrides()
+    overrides.spriteScale = 3
+    let loaded = try ThemeLoading.load(path: theme.path, overrides: overrides)
+    #expect(loaded.theme.sprites[.window]?.scale == 4.5, "the setting wins over the theme's")
+}

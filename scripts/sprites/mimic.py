@@ -2,19 +2,30 @@
 
 import math
 
-from pixel import Canvas, ellipse, poly, rect, stroke, write
+import pixel
+from pixel import Canvas, ellipse, hue_ramp, poly, rect, stroke, write
+
+# Drawn on the 28x28 grid it was designed on, at 1.43 times the pixels.
+pixel.zoom(1.43)
 
 W, H = 28, 28
 
 INK = "#1e120a"
-WOOD = [INK, "#55301a", "#7a4622", "#9c602e", "#c08048"]
-IRON = [INK, "#3a3a42", "#585862", "#80808c", "#b0b0ba"]
-GOLD = [INK, "#8a6216", "#c0913a", "#e3b862", "#fff0b0"]
+WOOD = [INK] + hue_ramp("#3e2010", "#d89458", 6, shift=0.04, saturate=0.1)
+IRON = [INK] + hue_ramp("#2a2a36", "#c8c8d4", 5, shift=0.03)
+GOLD = [INK] + hue_ramp("#6a4410", "#fff4c0", 5, shift=0.05, saturate=0.15)
 MOUTH = "#3a0e0c"
 TONGUE = ["#3a0e0c", "#8a2a3a", "#b84a5a", "#de7a86"]
 TOOTH = ["#6e6048", "#dccfae", "#fffaf0"]
 EYE = ["#3a0e0c", "#c8b23a", "#f2e070", "#fffbd0"]
 STAR = ["#c0913a", "#f2d27a", "#fff6d8"]
+
+
+def grain(x, y):
+    """Planks: a dark seam every few rows, and knots and streaks in them."""
+    if y % 5 == 4:
+        return -0.35
+    return -0.12 if (x * 3 + y * 7) % 11 == 0 else 0.05 * ((x + 2 * y) % 7 == 0)
 
 
 def teeth(c, y, x0, x1, down):
@@ -42,11 +53,11 @@ def chest(gap=0, tilt=0, dy=0, eye=None, tongue=False, base_dy=0, lolling=False)
             c.fill(stroke([(14, base_top - 1), (15, base_top)]), TONGUE[1])
     # The base: planks bound in iron, standing on the ground.
     base = rect(2, base_top, 24, H - base_top)
-    c.paint(base, WOOD, roundness=3)
+    c.paint(base, WOOD, roundness=3, texture=grain, dither=0.4)
     for y in range(base_top + 3, H - 1, 3):
         c.fill(stroke([(3, y), (24, y)]), WOOD[1])
     for x in (5, 21):
-        c.paint(rect(x, base_top, 2, H - base_top), IRON, roundness=1)
+        c.paint(rect(x, base_top, 2, H - base_top), IRON, roundness=1, dither=0.4)
         c.dots(IRON[4], (x, base_top + 2), (x, base_top + 6))
     if gap > 0:
         teeth(c, base_top, 4, 24, down=False)
@@ -54,7 +65,7 @@ def chest(gap=0, tilt=0, dy=0, eye=None, tongue=False, base_dy=0, lolling=False)
     # The lid: a barrel top, hinged at the back.
     lid = poly((2, lid_bottom), (2, lid_bottom - 5), (5, lid_bottom - 8 - tilt * 0.3), (22, lid_bottom - 8 - tilt),
                (25, lid_bottom - 5 - tilt), (25, lid_bottom - tilt))
-    c.paint(lid, WOOD, roundness=3)
+    c.paint(lid, WOOD, roundness=3, texture=grain, dither=0.4)
     c.fill(stroke([(3, lid_bottom - 4), (24, lid_bottom - 4 - tilt * 0.8)]), WOOD[1])
     for x in (5, 21):
         t = tilt * (x - 2) / 23
@@ -121,6 +132,25 @@ failed = [chest(gap=2, lolling=True)]
 for x, y in ((5, 3), (14, 1), (22, 3)):
     star(failed[0], x, y)
 
+# Bursts: splinters when it chomps shut, a spray of coins when it is
+# done, and drool while it waits.
+working[2].emit("splinter", 14, 16)
+done[0].emit("coins", 14, 13)
+waiting[0].emit("drool", 11, 17)
+waiting[2].emit("drool", 17, 17)
+failed[0].emit("stars", 14, 6)
+
+PARTICLES = {
+    "splinter": {"color": [WOOD[5], WOOD[4], WOOD[3]], "count": 4, "life": (0.3, 0.6), "speed": (12, 24),
+                 "direction": 270, "spread": 70, "gravity": 60, "size": (1, 1), "jitter": 4},
+    "coins": {"color": [GOLD[5], GOLD[4], GOLD[3], GOLD[4], GOLD[2]], "count": 7, "life": (0.8, 1.3),
+              "speed": (20, 36), "direction": 270, "spread": 45, "gravity": 70, "size": (2, 2), "jitter": 1},
+    "drool": {"color": [TONGUE[3], TONGUE[2], TONGUE[1]], "count": 1, "life": (0.6, 0.9), "speed": (2, 4),
+              "direction": 90, "spread": 5, "gravity": 30, "size": (1, 1)},
+    "stars": {"color": [STAR[2], STAR[1], STAR[0]], "count": 4, "life": (0.6, 1.0), "speed": (6, 12),
+              "direction": 270, "spread": 90, "gravity": 0, "size": (3, 1), "shape": "plus", "jitter": 3},
+}
+
 write(
     "themes/sprites/mimic.sprite",
     """
@@ -130,4 +160,5 @@ done, and slams shut, dazed, when it failed.
 """,
     [("idle", 4, idle), ("working", 6, working), ("waiting", 4, waiting),
      ("done", 6, done), ("failed", 1, failed)],
+    particles=PARTICLES,
 )

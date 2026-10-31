@@ -1,12 +1,12 @@
 """A pane sprite for the cyberpunk variant: a hologram skull, flickering."""
 
-from pixel import Canvas, ellipse, poly, rect, stroke, write
+from pixel import Canvas, ellipse, hue_ramp, poly, rect, stroke, write
 
 W, H = 24, 22
 CX = 11.5
 
 INK = "#0a0614"
-HOLO = ["#3a0a2a", "#7a1a5a", "#b02e80", "#e8509e", "#ff9ccc"]
+HOLO = ["#3a0a2a"] + hue_ramp("#6a1450", "#ffb0d8", 4, shift=0.04, saturate=0.1)
 RED = ["#33080f", "#8a1424", "#c8283a", "#ff4a4a", "#ffb0b0"]
 GREEN = ["#06301a", "#127a44", "#22b066", "#3cff9a", "#b0ffd8"]
 CYAN = "#7df9ff"
@@ -29,7 +29,7 @@ def skull(jaw=0, holo=HOLO, eyes="glow", grin=False, crack=False, scan=0, flicke
     cranium = ellipse(CX, top + 6, 7, 6.5)
     cheeks = poly((CX - 6.5, top + 7), (CX + 6.5, top + 7), (CX + 5.5, top + 10), (CX + 4, top + 12.5),
                   (CX - 4, top + 12.5), (CX - 5.5, top + 10))
-    c.paint(cranium | cheeks, holo, rim=holo[4])
+    c.paint(cranium | cheeks, holo, rim=holo[4], dither=0.5)
 
     # Sockets, and what burns in them.
     for side in (-1, 1):
@@ -86,6 +86,26 @@ waiting = [skull(holo=RED, eyes="red", scan=4), skull(eyes="red", flicker=True, 
 done = [skull(holo=GREEN, eyes="happy", grin=True, scan=s, dy=-1 if s == 8 else 0) for s in (4, 8, 12)]
 failed = [skull(eyes="dim", crack=True, jaw=1, flicker=True, scan=-5)]
 
+# Bursts: motes rising off the projector, data spilling from the jaw while
+# it works, sparks from the crack when it failed.
+idle[0].emit("motes", 11, 18)
+idle[2].emit("motes", 12, 18)
+working[0].emit("data", 11, 17)
+working[2].emit("data", 12, 17)
+done[1].emit("glee", 11, 3)
+failed[0].emit("sparks", 13, 4)
+
+PARTICLES = {
+    "motes": {"color": [HOLO[4], HOLO[3], HOLO[2], HOLO[1]], "count": 2, "life": (0.6, 1.0), "speed": (5, 9),
+              "direction": 270, "spread": 25, "size": (1, 1), "jitter": 3, "behind": True},
+    "data": {"color": [GREEN[4], GREEN[3], CYAN, HOLO[3]], "count": 4, "life": (0.3, 0.6), "speed": (10, 20),
+             "direction": 90, "spread": 50, "gravity": 20, "size": (1, 1), "jitter": 2},
+    "glee": {"color": [GREEN[4], GREEN[3], GREEN[2]], "count": 6, "life": (0.5, 0.9), "speed": (8, 18),
+             "direction": 270, "spread": 90, "gravity": 25, "size": (3, 1), "shape": "plus"},
+    "sparks": {"color": ["#fff6c0", "#ffe066", HOLO[3]], "count": 5, "life": (0.3, 0.6), "speed": (10, 22),
+               "direction": 270, "spread": 70, "gravity": 40, "size": (1, 1)},
+}
+
 write(
     "themes/sprites/skull.sprite",
     """
@@ -95,4 +115,5 @@ grins when work is done, and cracks when it failed.
 """,
     [("idle", 4, idle), ("working", 8, working), ("waiting", 6, waiting),
      ("done", 4, done), ("failed", 1, failed)],
+    particles=PARTICLES,
 )

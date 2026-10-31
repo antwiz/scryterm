@@ -176,6 +176,18 @@ struct ChromePainter {
         text.draw(in: rect)
     }
 
+    /// Pixel art that is already pixel art: an ornament draws its own parts,
+    /// on whole pixels and with nearest sampling, into this context. Through
+    /// the painter all the same, so a pixel-art bar's lattice is the one it
+    /// lands on.
+    @MainActor
+    func ornament(_ ornament: Ornament, _ draw: (CGContext) -> Void) {
+        context.saveGState()
+        context.interpolationQuality = .none
+        draw(context)
+        context.restoreGState()
+    }
+
     /// Fills the even-odd union of `polygons`.
     private func fill(_ polygons: [[CGPoint]], _ color: NSColor) {
         context.setFillColor(color.cgColor)

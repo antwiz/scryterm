@@ -3,15 +3,15 @@
 import math
 import random
 
-from pixel import Canvas, ellipse, poly, rect, stroke, write
+from pixel import Canvas, ellipse, hue_ramp, poly, rect, stroke, write
 
 W, H = 16, 28
 CX = 7.5
 
 INK = "#2a1a0e"
-BRASS = [INK, "#6e4a16", "#a87a26", "#d9a840", "#f6dc8a"]
+BRASS = [INK] + hue_ramp("#5a3a10", "#fff0a8", 5, shift=0.05, saturate=0.15)
 # Crimson wax: a pale candle disappears against parchment.
-WAX = ["#3a120c", "#7a2418", "#a5301b", "#c4482c", "#e07a52"]
+WAX = ["#3a120c"] + hue_ramp("#5e1814", "#f49a6a", 5, shift=-0.04, saturate=0.1)
 WICK = "#2a1a0e"
 EMBER = "#e0602a"
 FLAME = ["#c2432a", "#ec7a2c", "#f6b844", "#fbe590", "#fffbe8"]
@@ -24,14 +24,14 @@ GLOW = "#f2dc9a"
 def holder(c):
     # A dish with a ring handle, the candle standing in its cup.
     c.paint(ellipse(14, 22.5, 2, 2.5) - ellipse(14, 22.5, 0.9, 1.4), BRASS, roundness=1)
-    c.paint(ellipse(CX, 25.3, 7.5, 2.6), BRASS, roundness=1.5)
+    c.paint(ellipse(CX, 25.3, 7.5, 2.6), BRASS, roundness=1.5, dither=0.5)
     c.paint(ellipse(CX, 24.3, 4, 1.4), BRASS, roundness=1)
     c.dots(BRASS[4], (3, 25), (4, 25))
 
 
 def candle(c, top=12, drips=((4, 3), (10, 5), (7, 1))):
     body = rect(5, top, 6, 25 - top)
-    c.paint(body, WAX, roundness=3)
+    c.paint(body, WAX, roundness=3, dither=0.5)
     # A pool of melted wax around the wick, and drips running down.
     c.paint(ellipse(CX, top, 3, 1), WAX, roundness=1)
     c.put(round(CX), top, WAX[1])
@@ -128,6 +128,26 @@ for i in range(3):
         puff(f, CX - 1 + i, 4 - i * 2, 0.9 + i * 0.3, 3)
     failed.append(f)
 
+# Bursts. The candle sits a pixel from the top of its pane, so nothing
+# can fly far upward: embers hop and fall back, and smoke drifts aside.
+for f in working[::2]:
+    f.emit("ember", 7, 3)
+for f in waiting:
+    f.emit("flare", 7, 2)
+done[0].emit("spark", 8, 2)
+failed[0].emit("smoke", 7, 8)
+
+PARTICLES = {
+    "ember": {"color": [FLAME[4], FLAME[3], FLAME[2], FLAME[1], FLAME[0]], "count": 2, "life": (0.5, 0.9),
+              "speed": (6, 12), "direction": 270, "spread": 70, "gravity": 28, "size": (1, 1), "jitter": 1},
+    "flare": {"color": [RED_FLAME[4], RED_FLAME[3], RED_FLAME[2], RED_FLAME[1]], "count": 3, "life": (0.4, 0.7),
+              "speed": (8, 16), "direction": 270, "spread": 90, "gravity": 30, "size": (2, 1)},
+    "spark": {"color": [FLAME[4], FLAME[3], FLAME[2]], "count": 6, "life": (0.5, 0.9), "speed": (10, 22),
+              "direction": 270, "spread": 100, "gravity": 35, "size": (3, 1), "shape": "plus"},
+    "smoke": {"color": [SMOKE[2], SMOKE[1], SMOKE[0]], "count": 3, "life": (1.2, 2.0), "speed": (3, 7),
+              "direction": 200, "spread": 30, "gravity": -2, "size": (1, 3), "jitter": 1},
+}
+
 write(
     "themes/sprites/candle.sprite",
     """
@@ -137,4 +157,5 @@ spark when work is done, and gutters out in smoke when it failed.
 """,
     [("idle", 5, idle), ("working", 8, working), ("waiting", 8, waiting),
      ("done", 6, done), ("failed", 3, failed)],
+    particles=PARTICLES,
 )

@@ -132,6 +132,7 @@ public enum ThemeVocabulary {
                 "palette-generate": .boolean,
                 "pixel-mode": .keyword(["off", "threshold", "bitmap"]),
                 "pixel-scale": .number(1...8),
+                "sprite-scale": .number(0.25...8),
                 "pixel-threshold": .number(0...255),
                 "bitmap-font": .text,
                 "texture": .keyword(["none", "paper"]),
@@ -290,8 +291,9 @@ public enum ThemeVocabulary {
             properties: [
                 "source": .text,
                 "position": .keyword(SpriteStyle.Position.allCases.map(\.rawValue)),
-                "scale": .number(1...8),
+                "scale": .number(0.25...8),
                 "inset": .number(0...100),
+                "particles": .boolean,
                 "track": .keyword(SpriteStyle.Track.allCases.map(\.rawValue)),
                 "speed": .number(0...400),
                 "opacity": .number(0...1),
@@ -301,6 +303,18 @@ public enum ThemeVocabulary {
             ],
             classes: Set(SpriteAnchor.allCases.map(\.rawValue)),
             states: Set(SpriteMood.allCases.map(\.rawValue))
+        ),
+        // Pixel-art decoration for the chrome, by the part it decorates.
+        ElementSchema(
+            element: "ornament",
+            properties: [
+                "source": .text,
+                "scale": .number(0.25...8),
+                "opacity": .number(0...1),
+                "inset": .number(0...100),
+            ],
+            classes: Set(OrnamentAnchor.allCases.map(\.rawValue)),
+            states: []
         ),
         // The bar along a tab's edge filled to how far its work is.
         ElementSchema(
