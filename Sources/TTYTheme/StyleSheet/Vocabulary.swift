@@ -194,6 +194,7 @@ public enum ThemeVocabulary {
                 "border-width": .number(0...20),
                 "show-single": .boolean,
                 "pixel": .number(0...8),
+                "pixel-text": .boolean,
             ],
             classes: [], states: []
         ),

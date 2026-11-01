@@ -285,9 +285,16 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   pixel-art bar stays pixel art: a direct CoreGraphics call bypasses the
   lattice and brings antialiasing back. A pixel-art bar renders into a 1x
   bitmap and is enlarged with nearest sampling.
+- **Text is the exception: a pixel-art bar's words are not pixel art** unless
+  the theme says `pixel-text`. The painter collects them in `DeferredText`
+  and the bar replays them over the enlarged bitmap with a smooth painter.
+  Aliased at 1x and doubled, a 12pt label was barely legible.
 - A pixel-art text halo is copies one *point* out, not one art pixel: a
   glyph stroke is a point wide, and a copy further out reads as a second
-  letter.
+  letter. A smooth one is a shadow at about half the glow's strength; at
+  full strength it fills the letters' counters.
+- The default inactive title colour is faded, so a test counting a bar's
+  colours must give it an opaque one or count a blend it did not mean to.
 - Tests of drawn chrome cannot compare against the theme's exact colours:
   colour management shifts them (pure blue reads back as 0.02, 0.20, 1.0).
   Count colours, or match loosely.

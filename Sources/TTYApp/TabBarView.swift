@@ -193,9 +193,11 @@ public final class TabBarView: NSView {
 
         // Pixel art: the bar is drawn at one bitmap pixel per point with
         // antialiasing off, then enlarged with nearest sampling. On a Retina
-        // display every point is a crisp block, and text is aliased at 1x --
-        // the look of a pixel font from any font. Shapes use a coarser
-        // lattice of `pixel` points, which the painter enforces.
+        // display every point is a crisp block. Shapes use a coarser lattice
+        // of `pixel` points, which the painter enforces. Text is held back
+        // and drawn over the result at full resolution, unless the theme
+        // asks for `pixel-text`: aliased at 1x it has the look of a pixel
+        // font, and at label sizes it is barely legible.
         let width = Int(ceil(bounds.width)), height = Int(ceil(bounds.height))
         guard width > 0, height > 0,
               let space = CGColorSpace(name: CGColorSpace.sRGB),
@@ -215,7 +217,8 @@ public final class TabBarView: NSView {
 
         let previous = NSGraphicsContext.current
         NSGraphicsContext.current = NSGraphicsContext(cgContext: bitmap, flipped: true)
-        paint(ChromePainter(context: bitmap, pixel: pixel))
+        let text = style.pixelText ? nil : ChromePainter.DeferredText()
+        paint(ChromePainter(context: bitmap, pixel: pixel, deferredText: text))
         NSGraphicsContext.current = previous
 
         guard let image = bitmap.makeImage() else { return }
@@ -226,6 +229,7 @@ public final class TabBarView: NSView {
         context.scaleBy(x: 1, y: -1)
         context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
         context.restoreGState()
+        text?.replay(through: ChromePainter(context: context, pixel: 0))
     }
 
     private func paint(_ painter: ChromePainter) {

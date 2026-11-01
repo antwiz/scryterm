@@ -310,6 +310,7 @@ extension ResolvedTheme {
             ?? tabs.indicatorGlowOpacity
         tabs.borderWidth = reader.number(bar, "border-width") ?? tabs.borderWidth
         tabs.pixel = reader.number(bar, "pixel").map { Int($0.rounded()) } ?? tabs.pixel
+        tabs.pixelText = reader.boolean(bar, "pixel-text") ?? tabs.pixelText
         let lines = (reader.keywords(tab, "lines") ?? []).compactMap(TabLine.init)
         tabs.lines = lines.isEmpty ? tabs.lines : lines
         tabs.lineSpacing = reader.number(tab, "line-spacing") ?? tabs.lineSpacing

@@ -17,6 +17,11 @@ public struct ThemeOverrides: Sendable, Equatable {
     public var pixelMode: String?
     public var pixelScale: Int?
     public var spriteScale: Double?
+    /// Tab labels: the title's family and size, and the size of the lines
+    /// under it. The family reaches those lines too.
+    public var tabFontFamily: String?
+    public var tabFontSize: Double?
+    public var tabDetailFontSize: Double?
     /// Implies `pixelMode = "bitmap"`.
     public var bitmapFont: String?
 
@@ -34,6 +39,9 @@ public struct ThemeOverrides: Sendable, Equatable {
         merged.pixelMode = pixelMode ?? base.pixelMode
         merged.pixelScale = pixelScale ?? base.pixelScale
         merged.spriteScale = spriteScale ?? base.spriteScale
+        merged.tabFontFamily = tabFontFamily ?? base.tabFontFamily
+        merged.tabFontSize = tabFontSize ?? base.tabFontSize
+        merged.tabDetailFontSize = tabDetailFontSize ?? base.tabDetailFontSize
         merged.bitmapFont = bitmapFont ?? base.bitmapFont
         return merged
     }
@@ -42,6 +50,7 @@ public struct ThemeOverrides: Sendable, Equatable {
     /// never break out of its string.
     public var stylesheet: StyleSheet {
         let file = "<command line>"
+        var rules: [Rule] = []
         var declarations: [Declaration] = []
 
         func add(_ property: String, _ value: StyleToken) {
@@ -49,8 +58,20 @@ public struct ThemeOverrides: Sendable, Equatable {
                 property: property,
                 value: [value],
                 important: true,
-                location: SourceLocation(file: file, line: 1, column: declarations.count + 1)
+                location: SourceLocation(file: file, line: rules.count + 1, column: declarations.count + 1)
             ))
+        }
+        // Each element's declarations become one rule, on a line of its own
+        // so diagnostics can tell them apart.
+        func rule(_ element: String) {
+            guard !declarations.isEmpty else { return }
+            let selector = StyleSelector(element: element, classes: [], states: [], isRoot: false)
+            rules.append(Rule(
+                selectors: [selector],
+                declarations: declarations,
+                location: SourceLocation(file: file, line: rules.count + 1, column: 1)
+            ))
+            declarations = []
         }
 
         if let fontFamily { add("font-family", .string(fontFamily)) }
@@ -66,17 +87,18 @@ public struct ThemeOverrides: Sendable, Equatable {
         }
         if let pixelScale { add("pixel-scale", .number(Double(pixelScale))) }
         if let spriteScale { add("sprite-scale", .number(spriteScale)) }
+        rule("terminal")
 
-        guard !declarations.isEmpty else {
-            return StyleSheet(name: nil, description: nil, imports: [], rules: [], file: file)
-        }
-        let selector = StyleSelector(element: "terminal", classes: [], states: [], isRoot: false)
-        let rule = Rule(
-            selectors: [selector],
-            declarations: declarations,
-            location: SourceLocation(file: file, line: 1, column: 1)
-        )
-        return StyleSheet(name: nil, description: nil, imports: [], rules: [rule], file: file)
+        if let tabFontFamily { add("font-family", .string(tabFontFamily)) }
+        if let tabFontSize { add("font-size", .number(tabFontSize)) }
+        rule("tab")
+        // `tab-detail` matches every class of it, and `!important` beats a
+        // theme's more specific `tab-detail.branch`.
+        if let tabFontFamily { add("font-family", .string(tabFontFamily)) }
+        if let tabDetailFontSize { add("font-size", .number(tabDetailFontSize)) }
+        rule("tab-detail")
+
+        return StyleSheet(name: nil, description: nil, imports: [], rules: rules, file: file)
     }
 }
 

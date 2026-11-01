@@ -107,3 +107,32 @@ private func cascade(_ theme: String, _ overrides: ThemeOverrides) throws -> Cas
     #expect(loaded.diagnostics.count == 1)
     #expect(loaded.files == [path])
 }
+
+@Test func tabFontFlagsReachTitlesAndEveryDetail() throws {
+    var overrides = ThemeOverrides()
+    overrides.tabFontFamily = "Palatino"
+    overrides.tabFontSize = 16
+    overrides.tabDetailFontSize = 13
+    let theme = try ResolvedTheme(cascade("""
+        tab { font-family: "Menlo"; font-size: 11; lines: title directory branch; }
+        tab-detail { font-size: 10; }
+        tab-detail.branch { font-family: "Courier"; font-size: 9; }
+        """, overrides))
+    #expect(theme.tabs.fontFamily == "Palatino")
+    #expect(theme.tabs.fontSize == 16)
+    for line in [TabLine.directory, .branch] {
+        #expect(theme.tabs.details[line]?.fontFamily == "Palatino", "\(line)")
+        #expect(theme.tabs.details[line]?.fontSize == 13, "\(line)")
+    }
+}
+
+@Test func aTitleSizeAloneLeavesTheThemesDetailSizes() throws {
+    var overrides = ThemeOverrides()
+    overrides.tabFontSize = 16
+    let theme = try ResolvedTheme(cascade("""
+        tab { lines: title directory; }
+        tab-detail { font-size: 10; }
+        """, overrides))
+    #expect(theme.tabs.fontSize == 16)
+    #expect(theme.tabs.details[.directory]?.fontSize == 10)
+}

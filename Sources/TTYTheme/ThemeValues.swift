@@ -346,8 +346,12 @@ public struct TabBarStyle: Equatable, Sendable {
     /// from the bar's width gives 160pt-tall tabs.
     public var tabSize: Int = 30
     /// Points per art pixel; zero draws smoothly. Set, the bar is pixel art:
-    /// shapes on a shared lattice, glows in flat bands, aliased text.
+    /// shapes on a shared lattice, glows in flat bands.
     public var pixel: Int = 0
+    /// Whether a pixel-art bar's text is pixel art too: aliased at a bitmap
+    /// pixel a point and enlarged. Off, text is drawn at the display's
+    /// resolution over the bar, which is what keeps small labels legible.
+    public var pixelText = false
     public var background: ThemeColor?
     /// Fill behind tabs that are not active. Nil leaves the bar showing.
     public var inactiveBackground: ThemeColor?

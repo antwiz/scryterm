@@ -88,9 +88,32 @@ enum ChromeShape {
 /// partial cover, and glows as bands of flat colour rather than blur. The
 /// caller supplies a context with antialiasing already off.
 struct ChromePainter {
+    /// Text held back from a pixel-art bitmap, to be drawn over it at the
+    /// display's own resolution. Aliased at one bitmap pixel a point, text
+    /// is legible only as large as a pixel font would be; shapes keep the
+    /// look, and the words stay readable.
+    final class DeferredText {
+        struct Run {
+            let text: NSAttributedString
+            let rect: CGRect
+            let glow: NSColor?
+            let radius: CGFloat
+        }
+        private(set) var runs: [Run] = []
+
+        func append(_ run: Run) { runs.append(run) }
+
+        /// Draws every run through `painter`, which should be smooth.
+        func replay(through painter: ChromePainter) {
+            for run in runs { painter.draw(run.text, in: run.rect, glow: run.glow, radius: run.radius) }
+        }
+    }
+
     let context: CGContext
     /// Points per art pixel; zero draws smoothly.
     let pixel: CGFloat
+    /// Where text goes instead of this context, when it is drawn later.
+    var deferredText: DeferredText? = nil
 
     var isPixelArt: Bool { pixel > 0 }
 
@@ -149,13 +172,19 @@ struct ChromePainter {
     /// it is copies of the text an art pixel out in each direction, which
     /// outlines every glyph in a flat, fainter colour.
     func draw(_ text: NSAttributedString, in rect: CGRect, glow: NSColor? = nil, radius: CGFloat = 0) {
+        if let deferredText {
+            deferredText.append(.init(text: text, rect: rect, glow: glow, radius: radius))
+            return
+        }
         guard let glow, radius > 0 else {
             text.draw(in: rect)
             return
         }
         guard isPixelArt else {
+            // Softer than the glow's own colour: a halo as strong as the
+            // letters fills their counters and smears the word.
             let shadow = NSShadow()
-            shadow.shadowColor = glow
+            shadow.shadowColor = glow.withAlphaComponent(glow.alphaComponent * 0.55)
             shadow.shadowBlurRadius = radius
             shadow.shadowOffset = .zero
             let haloed = NSMutableAttributedString(attributedString: text)

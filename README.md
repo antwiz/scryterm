@@ -110,6 +110,9 @@ file of `key = value` lines that you can just as well edit by hand:
 # ~/.config/ttyerminal/config
 theme = fantasy            # a name from the themes folders, or a path
 font-size = 15             # overrides the theme
+tab-font-family = Palatino # tab labels, and the lines under them
+tab-font-size = 14
+tab-detail-font-size = 12
 experimental = tabs
 ```
 
@@ -121,7 +124,7 @@ over it (the window marks which), so `ttyterm --theme x.css` still means x.
 
 | Pane | |
 | --- | --- |
-| Appearance | the theme, from a gallery of everything in `~/.config/ttyerminal/themes` and the shipped `themes/`; font and size; minimum contrast and recency glow; pixel-art grid |
+| Appearance | the theme, from a gallery of everything in `~/.config/ttyerminal/themes` and the shipped `themes/`; font and size; tab font, title and detail sizes; minimum contrast and recency glow; pixel-art grid |
 | Terminal | what a new pane runs; the size a window opens at; theme hot reload |
 | Experiments | tabs |
 | Config File | where it is, Open in Editor, and any problems |
@@ -236,10 +239,19 @@ tab-detail:active { background: #2e1b10; border-color: #c0913a; }
 
 **Pixel art.** `tabbar { pixel: 2 }` draws the whole bar as pixel art, two
 points to an art pixel: every shape is filled art pixel by art pixel on one
-lattice, so corners step instead of curving, glows are flat bands instead of
-blur, and text is drawn aliased at one pixel per point -- the look of a pixel
-font, from any font. Nothing in the bar is antialiased, which a test checks
-by counting colours.
+lattice, so corners step instead of curving, and glows are flat bands instead
+of blur. Nothing but the text is antialiased, which a test checks by counting
+colours. The text is drawn over the bar at the display's own resolution,
+because labels a dozen points tall are hard to read as blocks;
+`tabbar { pixel-text: true }` letters them aliased at one pixel per point
+instead -- the look of a pixel font, from any font.
+
+**Fonts.** `tab { font-family; font-size; font-weight }` sets the title and
+`tab-detail { … }` the lines under it, per class if you like. The config
+keys `tab-font-family`, `tab-font-size` and `tab-detail-font-size` (and the
+flags `--tab-font`, `--tab-font-size`, `--tab-detail-font-size`, and the
+settings window's *Tabs* section) override a theme: the family reaches every
+line, the sizes only their own.
 
 ## Panes
 

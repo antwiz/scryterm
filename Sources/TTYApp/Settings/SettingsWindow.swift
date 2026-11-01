@@ -111,6 +111,31 @@ private struct AppearancePane: View {
             } header: { Text("Text") }
 
             Section {
+                Picker("Font", selection: $model.settings.tabFontFamily) {
+                    Text("The theme's").tag(String?.none)
+                    Divider()
+                    ForEach(SettingsModel.allFamilies, id: \.self) { family in
+                        Text(family).tag(String?.some(family))
+                    }
+                }
+                OverrideRow(model: model, key: "tab-font-size", label: "Title size",
+                            value: $model.settings.tabFontSize, fallback: 12) { value in
+                    Stepper(value: value, in: 6...36, step: 1) {
+                        Text("\(Int(value.wrappedValue)) pt").monospacedDigit()
+                    }
+                }
+                OverrideRow(model: model, key: "tab-detail-font-size", label: "Detail size",
+                            value: $model.settings.tabDetailFontSize, fallback: 11) { value in
+                    Stepper(value: value, in: 6...36, step: 1) {
+                        Text("\(Int(value.wrappedValue)) pt").monospacedDigit()
+                    }
+                }
+            } header: { Text("Tabs") } footer: {
+                Text("Details are the lines under a tab's title: its directory, branch and status.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+
+            Section {
                 OverrideRow(model: model, key: "minimum-contrast", label: "Minimum contrast",
                             value: $model.settings.minimumContrast, fallback: 1) { value in
                     Slider(value: value, in: 1...21) {

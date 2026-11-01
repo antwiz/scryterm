@@ -47,6 +47,12 @@ public enum SettingsSchema {
                    summary: "Overrides how many screen pixels make one art pixel."),
         SettingKey(name: "sprite-scale", kind: .number(0.25...8),
                    summary: "Multiplies the size of the theme's sprites; pixels stay whole screen pixels."),
+        SettingKey(name: "tab-font-family", kind: .text,
+                   summary: "Overrides the font of tab labels, and of the lines under them."),
+        SettingKey(name: "tab-font-size", kind: .number(4...100),
+                   summary: "Overrides the size of a tab's title, in points."),
+        SettingKey(name: "tab-detail-font-size", kind: .number(4...100),
+                   summary: "Overrides the size of the lines under a tab's title, in points."),
         SettingKey(name: "bitmap-font", kind: .text,
                    summary: "A BDF font to draw the grid with, as pixel art."),
         SettingKey(name: "window-width", kind: .integer(10...1000),
@@ -82,6 +88,9 @@ public struct Settings: Sendable, Equatable {
     public var pixelMode: String?
     public var pixelScale: Int?
     public var spriteScale: Double?
+    public var tabFontFamily: String?
+    public var tabFontSize: Double?
+    public var tabDetailFontSize: Double?
     public var bitmapFont: String?
     public var windowWidth: Int?
     public var windowHeight: Int?
@@ -136,6 +145,9 @@ public struct Settings: Sendable, Equatable {
         overrides.pixelMode = pixelMode
         overrides.pixelScale = pixelScale
         overrides.spriteScale = spriteScale
+        overrides.tabFontFamily = tabFontFamily
+        overrides.tabFontSize = tabFontSize
+        overrides.tabDetailFontSize = tabDetailFontSize
         overrides.bitmapFont = bitmapFont
         return overrides
     }
@@ -201,6 +213,9 @@ public struct Settings: Sendable, Equatable {
         case "pixel-mode": pixelMode = text()
         case "pixel-scale": pixelScale = integer()
         case "sprite-scale": spriteScale = number()
+        case "tab-font-family": tabFontFamily = text()
+        case "tab-font-size": tabFontSize = number()
+        case "tab-detail-font-size": tabDetailFontSize = number()
         case "bitmap-font": bitmapFont = text()
         case "window-width": windowWidth = integer()
         case "window-height": windowHeight = integer()
@@ -233,6 +248,9 @@ public struct Settings: Sendable, Equatable {
         case "pixel-mode": pixelMode
         case "pixel-scale": pixelScale.map(String.init)
         case "sprite-scale": number(spriteScale)
+        case "tab-font-family": tabFontFamily
+        case "tab-font-size": number(tabFontSize)
+        case "tab-detail-font-size": number(tabDetailFontSize)
         case "bitmap-font": bitmapFont
         case "window-width": windowWidth.map(String.init)
         case "window-height": windowHeight.map(String.init)

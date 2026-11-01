@@ -93,14 +93,16 @@ tabbar {
   background: var(--hide);
   border-color: var(--gold);
   show-single: true;
-  /* Pixel art, like the particles: crisp blocks and stepped corners. */
+  /* Pixel art, like the particles: crisp blocks and stepped corners. The
+     lettering stays sharp; `pixel-text: true` would make it blocks too. */
   pixel: 2;
 }
 
 tab {
-  color: #b39560;
+  color: #d9bf8f;
   padding: 14;
-  font-size: 12;
+  font-family: "Palatino";
+  font-size: 14;
   radius: 0;
   max-title-length: 20;
   lines: title directory branch status;
@@ -119,9 +121,9 @@ tab:active {
 /* Each entry's particulars are lettered on small plates and ribbons: the
    place on a leather plate edged in gold, the branch on a gold ribbon,
    and a summons on a vermilion one. */
-tab-detail           { banner: plate; color: #b39a6c; font-size: 10;
+tab-detail           { banner: plate; color: #d2bd93; font-size: 11;
                        background: #2e1b10; border-color: #6b4a22; }
-tab-detail:active    { color: #e6d3a8; border-color: var(--gold); }
+tab-detail:active    { color: #f2e4c4; border-color: var(--gold); }
 tab-detail.branch    { banner: ribbon; color: var(--hide); background: #a8822f;
                        font-weight: bold; }
 tab-detail.branch:active { background: var(--gold-hi); }

@@ -387,12 +387,18 @@ private func count(_ rep: NSBitmapImageRep, where match: (NSColor) -> Bool) -> I
 }
 
 @MainActor
-private func bannerBar(_ banner: TabDetailStyle.Banner, pixel: Int = 0) throws -> NSBitmapImageRep {
+private func bannerBar(
+    _ banner: TabDetailStyle.Banner, pixel: Int = 0, pixelText: Bool = false
+) throws -> NSBitmapImageRep {
     var style = TabBarStyle()
     style.background = ThemeColor(hex: "#000000")
     style.lines = [.title, .directory]
     style.showWithSingleTab = true
     style.pixel = pixel
+    style.pixelText = pixelText
+    // Opaque: the default inactive title is faded, and a faded colour over
+    // black is one more colour to count.
+    style.inactiveForeground = ThemeColor(hex: "#ffffff")
     style.details[.directory] = TabDetailStyle(
         color: ThemeColor(hex: "#ffffff"), banner: banner,
         background: ThemeColor(hex: "#0000ff"), borderColor: ThemeColor(hex: "#00ff00")
@@ -447,6 +453,28 @@ private func bannerBar(_ banner: TabDetailStyle.Banner, pixel: Int = 0) throws -
         return seen.count
     }
     // Background, plate, edge, text.
-    #expect(colours(try bannerBar(.ribbon, pixel: 2)) == 4)
+    #expect(colours(try bannerBar(.ribbon, pixel: 2, pixelText: true)) == 4)
     #expect(colours(try bannerBar(.ribbon, pixel: 0)) > 10, "a smooth one's edges and text blend")
+}
+
+@MainActor
+@Test func aPixelArtBarLettersItsTextSharplyUnlessAskedNotTo() throws {
+    // The same banner, the same words: drawn over the bar at full
+    // resolution, the text's edges blend into what is behind them; aliased
+    // into the bar's 1x bitmap they are blocks of the text colour alone.
+    func colours(_ rep: NSBitmapImageRep) -> Int {
+        var seen = Set<UInt32>()
+        for y in 0..<rep.pixelsHigh {
+            for x in 0..<rep.pixelsWide {
+                guard let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+                seen.insert(UInt32(c.redComponent * 255) << 16 | UInt32(c.greenComponent * 255) << 8
+                            | UInt32(c.blueComponent * 255))
+            }
+        }
+        return seen.count
+    }
+    let blocky = colours(try bannerBar(.plate, pixel: 2, pixelText: true))
+    let sharp = colours(try bannerBar(.plate, pixel: 2))
+    #expect(blocky == 4)
+    #expect(sharp > blocky + 4, "antialiased text brings its own blends")
 }

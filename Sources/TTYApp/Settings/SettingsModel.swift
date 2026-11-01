@@ -109,6 +109,11 @@ public final class SettingsModel: ObservableObject {
         settings.theme = path.map(catalog.settingValue(for:))
     }
 
+    /// Every font family installed, for the tab font menu: a label need not
+    /// be fixed pitch.
+    static let allFamilies: [String] = NSFontManager.shared.availableFontFamilies
+        .filter { !$0.hasPrefix(".") }
+
     /// Fixed-pitch font families installed, for the font menu. Read once:
     /// asking every family for a font is slow and the list rarely changes.
     static let monospacedFamilies: [String] = {
