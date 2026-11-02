@@ -653,6 +653,43 @@ something out. A looping mood ticks; a resting one wakes once for its next
 play; live particles tick until the last one dies; a held frame and a hidden
 tab's panes run no timer at all.
 
+**Click a sprite and it speaks.** A thought cloud pops out of it with one of
+its lines for its mood, filled in with facts about the session it watches.
+The lines live in the `.sprite` file, so each character has its own voice:
+
+```
+says working
+  {command} is still burning: {elapsed} so far.
+  Wings beating for {elapsed} now. Something is being forged.
+says failed
+  {last} fell in battle: exit {exit}.
+says any                # for a mood with no line that fits
+  This lair is {dir}.
+```
+
+The facts are `{dir}`, `{branch}`, `{command}` (running now), `{elapsed}`,
+`{last}` and `{exit}` (the command that finished), `{status}`, `{progress}`,
+`{panes}`, `{tabs}` and `{title}`. A line is said only when every fact it
+names is known, so nothing reads "on the  branch" outside a repository. A
+tab's sprite only says lines that name a fact: it is there to tell you how
+its tab is doing. A sprite with no lines of its own speaks plainly from a
+built-in set. Clicking again says something else; clicking the cloud waves
+it away.
+
+The cloud is the theme's:
+
+```css
+bubble { background: #f7ecd0; color: #3a2818; border-color: #8a6216;
+         font-family: "Palatino"; font-size: 13;
+         pixel: 2;            /* points per art pixel; 0 draws it smooth */
+         duration: 5;         /* seconds it stays up */
+         max-width: 220; }    /* points before the line wraps */
+```
+
+Its edge is pixel art and its words are drawn sharp, like a pixel-art tab
+bar's. `ttyterm --capture out.png --capture-speech tab` (or `pane`,
+`window`) clicks that sprite just before capturing.
+
 ## Ornaments
 
 The same pixel art decorates the chrome. An ornament is a `.sprite` file

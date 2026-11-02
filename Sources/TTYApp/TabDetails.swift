@@ -38,6 +38,39 @@ enum TabDetails {
         return details
     }
 
+    /// What a sprite watching `panes` can say about them, for its cloud.
+    ///
+    /// Gathered on a click rather than kept up to date: a sprite is clicked
+    /// far less often than the title timer beats. Every value is program
+    /// text or derived from it, so each goes through `Untrusted.text`, and
+    /// short, since a cloud is small.
+    static func facts(for view: TerminalView?, in panes: PaneContainerView) -> SpriteSpeech.Facts {
+        var facts: SpriteSpeech.Facts = [:]
+        if panes.paneCount > 1 { facts[.panes] = "\(panes.paneCount)" }
+        facts[.status] = panes.attentionSummary ?? view?.attention.summary
+        if case .fraction(let done)? = view?.attention.progress ?? panes.attentionProgress {
+            facts[.progress] = "\(Int((done * 100).rounded()))%"
+        }
+        if let view {
+            if let directory = workingDirectory(of: view) {
+                facts[.dir] = abbreviate(directory)
+                facts[.branch] = BranchCache.read(from: directory)
+            }
+            let attention = view.attention
+            facts[.command] = attention.runningCommand
+            facts[.last] = attention.lastCommand
+            facts[.exit] = attention.lastExitCode.map(String.init)
+            if let started = attention.commandStarted {
+                facts[.elapsed] = SpriteSpeech.duration(ProcessInfo.processInfo.systemUptime - started)
+            }
+            facts[.title] = view.session.withTerminal { $0.title }
+        }
+        return facts.compactMapValues { value in
+            let clean = Untrusted.text(value, limit: 40)
+            return clean.isEmpty ? nil : clean
+        }
+    }
+
     /// What the shell reported (OSC 7), else what the kernel says the
     /// foreground process's directory is.
     static func workingDirectory(of view: TerminalView) -> String? {

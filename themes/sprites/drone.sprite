@@ -75,6 +75,29 @@ particles sparks
   size 1 1
   jitter 2
 
+says idle
+  Hovering over {dir}. Battery at 97%.
+  Scanning for input... none detected.
+  Standing by on {branch}.
+
+says working
+  {command}: {elapsed} elapsed. Telemetry nominal.
+  Processing. Please do not swat the drone.
+  {progress} complete. Rotors spinning.
+  Task running for {elapsed}. Rotors holding.
+
+says waiting
+  Alert: {status}.
+  Operator input required.
+
+says done
+  {last} complete, exit {exit}. Returning to base.
+  Mission accomplished. Requesting a firmware treat.
+
+says failed
+  Exit {exit}. Recommend percussive maintenance.
+  {last} failed. Filing incident report.
+
 animation idle 3
   ........................
   ........a...............

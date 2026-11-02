@@ -184,6 +184,31 @@ PARTICLES = {
                "direction": 0, "spread": 180, "size": (2, 1), "jitter": 5},
 }
 
+# What it says when clicked, from wherever it is sitting.
+SAYS = {
+    "idle": [
+        "{tabs} tabs and not one laser pointer.",
+        "Napping on {dir}. It's warm.",
+        "I'd knock your config off the table, but it's on disk.",
+    ],
+    "working": [
+        "{command}. {elapsed}. I'm not impressed yet.",
+        "Running? I'll watch. Judgmentally.",
+    ],
+    "waiting": [
+        "Something meowed for you: {status}.",
+        "Your terminal wants attention. Like me. Pet me first.",
+    ],
+    "done": [
+        "{last} done. You may pet me now.",
+        "Exit {exit}. Purrfect.",
+    ],
+    "failed": [
+        "Exit {exit}. I didn't do it. Probably.",
+        "{last} died. Have you tried unplugging the mainframe?",
+    ],
+}
+
 write(
     "themes/sprites/cat.sprite",
     """
@@ -194,4 +219,5 @@ purrs when work is done, and glitches when it failed.
     [("idle", 4, idle), ("working", 10, working), ("waiting", 6, waiting),
      ("done", 4, done), ("failed", 6, failed)],
     particles=PARTICLES,
+    says=SAYS,
 )

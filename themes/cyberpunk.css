@@ -163,3 +163,7 @@ sprite.window:working  { animation: working; loop: true; }
 sprite.window:waiting  { animation: waiting; loop: true; }
 sprite.window:done     { animation: done; rest: 0; }
 sprite.window:failed   { animation: failed; rest: 0; }
+
+/* Click any of them and it pings you a readout in a neon-edged cloud. */
+bubble { background: #140b24; color: var(--ice); border-color: var(--neon);
+         font-family: "Menlo"; font-size: 12; pixel: 2; duration: 5; }

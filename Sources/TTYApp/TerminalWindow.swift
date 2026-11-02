@@ -260,6 +260,7 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
         }
         if !host.ornamentFrame.isHidden { overlays.append((host.ornamentFrame, host.ornamentFrame.frame)) }
         if !host.windowSprite.isHidden { overlays.append((host.windowSprite, host.windowSprite.frame)) }
+        if !host.speechBubble.isHidden { overlays.append((host.speechBubble, host.speechBubble.frame)) }
         for (overlay, frame) in overlays where overlay.bounds.width > 0 {
             guard let rep = overlay.bitmapImageRepForCachingDisplay(in: overlay.bounds) else { continue }
             overlay.cacheDisplay(in: overlay.bounds, to: rep)

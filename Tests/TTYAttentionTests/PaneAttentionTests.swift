@@ -259,3 +259,17 @@ private func status(
     attention.apply(status(.working), visible: true, now: 2)
     #expect(attention.mood == .working)
 }
+
+@Test func theLastCommandAndWhenTheRunningOneStartedAreKept() {
+    // For things that report on every command, seen or not: a sprite asked
+    // what just happened, or how long this has taken.
+    var attention = PaneAttention()
+    attention.apply(.command(.outputStarted(command: "make")), visible: true, now: 10)
+    #expect(attention.commandStarted == 10)
+    attention.apply(.command(.finished(exitCode: 2)), visible: true, now: 15)
+    #expect(attention.commandStarted == nil)
+    #expect(attention.lastCommand == "make" && attention.lastExitCode == 2,
+            "seen, so no alert, but still known")
+    attention.apply(.command(.outputStarted(command: "ls")), visible: true, now: 20)
+    #expect(attention.lastCommand == nil, "until the next one starts")
+}

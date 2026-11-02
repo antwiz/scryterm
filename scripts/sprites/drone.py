@@ -130,6 +130,33 @@ PARTICLES = {
                "direction": 270, "spread": 120, "gravity": 45, "size": (1, 1), "jitter": 2},
 }
 
+# What it says when clicked, about the pane it hovers over.
+SAYS = {
+    "idle": [
+        "Hovering over {dir}. Battery at 97%.",
+        "Scanning for input... none detected.",
+        "Standing by on {branch}.",
+    ],
+    "working": [
+        "{command}: {elapsed} elapsed. Telemetry nominal.",
+        "Processing. Please do not swat the drone.",
+        "{progress} complete. Rotors spinning.",
+        "Task running for {elapsed}. Rotors holding.",
+    ],
+    "waiting": [
+        "Alert: {status}.",
+        "Operator input required.",
+    ],
+    "done": [
+        "{last} complete, exit {exit}. Returning to base.",
+        "Mission accomplished. Requesting a firmware treat.",
+    ],
+    "failed": [
+        "Exit {exit}. Recommend percussive maintenance.",
+        "{last} failed. Filing incident report.",
+    ],
+}
+
 write(
     "themes/sprites/drone.sprite",
     """
@@ -140,4 +167,5 @@ and shorts out when it failed.
     [("idle", 3, idle), ("working", 10, working), ("waiting", 6, waiting),
      ("done", 6, done), ("failed", 1, failed)],
     particles=PARTICLES,
+    says=SAYS,
 )

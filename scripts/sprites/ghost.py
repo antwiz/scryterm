@@ -110,6 +110,42 @@ PARTICLES = {
                "spread": 180, "size": (1, 1), "jitter": 4},
 }
 
+# What it says when clicked. It lives in a tab, so every line reports on
+# the tab: a line names a fact, and is only said when that fact is known.
+SAYS = {
+    "idle": [
+        "Node {dir}: idle. No packets, no problems.",
+        "Haunting {branch}. Nobody has pushed in a while.",
+        "Last job {last} exited {exit}. Logged it.",
+        "{panes} panes on this channel. All dark.",
+    ],
+    "working": [
+        "{command} running: {elapsed} on the clock.",
+        "Tracing {command}... {progress}.",
+        "{progress} uploaded. Keep the line open.",
+        "{command} still in the pipe after {elapsed}.",
+        "Job on the wire for {elapsed}. Holding the line.",
+    ],
+    "waiting": [
+        "Interrupt: {status}.",
+        "{command} is blocked on you, choom.",
+        "Ping from the grid: {status}.",
+    ],
+    "done": [
+        "{last} exited {exit}. Clean run.",
+        "Job done: {status}.",
+    ],
+    "failed": [
+        "{last} crashed out. Exit code {exit}.",
+        "Exit {exit}. {last} flatlined.",
+        "Error on the line: {status}.",
+    ],
+    "any": [
+        "Jacked into {dir}.",
+        "Branch {branch}, signal steady.",
+    ],
+}
+
 write(
     "themes/sprites/ghost.sprite",
     """
@@ -120,4 +156,5 @@ breaks up into static when it failed.
     [("idle", 3, idle), ("working", 8, working), ("waiting", 6, waiting),
      ("done", 4, done), ("failed", 8, failed)],
     particles=PARTICLES,
+    says=SAYS,
 )

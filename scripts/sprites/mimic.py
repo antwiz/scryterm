@@ -151,6 +151,31 @@ PARTICLES = {
               "direction": 270, "spread": 90, "gravity": 0, "size": (3, 1), "shape": "plus", "jitter": 3},
 }
 
+# What it says when clicked. It is definitely just a chest.
+SAYS = {
+    "idle": [
+        "I am definitely a normal chest.",
+        "Nothing in {dir} worth eating. Pity.",
+        "Open me. I dare you.",
+    ],
+    "working": [
+        "{command}, {elapsed} in. I could eat an adventurer in that time.",
+        "Chewing on {command}...",
+    ],
+    "waiting": [
+        "Come closer... {status}.",
+        "Something needs you. Lean in. Closer.",
+    ],
+    "done": [
+        "{last}: exit {exit}. Tasty.",
+        "Delicious. More commands, please.",
+    ],
+    "failed": [
+        "{last} gave me heartburn. Exit {exit}.",
+        "Exit {exit}. Spat it right out.",
+    ],
+}
+
 write(
     "themes/sprites/mimic.sprite",
     """
@@ -161,4 +186,5 @@ done, and slams shut, dazed, when it failed.
     [("idle", 4, idle), ("working", 6, working), ("waiting", 4, waiting),
      ("done", 6, done), ("failed", 1, failed)],
     particles=PARTICLES,
+    says=SAYS,
 )

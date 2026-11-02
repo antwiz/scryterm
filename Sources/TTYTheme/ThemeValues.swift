@@ -406,7 +406,6 @@ public struct TabBarStyle: Equatable, Sendable {
     public var isVertical: Bool { position == .left }
 }
 
-/// Where a sprite lives.
 /// Where a pixel-art ornament decorates the chrome.
 public enum OrnamentAnchor: String, CaseIterable, Sendable {
     /// A frame around the window's content: corners, edges and centrepieces.
@@ -440,6 +439,26 @@ public struct OrnamentStyle: Equatable, Sendable {
     public init(source: String) { self.source = source }
 }
 
+/// The thought cloud a sprite speaks in when clicked.
+public struct BubbleStyle: Equatable, Sendable {
+    public var background = ThemeColor(red: 250, green: 250, blue: 245)
+    public var color = ThemeColor(red: 20, green: 20, blue: 24)
+    public var borderColor = ThemeColor(red: 20, green: 20, blue: 24)
+    /// Nil is the system font.
+    public var fontFamily: String?
+    public var fontSize: Double = 12
+    /// Points per art pixel of the cloud; zero draws it smoothly. The words
+    /// are always drawn sharp.
+    public var pixel: Int = 2
+    /// Seconds a line stays up.
+    public var duration: Double = 4
+    /// The widest the cloud grows before its line wraps, in points.
+    public var maxWidth: Double = 220
+
+    public init() {}
+}
+
+/// Where a sprite lives.
 public enum SpriteAnchor: String, CaseIterable, Sendable {
     /// Inside each tab, as a tracker of that tab's panes.
     case tab

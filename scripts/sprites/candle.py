@@ -148,6 +148,34 @@ PARTICLES = {
               "direction": 200, "spread": 30, "gravity": -2, "size": (1, 3), "jitter": 1},
 }
 
+# What it says when clicked, about the pane it lights.
+SAYS = {
+    "idle": [
+        "I burn for {dir}. Romantic, isn't it?",
+        "The wick is lit; the scroll is blank.",
+        "Waiting on your next incantation.",
+        "{branch}? A fine name for a quest.",
+    ],
+    "working": [
+        "{command}, {elapsed} now. My wax is not infinite.",
+        "Hush. The spell is being cast.",
+        "{command}... I shall flicker encouragingly.",
+        "{elapsed} of incantation so far. Steady now.",
+    ],
+    "waiting": [
+        "Your scroll requests an answer.",
+        "{status}. Don't leave it guttering.",
+    ],
+    "done": [
+        "It is written. Exit {exit}.",
+        "{last}, done. I hardly dripped.",
+    ],
+    "failed": [
+        "{last} burnt the parchment. Exit {exit}.",
+        "Exit {exit}. Even I saw that coming, and I'm a candle.",
+    ],
+}
+
 write(
     "themes/sprites/candle.sprite",
     """
@@ -158,4 +186,5 @@ spark when work is done, and gutters out in smoke when it failed.
     [("idle", 5, idle), ("working", 8, working), ("waiting", 8, waiting),
      ("done", 6, done), ("failed", 3, failed)],
     particles=PARTICLES,
+    says=SAYS,
 )

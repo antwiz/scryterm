@@ -59,6 +59,16 @@ public final class TabbedPaneHost: NSView {
 
         tabBar.onSelect = { [weak self] index in self?.select(index) }
         tabBar.onClose = { [weak self] index in self?.closeTab(at: index) }
+        tabBar.spriteFacts = { [weak self] index in
+            guard let self, self.tabs.indices.contains(index) else { return [:] }
+            let panes = self.tabs[index].panes
+            return TabDetails.facts(for: panes.focusedView, in: panes)
+        }
+        windowSprite.facts = { [weak self] in
+            guard let panes = self?.activePanes else { return [:] }
+            return TabDetails.facts(for: panes.focusedView, in: panes)
+        }
+        speechBubble.isHidden = true
     }
 
     @available(*, unavailable)
@@ -340,6 +350,32 @@ public final class TabbedPaneHost: NSView {
         windowSprite.style = theme?.sprites[.window]
         windowSprite.isHidden = windowSprite.style == nil
         if subviews.last !== windowSprite { addSubview(windowSprite, positioned: .above, relativeTo: nil) }
+        // The cloud over everything, the window's sprite included.
+        addSubview(speechBubble, positioned: .above, relativeTo: nil)
+    }
+
+    /// The cloud sprites speak in: one for the window, so a tab's sprite can
+    /// speak past its tab.
+    public let speechBubble = SpeechBubbleView()
+
+    /// Shows `line` in the cloud, from a sprite at `sprite` in this view.
+    func say(_ line: String, from sprite: CGRect) {
+        speechBubble.style = theme?.bubble ?? BubbleStyle()
+        if subviews.last !== speechBubble { addSubview(speechBubble, positioned: .above, relativeTo: nil) }
+        let inset = ornamentFrame.isHidden ? NSEdgeInsets() : ornamentFrame.insets
+        let room = CGRect(x: inset.left, y: inset.top, width: bounds.width - inset.left - inset.right,
+                          height: bounds.height - inset.top - inset.bottom)
+        speechBubble.show(line, from: sprite, within: room)
+    }
+
+    /// Makes the first sprite at `anchor` speak, for a capture that wants to
+    /// show the cloud. Returns what it said.
+    public func speakForCapture(_ anchor: SpriteAnchor) -> String? {
+        switch anchor {
+        case .window: return windowSprite.speak()
+        case .tab: return tabBar.firstSprite?.speak()
+        case .pane: return activePanes?.firstSprite?.speak()
+        }
     }
 
     /// The sprite for the whole window, when the theme has one: the most

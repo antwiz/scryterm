@@ -64,6 +64,10 @@ public struct PaneAttention: Equatable, Sendable {
     /// Unlike `failure`, which is an alert and so only for panes no one was
     /// looking at, this is for things that react to every command.
     public private(set) var lastExitCode: Int32?
+    /// The command line `lastExitCode` belongs to, kept as long as it is.
+    public private(set) var lastCommand: String?
+    /// When the running command started, on the clock events arrive with.
+    public private(set) var commandStarted: Double?
 
     private var failure: (command: String, exitCode: Int32)?
     private var finishedCommand: String?
@@ -86,6 +90,7 @@ public struct PaneAttention: Equatable, Sendable {
             && a.failure?.exitCode == b.failure?.exitCode
             && a.finishedCommand == b.finishedCommand && a.terminalProgress == b.terminalProgress
             && a.lastExitCode == b.lastExitCode && a.commandRunning == b.commandRunning
+            && a.lastCommand == b.lastCommand && a.commandStarted == b.commandStarted
     }
 
     // MARK: - Input
@@ -149,6 +154,7 @@ public struct PaneAttention: Equatable, Sendable {
         records = records.filter { $0.value.state != .working && $0.value.state != .blocked }
         runningCommand = nil
         commandRunning = false
+        commandStarted = nil
     }
 
     private mutating func apply(
@@ -215,7 +221,9 @@ public struct PaneAttention: Equatable, Sendable {
         case .outputStarted(let command):
             runningCommand = Untrusted.text(command, limit: 256)
             commandRunning = true
+            commandStarted = now
             lastExitCode = nil
+            lastCommand = nil
             return false
         case .finished(let exitCode):
             // Shells redraw a prompt on resize; without a command having
@@ -224,7 +232,9 @@ public struct PaneAttention: Equatable, Sendable {
             let command = runningCommand ?? ""
             runningCommand = nil
             commandRunning = false
+            commandStarted = nil
             lastExitCode = exitCode
+            lastCommand = command
             guard !visible else { return false }
             if let exitCode, exitCode != 0 {
                 failure = (command, exitCode)

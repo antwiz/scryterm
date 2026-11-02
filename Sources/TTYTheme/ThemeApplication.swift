@@ -53,6 +53,8 @@ public struct ResolvedTheme: Equatable, Sendable {
     public var sprites: [SpriteAnchor: SpriteStyle]
     /// Ornaments by the chrome they decorate. Empty, unless a theme asks.
     public var ornaments: [OrnamentAnchor: OrnamentStyle]
+    /// What a clicked sprite speaks in.
+    public var bubble: BubbleStyle
     public var effectsEnabled: Bool
     public var minimumContrast: Double
     public var recencyStrength: Double
@@ -91,6 +93,7 @@ public struct ResolvedTheme: Equatable, Sendable {
         particles = [:]
         sprites = [:]
         ornaments = [:]
+        bubble = BubbleStyle()
         effectsEnabled = false
         minimumContrast = 1
         recencyStrength = 0

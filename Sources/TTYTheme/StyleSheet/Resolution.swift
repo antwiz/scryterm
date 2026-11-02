@@ -208,6 +208,16 @@ extension ResolvedTheme {
             ornaments[anchor] = ornament
         }
 
+        let bubbleStyle = reader.style("bubble")
+        bubble.background = reader.color(bubbleStyle, "background") ?? bubble.background
+        bubble.color = reader.color(bubbleStyle, "color") ?? bubble.color
+        bubble.borderColor = reader.color(bubbleStyle, "border-color") ?? bubble.borderColor
+        bubble.fontFamily = reader.string(bubbleStyle, "font-family")
+        bubble.fontSize = reader.number(bubbleStyle, "font-size") ?? bubble.fontSize
+        bubble.pixel = reader.number(bubbleStyle, "pixel").map { Int($0.rounded()) } ?? bubble.pixel
+        bubble.duration = reader.number(bubbleStyle, "duration") ?? bubble.duration
+        bubble.maxWidth = reader.number(bubbleStyle, "max-width") ?? bubble.maxWidth
+
         // Cursor and selection.
         let cursorStyle = reader.style("cursor")
         cursor = reader.color(cursorStyle, "background")

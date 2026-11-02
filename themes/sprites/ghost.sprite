@@ -56,6 +56,37 @@ particles static
   size 1 1
   jitter 4
 
+says idle
+  Node {dir}: idle. No packets, no problems.
+  Haunting {branch}. Nobody has pushed in a while.
+  Last job {last} exited {exit}. Logged it.
+  {panes} panes on this channel. All dark.
+
+says working
+  {command} running: {elapsed} on the clock.
+  Tracing {command}... {progress}.
+  {progress} uploaded. Keep the line open.
+  {command} still in the pipe after {elapsed}.
+  Job on the wire for {elapsed}. Holding the line.
+
+says waiting
+  Interrupt: {status}.
+  {command} is blocked on you, choom.
+  Ping from the grid: {status}.
+
+says done
+  {last} exited {exit}. Clean run.
+  Job done: {status}.
+
+says failed
+  {last} crashed out. Exit code {exit}.
+  Exit {exit}. {last} flatlined.
+  Error on the line: {status}.
+
+says any
+  Jacked into {dir}.
+  Branch {branch}, signal steady.
+
 animation idle 3
   .........................
   .........................

@@ -89,6 +89,38 @@ particles gust
   jitter 2
   behind
 
+says idle
+  This lair is {dir}. Quiet. Too quiet.
+  Guarding the {branch} branch. Nothing stirs.
+  {last} is done with: exit {exit}. I slept through it.
+  {panes} panes in this tab, and not one on fire.
+
+says working
+  {command} is still burning: {elapsed} so far.
+  Brewing {command}. Do not poke the cauldron.
+  {progress} of the hoard counted.
+  {elapsed} into {command}. Even dragons wait.
+  Wings beating for {elapsed} now. Something is being forged.
+
+says waiting
+  A summons! {status}.
+  {command} awaits your word, mortal.
+  Something in here wants you: {status}.
+
+says done
+  {last} is slain. Exit {exit}, clean as a bone.
+  Victory: {status}.
+  {last} finished. I claim its gold.
+
+says failed
+  {last} fell in battle: exit {exit}.
+  Exit {exit}. {last} met a foe it could not best.
+  Smoke and ruin: {status}.
+
+says any
+  This lair is {dir}.
+  Still on the {branch} branch.
+
 animation idle 1.5
   ................................................
   ................................................

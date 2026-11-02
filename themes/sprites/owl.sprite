@@ -71,6 +71,27 @@ particles sparkle
   size 3 1
   shape plus
 
+says idle
+  Hoo goes there? Only {dir}.
+  {tabs} tabs open. I keep watch over them all.
+  Wisdom is knowing when not to press Return.
+
+says working
+  {command}. {elapsed}. Patience, fledgling.
+  Something stirs in the ledger.
+
+says waiting
+  Someone in this tower needs you: {status}.
+  Hoo-ever is waiting, it is you they wait for.
+
+says done
+  {last} is done. As foretold.
+  Done. I shall add it to the chronicles.
+
+says failed
+  {last} failed with exit {exit}. I have seen worse. Rarely.
+  Exit {exit}. Read the scroll again, slowly.
+
 animation idle 6
   ........................................
   ........................................

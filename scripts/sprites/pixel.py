@@ -542,15 +542,25 @@ _KEYS = ("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
          "!$%&*+-/:;<=>?@^_~|()[]{},'`\"")
 
 
-def write(path, comment, animations, particles=None):
+SPEECH_TOPICS = ("idle", "working", "waiting", "done", "failed", "any")
+
+
+def write(path, comment, animations, particles=None, says=None):
     """Writes `animations` -- (name, fps, [Canvas]) -- as a `.sprite` file.
 
     `particles` maps a name to its properties, as the `.sprite` format
     spells them, with `color` a list of hex colours rather than keys:
     `{"ember": {"color": ["#fff", ...], "count": 3, "life": (0.4, 0.8)}}`.
     Each animation is the size of its first frame's canvas.
+
+    `says` maps a mood -- or `any` -- to the lines the sprite says when it
+    is clicked, each naming facts in braces: `{command}`, `{dir}`.
     """
     particles = particles or {}
+    says = says or {}
+    stray = set(says) - set(SPEECH_TOPICS)
+    if stray:
+        raise ValueError(f"{path}: unknown speech topics {sorted(stray)}")
     colors = []
     for _, _, frames in animations:
         for frame in frames:
@@ -588,6 +598,11 @@ def write(path, comment, animations, particles=None):
                 lines.append(f"  {prop} " + " ".join(f"{v:g}" for v in value))
             else:
                 lines.append(f"  {prop} {value:g}" if not isinstance(value, str) else f"  {prop} {value}")
+    for topic, spoken in says.items():
+        lines.append("")
+        lines.append(f"says {topic}")
+        for line in spoken:
+            lines.append(f"  {line}")
     used = {n for _, _, frames in animations for f in frames for n, _, _ in f.emits}
     missing = used - set(particles)
     if missing:
@@ -612,7 +627,8 @@ def write(path, comment, animations, particles=None):
     first = animations[0][2][0]
     print(f"wrote {path}: {first.width}x{first.height}, {len(colors)} colours, "
           + ", ".join(f"{name} {len(frames)}" for name, _, frames in animations)
-          + (f", particles {', '.join(particles)}" if particles else ""))
+          + (f", particles {', '.join(particles)}" if particles else "")
+          + (f", {sum(map(len, says.values()))} lines" if says else ""))
 
 
 def _root():

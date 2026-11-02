@@ -116,9 +116,11 @@ enum SpriteSheets {
 ///
 /// Covers the region it lives in -- a tab, a pane, the window's content --
 /// and places itself within it, so a sprite that paces knows how far it can
-/// go. It takes no clicks. It schedules its own redraws, and only for
-/// changes: a sprite at rest, or out of sight, runs no timer at all, which
-/// keeps the app's demand-driven drawing intact.
+/// go. Only a click on the sprite itself reaches it -- the rest of its
+/// region passes clicks through -- and a clicked sprite speaks. It
+/// schedules its own redraws, and only for changes: a sprite at rest, or
+/// out of sight, runs no timer at all, which keeps the app's demand-driven
+/// drawing intact.
 @MainActor
 public final class SpriteView: NSView {
     public var style: SpriteStyle? {
@@ -131,6 +133,14 @@ public final class SpriteView: NSView {
     public var progress: Double? {
         didSet { if progress != oldValue { needsDisplay = true } }
     }
+
+    /// What it can say about what it watches, asked when it is clicked.
+    var facts: (() -> SpriteSpeech.Facts)?
+    /// Whether it only says lines that report a fact: a tab's sprite is
+    /// there to tell you how the tab is doing.
+    var factual = false
+    /// The line it said last, so a second click says something else.
+    private var lastLine: String?
 
     /// Replaces the clock, for tests.
     var clock: () -> Double = { ProcessInfo.processInfo.systemUptime }
@@ -150,7 +160,45 @@ public final class SpriteView: NSView {
     private var lastStep: Double?
 
     public override var isFlipped: Bool { true }
-    public override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    public override func hitTest(_ point: NSPoint) -> NSView? {
+        guard let rect = visibleFrame else { return nil }
+        return rect.contains(convert(point, from: superview)) ? self : nil
+    }
+
+    /// Where the sprite is drawn, or nil when nothing is: a sprite whose
+    /// mood has no animation -- cyberpunk's tab ghost, outside work -- is
+    /// not there to click.
+    private var visibleFrame: CGRect? {
+        guard !isHiddenOrHasHiddenAncestor, player != nil else { return nil }
+        return spriteFrame()
+    }
+
+    public override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    public override func mouseDown(with event: NSEvent) { speak() }
+
+    public override func resetCursorRects() {
+        if let rect = visibleFrame { addCursorRect(rect, cursor: .pointingHand) }
+    }
+
+    // MARK: - Speech
+
+    /// Says a line for its mood in the window's cloud, and returns it.
+    @discardableResult
+    func speak() -> String? {
+        guard let sheet = loaded?.sheet, let rect = visibleFrame else { return nil }
+        let host = sequence(first: superview, next: { $0?.superview }).lazy
+            .compactMap { $0 as? TabbedPaneHost }.first
+        var facts = self.facts?() ?? [:]
+        if let host, host.tabCount > 1 { facts[.tabs] = "\(host.tabCount)" }
+        guard let line = SpriteSpeech.line(
+            from: sheet.says, mood: mood, facts: facts, factual: factual, avoiding: lastLine
+        ) else { return nil }
+        lastLine = line
+        host?.say(line, from: convert(rect, to: host))
+        return line
+    }
 
     // MARK: - State
 
@@ -167,6 +215,7 @@ public final class SpriteView: NSView {
     }
 
     private func restart() {
+        window?.invalidateCursorRects(for: self)
         started = clock()
         lastStep = nil
         thrownFrame = nil
@@ -255,6 +304,7 @@ public final class SpriteView: NSView {
         var walked = (paced ?? 0) + travel
         if walked >= room { walked = room; facingBack = true }
         if walked <= 0 { walked = 0; facingBack = false }
+        if walked != paced { window?.invalidateCursorRects(for: self) }
         paced = walked
     }
 

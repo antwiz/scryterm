@@ -49,6 +49,9 @@ public final class TabBarView: NSView {
         didSet { if spriteStyle != oldValue { placeSprites() } }
     }
     private var sprites: [SpriteView] = []
+    /// What the tab at an index can tell its sprite, asked on a click.
+    var spriteFacts: ((Int) -> SpriteSpeech.Facts)?
+    var firstSprite: SpriteView? { sprites.first }
 
     /// Pixel art between neighbouring tabs; the gap grows to fit it.
     var separator: Ornament? {
@@ -627,6 +630,8 @@ public final class TabBarView: NSView {
             sprite.style = spriteStyle
             sprite.mood = tabs[index].mood
             sprite.progress = tabs[index].progress?.fraction
+            sprite.factual = true
+            sprite.facts = { [weak self] in self?.spriteFacts?(index) ?? [:] }
         }
     }
 

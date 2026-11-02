@@ -503,3 +503,25 @@ private func atlases(_ container: PaneContainerView) -> [GlyphAtlas] {
     #expect(emitter.colors == [SIMD4(255, 0, 0, 255)])
     #expect(emitter.shape == .dot)
 }
+
+@MainActor
+@Test func aPanesSpriteFollowsItWhenTheContainerResizes() throws {
+    // A sprite covers its pane; one left at the old size put a corner
+    // sprite past the edge of a pane a tab bar had narrowed.
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    try "colors\n  k #ff0000\nanimation idle\n  k\n"
+        .write(to: folder.appendingPathComponent("s.sprite"), atomically: true, encoding: .utf8)
+    try #"sprite.pane { source: "s.sprite"; animation: idle; }"#
+        .write(to: folder.appendingPathComponent("t.css"), atomically: true, encoding: .utf8)
+    let theme = ResolvedTheme(try Cascade.load(contentsOf: folder.appendingPathComponent("t.css").path))
+
+    let container = try makeContainer()
+    defer { teardown(container) }
+    container.apply(theme)
+    container.frame = NSRect(x: 0, y: 0, width: 500, height: 400)
+    let sprite = try #require(container.firstSprite)
+    #expect(sprite.frame == container.focusedView?.frame)
+    #expect(sprite.frame.width == 500)
+}

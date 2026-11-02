@@ -189,6 +189,31 @@ PARTICLES = {
                 "speed": (8, 20), "direction": 270, "spread": 80, "gravity": 25, "size": (3, 1), "shape": "plus"},
 }
 
+# What it says when clicked, keeping watch over the whole window.
+SAYS = {
+    "idle": [
+        "Hoo goes there? Only {dir}.",
+        "{tabs} tabs open. I keep watch over them all.",
+        "Wisdom is knowing when not to press Return.",
+    ],
+    "working": [
+        "{command}. {elapsed}. Patience, fledgling.",
+        "Something stirs in the ledger.",
+    ],
+    "waiting": [
+        "Someone in this tower needs you: {status}.",
+        "Hoo-ever is waiting, it is you they wait for.",
+    ],
+    "done": [
+        "{last} is done. As foretold.",
+        "Done. I shall add it to the chronicles.",
+    ],
+    "failed": [
+        "{last} failed with exit {exit}. I have seen worse. Rarely.",
+        "Exit {exit}. Read the scroll again, slowly.",
+    ],
+}
+
 write(
     "themes/sprites/owl.sprite",
     """
@@ -199,4 +224,5 @@ droops when it failed.
     [("idle", 6, idle), ("working", 6, working), ("waiting", 5, waiting),
      ("done", 6, done), ("failed", 1, failed)],
     particles=PARTICLES,
+    says=SAYS,
 )

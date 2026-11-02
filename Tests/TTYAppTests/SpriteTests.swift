@@ -303,3 +303,99 @@ private func spriteFile(_ text: String) throws -> (String, () -> Void) {
     let loaded = try ThemeLoading.load(path: theme.path, overrides: overrides)
     #expect(loaded.theme.sprites[.window]?.scale == 4.5, "the setting wins over the theme's")
 }
+
+@Test func everyShippedSpriteHasSomethingToSayInEveryMood() throws {
+    // A line naming a fact that does not exist -- `{dri}` -- would be said
+    // with the braces in; and a mood with nothing to say leaves a click
+    // doing nothing. Every fact known is the best case, so test that.
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("themes/sprites")
+    let everything = Dictionary(uniqueKeysWithValues: SpriteSpeech.Fact.allCases.map { ($0, "x") })
+    for file in try FileManager.default.contentsOfDirectory(atPath: root.path) where file.hasSuffix(".sprite") {
+        let sheet = try SpriteSheet(contentsOf: root.appendingPathComponent(file).path)
+        #expect(!sheet.says.isEmpty, "\(file) says something")
+        for line in sheet.says.values.joined() {
+            let braced = line.split(separator: "{", omittingEmptySubsequences: false).dropFirst()
+                .compactMap { $0.split(separator: "}").first }
+            #expect(braced.count == SpriteSpeech.names(line).count, "\(file): '\(line)' names an unknown fact")
+        }
+        for mood in SpriteMood.allCases {
+            #expect(SpriteSpeech.line(from: sheet.says, mood: mood, facts: everything) != nil, "\(file): \(mood)")
+        }
+    }
+}
+
+@MainActor
+@Test func onlyAVisibleSpriteTakesAClickAndItSpeaks() throws {
+    let (path, cleanUp) = try spriteFile("""
+        colors
+          k #ff0000
+        says idle
+          Quiet in {dir}.
+        animation still
+          kk
+          kk
+        """)
+    defer { cleanUp() }
+    var style = SpriteStyle(source: path)
+    style.position = .topLeft
+    style.scale = 4
+    style.inset = 0
+    style.acts[.idle] = .init(animation: "still")
+    let parent = NSView(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
+    let view = SpriteView(frame: parent.bounds)
+    parent.addSubview(view)
+    view.style = style
+    view.facts = { [.dir: "~/src"] }
+
+    #expect(parent.hitTest(CGPoint(x: 4, y: 96)) === view, "on the sprite")
+    #expect(parent.hitTest(CGPoint(x: 50, y: 50)) !== view, "the rest of its region lets clicks through")
+    #expect(view.speak() == "Quiet in ~/src.")
+
+    view.mood = .working   // no animation for it: nothing drawn, nothing to click
+    #expect(parent.hitTest(CGPoint(x: 4, y: 96)) !== view)
+    #expect(view.speak() == nil)
+}
+
+@MainActor
+@Test func aCloudSitsAboveItsSpriteWhenItCanAndStaysInside() {
+    let text = NSAttributedString(string: "Hello there", attributes: [.font: NSFont.systemFont(ofSize: 12)])
+    let room = CGRect(x: 0, y: 0, width: 400, height: 300)
+    let low = SpeechBubbleView.layout(text: text, style: BubbleStyle(),
+                                      sprite: CGRect(x: 380, y: 260, width: 20, height: 20), room: room)
+    #expect(low.frame.maxY <= 262, "above a sprite at the bottom")
+    #expect(room.contains(low.frame.insetBy(dx: 3, dy: 3)), "kept inside, though the sprite is in a corner")
+
+    let high = SpeechBubbleView.layout(text: text, style: BubbleStyle(),
+                                       sprite: CGRect(x: 10, y: 2, width: 20, height: 20), room: room)
+    #expect(high.frame.minY >= 20, "below a sprite with no room above it")
+    #expect(high.puffs.count == 3)
+}
+
+@MainActor
+@Test func aPixelCloudIsFlatColourAndItsWordsAreSharp() throws {
+    let bubble = SpeechBubbleView()
+    var style = BubbleStyle()
+    style.background = ThemeColor(hex: "#ffffff")!
+    style.borderColor = ThemeColor(hex: "#ff0000")!
+    style.color = ThemeColor(hex: "#0000ff")!
+    style.pixel = 2
+    bubble.style = style
+    bubble.show("Hi", from: CGRect(x: 100, y: 150, width: 20, height: 20),
+                within: CGRect(x: 0, y: 0, width: 300, height: 200))
+    #expect(bubble.text == "Hi" && !bubble.isHidden)
+    let rep = try #require(bubble.bitmapImageRepForCachingDisplay(in: bubble.bounds))
+    bubble.cacheDisplay(in: bubble.bounds, to: rep)
+    var red = 0, white = 0, blended = 0
+    for y in 0..<rep.pixelsHigh {
+        for x in 0..<rep.pixelsWide {
+            guard let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB), c.alphaComponent > 0.99 else { continue }
+            if c.redComponent > 0.9 && c.greenComponent < 0.2 && c.blueComponent < 0.2 { red += 1 }
+            else if c.redComponent > 0.95 && c.greenComponent > 0.95 && c.blueComponent > 0.95 { white += 1 }
+            else { blended += 1 }
+        }
+    }
+    #expect(red > 50 && white > 500, "an edge and a fill")
+    #expect(blended > 0, "the words are antialiased over it")
+    bubble.dismiss()
+}

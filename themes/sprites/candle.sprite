@@ -71,6 +71,30 @@ particles smoke
   size 1 3
   jitter 1
 
+says idle
+  I burn for {dir}. Romantic, isn't it?
+  The wick is lit; the scroll is blank.
+  Waiting on your next incantation.
+  {branch}? A fine name for a quest.
+
+says working
+  {command}, {elapsed} now. My wax is not infinite.
+  Hush. The spell is being cast.
+  {command}... I shall flicker encouragingly.
+  {elapsed} of incantation so far. Steady now.
+
+says waiting
+  Your scroll requests an answer.
+  {status}. Don't leave it guttering.
+
+says done
+  It is written. Exit {exit}.
+  {last}, done. I hardly dripped.
+
+says failed
+  {last} burnt the parchment. Exit {exit}.
+  Exit {exit}. Even I saw that coming, and I'm a candle.
+
 animation idle 5
   ................
   ................

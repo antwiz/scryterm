@@ -64,6 +64,27 @@ particles pixels
   size 2 1
   jitter 5
 
+says idle
+  {tabs} tabs and not one laser pointer.
+  Napping on {dir}. It's warm.
+  I'd knock your config off the table, but it's on disk.
+
+says working
+  {command}. {elapsed}. I'm not impressed yet.
+  Running? I'll watch. Judgmentally.
+
+says waiting
+  Something meowed for you: {status}.
+  Your terminal wants attention. Like me. Pet me first.
+
+says done
+  {last} done. You may pet me now.
+  Exit {exit}. Purrfect.
+
+says failed
+  Exit {exit}. I didn't do it. Probably.
+  {last} died. Have you tried unplugging the mainframe?
+
 animation idle 4
   ...........................ab....ab.............
   ...........................cbd...cbd............

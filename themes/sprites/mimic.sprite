@@ -76,6 +76,27 @@ particles stars
   shape plus
   jitter 3
 
+says idle
+  I am definitely a normal chest.
+  Nothing in {dir} worth eating. Pity.
+  Open me. I dare you.
+
+says working
+  {command}, {elapsed} in. I could eat an adventurer in that time.
+  Chewing on {command}...
+
+says waiting
+  Come closer... {status}.
+  Something needs you. Lean in. Closer.
+
+says done
+  {last}: exit {exit}. Tasty.
+  Delicious. More commands, please.
+
+says failed
+  {last} gave me heartburn. Exit {exit}.
+  Exit {exit}. Spat it right out.
+
 animation idle 4
   ........................................
   ........................................

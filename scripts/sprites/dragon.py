@@ -314,6 +314,43 @@ PARTICLES = {
              "direction": 0, "spread": 10, "size": (1, 1), "jitter": 2, "behind": True},
 }
 
+# What it says when clicked. It lives in a tab, so every line reports on
+# the tab: a line names a fact, and is only said when that fact is known.
+SAYS = {
+    "idle": [
+        "This lair is {dir}. Quiet. Too quiet.",
+        "Guarding the {branch} branch. Nothing stirs.",
+        "{last} is done with: exit {exit}. I slept through it.",
+        "{panes} panes in this tab, and not one on fire.",
+    ],
+    "working": [
+        "{command} is still burning: {elapsed} so far.",
+        "Brewing {command}. Do not poke the cauldron.",
+        "{progress} of the hoard counted.",
+        "{elapsed} into {command}. Even dragons wait.",
+        "Wings beating for {elapsed} now. Something is being forged.",
+    ],
+    "waiting": [
+        "A summons! {status}.",
+        "{command} awaits your word, mortal.",
+        "Something in here wants you: {status}.",
+    ],
+    "done": [
+        "{last} is slain. Exit {exit}, clean as a bone.",
+        "Victory: {status}.",
+        "{last} finished. I claim its gold.",
+    ],
+    "failed": [
+        "{last} fell in battle: exit {exit}.",
+        "Exit {exit}. {last} met a foe it could not best.",
+        "Smoke and ruin: {status}.",
+    ],
+    "any": [
+        "This lair is {dir}.",
+        "Still on the {branch} branch.",
+    ],
+}
+
 write(
     "themes/sprites/dragon.sprite",
     """
@@ -324,4 +361,5 @@ sulks in smoke when it failed.
     [("idle", 1.5, idle), ("working", 8, working), ("waiting", 8, waiting),
      ("done", 6, done), ("failed", 3, failed)],
     particles=PARTICLES,
+    says=SAYS,
 )

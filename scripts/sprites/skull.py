@@ -106,6 +106,31 @@ PARTICLES = {
                "direction": 270, "spread": 70, "gravity": 40, "size": (1, 1)},
 }
 
+# What it says when clicked, from its pane's corner.
+SAYS = {
+    "idle": [
+        "Idle in {dir}. Ha ha ha.",
+        "Even the dead get bored, choom.",
+        "Another night haunting {branch}.",
+    ],
+    "working": [
+        "{command}, {elapsed}. I've got all the time in the world.",
+        "Rattling my bones at {command}.",
+    ],
+    "waiting": [
+        "Rise and grind: {status}.",
+        "Something needs you. Not me. I'm dead.",
+    ],
+    "done": [
+        "{last}: exit {exit}. Ha!",
+        "Clean run. Shame, I love a crash.",
+    ],
+    "failed": [
+        "Exit {exit}! {last} is as dead as I am.",
+        "{last} flatlined. Welcome to the club.",
+    ],
+}
+
 write(
     "themes/sprites/skull.sprite",
     """
@@ -116,4 +141,5 @@ grins when work is done, and cracks when it failed.
     [("idle", 4, idle), ("working", 8, working), ("waiting", 6, waiting),
      ("done", 4, done), ("failed", 1, failed)],
     particles=PARTICLES,
+    says=SAYS,
 )

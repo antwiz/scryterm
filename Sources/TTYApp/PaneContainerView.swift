@@ -263,6 +263,9 @@ public final class PaneContainerView: NSView {
         }
         placeFocusRing()
         placeAttentionRings()
+        // Sprites cover their panes; left out, a pane that shrank kept a
+        // sprite sized for the old frame, its corner sprite past the edge.
+        placeSprites()
     }
 
     private func resize(splitAt index: Int, to ratio: Double) {
@@ -340,6 +343,9 @@ extension PaneContainerView {
     /// Every pane's sprite, for capture.
     public var visibleSprites: [NSView] { Array(sprites.values) }
 
+    /// The focused pane's sprite, or any, for capture.
+    var firstSprite: SpriteView? { sprites[focused] ?? sprites.values.first }
+
     /// A sprite over each pane, when the theme has one, acting out that
     /// pane's mood. Over everything, rings included: it is the pane's.
     func placeSprites() {
@@ -354,6 +360,10 @@ extension PaneContainerView {
             sprite.frame = view.frame
             sprite.style = style
             sprite.mood = SpriteMood(view.attention.mood)
+            sprite.facts = { [weak self, weak view] in
+                guard let self else { return [:] }
+                return TabDetails.facts(for: view, in: self)
+            }
             sprite.progress = view.attention.progress?.fraction
             if sprite.superview == nil || subviews.last !== sprite {
                 addSubview(sprite, positioned: .above, relativeTo: nil)

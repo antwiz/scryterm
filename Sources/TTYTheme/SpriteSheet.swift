@@ -51,6 +51,17 @@ import Foundation
 ///
 /// Each `emit` is one burst, thrown when its frame is shown; a looping
 /// animation throws it again every time round. Nothing emits on its own.
+///
+/// And it can talk. Clicked, a sprite says one of its lines for its mood,
+/// with facts about the session filled in (see `SpriteSpeech`):
+///
+/// ```
+/// says working
+///   Still at {command}. Patience is a virtue.
+///   {elapsed} in. I have napped through longer.
+/// says any                <- for any mood without a line that fits
+///   Hoard's in {dir}.
+/// ```
 public struct SpriteSheet: Sendable, Equatable {
     public struct Animation: Sendable, Equatable {
         /// The size of the animation's first frame, which every frame of it
@@ -108,6 +119,11 @@ public struct SpriteSheet: Sendable, Equatable {
     public let height: Int
     public let animations: [String: Animation]
     public let emitters: [String: Emitter]
+    /// Lines by topic: a mood's name, or `any`.
+    public let says: [String: [String]]
+
+    /// What `says` may be followed by.
+    public static let speechTopics: Set<String> = Set(SpriteMood.allCases.map(\.rawValue) + ["any"])
 
     /// A sheet's problem, by line.
     public struct ParseError: Error, Equatable, CustomStringConvertible {
@@ -121,7 +137,7 @@ public struct SpriteSheet: Sendable, Equatable {
     }
 
     public init(parsing text: String) throws {
-        enum Section { case none, colors, animation, particles }
+        enum Section { case none, colors, animation, particles, says }
         var section = Section.none
         var colors: [Character: ThemeColor] = [:]
         var order: [String] = []
@@ -134,6 +150,8 @@ public struct SpriteSheet: Sendable, Equatable {
         var rawEmitters: [String: (keys: [Character], emitter: Emitter, line: Int)] = [:]
         var currentEmitter: String?
         var emitLines: [(emit: Emit, line: Int)] = []
+        var says: [String: [String]] = [:]
+        var topic = ""
 
         func endFrame() {
             guard let name = current, !rows.isEmpty else { return }
@@ -187,6 +205,16 @@ public struct SpriteSheet: Sendable, Equatable {
                 section = .particles
                 continue
             }
+            if words.first == "says" {
+                endFrame()
+                guard words.count == 2, Self.speechTopics.contains(String(words[1])) else {
+                    throw ParseError(line: number, message:
+                        "expected `says <topic>`, one of \(Self.speechTopics.sorted().joined(separator: ", "))")
+                }
+                topic = String(words[1])
+                section = .says
+                continue
+            }
             if section == .animation, words.first == "emit" {
                 guard words.count == 4, let x = Int(words[2]), let y = Int(words[3]) else {
                     throw ParseError(line: number, message: "expected `emit <particles> <x> <y>`")
@@ -219,6 +247,9 @@ public struct SpriteSheet: Sendable, Equatable {
                 if trimmed.isEmpty { continue }
                 guard let name = currentEmitter else { continue }
                 try Self.parse(property: words, line: number, into: &rawEmitters[name]!)
+            case .says:
+                if trimmed.isEmpty { continue }
+                says[topic, default: []].append(trimmed)
             }
         }
         endFrame()
@@ -278,6 +309,7 @@ public struct SpriteSheet: Sendable, Equatable {
         self.height = animations[first]!.height
         self.animations = animations
         self.emitters = emitters
+        self.says = says
     }
 
     private static func parse(

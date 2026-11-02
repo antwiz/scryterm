@@ -458,6 +458,21 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   second time: the ghost grew streaks to its right that way.
 - A sprite drawn facing one way and mirrored needs `light_from_right()`
   first, or it ends up lit from the top right.
+- **A sprite takes a click only on itself.** It covers its whole region,
+  so `hitTest` answers for `spriteFrame()` alone and passes the rest
+  through; and only while something is drawn -- cyberpunk's tab ghost
+  spoke while invisible until `visibleFrame` checked for a player.
+- **Speech is presets, not generation.** `SpriteSpeech` picks a line for
+  the mood and fills `{facts}`; a line naming a fact that is unknown is not
+  eligible. Facts are gathered on the click (`TabDetails.facts`) and are
+  program text, so they go through `Untrusted.text`.
+- The cloud is one view per window, owned by `TabbedPaneHost` and kept
+  over everything, so a tab's sprite can speak past its tab. Its pixel art
+  is rasterized by sampling art-pixel centres itself: an aliased
+  CoreGraphics fill swelled the puffs into one blob and flattened the bumps.
+- A shell sends the running command in OSC 133;C as `cmdline_url`; one that
+  does not leaves `{command}` unknown, so keep a line per mood that names
+  none, or only `{elapsed}`.
 - A theme variant is an `@import` and the rules that differ. Sprite sources
   resolve against the file that declared them, so a variant in the same
   folder can name `sprites/…` like its base.

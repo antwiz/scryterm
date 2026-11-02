@@ -317,6 +317,21 @@ public enum ThemeVocabulary {
             classes: Set(OrnamentAnchor.allCases.map(\.rawValue)),
             states: []
         ),
+        // The thought cloud a clicked sprite speaks in.
+        ElementSchema(
+            element: "bubble",
+            properties: [
+                "background": .color,
+                "color": .color,
+                "border-color": .color,
+                "font-family": .text,
+                "font-size": .number(6...48),
+                "pixel": .number(0...8),
+                "duration": .number(1...30),
+                "max-width": .number(80...600),
+            ],
+            classes: [], states: []
+        ),
         // The bar along a tab's edge filled to how far its work is.
         ElementSchema(
             element: "progress",

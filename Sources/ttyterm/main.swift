@@ -39,6 +39,8 @@ struct Options {
     /// needs no screen-recording permission.
     var capture: String?
     var captureAfter: Double = 1.5
+    /// A sprite to click just before capturing, to show its cloud.
+    var captureSpeech: SpriteAnchor?
     /// Split before capturing, to inspect the pane layout: "right", "down".
     var splits: [String] = []
     /// Open this many extra tabs before capturing.
@@ -111,6 +113,13 @@ func parseOptions() -> Options {
         case "--bdf": options.overrides.bitmapFont = value(); options.pinned.insert("bitmap-font")
         case "--capture": options.capture = value()
         case "--capture-after": options.captureAfter = number()
+        case "--capture-speech":
+            let anchor = value()
+            guard let parsed = SpriteAnchor(rawValue: anchor) else {
+                FileHandle.standardError.write(Data("--capture-speech expects tab, pane or window\n".utf8))
+                exit(2)
+            }
+            options.captureSpeech = parsed
         case "--split": options.splits = value().split(separator: ",").map(String.init)
         case "--tabs":
             options.extraTabs = Int(number())
@@ -452,6 +461,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let path = options.capture {
             Task { @MainActor in
                 try? await Task.sleep(for: .seconds(self.options.captureAfter))
+                if let anchor = self.options.captureSpeech {
+                    print("said: \(window.host.speakForCapture(anchor) ?? "nothing")")
+                }
                 do {
                     try window.capturePNG(to: path)
                     print("wrote \(path)")
