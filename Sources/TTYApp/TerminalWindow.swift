@@ -168,6 +168,16 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
                 MainActor.assumeIsolated { self?.userReturned() }
             }
         }
+        // Leaving either one is what a program with focus reporting waits for:
+        // Codex keeps its notifications back until it hears the user has gone.
+        for name in [NSWindow.didResignKeyNotification, NSApplication.didResignActiveNotification] {
+            center.addObserver(
+                forName: name, object: name == NSWindow.didResignKeyNotification ? window : nil,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.userLeft() }
+            }
+        }
     }
 
     // MARK: - Attention
@@ -181,8 +191,14 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
     }
 
     private func userReturned() {
-        guard window.isKeyWindow, NSApp.isActive else { return }
-        (window.firstResponder as? TerminalView)?.markAttentionSeen()
+        guard window.isKeyWindow, NSApp.isActive,
+              let pane = window.firstResponder as? TerminalView else { return }
+        pane.markAttentionSeen()
+        pane.reportFocus(true)
+    }
+
+    private func userLeft() {
+        (window.firstResponder as? TerminalView)?.reportFocus(false)
     }
 
     /// Every open window, for the dock's count: it is the app's, not one

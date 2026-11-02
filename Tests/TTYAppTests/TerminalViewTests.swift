@@ -443,3 +443,175 @@ private func mouseEvent(type: NSEvent.EventType, at point: NSPoint) -> NSEvent {
     #expect(view.renderer.liveParticles == 7)
     #expect(view.renderer.particlesAnimating)
 }
+
+// MARK: - Focus reporting
+
+/// A program that shows what it reads: no line buffering and no echo, so the
+/// tty adds nothing, and `cat -v` so an escape shows up as `^[` instead of
+/// being acted on by the terminal.
+private func focusListener(asking: Bool = true) -> String {
+    let ask = asking ? "printf '\\033[?1004h'; " : ""
+    return "stty -icanon -echo min 1; \(ask)printf 'ready\\n'; exec cat -uv"
+}
+
+/// Everything the listener has read. A sentinel goes in behind the reports, so
+/// the answer cannot miss one that was still on its way, and "nothing arrived"
+/// is an observation instead of a timeout.
+@MainActor
+private func heardByListener(_ view: TerminalView) throws -> String {
+    try view.session.send("#")
+    var heard = ""
+    #expect(try waitForScreen(view) { screen in
+        guard let start = screen.range(of: "ready"),
+              let end = screen.range(of: "#", range: start.upperBound..<screen.endIndex)
+        else { return false }
+        heard = screen[start.upperBound..<end.lowerBound]
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return true
+    })
+    return heard
+}
+
+@MainActor
+private func makeListener(asking: Bool = true) throws -> TerminalView {
+    let view = try makeView(script: focusListener(asking: asking))
+    #expect(try waitForScreen(view) { $0.contains("ready") })
+    return view
+}
+
+@MainActor
+@Test func aProgramThatAskedHearsFocusComeAndGo() throws {
+    let view = try makeListener()
+    defer { view.session.terminate() }
+
+    view.reportFocus(true)
+    view.reportFocus(false)
+
+    #expect(try heardByListener(view) == "^[[I^[[O")
+}
+
+@MainActor
+@Test func aProgramThatDidNotAskHearsNothing() throws {
+    let view = try makeListener(asking: false)
+    defer { view.session.terminate() }
+
+    view.reportFocus(true)
+    view.reportFocus(false)
+
+    #expect(try heardByListener(view) == "")
+}
+
+@MainActor
+@Test func focusReportsAreNotRepeated() throws {
+    // The window and the app both resign when the user leaves, and both come
+    // back when they return, so every change arrives here twice.
+    let view = try makeListener()
+    defer { view.session.terminate() }
+
+    view.reportFocus(false)  // A pane starts unfocused: this is no change.
+    view.reportFocus(true)
+    view.reportFocus(true)
+    view.reportFocus(false)
+    view.reportFocus(false)
+
+    #expect(try heardByListener(view) == "^[[I^[[O")
+}
+
+@MainActor
+@Test func theNextProgramIsToldEvenIfTheLastOneHeardTheSame() throws {
+    // A program hears "lost" and quits while the user is away; they come back,
+    // and the next program asks. When the user leaves again that program is
+    // owed a "lost", though the last report on this pty was also a "lost".
+    let view = try makeListener()
+    defer { view.session.terminate() }
+
+    view.reportFocus(true)
+    view.reportFocus(false)
+    view.session.withTerminal { $0.write("\u{1b}[?1004l") }
+    view.reportFocus(true)
+    view.session.withTerminal { $0.write("\u{1b}[?1004h") }
+    view.reportFocus(false)
+
+    #expect(try heardByListener(view) == "^[[I^[[O^[[O")
+}
+
+@MainActor
+@Test func gainingFirstResponderOutOfSightIsNotFocus() throws {
+    // A window sets its first responder before it is key, and a pane focused
+    // in a background window is not one the user is looking at.
+    let view = try makeListener()
+    defer { view.session.terminate() }
+
+    #expect(view.becomeFirstResponder())
+
+    #expect(try heardByListener(view) == "")
+}
+
+/// A pane in a real window that never goes on screen, because the responder
+/// chain and the window's observers are what is under test. It reports as
+/// focused to begin with: a test process cannot become the active app.
+@MainActor
+private func makeFocusedWindow() throws -> (TerminalWindow, TerminalView) {
+    _ = NSApplication.shared
+    let glyphs = try SharedGlyphs.lookUp(.init(family: "Menlo", size: 13), displayScale: 2)
+    let session = try TerminalSession(
+        .init(executable: "/bin/sh", arguments: ["/bin/sh", "-c", focusListener()]),
+        size: PtySize(
+            columns: 40, rows: 8,
+            cellWidthPx: glyphs.glyphs.metrics.cellWidth,
+            cellHeightPx: glyphs.glyphs.metrics.cellHeight
+        )
+    )
+    let window = try TerminalWindow(
+        title: "focus", session: session, glyphs: glyphs,
+        options: TerminalRenderer.Options(),
+        makePane: { throw CocoaError(.featureUnsupported) }
+    )
+    let view = window.view
+    #expect(window.window.firstResponder === view)
+    #expect(try waitForScreen(view) { $0.contains("ready") })
+    view.reportFocus(true)
+    return (window, view)
+}
+
+@MainActor
+@Test func losingFirstResponderIsLosingFocus() throws {
+    let (window, view) = try makeFocusedWindow()
+    defer { view.session.terminate() }
+
+    window.window.makeFirstResponder(nil)
+
+    #expect(try heardByListener(view) == "^[[I^[[O")
+}
+
+@MainActor
+@Test func leavingTheWindowIsLosingFocus() throws {
+    // AppKit sends no `resignFirstResponder` for this one.
+    let (_, view) = try makeFocusedWindow()
+    defer { view.session.terminate() }
+
+    view.removeFromSuperview()
+
+    #expect(try heardByListener(view) == "^[[I^[[O")
+}
+
+@MainActor
+@Test func theWindowLosingKeyTellsItsFocusedPane() throws {
+    let (window, view) = try makeFocusedWindow()
+    defer { view.session.terminate() }
+
+    NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: window.window)
+
+    #expect(try heardByListener(view) == "^[[I^[[O")
+}
+
+@MainActor
+@Test func theAppGoingToTheBackgroundTellsTheFocusedPane() throws {
+    let (window, view) = try makeFocusedWindow()
+    defer { view.session.terminate() }
+
+    NotificationCenter.default.post(name: NSApplication.didResignActiveNotification, object: nil)
+    NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: window.window)
+
+    #expect(try heardByListener(view) == "^[[I^[[O", "both fire on the way out; one report")
+}

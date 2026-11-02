@@ -278,6 +278,14 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
 - **A program with mouse tracking on owns the mouse**, wheel included. Only
   when it is off does a wheel mean scrollback — or, on the alternate screen,
   arrow keys, which is the convention pagers rely on.
+- **Focus reports track the user, not the last report sent.** The state moves
+  while mode 1004 is off, or a new program misses the first "lost" it is owed
+  because the previous one heard "lost" before quitting.
+- **`isVisibleToUser` still answers true during `resignFirstResponder`**: the
+  window goes on naming the resigning view until the call returns. So
+  `reportFocus` is told which way focus went. And removing the first responder
+  from its window calls no `resignFirstResponder` at all, so
+  `viewDidMoveToWindow` reports the loss too.
 
 ## Working with glyph providers
 

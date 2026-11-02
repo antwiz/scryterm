@@ -248,8 +248,40 @@ public final class TerminalView: NSView {
         // count it as looking when the user can actually see the pane.
         if accepted, window?.isKeyWindow == true, NSApp.isActive {
             markAttentionSeen()
+            reportFocus(true)
         }
         return accepted
+    }
+
+    public override func resignFirstResponder() -> Bool {
+        let accepted = super.resignFirstResponder()
+        if accepted { reportFocus(false) }
+        return accepted
+    }
+
+    // MARK: - Focus reporting
+
+    /// Whether the user was looking at this pane at the last change.
+    ///
+    /// Tracks the user rather than what was last sent, and moves whether or
+    /// not the mode is set. Comparing with the last report would swallow the
+    /// first "lost" a new program is owed when the one before it heard "lost"
+    /// too and quit while the user was away.
+    private var isFocusedForReporting = false
+
+    /// Tells a program that asked (mode 1004) that the user came or went.
+    ///
+    /// The caller says which, because `isVisibleToUser` still answers true
+    /// during `resignFirstResponder`: the window goes on naming the view that
+    /// is resigning until the call returns. This is not a keystroke, so it
+    /// does not go by `noteInput`: looking at an agent's question is not
+    /// answering it.
+    func reportFocus(_ focused: Bool) {
+        guard focused != isFocusedForReporting else { return }
+        isFocusedForReporting = focused
+        guard session.withTerminal({ $0.isFocusReportingEnabled }),
+              let bytes = try? (focused ? FocusEvent.gained : .lost).encoded() else { return }
+        try? session.send(bytes)
     }
 
     @available(*, unavailable)
@@ -277,6 +309,9 @@ public final class TerminalView: NSView {
         guard window != nil else {
             displayLink?.invalidate()
             displayLink = nil
+            // Removing the first responder from its window does not call
+            // `resignFirstResponder`.
+            reportFocus(false)
             return
         }
         updateScaleFactor()
