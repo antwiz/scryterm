@@ -154,19 +154,23 @@ PARTICLES = {
 # What it says when clicked. It is definitely just a chest.
 SAYS = {
     "idle": [
+        "{agent} is in the chest. Probably.",
         "I am definitely a normal chest.",
         "Nothing in {dir} worth eating. Pity.",
         "Open me. I dare you.",
     ],
     "working": [
+        "{agent} has rummaged for {elapsed}.",
         "{command}, {elapsed} in. I could eat an adventurer in that time.",
         "Chewing on {command}...",
     ],
     "waiting": [
+        "{agent} wants a key. Yours.",
         "Come closer... {status}.",
         "Something needs you. Lean in. Closer.",
     ],
     "done": [
+        "{agent} found something. Open me.",
         "{last}: exit {exit}. Tasty.",
         "Delicious. More commands, please.",
     ],

@@ -133,6 +133,25 @@ public final class SpriteView: NSView {
     public var progress: Double? {
         didSet { if progress != oldValue { needsDisplay = true } }
     }
+    /// The stretch of its edge it keeps to, in its own coordinates along
+    /// that edge; nil is the whole edge. The window's sprite is homed on
+    /// the pane whose state it is acting out, so where it stands says
+    /// which pane that is. A walker runs there when its home moves.
+    public var home: ClosedRange<CGFloat>? {
+        willSet {
+            // Where it stands now, so it runs from there rather than
+            // appearing in its new home.
+            if walked == nil, style?.track == .pace, let size = spriteSize, let room = reach(of: size) {
+                walked = restingOffset(in: span(reach: room, size: size))
+            }
+        }
+        didSet {
+            guard home != oldValue else { return }
+            window?.invalidateCursorRects(for: self)
+            updateTravel()
+            needsDisplay = true
+        }
+    }
 
     /// What it can say about what it watches, asked when it is clicked.
     var facts: (() -> SpriteSpeech.Facts)?
@@ -152,12 +171,24 @@ public final class SpriteView: NSView {
     /// The frame that last threw its bursts, so a frame throws once each
     /// time it comes round rather than on every redraw.
     private var thrownFrame: (animation: String, frame: Int, cycle: Int)?
-    /// Where a pacing sprite has walked to, in points from the start of its
-    /// edge, and which way it is facing. Nil until it first moves: it starts
+    /// Where a walker has got to, in points from the start of its edge,
+    /// and which way it is facing. Nil until it first moves: it starts
     /// from where its position puts it.
-    private var paced: CGFloat?
+    private var walked: CGFloat?
     private var facingBack = false
     private var lastStep: Double?
+    /// Running somewhere rather than pacing: to its home, or to its spot in
+    /// it. It runs in its working animation and acts its mood on arrival.
+    private(set) var travelling = false {
+        didSet {
+            guard travelling != oldValue else { return }
+            started = clock()
+            thrownFrame = nil
+        }
+    }
+
+    /// How much faster than its pace a walker runs to where it is needed.
+    static let runFactor: CGFloat = 3
 
     public override var isFlipped: Bool { true }
 
@@ -206,7 +237,12 @@ public final class SpriteView: NSView {
         style.flatMap { SpriteSheets.load($0.source) }
     }
 
-    private var act: SpriteStyle.Act? { style?.acts[mood] }
+    private var act: SpriteStyle.Act? {
+        if travelling, let run = style?.acts[.working], run.animation != nil {
+            return SpriteStyle.Act(animation: run.animation, loop: true)
+        }
+        return style?.acts[mood]
+    }
 
     var player: SpritePlayer? {
         guard let act, let name = act.animation, let animation = loaded?.sheet.animations[name]
@@ -220,6 +256,7 @@ public final class SpriteView: NSView {
         lastStep = nil
         thrownFrame = nil
         if style == nil { particles.removeAll() }
+        updateTravel()
         throwBursts()
         needsDisplay = true
         schedule()
@@ -282,30 +319,77 @@ public final class SpriteView: NSView {
         self.timer = timer
     }
 
-    /// Advances a pacing sprite by the time since its last step, turning at
-    /// either end.
-    private func step() {
+    /// Whether a walker paces now: only while there is work. Pacing in
+    /// every looping mood made a waiting kitten glide about sitting down.
+    private func pacing(at now: Double) -> Bool {
+        guard mood == .working, let act = style?.acts[.working], let name = act.animation,
+              let animation = loaded?.sheet.animations[name]
+        else { return false }
+        return SpritePlayer(animation: animation, act: act, start: started).isPlaying(at: now)
+    }
+
+    /// Where a walker is headed and how fast, or nil for staying put.
+    private func destination(from at: CGFloat, within span: ClosedRange<CGFloat>, now: Double)
+        -> (target: CGFloat, run: Bool)? {
+        if pacing(at: now) {
+            if span.contains(at) {
+                return (facingBack ? span.lowerBound : span.upperBound, false)
+            }
+            return (at < span.lowerBound ? span.lowerBound : span.upperBound, true)
+        }
+        let rest = restingOffset(in: span)
+        return abs(at - rest) < 0.5 ? nil : (rest, true)
+    }
+
+    /// Decides whether a walker has somewhere to run, after anything that
+    /// can move its goal: a mood, a home, a resize. A held frame runs no
+    /// timer, so a walker that only checked as it stepped would never set
+    /// off.
+    private func updateTravel() {
+        guard let style, style.track == .pace, let walked, let size = spriteSize,
+              let room = reach(of: size)
+        else {
+            travelling = false
+            return
+        }
+        let now = clock()
+        let run = destination(from: walked, within: span(reach: room, size: size), now: now)?.run ?? false
+        if run && !travelling { lastStep = now }
+        travelling = run
+        schedule()
+    }
+
+    /// Advances a walker by the time since its last step: to and fro while
+    /// it paces, turning at either end of its home, or straight to where it
+    /// is needed. Driven by the sprite's own timer; internal for tests.
+    func step() {
         let now = clock()
         defer { lastStep = now }
-        guard let style, style.track == .pace, let player, player.isPlaying(at: now),
-              let last = lastStep, let size = spriteSize
+        guard let style, style.track == .pace, let size = spriteSize, let room = reach(of: size)
         else { return }
-        let room = max(0, along(bounds.size) - along(size) - 2 * CGFloat(style.inset))
-        guard room > 0 else { return }
-        if paced == nil {
+        let span = span(reach: room, size: size)
+        guard let at = walked else {
             // From its own spot, heading for the far side.
-            let start = naturalOffset(room: room)
-            paced = start
-            facingBack = start > room / 2
+            walked = restingOffset(in: span)
+            facingBack = (walked ?? 0) > (span.lowerBound + span.upperBound) / 2
+            return
         }
-        var travel = CGFloat(style.speed * (now - last)) * (facingBack ? -1 : 1)
-        // Whole sprite pixels, so a pixel-art walker steps rather than glides.
-        travel = (travel / pixelSize).rounded() * pixelSize
-        var walked = (paced ?? 0) + travel
-        if walked >= room { walked = room; facingBack = true }
-        if walked <= 0 { walked = 0; facingBack = false }
-        if walked != paced { window?.invalidateCursorRects(for: self) }
-        paced = walked
+        guard let last = lastStep, let (target, run) = destination(from: at, within: span, now: now) else {
+            travelling = false
+            return
+        }
+        let speed = CGFloat(style.speed) * (run ? Self.runFactor : 1)
+        let distance = target - at
+        var travel = min(abs(distance), speed * CGFloat(now - last))
+        // Whole sprite pixels, so a pixel-art walker steps rather than glides;
+        // the last fraction of a pixel lands it exactly.
+        travel = abs(distance) - travel < pixelSize ? abs(distance) : (travel / pixelSize).rounded() * pixelSize
+        let next = at + (distance < 0 ? -travel : travel)
+        if travel > 0 { facingBack = distance < 0 }
+        if !run, next == target { facingBack.toggle() }
+        if next != at { window?.invalidateCursorRects(for: self) }
+        walked = next
+        travelling = run && next != target
     }
 
     public override func viewDidMoveToWindow() {
@@ -364,12 +448,35 @@ public final class SpriteView: NSView {
         }
     }
 
-    /// How far along its edge a sprite's position puts it, within `room`.
-    private func naturalOffset(room: CGFloat) -> CGFloat {
+    /// How far along its edge a sprite can stand, from the first spot to
+    /// the last, or nil when the view is too small to hold it.
+    private func reach(of size: CGSize) -> CGFloat? {
+        guard let style else { return nil }
+        let room = along(bounds.size) - along(size) - 2 * CGFloat(style.inset)
+        return room >= 0 ? room : nil
+    }
+
+    /// The spots it may stand at: the whole reach, or its home's stretch of
+    /// it. A home narrower than the sprite centres it there.
+    private func span(reach: CGFloat, size: CGSize) -> ClosedRange<CGFloat> {
+        guard let home, let style else { return 0...reach }
+        let inset = CGFloat(style.inset)
+        func clamp(_ value: CGFloat) -> CGFloat { min(max(value, 0), reach) }
+        let lower = clamp(home.lowerBound - inset)
+        let upper = clamp(home.upperBound - inset - along(size))
+        if upper < lower {
+            let middle = clamp((home.lowerBound + home.upperBound - along(size)) / 2 - inset)
+            return middle...middle
+        }
+        return lower...upper
+    }
+
+    /// Where its position puts it within `span`.
+    private func restingOffset(in span: ClosedRange<CGFloat>) -> CGFloat {
         switch style?.position {
-        case .topLeft, .bottomLeft, nil: 0
-        case .top, .bottom, .left, .right: room / 2
-        case .topRight, .bottomRight: room
+        case .topLeft, .bottomLeft, nil: span.lowerBound
+        case .top, .bottom, .left, .right: (span.lowerBound + span.upperBound) / 2
+        case .topRight, .bottomRight: span.upperBound
         }
     }
 
@@ -392,9 +499,10 @@ public final class SpriteView: NSView {
 
         // Tracking moves it along its edge, from the start of the room.
         let reach = max(0, along(room.size) - along(size))
+        let homed = home.map { _ in restingOffset(in: span(reach: reach, size: size)) }
         let offset: CGFloat? = switch style.track {
-        case .none: nil
-        case .pace: paced
+        case .none: homed
+        case .pace: walked ?? homed
         case .progress: progress.map { CGFloat(min(max($0, 0), 1)) * reach }
         }
         if let offset {

@@ -1,0 +1,12 @@
+{
+  "hooks": {
+    "SessionStart": [{ "hooks": [{ "type": "command", "command": "ttyterm-status idle '' claude-code" }] }],
+    "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "ttyterm-status working '' claude-code" }] }],
+    "PostToolUse": [{ "hooks": [{ "type": "command", "command": "ttyterm-status working '' claude-code" }] }],
+    "PermissionRequest": [{ "hooks": [{ "type": "command", "command": "ttyterm-status blocked permission claude-code" }] }],
+    "Notification": [{ "matcher": "elicitation_dialog", "hooks": [{ "type": "command", "command": "ttyterm-status blocked question claude-code" }] }],
+    "Stop": [{ "hooks": [{ "type": "command", "command": "ttyterm-status done '' claude-code" }] }],
+    "StopFailure": [{ "hooks": [{ "type": "command", "command": "ttyterm-status error '' claude-code" }] }],
+    "SessionEnd": [{ "hooks": [{ "type": "command", "command": "ttyterm-status clear" }] }]
+  }
+}

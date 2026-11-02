@@ -174,8 +174,9 @@ sprite.tab:waiting   { animation: waiting; loop: true; }
 sprite.tab:done      { animation: done; rest: 0; }
 sprite.tab:failed    { animation: failed; loop: true; }
 
-/* A hachiware kitten sits by its yarn at the foot of the window, and chases it
-   from one side to the other while anything runs. */
+/* A hachiware kitten sits by its yarn at the foot of the window, under the
+   pane it is watching: it chases the yarn beneath whichever pane is busy,
+   and runs over to sit and meow under the one that wants you. */
 sprite.window          { source: "sprites/kitten.sprite"; position: bottom-right; scale: 1;
                          inset: 3; track: pace; speed: 28; animation: idle; rest: 5; }
 sprite.window:working  { animation: working; loop: true; }

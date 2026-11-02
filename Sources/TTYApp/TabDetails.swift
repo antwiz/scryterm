@@ -60,9 +60,10 @@ enum TabDetails {
             facts[.command] = attention.runningCommand
             facts[.last] = attention.lastCommand
             facts[.exit] = attention.lastExitCode.map(String.init)
-            if let started = attention.commandStarted {
+            if let started = attention.agent?.since ?? attention.commandStarted {
                 facts[.elapsed] = SpriteSpeech.duration(ProcessInfo.processInfo.systemUptime - started)
             }
+            facts[.agent] = attention.agent?.name
             facts[.title] = view.session.withTerminal { $0.title }
         }
         return facts.compactMapValues { value in

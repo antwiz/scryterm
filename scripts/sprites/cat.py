@@ -187,19 +187,23 @@ PARTICLES = {
 # What it says when clicked, from wherever it is sitting.
 SAYS = {
     "idle": [
+        "{agent} is here. I am ignoring it.",
         "{tabs} tabs and not one laser pointer.",
         "Napping on {dir}. It's warm.",
         "I'd knock your config off the table, but it's on disk.",
     ],
     "working": [
+        "{agent} has been typing for {elapsed}. I could do that.",
         "{command}. {elapsed}. I'm not impressed yet.",
         "Running? I'll watch. Judgmentally.",
     ],
     "waiting": [
+        "{agent} wants you. So do I.",
         "Something meowed for you: {status}.",
         "Your terminal wants attention. Like me. Pet me first.",
     ],
     "done": [
+        "{agent} answered. Now pet me.",
         "{last} done. You may pet me now.",
         "Exit {exit}. Purrfect.",
     ],

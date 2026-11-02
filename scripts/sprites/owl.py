@@ -192,19 +192,23 @@ PARTICLES = {
 # What it says when clicked, keeping watch over the whole window.
 SAYS = {
     "idle": [
+        "{agent} perches, awaiting a question.",
         "Hoo goes there? Only {dir}.",
         "{tabs} tabs open. I keep watch over them all.",
         "Wisdom is knowing when not to press Return.",
     ],
     "working": [
+        "{agent} ponders. {elapsed} of thought.",
         "{command}. {elapsed}. Patience, fledgling.",
         "Something stirs in the ledger.",
     ],
     "waiting": [
+        "Whoo? {agent} asks for you.",
         "Someone in this tower needs you: {status}.",
         "Hoo-ever is waiting, it is you they wait for.",
     ],
     "done": [
+        "{agent} has answered. Wisely, I trust.",
         "{last} is done. As foretold.",
         "Done. I shall add it to the chronicles.",
     ],

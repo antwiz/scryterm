@@ -212,3 +212,29 @@ private final class EventLog: @unchecked Sendable {
     session.setEventHandler { received.append($0) }
     #expect(received.events == [.bell])
 }
+
+@Test func theAgentStatusScriptReportsThroughTheTerminal() async throws {
+    // Hooks run with their output captured; the script has to find the
+    // terminal itself, and say something the terminal accepts.
+    let script = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        .appendingPathComponent("scripts/agents/ttyterm-status").path
+    let session = try TerminalSession(
+        .init(executable: "/bin/sh", arguments: [
+            "/bin/sh", "-c",
+            "sleep 0.2; '\(script)' blocked permission claude-code 'Run: ls -la?' >/dev/null; "
+                + "'\(script)' done '' claude-code </dev/null >/dev/null; '\(script)' bogus; sleep 1",
+        ]),
+        size: PtySize(columns: 40, rows: 5, cellWidthPx: 8, cellHeightPx: 16)
+    )
+    defer { session.terminate() }
+    let received = EventLog()
+    session.setEventHandler { received.append($0) }
+    for _ in 0..<40 where received.events.count < 2 {
+        try await Task.sleep(for: .milliseconds(50))
+    }
+    #expect(received.events == [
+        .programStatus(.init(state: .blocked, need: .permission, app: "claude-code", message: "Run: ls -la?")),
+        .programStatus(.init(state: .done, app: "claude-code")),
+    ])
+}

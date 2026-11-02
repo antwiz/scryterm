@@ -133,21 +133,25 @@ PARTICLES = {
 # What it says when clicked, about the pane it hovers over.
 SAYS = {
     "idle": [
+        "{agent} on standby.",
         "Hovering over {dir}. Battery at 97%.",
         "Scanning for input... none detected.",
         "Standing by on {branch}.",
     ],
     "working": [
+        "{agent} processing: {elapsed} elapsed.",
         "{command}: {elapsed} elapsed. Telemetry nominal.",
         "Processing. Please do not swat the drone.",
         "{progress} complete. Rotors spinning.",
         "Task running for {elapsed}. Rotors holding.",
     ],
     "waiting": [
+        "{agent} requests operator input.",
         "Alert: {status}.",
         "Operator input required.",
     ],
     "done": [
+        "{agent} returned a response. Your move, operator.",
         "{last} complete, exit {exit}. Returning to base.",
         "Mission accomplished. Requesting a firmware treat.",
     ],

@@ -361,6 +361,31 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
 - `success` and `failure` fire only on a known exit status. A shell that
   reports none would otherwise celebrate every command.
 
+## Working with agents
+
+- **An agent's turn outranks "a command is running".** Claude Code is one
+  command for a whole session; under shell integration alone it reads as
+  working from start to quit. `PaneAttention.agent` decides the mood once
+  an agent has shown itself, and ends with the command, a prompt or a title
+  no agent shows.
+- **Claude Code notifies and reports progress only to terminals it knows by
+  `TERM_PROGRAM`** -- iTerm2, kitty, Ghostty, Apple Terminal. Do not claim
+  to be one of them to get the signals: the title reaches every terminal,
+  and `docs/agents.md` records what each agent puts there.
+- Claude's resting title (`✳`) is the same for "replied" and "showing a
+  permission dialog". A bell or notification mid-turn is what tells them
+  apart, and a later spinner, not the title going quiet, ends the wait.
+- **A report outranks a title.** Once a pane's agent has sent OSC 7501, its
+  title is not read. That is why Codex's `notify` must not call
+  `ttyterm-status`: it reports only the end of a turn, and the spinner
+  would never be read again.
+- Hooks run with their output captured, so `ttyterm-status` writes to
+  `/dev/tty`. Claude's own hook-output `terminalSequence` allows OSC
+  0/1/2/9/99/777 and BEL only; 7501 cannot go that way.
+- A pacing sprite paces only while there is work. Pacing in every looping
+  mood made a waiting kitten glide about sitting down. Running to its home
+  plays the working animation, and the mood's act starts on arrival.
+
 ## Working with themes
 
 - **`TTYTheme` depends on nothing.** A theme is a document; keeping it free of

@@ -173,6 +173,24 @@ public final class TerminalView: NSView {
         if attention != before { onAttentionChanged?(self, false) }
     }
 
+    /// Reads the title for a coding agent's turn. Polled by the tab host on
+    /// the same beat: a title arrives silently, and an agent's spinner
+    /// turns faster than anything here needs to see.
+    func pollTitle(visible: Bool? = nil) {
+        let title = session.withTerminal { $0.title }
+        let before = attention
+        let raised = attention.noteTitle(title, visible: visible ?? isVisibleToUser,
+                                         now: ProcessInfo.processInfo.systemUptime)
+        if attention != before { onAttentionChanged?(self, raised) }
+    }
+
+    /// A key went to the program, which may have answered an agent's question.
+    private func noteInput() {
+        let before = attention
+        attention.noteInput(now: ProcessInfo.processInfo.systemUptime)
+        if attention != before { onAttentionChanged?(self, false) }
+    }
+
     /// Where the cursor is now, asked of the terminal rather than remembered
     /// from the last frame: a pane in a hidden tab draws no frames, and its
     /// bell still needs somewhere to burst from.
@@ -389,6 +407,7 @@ public final class TerminalView: NSView {
             // A burst at the cursor, when the theme has one. The program
             // still decides what is echoed; this marks that a key went in.
             if action != .release, emitKeyParticles(for: event) { needsRedraw = true }
+            if action == .press { noteInput() }
             return true
         } catch {
             NSLog("could not send input: \(error)")

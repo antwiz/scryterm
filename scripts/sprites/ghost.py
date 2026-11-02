@@ -114,12 +114,14 @@ PARTICLES = {
 # the tab: a line names a fact, and is only said when that fact is known.
 SAYS = {
     "idle": [
+        "{agent} haunts this tab, quietly.",
         "Node {dir}: idle. No packets, no problems.",
         "Haunting {branch}. Nobody has pushed in a while.",
         "Last job {last} exited {exit}. Logged it.",
         "{panes} panes on this channel. All dark.",
     ],
     "working": [
+        "{agent} has been possessed for {elapsed}.",
         "{command} running: {elapsed} on the clock.",
         "Tracing {command}... {progress}.",
         "{progress} uploaded. Keep the line open.",
@@ -127,11 +129,13 @@ SAYS = {
         "Job on the wire for {elapsed}. Holding the line.",
     ],
     "waiting": [
+        "{agent} calls to you from beyond...",
         "Interrupt: {status}.",
         "{command} is blocked on you, choom.",
         "Ping from the grid: {status}.",
     ],
     "done": [
+        "{agent} has whispered its answer.",
         "{last} exited {exit}. Clean run.",
         "Job done: {status}.",
     ],

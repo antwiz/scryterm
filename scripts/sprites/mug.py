@@ -137,23 +137,27 @@ PARTICLES = {
 # What it says when clicked, about the pane it keeps warm.
 SAYS = {
     "idle": [
+        "{agent} and I are keeping warm.",
         "Nothing brewing in {dir}. Refill?",
         "Just steeping here on {branch}.",
         "Last up was {last}. Exit {exit}. I stayed warm.",
         "Sip slowly. The prompt can wait.",
     ],
     "working": [
+        "{agent} is brewing. {elapsed} so far.",
         "{command} is brewing. {elapsed} so far.",
         "Percolating {command}... don't rush good things.",
         "{progress} poured.",
         "Steaming along for {elapsed}.",
     ],
     "waiting": [
+        "{agent} wants you. Sip and see.",
         "Psst, {status}.",
         "{command} wants a word with you.",
         "Someone needs you. I'll keep your seat warm.",
     ],
     "done": [
+        "{agent} replied. Freshly brewed.",
         "{last} is done. Exit {exit}. Cheers!",
         "All finished. Time for a biscuit.",
     ],

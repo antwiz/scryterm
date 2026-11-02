@@ -346,3 +346,39 @@ private func teardown(_ host: TabbedPaneHost) {
     #expect(host.tabBar.isHidden, "even a theme that shows a single tab's bar")
     #expect(host.activePanes?.frame == host.bounds, "the panes get the whole window")
 }
+
+@MainActor
+@Test func theWindowsSpriteIsHomedOnThePaneItActsOut() throws {
+    let host = try makeHost()
+    defer { teardown(host) }
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let path = folder.appendingPathComponent("s.sprite").path
+    try "colors\n  k #ff0000\nanimation sit\n  kk\n".write(toFile: path, atomically: true, encoding: .utf8)
+    var theme = ResolvedTheme.defaults
+    var sprite = SpriteStyle(source: path)
+    sprite.track = .pace
+    sprite.acts[.idle] = .init(animation: "sit")
+    theme.sprites[.window] = sprite
+    host.apply(theme)
+    host.layoutSubtreeIfNeeded()
+
+    let panes = try #require(host.activePanes)
+    let first = panes.focused
+    #expect(panes.splitFocused(axis: .horizontal))
+    host.layoutSubtreeIfNeeded()
+    let second = try #require(panes.focusedView)
+    let other = try #require(panes.view(for: first))
+    func span(of view: TerminalView) -> ClosedRange<CGFloat> {
+        let frame = host.windowSprite.convert(view.bounds, from: view)
+        return frame.minX...frame.maxX
+    }
+    #expect(span(of: second) != span(of: other), "side by side")
+    #expect(host.windowSprite.home == span(of: second), "all quiet: it keeps to the focused pane")
+
+    other.receive([.programStatus(.init(state: .blocked, need: .permission, app: "claude-code"))],
+                  visible: false)
+    #expect(host.windowSprite.mood == .waiting)
+    #expect(host.windowSprite.home == span(of: other), "it goes to the pane that wants you")
+}

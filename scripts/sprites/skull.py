@@ -109,19 +109,23 @@ PARTICLES = {
 # What it says when clicked, from its pane's corner.
 SAYS = {
     "idle": [
+        "{agent} rests. As do I. Forever.",
         "Idle in {dir}. Ha ha ha.",
         "Even the dead get bored, choom.",
         "Another night haunting {branch}.",
     ],
     "working": [
+        "{agent} has laboured {elapsed}. The grave can wait.",
         "{command}, {elapsed}. I've got all the time in the world.",
         "Rattling my bones at {command}.",
     ],
     "waiting": [
+        "{agent} summons you.",
         "Rise and grind: {status}.",
         "Something needs you. Not me. I'm dead.",
     ],
     "done": [
+        "{agent} has replied from beyond.",
         "{last}: exit {exit}. Ha!",
         "Clean run. Shame, I love a crash.",
     ],

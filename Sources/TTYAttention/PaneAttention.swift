@@ -41,6 +41,54 @@ public struct PaneAttention: Equatable, Sendable {
         var stamp: Int
     }
 
+    /// A coding agent running in the pane, and where its turn stands.
+    ///
+    /// Read from what the agent reports (OSC 7501, sent by its hooks) or,
+    /// failing that, from its title and notifications. Either way it
+    /// outranks "a command is running": an agent is one long command, and
+    /// what matters is whether it is working or waiting on you.
+    public struct Agent: Equatable, Sendable {
+        public enum Phase: Equatable, Sendable {
+            /// Started, with no turn yet.
+            case ready
+            /// A turn is running.
+            case working
+            /// Blocked on the user: a permission, a question.
+            case waiting
+            /// The turn ended with a reply. The user's move.
+            case replied
+            /// The turn ended in an error.
+            case failed
+        }
+
+        public internal(set) var phase: Phase
+        /// A stable machine name -- "claude-code", "codex" -- or empty.
+        public internal(set) var app: String
+        /// When the phase began.
+        public internal(set) var since: Double
+        /// Whether the agent reports itself. Its title is then not read: a
+        /// report is exact and a title is a convention.
+        var reported: Bool
+        /// The title the phase was read from, so a title that is no agent's
+        /// can be told from one that merely stopped spinning.
+        var title: String?
+        /// Whether `waiting` came from a notification, which says nothing
+        /// about when the wait ends.
+        var notified: Bool
+
+        /// What to call it in a sentence.
+        public var name: String {
+            switch app {
+            case "claude-code", "claude": "Claude"
+            case "codex": "Codex"
+            case "opencode": "OpenCode"
+            case "gemini": "Gemini"
+            case "": "The agent"
+            default: app.prefix(1).uppercased() + app.dropFirst()
+            }
+        }
+    }
+
     public enum Progress: Equatable, Sendable {
         case fraction(Double)
         case indeterminate
@@ -68,6 +116,10 @@ public struct PaneAttention: Equatable, Sendable {
     public private(set) var lastCommand: String?
     /// When the running command started, on the clock events arrive with.
     public private(set) var commandStarted: Double?
+    /// The coding agent in the pane, if one has shown itself.
+    public private(set) var agent: Agent?
+    /// The agent's turn ended while nobody was looking.
+    private var agentUnseen = false
 
     private var failure: (command: String, exitCode: Int32)?
     private var finishedCommand: String?
@@ -91,6 +143,7 @@ public struct PaneAttention: Equatable, Sendable {
             && a.finishedCommand == b.finishedCommand && a.terminalProgress == b.terminalProgress
             && a.lastExitCode == b.lastExitCode && a.commandRunning == b.commandRunning
             && a.lastCommand == b.lastCommand && a.commandStarted == b.commandStarted
+            && a.agent == b.agent && a.agentUnseen == b.agentUnseen
     }
 
     // MARK: - Input
@@ -101,11 +154,13 @@ public struct PaneAttention: Equatable, Sendable {
     public mutating func apply(_ event: TerminalEvent, visible: Bool, now: Double) -> Bool {
         switch event {
         case .bell:
+            noteAgentCalling(now: now)
             guard !visible else { return false }
             bell = true
             return raise(now)
 
         case .notification(let title, let body):
+            noteAgentCalling(now: now)
             guard !visible else { return false }
             let notice = Notice(
                 title: Untrusted.text(title, limit: 128),
@@ -144,6 +199,7 @@ public struct PaneAttention: Equatable, Sendable {
         failure = nil
         finishedCommand = nil
         activity = false
+        agentUnseen = false
         records = records.filter { $0.value.state != .done && $0.value.state != .error }
         if !isBlocked { lastAlert = nil }
     }
@@ -155,12 +211,124 @@ public struct PaneAttention: Equatable, Sendable {
         runningCommand = nil
         commandRunning = false
         commandStarted = nil
+        agent = nil
+        agentUnseen = false
+    }
+
+    // MARK: - Agents
+
+    /// Reads the pane's title for an agent's turn. Polled on the title
+    /// timer's beat, like every title. Returns true for a new alert.
+    @discardableResult
+    public mutating func noteTitle(_ title: String?, visible: Bool, now: Double) -> Bool {
+        if agent?.reported == true { return false }
+        guard let title, let (signal, app) = AgentTitle.read(title) else {
+            guard let current = agent else { return false }
+            // No agent's mark. Mid-turn that ends the turn -- Codex drops
+            // its spinner for the bare project name -- and after one, a
+            // title of its own means the agent has gone.
+            if current.phase == .working {
+                return move(agentTo: .replied, app: nil, title: title, visible: visible, now: now)
+            }
+            if title != current.title { agent = nil }
+            return false
+        }
+        switch signal {
+        case .working:
+            return move(agentTo: .working, app: app, title: title, visible: visible, now: now)
+        case .waiting:
+            return move(agentTo: .waiting, app: app, title: title, visible: visible, now: now)
+        case .resting:
+            switch agent?.phase {
+            case nil:
+                return move(agentTo: .ready, app: app, title: title, visible: visible, now: now)
+            case .working?:
+                return move(agentTo: .replied, app: app, title: title, visible: visible, now: now)
+            case .ready?, .waiting?, .replied?, .failed?:
+                // Still resting; Claude retitles its task as it goes.
+                agent?.title = title
+                return false
+            }
+        }
+    }
+
+    /// The user typed into the pane. A wait known only from a notification
+    /// is answered by that, as far as anything here can tell.
+    public mutating func noteInput(now: Double) {
+        guard let current = agent, current.phase == .waiting, current.notified else { return }
+        _ = move(agentTo: .ready, app: nil, title: current.title, visible: true, now: now)
+    }
+
+    /// A bell or notification mid-turn is the agent calling for the user:
+    /// Claude Code notifies when it shows a permission dialog, if it was
+    /// told how. One after the turn is only a reminder that it replied.
+    private mutating func noteAgentCalling(now: Double) {
+        guard let current = agent, current.phase == .working, !current.reported else { return }
+        _ = move(agentTo: .waiting, app: nil, title: current.title, notified: true, visible: true, now: now)
+    }
+
+    /// A report on the program's root record is the agent's turn, told
+    /// exactly; one about a part of the work is not.
+    private mutating func noteAgentReport(_ report: TerminalEvent.ProgramStatus, app: String, now: Double) {
+        let phase: Agent.Phase
+        switch report.state {
+        case .idle: phase = .ready
+        case .working: phase = .working
+        case .blocked: phase = .waiting
+        case .done: phase = .replied
+        case .error: phase = .failed
+        case .clear:
+            agent = nil
+            return
+        }
+        // The report path raises its own alerts.
+        _ = move(agentTo: phase, app: app, title: nil, reported: true, visible: true, now: now)
+    }
+
+    /// Moves the agent to `phase`, starting one if there is none. Returns
+    /// true for a new alert.
+    private mutating func move(
+        agentTo phase: Agent.Phase, app: String?, title: String?, reported: Bool = false,
+        notified: Bool = false, visible: Bool, now: Double
+    ) -> Bool {
+        let known = { (name: String?) in name.flatMap { $0.isEmpty ? nil : $0 } }
+        let app = known(app) ?? known(agent?.app) ?? commandName
+        if var current = agent, current.phase == phase {
+            current.app = app
+            current.title = title
+            current.reported = current.reported || reported
+            agent = current
+            return false
+        }
+        agent = Agent(phase: phase, app: app, since: now, reported: reported || agent?.reported == true,
+                      title: title, notified: notified)
+        switch phase {
+        case .working, .ready:
+            agentUnseen = false
+            return false
+        case .replied:
+            agentUnseen = !visible
+            return false
+        case .waiting:
+            lastAlert = now
+            return visible ? false : raise(now)
+        case .failed:
+            agentUnseen = !visible
+            return visible ? false : raise(now)
+        }
+    }
+
+    /// The running command's program, as a stand-in for an agent's name.
+    private var commandName: String {
+        guard let word = runningCommand?.split(separator: " ").first else { return "" }
+        return String(word.split(separator: "/").last ?? word)
     }
 
     private mutating func apply(
         _ report: TerminalEvent.ProgramStatus, visible: Bool, now: Double
     ) -> Bool {
         let id = Untrusted.text(report.id, limit: 256)
+        if id.isEmpty { noteAgentReport(report, app: Untrusted.text(report.app, limit: 64), now: now) }
         guard report.state != .clear else {
             // An empty id clears everything; otherwise the record and every
             // record beneath it.
@@ -215,6 +383,8 @@ public struct PaneAttention: Equatable, Sendable {
             records = records.filter {
                 $0.value.state != .working && $0.value.state != .blocked
             }
+            agent = nil
+            agentUnseen = false
             return false
         case .inputStarted:
             return false
@@ -235,6 +405,8 @@ public struct PaneAttention: Equatable, Sendable {
             commandStarted = nil
             lastExitCode = exitCode
             lastCommand = command
+            agent = nil
+            agentUnseen = false
             guard !visible else { return false }
             if let exitCode, exitCode != 0 {
                 failure = (command, exitCode)
@@ -285,6 +457,15 @@ public struct PaneAttention: Equatable, Sendable {
 
     public var mood: Mood {
         if isBlocked { return .waiting }
+        if let agent {
+            switch agent.phase {
+            case .ready: return .idle
+            case .working: return .working
+            case .waiting: return .waiting
+            case .replied: return .done
+            case .failed: return .failed
+            }
+        }
         if failure != nil || records.values.contains(where: { $0.state == .error })
             || (lastExitCode.map { $0 != 0 } ?? false) {
             return .failed
@@ -299,14 +480,18 @@ public struct PaneAttention: Equatable, Sendable {
         return .idle
     }
 
-    public var isBlocked: Bool { records.values.contains { $0.state == .blocked } }
+    public var isBlocked: Bool {
+        agent?.phase == .waiting || records.values.contains { $0.state == .blocked }
+    }
 
     public var level: Level {
         if bell || notification != nil || failure != nil || isBlocked
-            || records.values.contains(where: { $0.state == .error }) {
+            || records.values.contains(where: { $0.state == .error })
+            || (agentUnseen && agent?.phase == .failed) {
             return .alert
         }
-        if finishedCommand != nil || records.values.contains(where: { $0.state == .done }) {
+        if finishedCommand != nil || records.values.contains(where: { $0.state == .done })
+            || (agentUnseen && agent?.phase == .replied) {
             return .finished
         }
         return activity ? .activity : .none
@@ -324,9 +509,13 @@ public struct PaneAttention: Equatable, Sendable {
             }
             return line("\(who) \(need)", record.message)
         }
+        if let agent, agent.phase == .waiting {
+            return line("\(agent.name) is waiting for you", notification?.body ?? "")
+        }
         if let (id, record) = latest(.error) {
             return line("\(name(of: id, record)) failed", record.message)
         }
+        if let agent, agentUnseen, agent.phase == .failed { return "\(agent.name) stopped with an error" }
         if let failure {
             return "\(failure.command.isEmpty ? "Command" : failure.command) exited \(failure.exitCode)"
         }
@@ -335,6 +524,7 @@ public struct PaneAttention: Equatable, Sendable {
                 ? notification.body : line(notification.title, notification.body)
         }
         if bell { return "Bell" }
+        if let agent, agentUnseen, agent.phase == .replied { return "\(agent.name) replied" }
         if let finishedCommand {
             return "\(finishedCommand.isEmpty ? "Command" : finishedCommand) finished"
         }

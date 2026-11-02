@@ -76,21 +76,25 @@ particles sparks
   jitter 2
 
 says idle
+  {agent} on standby.
   Hovering over {dir}. Battery at 97%.
   Scanning for input... none detected.
   Standing by on {branch}.
 
 says working
+  {agent} processing: {elapsed} elapsed.
   {command}: {elapsed} elapsed. Telemetry nominal.
   Processing. Please do not swat the drone.
   {progress} complete. Rotors spinning.
   Task running for {elapsed}. Rotors holding.
 
 says waiting
+  {agent} requests operator input.
   Alert: {status}.
   Operator input required.
 
 says done
+  {agent} returned a response. Your move, operator.
   {last} complete, exit {exit}. Returning to base.
   Mission accomplished. Requesting a firmware treat.
 

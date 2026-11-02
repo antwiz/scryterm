@@ -273,3 +273,136 @@ private func status(
     attention.apply(.command(.outputStarted(command: "ls")), visible: true, now: 20)
     #expect(attention.lastCommand == nil, "until the next one starts")
 }
+
+// MARK: - Agents
+
+@Test func agentTitlesAreReadByEachAgentsConvention() {
+    // Verified against each agent's source: Claude Code's half-moons and
+    // its resting mark, Codex's braille spinner and its blocked banner.
+    #expect(AgentTitle.read("◐ Fix the parser")! == (.working, "claude-code"))
+    #expect(AgentTitle.read("◑ Fix the parser")! == (.working, "claude-code"))
+    #expect(AgentTitle.read("✳ Claude Code")! == (.resting, "claude-code"))
+    #expect(AgentTitle.read("⠋ ttyerminal")! == (.working, nil))
+    #expect(AgentTitle.read("[ ! ] Action Required | ttyerminal")! == (.waiting, "codex"))
+    #expect(AgentTitle.read("[ . ] Action Required")! == (.waiting, "codex"))
+    #expect(AgentTitle.read("~/Projects/ttyerminal") == nil)
+    #expect(AgentTitle.read("") == nil)
+}
+
+@Test func anAgentIsIdleUntilItsTurnStartsThoughItIsACommand() {
+    // Claude runs as one long command; shell integration alone would
+    // call the whole session "working".
+    var attention = PaneAttention()
+    attention.apply(.command(.outputStarted(command: "claude")), visible: true, now: 0)
+    #expect(attention.mood == .working)
+    attention.noteTitle("✳ Claude Code", visible: true, now: 1)
+    #expect(attention.mood == .idle)
+    #expect(attention.agent?.name == "Claude")
+}
+
+@Test func aClaudeTurnRunsThenReplies() {
+    var attention = PaneAttention()
+    attention.apply(.command(.outputStarted(command: "claude")), visible: true, now: 0)
+    attention.noteTitle("✳ Claude Code", visible: true, now: 1)
+    attention.noteTitle("◐ Fix the parser", visible: true, now: 2)
+    #expect(attention.mood == .working)
+    attention.noteTitle("◑ Fix the parser", visible: true, now: 3)
+    #expect(attention.agent?.since == 2, "the spinner turning is one turn")
+    attention.noteTitle("✳ Fix the parser", visible: false, now: 9)
+    #expect(attention.mood == .done)
+    #expect(attention.level == .finished, "a reply nobody saw is news")
+    #expect(attention.summary == "Claude replied")
+    attention.markSeen()
+    #expect(attention.level == .none)
+    #expect(attention.mood == .done, "seen, but still the user's move")
+    attention.noteTitle("◐ Fix the parser", visible: true, now: 12)
+    #expect(attention.mood == .working)
+}
+
+@Test func aNotificationMidTurnIsTheAgentAskingForYou() {
+    // Claude notifies when it shows a permission dialog, and its title
+    // stops spinning just the same as when it replies.
+    var attention = PaneAttention()
+    attention.apply(.command(.outputStarted(command: "claude")), visible: true, now: 0)
+    attention.noteTitle("◐ Add a file", visible: true, now: 1)
+    let raised = attention.apply(
+        .notification(title: "Claude Code", body: "Claude needs your permission to use Bash"),
+        visible: false, now: 2)
+    #expect(raised)
+    attention.noteTitle("✳ Add a file", visible: false, now: 3)
+    #expect(attention.mood == .waiting, "a stopped spinner does not undo the wait")
+    #expect(attention.level == .alert)
+    #expect(attention.summary == "Claude is waiting for you: Claude needs your permission to use Bash")
+    attention.noteInput(now: 4)
+    #expect(attention.mood == .idle, "typing answers a wait only a notification told of")
+    attention.noteTitle("◐ Add a file", visible: true, now: 5)
+    #expect(attention.mood == .working)
+}
+
+@Test func aBellAfterTheReplyIsOnlyAReminder() {
+    var attention = PaneAttention()
+    attention.noteTitle("◐ Task", visible: true, now: 0)
+    attention.noteTitle("✳ Task", visible: true, now: 1)
+    attention.apply(.bell, visible: true, now: 70)
+    #expect(attention.mood == .done)
+}
+
+@Test func codexWaitsUnderItsBannerAndRepliesWithItsProjectName() {
+    var attention = PaneAttention()
+    attention.apply(.command(.outputStarted(command: "/opt/bin/codex --full-auto")), visible: true, now: 0)
+    attention.noteTitle("ttyerminal", visible: true, now: 1)
+    #expect(attention.agent == nil, "no mark yet: nothing to say it is an agent")
+    attention.noteTitle("⠙ ttyerminal", visible: true, now: 2)
+    #expect(attention.mood == .working)
+    #expect(attention.agent?.name == "Codex", "named after the command")
+    attention.noteTitle("[ ! ] Action Required", visible: true, now: 3)
+    #expect(attention.mood == .waiting)
+    attention.noteTitle("⠹ ttyerminal", visible: true, now: 4)
+    attention.noteTitle("ttyerminal", visible: true, now: 5)
+    #expect(attention.mood == .done)
+    attention.noteTitle("ttyerminal", visible: true, now: 6)
+    #expect(attention.mood == .done, "the same title is the same reply")
+    attention.noteTitle("~/Projects", visible: true, now: 7)
+    #expect(attention.agent == nil, "a title of its own: the agent has gone")
+}
+
+@Test func anAgentEndsWithItsCommand() {
+    var attention = PaneAttention()
+    attention.apply(.command(.outputStarted(command: "claude")), visible: true, now: 0)
+    attention.noteTitle("◐ Task", visible: true, now: 1)
+    attention.apply(.command(.finished(exitCode: 0)), visible: true, now: 2)
+    #expect(attention.agent == nil)
+    #expect(attention.mood == .done)
+    attention.noteTitle("◐ Task", visible: true, now: 3)
+    attention.apply(.command(.promptStarted), visible: true, now: 4)
+    #expect(attention.agent == nil)
+    attention.noteTitle("◐ Task", visible: true, now: 5)
+    attention.programExited()
+    #expect(attention.agent == nil)
+}
+
+@Test func anAgentsOwnReportsOutrankItsTitle() {
+    // Hooks report exactly; a title is a convention.
+    var attention = PaneAttention()
+    attention.apply(.command(.outputStarted(command: "claude")), visible: true, now: 0)
+    attention.apply(status(.working, app: "claude-code"), visible: true, now: 1)
+    #expect(attention.mood == .working)
+    attention.noteTitle("✳ Task", visible: true, now: 2)
+    #expect(attention.mood == .working, "the title is not read once it reports")
+    attention.apply(status(.blocked, app: "claude-code", need: .permission), visible: true, now: 3)
+    #expect(attention.mood == .waiting)
+    attention.apply(status(.done, app: "claude-code"), visible: true, now: 4)
+    #expect(attention.mood == .done, "though a seen done record is dropped, the turn stays done")
+    attention.apply(status(.working, id: "subagent", app: "claude-code"), visible: true, now: 5)
+    #expect(attention.agent?.phase == .replied, "a part of the work is not the turn")
+    attention.apply(status(.clear), visible: true, now: 6)
+    #expect(attention.agent == nil)
+}
+
+@Test func anAgentFailingInTheBackgroundIsAnAlert() {
+    var attention = PaneAttention()
+    let raised = attention.apply(status(.error, app: "codex", message: "rate limited"), visible: false, now: 1)
+    #expect(raised)
+    #expect(attention.mood == .failed)
+    #expect(attention.level == .alert)
+}

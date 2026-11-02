@@ -51,6 +51,9 @@ public final class PaneContainerView: NSView {
     public var onEmpty: (() -> Void)?
     /// Called when focus moves, so a window can retitle itself.
     public var onFocusChanged: ((TerminalView) -> Void)?
+    /// Called after the panes are laid out, for anything placed by where a
+    /// pane is: the window's sprite goes to the pane it acts out.
+    public var onLayout: (() -> Void)?
 
     /// - Parameter makePane: builds the view for a new pane. The container
     ///   installs its own exit handler on the session afterwards.
@@ -266,6 +269,7 @@ public final class PaneContainerView: NSView {
         // Sprites cover their panes; left out, a pane that shrank kept a
         // sprite sized for the old frame, its corner sprite past the edge.
         placeSprites()
+        onLayout?()
     }
 
     private func resize(splitAt index: Int, to ratio: Double) {

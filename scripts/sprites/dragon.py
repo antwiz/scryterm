@@ -318,12 +318,14 @@ PARTICLES = {
 # the tab: a line names a fact, and is only said when that fact is known.
 SAYS = {
     "idle": [
+        "{agent} slumbers in my hoard.",
         "This lair is {dir}. Quiet. Too quiet.",
         "Guarding the {branch} branch. Nothing stirs.",
         "{last} is done with: exit {exit}. I slept through it.",
         "{panes} panes in this tab, and not one on fire.",
     ],
     "working": [
+        "{agent} has toiled for {elapsed}. I guard it.",
         "{command} is still burning: {elapsed} so far.",
         "Brewing {command}. Do not poke the cauldron.",
         "{progress} of the hoard counted.",
@@ -331,11 +333,13 @@ SAYS = {
         "Wings beating for {elapsed} now. Something is being forged.",
     ],
     "waiting": [
+        "{agent} demands your judgement, mortal.",
         "A summons! {status}.",
         "{command} awaits your word, mortal.",
         "Something in here wants you: {status}.",
     ],
     "done": [
+        "{agent} has spoken. Heed it.",
         "{last} is slain. Exit {exit}, clean as a bone.",
         "Victory: {status}.",
         "{last} finished. I claim its gold.",

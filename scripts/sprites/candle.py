@@ -151,22 +151,26 @@ PARTICLES = {
 # What it says when clicked, about the pane it lights.
 SAYS = {
     "idle": [
+        "{agent} sits by my light, waiting for a task.",
         "I burn for {dir}. Romantic, isn't it?",
         "The wick is lit; the scroll is blank.",
         "Waiting on your next incantation.",
         "{branch}? A fine name for a quest.",
     ],
     "working": [
+        "{agent} has scribed for {elapsed}. I'll keep the wick lit.",
         "{command}, {elapsed} now. My wax is not infinite.",
         "Hush. The spell is being cast.",
         "{command}... I shall flicker encouragingly.",
         "{elapsed} of incantation so far. Steady now.",
     ],
     "waiting": [
+        "{agent} awaits your word.",
         "Your scroll requests an answer.",
         "{status}. Don't leave it guttering.",
     ],
     "done": [
+        "{agent} has answered. Read it by my light.",
         "It is written. Exit {exit}.",
         "{last}, done. I hardly dripped.",
     ],

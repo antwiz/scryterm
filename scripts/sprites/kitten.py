@@ -139,20 +139,24 @@ PARTICLES = {
 # What it says when clicked, from wherever it has rolled its yarn to.
 SAYS = {
     "idle": [
+        "{agent} and I are napping.",
         "{tabs} tabs open and nobody's playing with me.",
         "This yarn and I are guarding {dir}. Nya.",
         "Is it nap time? It feels like nap time.",
     ],
     "working": [
+        "{agent} is chasing it too! {elapsed} so far.",
         "{command}! {elapsed} of chasing and I almost have it.",
         "Busy busy. The yarn won't catch itself.",
         "{progress}! Nearly got it!",
     ],
     "waiting": [
+        "Mew! {agent} needs you!",
         "Mew! {status}.",
         "Someone's calling. Was it you? Was it me?",
     ],
     "done": [
+        "{agent} answered! Come see, come see!",
         "{last} is done! Exit {exit}! Again, again!",
         "All done. I'm the best kitten.",
     ],

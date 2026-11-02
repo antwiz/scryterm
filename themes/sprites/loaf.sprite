@@ -78,23 +78,27 @@ particles drizzle
   jitter 3
 
 says idle
+  {agent} is curled up, waiting for you.
   Napping in {dir}. Nothing to report. Nya.
   {branch} is quiet. Purr.
   {last} finished with exit {exit} while I dozed.
   {panes} panes, one sunbeam. All calm.
 
 says working
+  {agent} has been kneading for {elapsed}.
   Kneading {command}. {elapsed} of biscuits so far.
   {command} is still going. I'll supervise.
   {progress} kneaded.
   Busy paws for {elapsed} now.
 
 says waiting
+  *beckons* {agent} needs you.
   *beckons* {status}.
   {command} wants you. Come, come!
   Nyaa? {status}.
 
 says done
+  {agent} replied. Your turn, nya.
   {last} is done. Exit {exit}. Good fortune, as promised.
   Done: {status}. Purring.
 

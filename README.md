@@ -457,6 +457,11 @@ pane keeps track of that from what its programs report:
   there is marked finished.
 - **Bells and notifications (OSC 9, OSC 777)**, and output in a pane you are
   not looking at.
+- **Coding agents**: Claude Code and Codex retitle the terminal as they
+  work, and a pane running one follows its turn -- working, waiting on you,
+  replied -- instead of calling the whole session one long command. Hooks
+  for exact states, and how each agent signals, are in
+  [docs/agents.md](docs/agents.md).
 
 A pane that needs you gets a ring; its tab gets a badge -- solid for an
 alert, hollow for something finished, small for new output -- and a progress
@@ -549,9 +554,10 @@ doing, the way a pet would. One can live in three places:
 | `sprite.window` | the window's bottom edge | every pane in every tab |
 
 Each picks an animation per mood -- `:idle`, `:working` (a command running,
-or a program reporting work or progress), `:waiting` (a program blocked on
-you), `:done` and `:failed` (the last command's exit status) -- and whether
-it loops or rests between plays:
+a program reporting work or progress, or an agent's turn), `:waiting` (a
+program or agent blocked on you), `:done` and `:failed` (the last command's
+exit status, or how an agent's turn ended) -- and whether it loops or rests
+between plays:
 
 ```css
 sprite.window          { source: "sprites/owl.sprite"; position: bottom-right; scale: 1;
@@ -566,8 +572,11 @@ sprite.tab:working     { animation: working; loop: true; }           /* ...until
 to whole screen pixels so pixels stay square and crisp -- on a Retina
 display 0.5 and 1.5 are as sharp as 1 -- and shrunk, a screen pixel at a
 time, when the sprite would not fit where it lives; `track: pace` walks it back and forth along its edge,
-facing its way, while it plays, and `track: progress` stands it at the
-fraction of OSC 9;4 progress reported. `source` is relative to the theme;
+facing its way, while there is work, and `track: progress` stands it at the
+fraction of OSC 9;4 progress reported. The window's sprite keeps to the pane
+whose mood it is acting out -- the one waiting on you, else the one working,
+else the focused one -- and a pacing one runs over when that changes, so
+where it stands says which pane wants you. `source` is relative to the theme;
 `particles: false` silences the bursts a sheet throws.
 
 To make every sprite bigger or smaller without editing a theme, set

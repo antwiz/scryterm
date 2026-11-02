@@ -399,3 +399,68 @@ private func spriteFile(_ text: String) throws -> (String, () -> Void) {
     #expect(blended > 0, "the words are antialiased over it")
     bubble.dismiss()
 }
+
+@MainActor
+@Test func aWalkerRunsToItsHomeThenPacesThereOnlyWhileThereIsWork() throws {
+    let (path, cleanUp) = try spriteFile("""
+        colors
+          k #ff0000
+        animation sit
+          kk
+        animation run 10
+          kk
+
+          kk
+        """)
+    defer { cleanUp() }
+    var now = 0.0
+    let view = SpriteView(frame: CGRect(x: 0, y: 0, width: 100, height: 20))
+    view.clock = { now }
+    var style = SpriteStyle(source: path)
+    style.scale = 1
+    style.inset = 0
+    style.track = .pace
+    style.speed = 10
+    style.acts[.idle] = .init(animation: "sit")
+    style.acts[.working] = .init(animation: "run", loop: true)
+    view.style = style
+    view.step()
+    #expect(view.spriteFrame()?.minX == 98, "it starts where its position puts it")
+
+    // Its home moves to the left half: it runs there, in its working
+    // animation, three times its pace.
+    view.home = 0...50
+    #expect(view.travelling)
+    now = 0.5
+    view.step()
+    #expect(view.spriteFrame()?.minX == 83)
+    now = 3
+    view.step()
+    #expect(view.spriteFrame()?.minX == 48, "its spot in its home: the right end, as bottom-right says")
+    #expect(!view.travelling, "arrived, it acts its mood")
+    now = 10
+    view.step()
+    #expect(view.spriteFrame()?.minX == 48, "idle, it stays put")
+
+    // Work: it paces, at its own speed, without leaving home.
+    view.mood = .working
+    now = 10.5
+    view.step()
+    now = 11.5
+    view.step()
+    #expect(view.spriteFrame()?.minX == 38, "on the way it was facing")
+    now = 20
+    view.step()
+    #expect(view.spriteFrame()?.minX == 0, "it turns at its home's edge")
+    now = 25
+    view.step()
+    #expect(view.spriteFrame()?.minX == 48, "and at the other")
+
+    // Its home moves while it works: it runs over, then paces there.
+    view.home = 60...100
+    #expect(view.travelling)
+    now = 30
+    view.step()
+    #expect(view.spriteFrame()?.minX == 60)
+    #expect(!view.travelling)
+}

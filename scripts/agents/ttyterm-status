@@ -1,0 +1,30 @@
+#!/bin/sh
+# Tells the terminal what a coding agent is doing, as a program status
+# report (OSC 7501), for agent hooks to call:
+#
+#   ttyterm-status <state> [kind] [app] [message]
+#
+# state:   idle, working, done, blocked, error or clear
+# kind:    for blocked -- permission, question or auth
+# app:     a stable name, such as claude-code or codex
+# message: free text, shown when the agent wants you
+#
+# Hooks run with their output captured, so the report goes to /dev/tty --
+# the agent's own terminal, which a hook inherits. With no terminal to
+# write to it says nothing, and it never fails: a hook that errors can
+# block the agent it was meant to report on.
+
+state=$1 kind=$2 app=$3 message=$4
+case $state in
+    idle|working|done|blocked|error|clear) ;;
+    *) exit 0 ;;
+esac
+
+report="state=$state"
+if [ "$state" = blocked ] && [ -n "$kind" ]; then report="$report:kind=$kind"; fi
+if [ -n "$app" ]; then report="$report:app=$app"; fi
+# The message is base64, which is what lets it carry colons and newlines.
+if [ -n "$message" ]; then report="$report:msg=$(printf %s "$message" | base64 | tr -d '\n')"; fi
+
+{ printf '\033]7501;%s\033\\' "$report" >/dev/tty; } 2>/dev/null
+exit 0

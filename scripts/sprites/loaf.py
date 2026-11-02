@@ -110,23 +110,27 @@ PARTICLES = {
 # the tab: a line names a fact, and is only said when that fact is known.
 SAYS = {
     "idle": [
+        "{agent} is curled up, waiting for you.",
         "Napping in {dir}. Nothing to report. Nya.",
         "{branch} is quiet. Purr.",
         "{last} finished with exit {exit} while I dozed.",
         "{panes} panes, one sunbeam. All calm.",
     ],
     "working": [
+        "{agent} has been kneading for {elapsed}.",
         "Kneading {command}. {elapsed} of biscuits so far.",
         "{command} is still going. I'll supervise.",
         "{progress} kneaded.",
         "Busy paws for {elapsed} now.",
     ],
     "waiting": [
+        "*beckons* {agent} needs you.",
         "*beckons* {status}.",
         "{command} wants you. Come, come!",
         "Nyaa? {status}.",
     ],
     "done": [
+        "{agent} replied. Your turn, nya.",
         "{last} is done. Exit {exit}. Good fortune, as promised.",
         "Done: {status}. Purring.",
     ],

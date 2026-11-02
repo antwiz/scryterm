@@ -98,7 +98,11 @@ public final class TabbedPaneHost: NSView {
             else { return }
             self.closeTab(at: index)
         }
-        panes.onFocusChanged = { [weak self] _ in self?.refreshTitles() }
+        panes.onFocusChanged = { [weak self] _ in
+            self?.refreshTitles()
+            self?.homeWindowSprite()
+        }
+        panes.onLayout = { [weak self] in self?.homeWindowSprite() }
         panes.onAttentionChanged = { [weak self] raised in
             self?.updateBar()
             self?.onAttentionChanged?(raised)
@@ -241,9 +245,40 @@ public final class TabbedPaneHost: NSView {
         }
         windowSprite.mood = SpriteMood(.mostPressing(tabs.map(\.panes.mood)))
         windowSprite.progress = activePanes?.attentionProgress?.fraction
+        homeWindowSprite()
         // Assigning redraws the bar; on the one-second beat nothing has
         // usually changed, and an unchanged bar should cost nothing.
         if updated != tabBar.tabs { tabBar.tabs = updated }
+    }
+
+    /// Homes the window's sprite on the pane whose state it is acting out,
+    /// so where it stands says which pane that is: the active tab's most
+    /// pressing pane, the focused one among equals, or the focused one when
+    /// all is quiet. A mood from a background tab has no pane on screen to
+    /// go to, and the sprite has the whole edge.
+    func homeWindowSprite() {
+        guard windowSprite.style != nil, let panes = activePanes else {
+            windowSprite.home = nil
+            return
+        }
+        let mood = PaneAttention.Mood.mostPressing(tabs.map(\.panes.mood))
+        let views = panes.tree.leaves.compactMap { panes.view(for: $0) }
+        let pane: TerminalView? = if mood == .idle {
+            panes.focusedView
+        } else if panes.focusedView?.attention.mood == mood {
+            panes.focusedView
+        } else {
+            views.first { $0.attention.mood == mood }
+        }
+        guard let pane else {
+            windowSprite.home = nil
+            return
+        }
+        let frame = windowSprite.convert(pane.bounds, from: pane)
+        windowSprite.home = switch windowSprite.style?.position {
+        case .left?, .right?: frame.minY...frame.maxY
+        default: frame.minX...frame.maxX
+        }
     }
 
     // MARK: - Attention
@@ -276,11 +311,14 @@ public final class TabbedPaneHost: NSView {
         return true
     }
 
-    /// Notes which panes printed something since the last beat.
+    /// Notes which panes printed something since the last beat, and where
+    /// any agent in them has got to.
     func pollActivity() {
         for tab in tabs {
             for leaf in tab.panes.tree.leaves {
-                tab.panes.view(for: leaf)?.pollActivity()
+                guard let view = tab.panes.view(for: leaf) else { continue }
+                view.pollActivity()
+                view.pollTitle()
             }
         }
     }
@@ -350,6 +388,7 @@ public final class TabbedPaneHost: NSView {
         windowSprite.style = theme?.sprites[.window]
         windowSprite.isHidden = windowSprite.style == nil
         if subviews.last !== windowSprite { addSubview(windowSprite, positioned: .above, relativeTo: nil) }
+        homeWindowSprite()
         // The cloud over everything, the window's sprite included.
         addSubview(speechBubble, positioned: .above, relativeTo: nil)
     }

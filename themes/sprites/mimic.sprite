@@ -77,19 +77,23 @@ particles stars
   jitter 3
 
 says idle
+  {agent} is in the chest. Probably.
   I am definitely a normal chest.
   Nothing in {dir} worth eating. Pity.
   Open me. I dare you.
 
 says working
+  {agent} has rummaged for {elapsed}.
   {command}, {elapsed} in. I could eat an adventurer in that time.
   Chewing on {command}...
 
 says waiting
+  {agent} wants a key. Yours.
   Come closer... {status}.
   Something needs you. Lean in. Closer.
 
 says done
+  {agent} found something. Open me.
   {last}: exit {exit}. Tasty.
   Delicious. More commands, please.
 

@@ -90,12 +90,14 @@ particles gust
   behind
 
 says idle
+  {agent} slumbers in my hoard.
   This lair is {dir}. Quiet. Too quiet.
   Guarding the {branch} branch. Nothing stirs.
   {last} is done with: exit {exit}. I slept through it.
   {panes} panes in this tab, and not one on fire.
 
 says working
+  {agent} has toiled for {elapsed}. I guard it.
   {command} is still burning: {elapsed} so far.
   Brewing {command}. Do not poke the cauldron.
   {progress} of the hoard counted.
@@ -103,11 +105,13 @@ says working
   Wings beating for {elapsed} now. Something is being forged.
 
 says waiting
+  {agent} demands your judgement, mortal.
   A summons! {status}.
   {command} awaits your word, mortal.
   Something in here wants you: {status}.
 
 says done
+  {agent} has spoken. Heed it.
   {last} is slain. Exit {exit}, clean as a bone.
   Victory: {status}.
   {last} finished. I claim its gold.

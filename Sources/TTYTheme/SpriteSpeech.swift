@@ -18,7 +18,8 @@ public enum SpriteSpeech {
         case command
         /// The last command that finished, and its exit status.
         case last, exit
-        /// How long the running command has run, as "3m 12s".
+        /// How long the running command has run, as "3m 12s" -- or, for an
+        /// agent, how long its turn has been where it is.
         case elapsed
         /// What the pane's programs report, or what finished.
         case status
@@ -28,6 +29,8 @@ public enum SpriteSpeech {
         case panes, tabs
         /// The terminal's title.
         case title
+        /// The coding agent in the pane, by name: "Claude", "Codex".
+        case agent
     }
 
     public typealias Facts = [Fact: String]
@@ -35,11 +38,12 @@ public enum SpriteSpeech {
     /// Lines for a sprite that has none of its own. Plain, and about the
     /// session, which is the least a sprite can say.
     public static let fallback: [String: [String]] = [
-        "idle": ["All quiet in {dir}.", "On {branch}, waiting for orders.", "Last ran {last}: exit {exit}."],
+        "idle": ["All quiet in {dir}.", "On {branch}, waiting for orders.", "Last ran {last}: exit {exit}.",
+                 "{agent} is ready when you are."],
         "working": ["{command} has been going for {elapsed}.", "Running {command}.", "{progress} done.",
-                    "Working for {elapsed}."],
-        "waiting": ["Something needs you: {status}.", "{command} is waiting on you."],
-        "done": ["{last} finished cleanly.", "Done: {status}."],
+                    "Working for {elapsed}.", "{agent} has been at it for {elapsed}."],
+        "waiting": ["Something needs you: {status}.", "{command} is waiting on you.", "{agent} is asking for you."],
+        "done": ["{last} finished cleanly.", "Done: {status}.", "{agent} replied. Your move."],
         "failed": ["{last} failed with exit {exit}.", "That did not go well: exit {exit}."],
         "any": ["Watching {dir}.", "Nothing to report."],
     ]
