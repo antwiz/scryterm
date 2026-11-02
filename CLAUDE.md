@@ -456,6 +456,12 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   the block a design pixel covers. A loop over a mask or `c.pixels` holds
   canvas pixels already and must use `native`, or every pixel is zoomed a
   second time: the ghost grew streaks to its right that way.
+- **Faces and marks go in native pixels under a fractional zoom.** A
+  one-pixel eye zoomed by 1.4 is a lopsided block and a closed eye a
+  scowl; `cozy.anchor` and `glyph` place hand-made pixel offsets round a
+  zoomed point instead. Shapes zoom well, single pixels do not.
+- A pane sprite must fit the theme's `padding`, or it covers the first row
+  of text: the mug was shrunk to 30 pixels for cozy's 32.
 - A sprite drawn facing one way and mirrored needs `light_from_right()`
   first, or it ends up lit from the top right.
 - **A sprite takes a click only on itself.** It covers its whole region,

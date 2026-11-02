@@ -446,14 +446,14 @@ public struct BubbleStyle: Equatable, Sendable {
     public var borderColor = ThemeColor(red: 20, green: 20, blue: 24)
     /// Nil is the system font.
     public var fontFamily: String?
-    public var fontSize: Double = 12
+    public var fontSize: Double = 11
     /// Points per art pixel of the cloud; zero draws it smoothly. The words
     /// are always drawn sharp.
     public var pixel: Int = 2
     /// Seconds a line stays up.
     public var duration: Double = 4
     /// The widest the cloud grows before its line wraps, in points.
-    public var maxWidth: Double = 220
+    public var maxWidth: Double = 180
 
     public init() {}
 }

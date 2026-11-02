@@ -363,7 +363,7 @@ private func spriteFile(_ text: String) throws -> (String, () -> Void) {
     let room = CGRect(x: 0, y: 0, width: 400, height: 300)
     let low = SpeechBubbleView.layout(text: text, style: BubbleStyle(),
                                       sprite: CGRect(x: 380, y: 260, width: 20, height: 20), room: room)
-    #expect(low.frame.maxY <= 262, "above a sprite at the bottom")
+    #expect(low.frame.maxY <= 264, "above a sprite at the bottom")
     #expect(room.contains(low.frame.insetBy(dx: 3, dy: 3)), "kept inside, though the sprite is in a corner")
 
     let high = SpeechBubbleView.layout(text: text, style: BubbleStyle(),

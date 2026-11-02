@@ -1,0 +1,181 @@
+/*
+ * Cozy Corner
+ *
+ * A rainy afternoon with a cat on your lap: cocoa-brown text on a cream
+ * page, a knitted blanket round the window, a mug of coffee in every
+ * pane's corner, a ginger cat loafed in every tab and a kitten chasing
+ * its yarn along the bottom.
+ *
+ * Everything is soft and warm, and nothing shouts:
+ *
+ * - The page is light, so the ANSI colours are muted pigments -- rose,
+ *   sage, honey, dusk blue -- and min-contrast keeps a pale one readable.
+ * - Nothing glows or adds light; particles are crumbs, petals and sparkles.
+ * - The outlines are cocoa rather than black, in the chrome and the art.
+ */
+@theme "Cozy Corner";
+@description "Cocoa on cream with a knitted blanket round the window. A coffee mug steams in every pane, a ginger cat loafs in every tab, and a grey kitten chases its yarn along the bottom.";
+
+:root {
+  --cream:     #f6ecdc;
+  --cream-hi:  #fffaf2;
+  --oat:       #ead9c0;
+  --oat-deep:  #d8bf9e;
+  --latte:     #c8a07a;
+  --mocha:     #7a5640;
+  --cocoa:     #4a3026;
+  --rose:      #e4919c;
+  --rose-deep: #b85c6a;
+  --sage:      #8aa878;
+  --sage-deep: #55704a;
+  --honey:     #d8a03a;
+  --dusk:      #5a78a8;
+}
+
+terminal {
+  font-family: "Menlo";
+  font-size: 14;
+  background: var(--cream);
+  color: var(--cocoa);
+  padding: 32;
+  min-contrast: 4.5;
+  recency-glow: 0;
+
+  /* A soft wash of texture, like a cotton throw, warming at the edges. */
+  texture: paper;
+  texture-strength: 0.35;
+  vignette: 0.3;
+  vignette-color: #c89a6a;
+
+  /* Muted pigments for a light page. The "white" pair is oatmeal, so a
+     program that paints a white bar gets a band of blanket, not a hole. */
+  palette:
+    var(--cocoa)  var(--rose-deep) var(--sage-deep) #a8741a
+    var(--dusk)   #8a5a9a          #3e7a78          #b8a48c
+    #8a7060       #cf6f80          #6f9a5a          var(--honey)
+    #6f8ec0       #a878b8          #4a9896          var(--oat-deep);
+}
+
+/* A rose-glazed block, with the letter beneath in cream. */
+cursor    { background: var(--rose-deep); color: var(--cream-hi); }
+/* Selected words get a wash of warm honey. */
+selection { background: #f3d2a8; color: var(--cocoa); }
+
+cell.prompt    { color: var(--rose-deep); font-weight: bold; }
+cell.input     { color: #3a2418; }
+cell.hyperlink { color: var(--dusk); text-decoration: underline; }
+
+pane           { opacity: 0.92; }
+pane:focused   { opacity: 1; border-color: var(--latte); }
+pane:attention { border-color: var(--rose); }
+divider        { background: var(--oat); thickness: 3; }
+
+/* The blanket: sage stockinette round the window, buttoned at the corners,
+   with a heart patch on top; a knitted cord between panes; a paw print
+   between tabs; and a running stitch along the tab bar's seam. */
+ornament.window  { source: "ornaments/knit-frame.sprite"; scale: 1.5; }
+ornament.divider { source: "ornaments/knit-cord.sprite"; }
+ornament.tab     { source: "ornaments/paw.sprite"; }
+ornament.tabbar  { source: "ornaments/stitch.sprite"; }
+
+/* Rounded oatmeal tabs along the top, each with a cat loafed in its
+   corner. The open one is cream, underlined in rose. */
+tabbar {
+  position: top;
+  size: 48;
+  gap: 4;
+  background: var(--oat);
+  border-color: var(--oat-deep);
+  show-single: true;
+  pixel: 2;
+}
+
+tab {
+  background: #f0e2ca;
+  color: #8a6a54;
+  padding: 14;
+  font-family: "Avenir Next";
+  font-size: 13;
+  radius: 12;
+  max-title-length: 22;
+  lines: title directory;
+  line-spacing: 1;
+}
+
+tab:active {
+  background: var(--cream-hi);
+  color: var(--cocoa);
+  indicator: underline;
+  indicator-color: var(--rose);
+  indicator-thickness: 3;
+  indicator-inset: 10;
+}
+
+tab-detail           { banner: plate; color: #8a6a54; font-size: 10; background: var(--oat);
+                       border-color: var(--oat-deep); }
+tab-detail:active    { color: var(--mocha); border-color: var(--latte); background: #f6e8d2; }
+tab-detail.status    { banner: ribbon; color: var(--cream-hi); background: var(--rose-deep);
+                       font-weight: bold; }
+
+/* A pink button for a tab that wants you, a sage ring for work done. */
+badge           { position: leading; }
+badge:attention { shape: dot; size: 7; color: var(--rose-deep); }
+badge:finished  { shape: ring; color: var(--sage-deep); border-width: 1.5; }
+badge:activity  { shape: dot; size: 4; color: var(--latte); }
+
+progress        { color: var(--rose); background: var(--oat-deep); thickness: 3; }
+progress:failed { color: var(--rose-deep); }
+
+/* Soft, hard-pixel crumbs and petals that fade by dithering. */
+particles         { pixel: 0.07; }
+/* Typing drops the odd cookie crumb. */
+particles.typing  { count: 3; color: var(--latte) var(--mocha) #e8c89a; size: 0.14; lifetime: 0.5;
+                    speed: 3; spread: 140; direction: 270; gravity: 14; }
+particles.erase   { count: 5; color: var(--oat-deep) var(--latte); size: 0.12; lifetime: 0.6;
+                    speed: 3; spread: 120; direction: 270; gravity: 16; drag: 2; }
+/* A bell rings out in rose petals. */
+particles.bell    { count: 14; color: var(--rose) #f6b8c0 var(--rose-deep); shape: dot; size: 0.22;
+                    lifetime: 0.9; speed: 5; spread: 360; drag: 3; gravity: 4; }
+/* Success sprinkles honey-gold sparkles along the line. */
+particles.success { count: 12; color: var(--honey) #f2c45e #fff0b8; shape: star; size: 0.45;
+                    lifetime: 1.1; origin: line; speed: 0.6; direction: 270; spread: 60;
+                    gravity: -0.5; wobble: 0.3; flicker: 0.4; }
+/* Failure is a little grey drizzle. */
+particles.failure { count: 10; color: #8aa0c4 #5a6a8a; shape: dot; size: 0.12; lifetime: 0.7;
+                    origin: line; speed: 2; direction: 90; spread: 10; gravity: 20; }
+particles.alert   { count: 1; color: var(--rose); shape: ring; size: 0.6; lifetime: 0.8;
+                    speed: 0; growth: 4; variation: 0; }
+
+/* A mug of coffee keeps each pane warm: it dozes with a curl of steam,
+   steams and bubbles while that pane's command runs, wobbles wide-eyed
+   when something there waits on you, puffs a heart of steam when the work
+   is done, and goes cold and spills when it failed. */
+sprite.pane          { source: "sprites/mug.sprite"; position: top-right; scale: 1;
+                       inset: 1; animation: idle; rest: 4; }
+sprite.pane:working  { animation: working; loop: true; }
+sprite.pane:waiting  { animation: waiting; loop: true; }
+sprite.pane:done     { animation: done; rest: 0; }
+sprite.pane:failed   { animation: failed; loop: true; }
+
+/* A ginger cat loafs in each tab: asleep, kneading while the tab's work
+   runs, sitting up to meow when something there wants you, slow-blinking
+   when it is done and sulking under a rain cloud when it failed. */
+sprite.tab           { source: "sprites/loaf.sprite"; position: top-right; scale: 1;
+                       inset: 3; animation: idle; rest: 3; }
+sprite.tab:working   { animation: working; loop: true; }
+sprite.tab:waiting   { animation: waiting; loop: true; }
+sprite.tab:done      { animation: done; rest: 0; }
+sprite.tab:failed    { animation: failed; loop: true; }
+
+/* A grey kitten sits by its yarn at the foot of the window, and chases it
+   from one side to the other while anything runs. */
+sprite.window          { source: "sprites/kitten.sprite"; position: bottom-right; scale: 1;
+                         inset: 3; track: pace; speed: 28; animation: idle; rest: 5; }
+sprite.window:working  { animation: working; loop: true; }
+sprite.window:waiting  { animation: waiting; loop: true; }
+sprite.window:done     { animation: done; rest: 0; }
+sprite.window:failed   { animation: failed; loop: true; }
+
+/* Click any of them and they tell you how things are, in a cream cloud. */
+bubble { background: var(--cream-hi); color: var(--cocoa); border-color: var(--latte);
+         font-family: "Avenir Next"; font-size: 11; pixel: 2; duration: 5; max-width: 180; }

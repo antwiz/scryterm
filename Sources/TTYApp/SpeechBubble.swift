@@ -120,9 +120,9 @@ public final class SpeechBubbleView: NSView {
     }
 
     /// Points between the cloud's text and its scalloped edge.
-    static let padding = CGSize(width: 22, height: 16)
+    static let padding = CGSize(width: 13, height: 9)
     /// Room for the puffs between sprite and cloud.
-    static let gap: CGFloat = 40
+    static let gap: CGFloat = 26
 
     /// Above the sprite if it fits, else below; centred on it and kept
     /// inside `room`. The puffs trail from the sprite to the cloud.
@@ -144,10 +144,10 @@ public final class SpeechBubbleView: NSView {
         cloud.origin.y = min(max(cloud.minY, room.minY + 4), room.maxY - 4 - cloud.height)
 
         // Three puffs, smallest by the sprite, stepping toward the cloud.
-        let start = CGPoint(x: sprite.midX, y: above ? sprite.minY - 3 : sprite.maxY + 3)
-        let end = CGPoint(x: min(max(sprite.midX, cloud.minX + 14), cloud.maxX - 14),
+        let start = CGPoint(x: sprite.midX, y: above ? sprite.minY - 2 : sprite.maxY + 2)
+        let end = CGPoint(x: min(max(sprite.midX, cloud.minX + 10), cloud.maxX - 10),
                           y: above ? cloud.maxY : cloud.minY)
-        let puffs: [CGRect] = [(0.08, 2.5), (0.42, 3.5), (0.8, 4.5)].map { t, radius in
+        let puffs: [CGRect] = [(0.1, 2), (0.45, 2.5), (0.8, 3.5)].map { t, radius in
             let x = start.x + (end.x - start.x) * t, y = start.y + (end.y - start.y) * t
             return CGRect(x: x - radius, y: y - radius, width: 2 * radius, height: 2 * radius)
         }
@@ -262,7 +262,7 @@ public final class SpeechBubbleView: NSView {
     /// alternately larger and smaller, and spaced far enough apart that the
     /// dips between them read as a cloud's rather than a rectangle's.
     static func cloudShapes(_ body: CGRect) -> [(rect: CGRect, radius: CGFloat)] {
-        let bump = min(max(body.height * 0.36, 10), 22)
+        let bump = min(max(body.height * 0.34, 6), 13)
         let core = body.insetBy(dx: bump * 0.55, dy: bump * 0.55)
         var shapes: [(rect: CGRect, radius: CGFloat)] = [(core, core.height / 2)]
         let ring = body.insetBy(dx: bump, dy: bump)

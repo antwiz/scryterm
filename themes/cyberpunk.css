@@ -166,4 +166,5 @@ sprite.window:failed   { animation: failed; rest: 0; }
 
 /* Click any of them and it pings you a readout in a neon-edged cloud. */
 bubble { background: #140b24; color: var(--ice); border-color: var(--neon);
-         font-family: "Menlo"; font-size: 12; pixel: 2; duration: 5; }
+         font-family: "Menlo"; font-size: 10; pixel: 2; duration: 5;
+         max-width: 190; }
