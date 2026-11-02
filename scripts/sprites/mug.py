@@ -1,4 +1,7 @@
-"""The cozy theme's pane sprite: a mug of coffee with a face, on its saucer.
+"""The cozy theme's pane sprite: a neko mug of coffee, on its saucer.
+
+A white mug with cat ears on its rim, a red collar and bell, and a kawaii
+face -- bead eyes, an ω mouth, blush -- drawn flat like the cats.
 
 It dozes with a lazy curl of steam, steams hard and bubbles while the
 pane's command runs, wobbles wide-eyed when something waits on you, puffs
@@ -8,10 +11,10 @@ failed.
 
 import math
 
-from cozy import (COFFEE, CREMA, EYES, GLAZE, HEART, INK, LATTE, MOUTHS, STEAM, WHITE, anchor, glyph, heart,
-                  raincloud, sparkle, zed)
+from cozy import (COFFEE, CREMA, GLAZE, HEART, LATTE, PINK, STEAM, anchor, collar, face, glyph, heart, paint_flat,
+                  raincloud, sakura, sparkle, zed)
 import pixel
-from pixel import Canvas, ellipse, rect, write
+from pixel import Canvas, ellipse, poly, rect, write
 
 # Drawn on the grid below, at 1.15 times the pixels: any taller and it
 # reaches past the pane's padding into the first row of text.
@@ -24,29 +27,21 @@ CX = 8.0
 def mug(c, dx=0, eyes="closed", mouth="smile", cold=False):
     x = CX + dx
     # The handle first, so the body's outline closes over its join.
-    c.paint(ellipse(x + 7, 17.5, 3.2, 3.6) - ellipse(x + 7, 17.5, 1.5, 1.9), GLAZE, roundness=1.2)
+    paint_flat(c, ellipse(x + 7, 17.5, 3.2, 3.6) - ellipse(x + 7, 17.5, 1.5, 1.9), GLAZE)
+    # Cat ears on the rim: a neko mug, as sold in every Japanese gift shop.
+    for side in (-1, 1):
+        ear = poly((x + side * 6.4, 12), (x + side * 5.6, 7.4), (x + side * 2.6, 11))
+        paint_flat(c, ear, GLAZE)
+        glyph(c, *anchor(x + side * 5.4, 9.6), PINK[1], [(0, 0), (0, 1)])
     body = rect(round(x - 6), 11, 13, 12) | ellipse(x, 22, 6.5, 2)
-    c.paint(body, GLAZE, roundness=3.5, dither=0.5)
-    # A cream band round the middle, and the rim with coffee in it.
-    for px in range(round(x - 5), round(x + 6)):
-        c.put(px, 13, WHITE[3] if (px % 3) else WHITE[2])
-    c.paint(ellipse(x, 11, 6.5, 1.8), GLAZE, roundness=1)
+    paint_flat(c, body, GLAZE)
+    paint_flat(c, ellipse(x, 11, 6.5, 1.8), GLAZE)
     c.fill(ellipse(x, 11, 5, 1.1), COFFEE[0] if cold else COFFEE[2])
     if not cold:
         c.dots(CREMA[1], (round(x - 2), 11), (round(x + 1), 11))
-
-    # The face, on the mug's front, in native pixels (see `cat_head`).
-    ex, ey = anchor(x, 17)
-    gap = round(pixel._z(x + 3) - pixel._z(x))
-    for px in (ex - gap, ex + gap):
-        glyph(c, px, ey, INK, EYES[eyes] if eyes != "open" else [(0, 0), (0, 1)])
-        if eyes == "wide":
-            c.native(px, ey - 1, "#ffffff")
-    c.native(ex - gap - 2, ey + 2, "#f08a96")
-    c.native(ex + gap + 2, ey + 2, "#f08a96")
-    glyph(c, ex, ey + 2, INK, MOUTHS[mouth])
-    if mouth == "open":
-        c.native(ex, ey + 4, HEART[0])
+    collar(c, x, 13, 5.6)
+    # The face, low on the mug's front, as on a cat.
+    face(c, x, 17, 6, 4, eyes=eyes, mouth=mouth, whiskers=False)
     return c
 
 
@@ -107,7 +102,7 @@ for rise in range(3):
     heart(f, 6, 5 - rise * 2, [STEAM[0], HEART[1], HEART[2]])
     done.append(f)
 sparkle(done[1], 15, 6)
-sparkle(done[2], 2, 4)
+sakura(done[2], 2, 4)
 
 # Gone cold, a spill running down its side, a little cloud over it.
 failed = []
@@ -133,7 +128,7 @@ PARTICLES = {
              "direction": 330, "spread": 40, "gravity": -2, "size": (1, 2), "jitter": 2, "behind": True},
     "hearts": {"color": [HEART[2], HEART[1], HEART[0]], "count": 3, "life": (0.9, 1.3), "speed": (5, 10),
                "direction": 0, "spread": 60, "gravity": -3, "size": (2, 1), "shape": "diamond"},
-    "jitter": {"color": [GLAZE[4], GLAZE[3]], "count": 4, "life": (0.2, 0.35), "speed": (10, 16),
+    "jitter": {"color": [GLAZE[2], GLAZE[1]], "count": 4, "life": (0.2, 0.35), "speed": (10, 16),
                "direction": 0, "spread": 180, "size": (1, 1), "jitter": 6},
     "splash": {"color": [COFFEE[3], COFFEE[2], COFFEE[1]], "count": 5, "life": (0.4, 0.7), "speed": (6, 12),
                "direction": 270, "spread": 70, "gravity": 30, "size": (1, 1)},

@@ -622,7 +622,7 @@ The shipped themes keep a cast in `themes/sprites/`:
 | --- | --- | --- | --- |
 | `fantasy.css` | a candle that dances, flares and gutters out | a dragon whelp that dozes, flies and breathes fire | an owl that blinks, flaps and paces |
 | `cyberpunk.css` | a drone that spins up and flashes its visor | a glitch ghost, there only while work is | a cyber-cat that prowls, arches and glitches |
-| `cozy.css` | a coffee mug with a face that steams, wobbles and spills | a ginger cat loaf that sleeps, kneads and sulks under a rain cloud | a grey kitten that chases its yarn and gets tangled in it |
+| `cozy.css` | a kawaii neko mug that steams, wobbles and spills | a calico loaf that sleeps, kneads and beckons like a maneki-neko | a hachiware kitten that chases its yarn and gets tangled in it |
 | `fantasy-mimic.css` | | | a mimic chest that chomps |
 | `cyberpunk-skull.css` | a hologram skull that chatters and glares | | |
 

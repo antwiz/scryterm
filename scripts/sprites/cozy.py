@@ -1,108 +1,88 @@
-"""What the cozy theme's cast shares: its palette, and a cat's head.
+"""What the cozy theme's cast shares: its palette, and the way it draws a cat.
 
-Soft and warm on a cream page: outlines are a deep cocoa rather than black,
-which keeps the art gentle without letting it wash out against the
-background, and every ramp leans warm in the light.
+The cast is drawn the way Japanese illustrators draw cats -- the kawaii
+style of a San-X sticker, a Neko Atsume visitor, a maneki-neko on a shop
+counter -- rather than as shaded creatures:
+
+- flat colour: a base and one shadow tone, kept to the rim, never a
+  rendered form, and no dithering;
+- a head wider than it is tall, as big as the body;
+- small bead eyes set low and far apart, an ω mouth, round blush marks
+  and a few whisker strokes;
+- coats from the classic Japanese cats -- mike-neko (calico) and
+  hachiware (a cap of colour parted down the brow) -- and a red collar
+  with a gold bell.
+
+Faces are drawn in native pixels round a zoomed anchor: a one-pixel eye
+zoomed by 1.4 becomes a lopsided block, and a closed eye a scowl.
 """
 
 import pixel
-from pixel import ellipse, hue_ramp, mix, poly
+from pixel import ellipse, hue_ramp, poly
 
-INK = "#4a3026"
+INK = "#5a3a2e"
 CREAM = "#f6ecdc"
 
-# A ginger tabby and a grey kitten with a white bib.
-GINGER = [INK] + hue_ramp("#9a4e22", "#ffd9a0", 5, shift=0.03, saturate=0.05)
-GINGER_STRIPE = "#b8622a"
-GREY = [INK] + hue_ramp("#5e5868", "#e4e0ea", 5, shift=-0.02)
-GREY_STRIPE = "#7a7484"
-WHITE = [INK] + hue_ramp("#c9bfb4", "#fffaf2", 4, shift=0.02)
-PINK = ["#c4687a", "#ec9aa6", "#fbc8cc"]
-BLUSH = "#f4a6a8"
-EYE = ["#2e2a24", "#6a8a4a", "#a8c878"]
 
-# Glazed stoneware for the mug, coffee, and the steam over it.
-GLAZE = [INK] + hue_ramp("#b85c6a", "#ffd8dc", 5, shift=-0.03, saturate=0.05)
+def flat(dark, base):
+    """An outline, a shadow and a base: all a kawaii drawing needs."""
+    return [INK, dark, base]
+
+
+# Coats. White is warm, so it never reads as the paper showing through.
+WHITE_FUR = flat("#e8d8c8", "#fffaf2")
+CALICO_ORANGE = flat("#e0904a", "#f4b070")
+CALICO_BROWN = flat("#5e4232", "#7a5846")
+GREY_FUR = flat("#8a8494", "#a8a2b4")
+PINK = ["#d87888", "#f4a8b4", "#ffd0d8"]
+BLUSH = "#f6a0a8"
+EYE = "#3a2620"
+COLLAR = ["#a82e2e", "#e05a4e"]
+BELL = ["#b07818", "#f2c445", "#fff2b0"]
+
+# For the things around the cats: the mug, its coffee and steam, the yarn.
+WHITE = [INK] + hue_ramp("#c9bfb4", "#fffaf2", 4, shift=0.02)
+GLAZE = flat("#ead8d0", "#fffaf4")
 COFFEE = ["#2e1a10", "#4a2c1a", "#6e4428", "#9a6a44"]
 CREMA = ["#b8875a", "#d8b088", "#f0d8b8"]
 STEAM = ["#b9a998", "#d2c4b4"]
 # A latte-glazed saucer: white china vanishes on a cream page.
 LATTE = [INK] + hue_ramp("#8a6448", "#ecd6b8", 4, shift=0.02)
-
-# Yarn, hearts and sparkles.
-YARN = ["#7a3a5a"] + hue_ramp("#a04c76", "#f6b8d4", 4, shift=0.02)
-SAGE = ["#55704a", "#8aa878", "#c4dab0"]
-HEART = ["#c44a5c", "#ec7a8a", "#fbb8c0"]
+YARN = flat("#d86a94", "#f4a0c0")
+YARN_LINE = "#b84e78"
+HEART = ["#d04a5e", "#f07a8a", "#ffc0c8"]
+SAKURA = ["#e88aa4", "#fbc0d0", "#fff0f4"]
 GOLD = ["#c08a2a", "#f2c45e", "#fff0b8"]
 RAIN = ["#5a6a8a", "#8aa0c4"]
 CLOUD = ["#6a6474", "#9a94a4", "#c4bfcc"]
 
 
-def fur_stripes(stripe, every=4, slant=1):
-    """A tabby's stripes as a texture: bands across the body, shading with it."""
-    def texture(x, y):
-        return -0.22 if (x + slant * y // 2) % every == 0 else 0.0
-    return texture
+def paint_flat(c, mask, ramp, merge=None):
+    """Flat fill: the shadow only on the rim away from the light."""
+    c.paint(mask, ramp, roundness=1.4, merge=merge)
 
 
-def cat_head(c, x, y, ramp, *, eyes="open", mouth=None, ears="up", stripes=None,
-             inner_ear=PINK[1], blush=True, r=4.6, ear=2.4):
-    """A round cat's head centred at (x, y), facing the viewer.
-
-    `eyes`: open, closed (a contented curve), wide, happy (^ ^), half, cross.
-    `mouth`: None (a small w), "meow" (open), "frown".
-    `ears`: up, flat (back against the head, grumpy).
-    """
-    if ears == "up":
-        left = poly((x - r + 0.2, y - 1.5), (x - r + 0.8, y - r - ear), (x - 1.2, y - r + 0.8))
-        right = poly((x + r - 0.2, y - 1.5), (x + r - 0.8, y - r - ear), (x + 1.2, y - r + 0.8))
-    else:
-        left = poly((x - r - 1.6, y - 0.6), (x - r - 0.6, y - r + 0.4), (x - 1.5, y - r + 1.2))
-        right = poly((x + r + 1.6, y - 0.6), (x + r + 0.6, y - r + 0.4), (x + 1.5, y - r + 1.2))
-    c.paint(left | right, ramp, roundness=1.5)
-    if ears == "up":
-        c.dots(inner_ear, (round(x - r + 1.3), round(y - r)), (round(x + r - 1.3), round(y - r)))
-    # Shaded flatter than a body, so the face reads mid-tone all over, and a
-    # pale muzzle behind the nose and mouth to hold them up.
-    c.paint(ellipse(x, y, r, r * 0.86), ramp, texture=stripes, dither=0.4, roundness=r * 0.45)
-    c.fill(ellipse(x, y + r * 0.38, r * 0.5, r * 0.3), ramp[-1])
-
-    # Faces are drawn in native pixels round a zoomed anchor: a one-pixel
-    # eye zoomed by 1.4 becomes a lopsided block, and a closed eye a scowl.
-    gap = max(2, round(pixel._z(x + r * 0.48) - pixel._z(x)))
-    ex, ey = anchor(x, y)
-    lx, rx = ex - gap, ex + gap
-    for px in (lx, rx):
-        glyph(c, px, ey, EYE[0], EYES[eyes])
-        if eyes == "open":
-            c.native(px, ey - 1, EYE[2])
-        elif eyes == "wide":
-            c.native(px, ey - 1, "#ffffff")
-        elif eyes == "half":
-            c.native(px, ey - 1, ramp[2])
-    ny = ey + 2
-    c.native(ex, ny, PINK[0])
-    glyph(c, ex, ny, INK, MOUTHS[mouth])
-    if mouth == "meow":
-        glyph(c, ex, ny, PINK[0], [(0, 1), (0, 2)])
-    if blush:
-        c.native(lx - 1, ny, BLUSH)
-        c.native(rx + 1, ny, BLUSH)
+def patch(c, mask, body, ramp):
+    """A patch of another colour inside `body`, its outline left alone."""
+    inside = body - body.edge()
+    c.paint(mask & inside, ramp[1:], outline=False, roundness=1.4)
 
 
 # Native pixel offsets from an anchor, for faces and marks.
 EYES = {
-    "open": [(0, -1), (0, 0)],
-    "wide": [(0, -1), (1, -1), (0, 0), (1, 0)],
-    "closed": [(-1, -1), (0, 0), (1, -1)],
-    "happy": [(-1, 0), (0, -1), (1, 0)],
+    "open": [(0, 0), (0, 1)],
+    "wide": [(0, 0), (1, 0), (0, 1), (1, 1)],
+    "closed": [(-1, 0), (0, 1), (1, 0)],
+    "happy": [(-1, 1), (0, 0), (1, 1)],
     "half": [(-1, 0), (0, 0), (1, 0)],
-    "cross": [(-1, -1), (1, -1), (0, 0), (-1, 1), (1, 1)],
-    "sad": [(-1, -1), (0, 0), (1, 0)],
+    "sad": [(-1, 0), (0, 0), (1, 1)],
 }
+# `>` and `<`: screwed shut.
+SQUEEZE = ([(-1, -1), (0, 0), (-1, 1)], [(1, -1), (0, 0), (1, 1)])
 MOUTHS = {
-    None: [(-1, 1), (1, 1)],
-    "smile": [(-1, 1), (0, 2), (1, 1)],
+    # ω, the cat mouth of every Japanese drawing.
+    None: [(-2, 1), (-1, 2), (0, 1), (1, 2), (2, 1)],
+    "smile": [(-2, 1), (-1, 2), (0, 1), (1, 2), (2, 1)],
     "meow": [(-1, 1), (1, 1), (-1, 2), (1, 2), (0, 3)],
     "open": [(-1, 1), (0, 1), (1, 1), (-1, 2), (1, 2), (0, 3)],
     "frown": [(-1, 2), (0, 1), (1, 2)],
@@ -120,6 +100,75 @@ def glyph(c, x, y, color, offsets):
         c.native(x + dx, y + dy, color)
 
 
+def face(c, x, y, rx, ry, *, eyes="open", mouth=None, blush=True, whiskers=True, nose=True):
+    """Eyes low and wide, an ω under a pink nose, blush, whiskers."""
+    ex, ey = anchor(x, y + ry * 0.12)
+    gap = max(3, round(pixel._z(x + rx * 0.52) - pixel._z(x)))
+    left_eye, right_eye = ex - gap, ex + gap
+    if eyes == "squeeze":
+        glyph(c, left_eye, ey, EYE, SQUEEZE[0])
+        glyph(c, right_eye, ey, EYE, SQUEEZE[1])
+    else:
+        for px in (left_eye, right_eye):
+            glyph(c, px, ey, EYE, EYES[eyes])
+            if eyes == "wide":
+                c.native(px, ey, "#ffffff")
+    ny = ey + 1
+    if nose:
+        c.native(ex, ny, PINK[0])
+    glyph(c, ex, ny, INK, MOUTHS[mouth])
+    if mouth in ("meow", "open"):
+        c.native(ex, ny + 2, PINK[0])
+    if blush:
+        glyph(c, left_eye - 1, ey + 2, BLUSH, [(0, 0), (1, 0)])
+        glyph(c, right_eye, ey + 2, BLUSH, [(0, 0), (1, 0)])
+    if whiskers:
+        left, right = anchor(x - rx, y)[0], anchor(x + rx, y)[0]
+        for dy, slant in ((0, -1), (2, 0)):
+            glyph(c, left, ny + dy, INK, [(-1, slant), (-2, slant)])
+            glyph(c, right, ny + dy, INK, [(1, slant), (2, slant)])
+
+
+def neko_head(c, x, y, coat, *, rx=6.4, ry=5.0, ears="up", ear_coats=None, patches=(), **expression):
+    """A kawaii cat's head centred at (x, y): wider than tall, flat colour.
+
+    `ear_coats` colours each ear (a calico's ears rarely match);
+    `patches` are (mask, coat) pairs laid inside the head;
+    `expression` goes to `face`.
+    """
+    left_coat, right_coat = ear_coats or (coat, coat)
+    if ears == "up":
+        left = poly((x - rx + 0.4, y - ry * 0.3), (x - rx + 1.2, y - ry - 2.4), (x - rx * 0.25, y - ry + 0.6))
+        right = poly((x + rx - 0.4, y - ry * 0.3), (x + rx - 1.2, y - ry - 2.4), (x + rx * 0.25, y - ry + 0.6))
+    else:
+        left = poly((x - rx - 1.8, y - ry * 0.2), (x - rx - 0.4, y - ry + 0.2), (x - rx * 0.35, y - ry + 1))
+        right = poly((x + rx + 1.8, y - ry * 0.2), (x + rx + 0.4, y - ry + 0.2), (x + rx * 0.35, y - ry + 1))
+    paint_flat(c, left, left_coat)
+    paint_flat(c, right, right_coat)
+    if ears == "up":
+        for ex in (x - rx + 1.6, x + rx - 1.6):
+            glyph(c, *anchor(ex, y - ry - 0.2), PINK[1], [(0, 0), (0, 1)])
+    head = ellipse(x, y, rx, ry)
+    paint_flat(c, head, coat)
+    for mask, patch_coat in patches:
+        patch(c, mask, head, patch_coat)
+    face(c, x, y, rx, ry, **expression)
+    return head
+
+
+def collar(c, x, y, half_width, bell=True):
+    """A red collar across the neck at design height `y`, its bell at `x`."""
+    ax, ay = anchor(x, y)
+    w = round(half_width * pixel.ZOOM)
+    for dx in range(-w, w + 1):
+        c.native(ax + dx, ay, COLLAR[1])
+        c.native(ax + dx, ay + 1, COLLAR[0])
+    if bell:
+        glyph(c, ax, ay + 1, BELL[1], [(-1, 0), (0, 0), (1, 0), (-1, 1), (0, 1), (1, 1)])
+        c.native(ax - 1, ay + 1, BELL[2])
+        c.native(ax, ay + 2, BELL[0])
+
+
 def heart(c, x, y, ramp=HEART):
     """A five-wide pixel heart, its top-left corner at design (x, y)."""
     ax, ay = anchor(x, y)
@@ -127,6 +176,14 @@ def heart(c, x, y, ramp=HEART):
                                (1, 2), (2, 2), (3, 2), (2, 3)])
     c.native(ax + 1, ay, ramp[2])
     glyph(c, ax, ay, ramp[0], [(3, 2), (2, 3)])
+
+
+def sakura(c, x, y):
+    """A five-petalled cherry blossom, three across."""
+    ax, ay = anchor(x, y)
+    glyph(c, ax, ay, SAKURA[1], [(0, -1), (-1, 0), (1, 0), (-1, 1), (1, 1)])
+    c.native(ax, ay, SAKURA[2])
+    c.native(ax, ay + 1, SAKURA[0])
 
 
 def zed(c, x, y, color=INK):
@@ -142,8 +199,8 @@ def sparkle(c, x, y, ramp=GOLD):
 
 def raincloud(c, x, y, drops=0):
     """A small grey cloud with rain under it: a sulk made visible."""
-    c.paint(ellipse(x, y, 3.2, 1.8) | ellipse(x - 2.5, y + 0.8, 2, 1.4) | ellipse(x + 2.6, y + 0.8, 2, 1.4),
-            [mix(INK, CLOUD[0], 0.5)] + CLOUD, roundness=1.2)
+    paint_flat(c, ellipse(x, y, 3.2, 1.8) | ellipse(x - 2.5, y + 0.8, 2, 1.4) | ellipse(x + 2.6, y + 0.8, 2, 1.4),
+               flat(CLOUD[1], CLOUD[2]))
     for i, dx in enumerate((-3, 0, 3)):
         dy = (drops + i) % 3
         ax, ay = anchor(x + dx, y + 3)

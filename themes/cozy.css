@@ -2,9 +2,14 @@
  * Cozy Corner
  *
  * A rainy afternoon with a cat on your lap: cocoa-brown text on a cream
- * page, a knitted blanket round the window, a mug of coffee in every
- * pane's corner, a ginger cat loafed in every tab and a kitten chasing
- * its yarn along the bottom.
+ * page, a knitted blanket round the window, a neko mug of coffee in every
+ * pane's corner, a calico loafed in every tab and a hachiware kitten
+ * chasing its yarn along the bottom.
+ *
+ * The cast is drawn the way Japanese illustrators draw cats: flat colour,
+ * big round heads, bead eyes set low and wide, an ω mouth and blush, red
+ * collars with gold bells. When something wants you, the calico beckons
+ * like a maneki-neko.
  *
  * Everything is soft and warm, and nothing shouts:
  *
@@ -14,7 +19,7 @@
  * - The outlines are cocoa rather than black, in the chrome and the art.
  */
 @theme "Cozy Corner";
-@description "Cocoa on cream with a knitted blanket round the window. A coffee mug steams in every pane, a ginger cat loafs in every tab, and a grey kitten chases its yarn along the bottom.";
+@description "Cocoa on cream with a knitted blanket round the window, and kawaii Japanese-style cats: a calico loafing in every tab who beckons like a maneki-neko, a hachiware kitten chasing yarn, and a neko mug of coffee in every pane.";
 
 :root {
   --cream:     #f6ecdc;
@@ -146,7 +151,8 @@ particles.failure { count: 10; color: #8aa0c4 #5a6a8a; shape: dot; size: 0.12; l
 particles.alert   { count: 1; color: var(--rose); shape: ring; size: 0.6; lifetime: 0.8;
                     speed: 0; growth: 4; variation: 0; }
 
-/* A mug of coffee keeps each pane warm: it dozes with a curl of steam,
+/* A neko mug of coffee -- cat ears on its rim, a collar and bell -- keeps
+   each pane warm: it dozes with a curl of steam,
    steams and bubbles while that pane's command runs, wobbles wide-eyed
    when something there waits on you, puffs a heart of steam when the work
    is done, and goes cold and spills when it failed. */
@@ -157,9 +163,10 @@ sprite.pane:waiting  { animation: waiting; loop: true; }
 sprite.pane:done     { animation: done; rest: 0; }
 sprite.pane:failed   { animation: failed; loop: true; }
 
-/* A ginger cat loafs in each tab: asleep, kneading while the tab's work
-   runs, sitting up to meow when something there wants you, slow-blinking
-   when it is done and sulking under a rain cloud when it failed. */
+/* A calico -- a mike-neko -- loafs in each tab: asleep, kneading while the
+   tab's work runs, raising a paw like a maneki-neko when something there
+   wants you, smiling ^ ^ when it is done and sulking under a rain cloud
+   when it failed. */
 sprite.tab           { source: "sprites/loaf.sprite"; position: top-right; scale: 1;
                        inset: 3; animation: idle; rest: 3; }
 sprite.tab:working   { animation: working; loop: true; }
@@ -167,7 +174,7 @@ sprite.tab:waiting   { animation: waiting; loop: true; }
 sprite.tab:done      { animation: done; rest: 0; }
 sprite.tab:failed    { animation: failed; loop: true; }
 
-/* A grey kitten sits by its yarn at the foot of the window, and chases it
+/* A hachiware kitten sits by its yarn at the foot of the window, and chases it
    from one side to the other while anything runs. */
 sprite.window          { source: "sprites/kitten.sprite"; position: bottom-right; scale: 1;
                          inset: 3; track: pace; speed: 28; animation: idle; rest: 5; }
