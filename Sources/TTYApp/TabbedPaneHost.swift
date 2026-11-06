@@ -41,6 +41,24 @@ public final class TabbedPaneHost: NSView {
     /// for a new alert worth more than a badge.
     public var onAttentionChanged: ((_ raised: Bool) -> Void)?
 
+    /// The bar's size as the user set it, instead of the theme's: by axis,
+    /// because a theme can move the bar, and a sidebar's width means nothing
+    /// as a height. Nil leaves it to the theme.
+    public var tabBarWidth: Int? {
+        didSet { needsLayout = true }
+    }
+    public var tabBarHeight: Int? {
+        didSet { needsLayout = true }
+    }
+    /// Called when a drag of the bar's edge ends, or a double click resets it:
+    /// whether the size is a width, and the size. The drag itself moves the
+    /// bar; this is so the result can go where settings live.
+    public var onTabBarResized: ((_ isWidth: Bool, _ size: Int?) -> Void)?
+
+    /// The grab along the bar's edge, which is invisible: the seam is already
+    /// drawn there, and the cursor says the rest.
+    private let barEdge = TabBarEdgeView()
+
     /// Whether this host may hold more than one tab. Off, it is one pane
     /// tree with no bar, whatever the theme says about tabs: tabs are an
     /// experiment (``Experiments/tabs``), and the default is for tests.
@@ -56,6 +74,10 @@ public final class TabbedPaneHost: NSView {
 
         addSubview(tabBar)
         adopt(first)
+
+        barEdge.onDrag = { [weak self] point in self?.dragTabBarEdge(to: point) }
+        barEdge.onEnd = { [weak self] in self?.reportTabBarSize() }
+        barEdge.onReset = { [weak self] in self?.resetTabBarSize() }
 
         tabBar.onSelect = { [weak self] index in self?.select(index) }
         tabBar.onClose = { [weak self] index in self?.closeTab(at: index) }
@@ -342,15 +364,15 @@ public final class TabbedPaneHost: NSView {
         let style = theme?.tabs ?? .init()
         let visible = (tabsEnabled || tabs.count > 1) && tabBar.isVisible(tabCount: tabs.count)
         tabBar.isHidden = !visible
+        // An ornamental frame keeps everything inside its edges.
+        let inner = innerArea
+        // Clamped here as well as in the drag: the window can shrink under a
+        // size that fit, and the config file can say anything.
+        tabBar.sizeOverride = (style.isVertical ? tabBarWidth : tabBarHeight).map {
+            clampedBarSize(CGFloat($0), in: inner, style: style)
+        }
         let thickness = visible ? tabBar.thickness : 0
 
-        // An ornamental frame keeps everything inside its edges.
-        let edges = ornamentFrame.insets
-        let inner = CGRect(
-            x: edges.left, y: edges.top,
-            width: max(0, bounds.width - edges.left - edges.right),
-            height: max(0, bounds.height - edges.top - edges.bottom)
-        )
         let barFrame: CGRect
         let contentFrame: CGRect
         switch style.position {
@@ -378,6 +400,7 @@ public final class TabbedPaneHost: NSView {
 
         tabBar.frame = barFrame
         for tab in tabs { tab.panes.frame = contentFrame }
+        placeBarEdge(bar: barFrame, position: style.position, visible: visible)
         // The frame goes round everything, bar included: it is the window's
         // edge, not the terminal's, and it decorates the band kept for it.
         ornamentFrame.frame = bounds
@@ -391,6 +414,80 @@ public final class TabbedPaneHost: NSView {
         homeWindowSprite()
         // The cloud over everything, the window's sprite included.
         addSubview(speechBubble, positioned: .above, relativeTo: nil)
+    }
+
+    // MARK: - Resizing the bar
+
+    /// Inside the window's ornamental frame, if it has one.
+    private var innerArea: CGRect {
+        let edges = ornamentFrame.insets
+        return CGRect(
+            x: edges.left, y: edges.top,
+            width: max(0, bounds.width - edges.left - edges.right),
+            height: max(0, bounds.height - edges.top - edges.bottom)
+        )
+    }
+
+    /// A sidebar narrower than this cannot show a title; panes narrower than
+    /// this cannot show a line.
+    private static let smallestSidebar: CGFloat = 80
+    private static let smallestContent: CGFloat = 200
+
+    private func clampedBarSize(_ size: CGFloat, in inner: CGRect, style: TabBarStyle) -> CGFloat {
+        let lowest = style.isVertical ? Self.smallestSidebar : tabBar.contentHeight
+        let room = (style.isVertical ? inner.width : inner.height) - Self.smallestContent
+        return min(max(size, lowest), max(lowest, room))
+    }
+
+    private func placeBarEdge(bar: CGRect, position: TabBarStyle.Position, visible: Bool) {
+        let inner = innerArea
+        let grab = TabBarEdgeView.grab
+        switch position {
+        case .top:
+            barEdge.frame = CGRect(x: inner.minX, y: bar.maxY - grab, width: inner.width, height: grab * 2)
+        case .bottom:
+            barEdge.frame = CGRect(x: inner.minX, y: bar.minY - grab, width: inner.width, height: grab * 2)
+        case .left:
+            barEdge.frame = CGRect(x: bar.maxX - grab, y: inner.minY, width: grab * 2, height: inner.height)
+        case .hidden:
+            barEdge.frame = .zero
+        }
+        barEdge.isHidden = !visible || position == .hidden
+        barEdge.resizesWidth = position == .left
+        // Over the panes, and under the frame and the window's sprite, which
+        // pass through anything that is not drawn on them.
+        addSubview(barEdge, positioned: .above, relativeTo: nil)
+    }
+
+    func dragTabBarEdge(to point: CGPoint) {
+        let style = theme?.tabs ?? .init()
+        let inner = innerArea
+        let wanted: CGFloat
+        switch style.position {
+        case .top: wanted = point.y - inner.minY
+        case .bottom: wanted = inner.maxY - point.y
+        case .left: wanted = point.x - inner.minX
+        case .hidden: return
+        }
+        let size = Int(clampedBarSize(wanted, in: inner, style: style).rounded())
+        if style.isVertical { tabBarWidth = size } else { tabBarHeight = size }
+        layoutContents()
+        // The bar's tabs are laid out by what it is given, and a change along
+        // its length alone would not otherwise reach its sprites.
+        tabBar.needsLayout = true
+    }
+
+    private func reportTabBarSize() {
+        let isWidth = (theme?.tabs ?? .init()).isVertical
+        onTabBarResized?(isWidth, isWidth ? tabBarWidth : tabBarHeight)
+    }
+
+    func resetTabBarSize() {
+        let isWidth = (theme?.tabs ?? .init()).isVertical
+        if isWidth { tabBarWidth = nil } else { tabBarHeight = nil }
+        layoutContents()
+        tabBar.needsLayout = true
+        onTabBarResized?(isWidth, nil)
     }
 
     /// The cloud sprites speak in: one for the window, so a tab's sprite can
@@ -452,5 +549,51 @@ public final class TabbedPaneHost: NSView {
             blue: CGFloat(color.blue) / 255,
             alpha: 1
         )
+    }
+}
+
+/// The strip along the tab bar's edge that drags it. Like a pane's divider, it
+/// is wider than the seam it follows, because a seam is hard to land on.
+final class TabBarEdgeView: NSView {
+    /// How far either side of the seam it reaches.
+    static let grab: CGFloat = 3
+
+    var onDrag: ((CGPoint) -> Void)?
+    var onEnd: (() -> Void)?
+    var onReset: (() -> Void)?
+
+    var resizesWidth = false {
+        didSet {
+            if resizesWidth != oldValue { window?.invalidateCursorRects(for: self) }
+        }
+    }
+
+    private var dragged = false
+
+    override var isFlipped: Bool { true }
+    // It sits on the panes' edge, so the first click in an inactive window
+    // should act on it as it would on them.
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    // In a titlebar-less window this strip would otherwise drag the window.
+    override var mouseDownCanMoveWindow: Bool { false }
+
+    override func resetCursorRects() {
+        addCursorRect(bounds, cursor: resizesWidth ? .resizeLeftRight : .resizeUpDown)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        dragged = false
+        if event.clickCount == 2 { onReset?() }
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let superview else { return }
+        dragged = true
+        onDrag?(superview.convert(event.locationInWindow, from: nil))
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        if dragged { onEnd?() }
+        dragged = false
     }
 }

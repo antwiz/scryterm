@@ -114,9 +114,15 @@ public final class TabBarView: NSView {
     public var thickness: CGFloat {
         guard isVisible(tabCount: tabs.count) else { return 0 }
         // Across the top or bottom, the bar grows to hold every line a tab
-        // shows; the theme's size is a minimum. Down a side, its width is
-        // the theme's and long lines truncate.
-        return style.isVertical ? CGFloat(style.size) : max(CGFloat(style.size), contentHeight)
+        // shows; the size is a minimum. Down a side, its width is the size
+        // and long lines truncate.
+        let size = sizeOverride ?? CGFloat(style.size)
+        return style.isVertical ? size : max(size, contentHeight)
+    }
+
+    /// The size someone dragged the bar to, instead of the theme's.
+    public var sizeOverride: CGFloat? {
+        didSet { if sizeOverride != oldValue { needsDisplay = true } }
     }
 
     /// The height a tab needs for every line the theme configures, whether

@@ -301,6 +301,14 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
 - Tests of drawn chrome cannot compare against the theme's exact colours:
   colour management shifts them (pure blue reads back as 0.02, 0.20, 1.0).
   Count colours, or match loosely.
+- **The bar's size is the user's by axis.** `tab-bar-width` and `tab-bar-height`
+  are separate settings, and neither is a theme override: an override cannot
+  know which way the theme points the bar, and a 260pt sidebar must not come
+  back as a 260pt top bar. The drag moves the bar and writes the file only on
+  release, and the size then comes back the way a hand edit would.
+- The edge is its own view, restacked over the panes on each layout, and a test
+  finds it with `hitTest` rather than calling it: a view stacked above it would
+  leave a seam that looks right and cannot be grabbed.
 - `size` is the bar's thickness; `tabSize` is a vertical tab's height. Deriving
   the latter from the former gives 160pt-tall tabs on a wide sidebar.
 - Titles are polled, not pushed: a title arrives as an OSC the terminal absorbs

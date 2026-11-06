@@ -150,6 +150,8 @@ struct Effective: Equatable {
     var command: [String]
     var columns: Int
     var rows: Int
+    var tabBarWidth: Int?
+    var tabBarHeight: Int?
     /// A `theme` setting that names nothing.
     var problems: [String] = []
 
@@ -171,6 +173,8 @@ struct Effective: Equatable {
             : settings.command.map { ["/bin/sh", "-c", $0] } ?? []
         columns = options.columns ?? settings.windowWidth ?? 96
         rows = options.rows ?? settings.windowHeight ?? 28
+        tabBarWidth = settings.tabBarWidth
+        tabBarHeight = settings.tabBarHeight
     }
 
     var configuration: PtyProcess.Configuration {
@@ -343,6 +347,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // chrome -- tab bar, dividers, focus ring -- only learns it here.
             window.apply(theme)
             window.onClose = { NSApp.terminate(nil) }
+            window.host.tabBarWidth = effective.tabBarWidth
+            window.host.tabBarHeight = effective.tabBarHeight
+            // What a drag leaves goes into the config file, and comes back
+            // the way a hand edit would.
+            window.host.onTabBarResized = { [weak self] isWidth, size in
+                guard let self else { return }
+                if isWidth {
+                    self.settings.settings.tabBarWidth = size
+                } else {
+                    self.settings.settings.tabBarHeight = size
+                }
+                self.settings.saveNow()
+            }
             window.show()
             terminal = window
             applyExperiments()
@@ -398,6 +415,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if let path = effective.themePath, effective.watchTheme { startWatching(path) }
         }
         if effective.experiments != previous.experiments { applyExperiments() }
+        terminal?.host.tabBarWidth = effective.tabBarWidth
+        terminal?.host.tabBarHeight = effective.tabBarHeight
         factory?.configuration = effective.configuration
         factory?.columns = effective.columns
         factory?.rows = effective.rows

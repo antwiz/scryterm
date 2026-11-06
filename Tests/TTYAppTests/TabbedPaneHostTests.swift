@@ -222,6 +222,131 @@ private func teardown(_ host: TabbedPaneHost) {
     }
 }
 
+/// A themed host with a bar at `position`, always showing, in a window-sized view.
+@MainActor
+private func barHost(_ position: String) throws -> TabbedPaneHost {
+    let host = try makeHost()
+    host.apply(try stylesheet("tabbar { position: \(position); size: 50; show-single: true; }"))
+    host.layoutSubtreeIfNeeded()
+    return host
+}
+
+@MainActor
+private func mouse(_ type: NSEvent.EventType, at point: CGPoint, clicks: Int = 1) throws -> NSEvent {
+    try #require(NSEvent.mouseEvent(
+        with: type, location: point, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
+        eventNumber: 0, clickCount: clicks, pressure: 1
+    ))
+}
+
+@MainActor
+@Test func draggingASidebarsEdgeWidensItAndGivesThePanesTheRest() throws {
+    let host = try barHost("left")
+    defer { teardown(host) }
+    var reported: [(Bool, Int?)] = []
+    host.onTabBarResized = { reported.append(($0, $1)) }
+    #expect(host.tabBar.frame.width == 50)
+
+    // Through what a click there really lands on, so a view stacked above the
+    // edge fails this rather than leaving a seam nothing can grab.
+    let edge = try #require(host.hitTest(CGPoint(x: 50, y: 300)) as? TabBarEdgeView)
+    #expect(!(host.hitTest(CGPoint(x: 60, y: 300)) is TabBarEdgeView))
+    edge.mouseDown(with: try mouse(.leftMouseDown, at: CGPoint(x: 50, y: 300)))
+    edge.mouseDragged(with: try mouse(.leftMouseDragged, at: CGPoint(x: 240, y: 300)))
+    #expect(host.tabBar.frame.width == 240)
+    #expect(host.activePanes?.frame.minX == 240)
+    #expect(host.activePanes?.frame.width == 560)
+    #expect(reported.isEmpty, "a drag reports when it ends, not on every move")
+
+    edge.mouseUp(with: try mouse(.leftMouseUp, at: CGPoint(x: 240, y: 300)))
+    #expect(reported.count == 1)
+    #expect(reported.first?.0 == true)
+    #expect(reported.first?.1 == 240)
+}
+
+@MainActor
+@Test func aClickOnTheEdgeThatDoesNotDragChangesNothing() throws {
+    let host = try barHost("left")
+    defer { teardown(host) }
+    var reports = 0
+    host.onTabBarResized = { _, _ in reports += 1 }
+    let edge = try #require(host.hitTest(CGPoint(x: 50, y: 300)) as? TabBarEdgeView)
+    edge.mouseDown(with: try mouse(.leftMouseDown, at: CGPoint(x: 50, y: 300)))
+    edge.mouseUp(with: try mouse(.leftMouseUp, at: CGPoint(x: 50, y: 300)))
+    #expect(reports == 0)
+    #expect(host.tabBar.frame.width == 50)
+}
+
+@MainActor
+@Test func aBarAlongTheBottomGrowsUpward() throws {
+    let host = try barHost("bottom")
+    defer { teardown(host) }
+    host.dragTabBarEdge(to: CGPoint(x: 400, y: 500))
+    #expect(host.tabBar.frame.height == 100)
+    #expect(host.tabBar.frame.minY == 500)
+    #expect(host.activePanes?.frame.height == 500)
+}
+
+@MainActor
+@Test func aBarCannotBeDraggedPastUsefulSizes() throws {
+    let top = try barHost("top")
+    defer { teardown(top) }
+    // It still holds every line a tab shows, and the panes keep their room.
+    top.dragTabBarEdge(to: CGPoint(x: 400, y: 1))
+    #expect(top.tabBar.frame.height == top.tabBar.contentHeight)
+    top.dragTabBarEdge(to: CGPoint(x: 400, y: 599))
+    #expect(top.activePanes?.frame.height == 200)
+
+    let side = try barHost("left")
+    defer { teardown(side) }
+    side.dragTabBarEdge(to: CGPoint(x: 1, y: 300))
+    #expect(side.tabBar.frame.width == 80)
+    side.dragTabBarEdge(to: CGPoint(x: 799, y: 300))
+    #expect(side.activePanes?.frame.width == 200)
+}
+
+@MainActor
+@Test func aSavedSizeThatNoLongerFitsTheWindowIsClamped() throws {
+    let host = try barHost("left")
+    defer { teardown(host) }
+    host.tabBarWidth = 3000
+    host.layoutSubtreeIfNeeded()
+    #expect(host.activePanes?.frame.width == 200)
+}
+
+@MainActor
+@Test func aWidthDoesNotBecomeAHeightWhenAThemeMovesTheBar() throws {
+    let host = try barHost("left")
+    defer { teardown(host) }
+    host.dragTabBarEdge(to: CGPoint(x: 300, y: 300))
+    host.apply(try stylesheet("tabbar { position: top; size: 50; show-single: true; }"))
+    host.layoutSubtreeIfNeeded()
+    #expect(host.tabBar.frame.height == max(50, host.tabBar.contentHeight))
+    #expect(host.tabBarWidth == 300, "and it is there for the next theme with a sidebar")
+}
+
+@MainActor
+@Test func aDoubleClickOnTheEdgeGoesBackToTheThemesSize() throws {
+    let host = try barHost("left")
+    defer { teardown(host) }
+    var reported: [(Bool, Int?)] = []
+    host.onTabBarResized = { reported.append(($0, $1)) }
+    host.dragTabBarEdge(to: CGPoint(x: 300, y: 300))
+    let edge = try #require(host.hitTest(CGPoint(x: 300, y: 300)) as? TabBarEdgeView)
+    edge.mouseDown(with: try mouse(.leftMouseDown, at: CGPoint(x: 300, y: 300), clicks: 2))
+    edge.mouseUp(with: try mouse(.leftMouseUp, at: CGPoint(x: 300, y: 300), clicks: 2))
+    #expect(host.tabBar.frame.width == 50)
+    #expect(reported.count == 1)
+    #expect(reported.first?.1 == nil)
+}
+
+@MainActor
+@Test func noBarMeansNoEdgeToGrab() throws {
+    let host = try barHost("hidden")
+    defer { teardown(host) }
+    #expect(!(host.hitTest(CGPoint(x: 0, y: 0)) is TabBarEdgeView))
+}
+
 @MainActor
 @Test func aHiddenBarGivesTheWholeWindowToTheContent() throws {
     let host = try makeHost()

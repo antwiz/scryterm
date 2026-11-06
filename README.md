@@ -126,6 +126,7 @@ font-size = 15             # overrides the theme
 tab-font-family = Palatino # tab labels, and the lines under them
 tab-font-size = 14
 tab-detail-font-size = 12
+tab-bar-width = 260         # a sidebar's width; dragging its edge sets this
 experimental = tabs
 ```
 
@@ -265,6 +266,12 @@ keys `tab-font-family`, `tab-font-size` and `tab-detail-font-size` (and the
 flags `--tab-font`, `--tab-font-size`, `--tab-detail-font-size`, and the
 settings window's *Tabs* section) override a theme: the family reaches every
 line, the sizes only their own.
+
+Drag the bar's inner edge to resize it: a sidebar's width, or the height of a
+bar along the top or bottom, which the panes give up or take back. The size is
+saved as `tab-bar-width` or `tab-bar-height` in the config file, one for each
+direction, so a theme that moves the bar does not turn a width into a height.
+Double-click the edge to go back to the theme's size.
 
 ## Panes
 

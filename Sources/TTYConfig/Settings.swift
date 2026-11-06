@@ -53,6 +53,10 @@ public enum SettingsSchema {
                    summary: "Overrides the size of a tab's title, in points."),
         SettingKey(name: "tab-detail-font-size", kind: .number(4...100),
                    summary: "Overrides the size of the lines under a tab's title, in points."),
+        SettingKey(name: "tab-bar-width", kind: .integer(20...4000),
+                   summary: "The width of a tab bar down the side, in points, instead of the theme's. Dragging its edge sets this."),
+        SettingKey(name: "tab-bar-height", kind: .integer(20...4000),
+                   summary: "The height of a tab bar along the top or bottom, in points, instead of the theme's. Dragging its edge sets this."),
         SettingKey(name: "bitmap-font", kind: .text,
                    summary: "A BDF font to draw the grid with, as pixel art."),
         SettingKey(name: "window-width", kind: .integer(10...1000),
@@ -91,6 +95,8 @@ public struct Settings: Sendable, Equatable {
     public var tabFontFamily: String?
     public var tabFontSize: Double?
     public var tabDetailFontSize: Double?
+    public var tabBarWidth: Int?
+    public var tabBarHeight: Int?
     public var bitmapFont: String?
     public var windowWidth: Int?
     public var windowHeight: Int?
@@ -216,6 +222,8 @@ public struct Settings: Sendable, Equatable {
         case "tab-font-family": tabFontFamily = text()
         case "tab-font-size": tabFontSize = number()
         case "tab-detail-font-size": tabDetailFontSize = number()
+        case "tab-bar-width": tabBarWidth = integer()
+        case "tab-bar-height": tabBarHeight = integer()
         case "bitmap-font": bitmapFont = text()
         case "window-width": windowWidth = integer()
         case "window-height": windowHeight = integer()
@@ -251,6 +259,8 @@ public struct Settings: Sendable, Equatable {
         case "tab-font-family": tabFontFamily
         case "tab-font-size": number(tabFontSize)
         case "tab-detail-font-size": number(tabDetailFontSize)
+        case "tab-bar-width": tabBarWidth.map(String.init)
+        case "tab-bar-height": tabBarHeight.map(String.init)
         case "bitmap-font": bitmapFont
         case "window-width": windowWidth.map(String.init)
         case "window-height": windowHeight.map(String.init)
