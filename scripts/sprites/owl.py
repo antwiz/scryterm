@@ -1,7 +1,7 @@
 """The fantasy theme's window sprite: the scriptorium's owl, facing out."""
 
 import pixel
-from pixel import Canvas, ellipse, hue_ramp, poly, rect, stroke, write
+from pixel import Canvas, ellipse, hue_ramp, lit_by, poly, rect, stroke, write
 
 # Drawn on the 28x26 grid it was designed on, at 1.43 times the pixels.
 pixel.zoom(1.43)
@@ -218,6 +218,9 @@ SAYS = {
     ],
 }
 
+ANIMATIONS = [("idle", 6, idle), ("working", 6, working), ("waiting", 5, waiting),
+     ("done", 6, done), ("failed", 1, failed)]
+
 write(
     "themes/sprites/owl.sprite",
     """
@@ -225,8 +228,19 @@ The scriptorium's owl: blinks while you work, flaps while a command runs,
 hoots red-eyed when something waits on you, hops when it is done, and
 droops when it failed.
 """,
-    [("idle", 6, idle), ("working", 6, working), ("waiting", 5, waiting),
-     ("done", 6, done), ("failed", 1, failed)],
+    ANIMATIONS,
     particles=PARTICLES,
     says=SAYS,
+)
+
+write(
+    "themes/sprites/owl-night.sprite",
+    """
+The scriptorium's owl on its night watch: moonlit, its eyes lit, and edged
+in moonlight, since a dark outline is lost on a dark page.
+""",
+    ANIMATIONS,
+    particles=PARTICLES,
+    says=SAYS,
+    recolor=lit_by((0.74, 0.78, 0.94), edges={INK: "#4e5474"}, keep=IRIS + RED + SPARK + [WHITE]),
 )

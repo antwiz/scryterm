@@ -1,0 +1,71 @@
+/*
+ * Neon Sublevel, by day
+ *
+ * The same street at noon under white smog: wet concrete for a page, signage
+ * ink instead of signage light. The hardware does not change, so the bezel,
+ * the tube and the row of signs along the bottom are still dark and still
+ * lit, and the page between them is what the sun got to.
+ *
+ * A light page changes what the rest of the theme has to do:
+ *
+ * - The neon variables are pigment here, deep enough to read as text. The
+ *   chrome that keeps its dark background names the lit colours outright.
+ * - Nothing on the page glows, and no particle adds light: added to a page
+ *   this pale, light clips to white and disappears.
+ */
+@import "cyberpunk.css";
+@theme "Neon Sublevel (Day)";
+@description "The sublevel at noon: smog-white concrete and signage ink, inside the same dark bezel, with the row of neon signs still lit along the bottom.";
+
+:root {
+  --void:   #e6e4ee;
+  --ink:    #1d1830;
+  --neon:   #c20f6a;
+  --ice:    #05707e;
+  --ultra:  #6f2bc4;
+  --violet: #b9b3cc;
+}
+
+terminal {
+  min-contrast: 4.5;
+  recency-glow: 0;
+
+  /* Smog is uneven, and thickens toward the edges of a street. */
+  texture: paper;
+  texture-strength: 0.2;
+  vignette: 0.25;
+  vignette-color: #8f8aa8;
+
+  palette:
+    var(--ink)   var(--neon)  #0b7a4a #94650a #1557b8 var(--ultra) var(--ice) #a6a2b8
+    #5c5672      #e0267f      #16935d #b47d10 #2a6fd6 #8a48dc      #0e8c9c    #c9c6d6;
+}
+
+cursor    { background: var(--neon); color: #fff4fa; }
+selection { background: #f2bfdc; color: var(--ink); }
+
+cell.prompt    { glow: 0; }
+cell.input     { glow: 0; }
+
+/* Dim by less: a pale page at 65% is a hole in the window. */
+pane         { opacity: 0.88; }
+divider      { background: var(--violet); }
+
+/* The bar keeps its dark hardware, so it keeps its lit colours. */
+tab:active {
+  indicator-color: #ff2e88;
+  indicator-glow-color: #ff2e88;
+}
+tab-detail:active { color: #c264ff; }
+tab-detail.status { color: #7df9ff; }
+badge:attention   { color: #7df9ff; }
+badge:finished    { color: #7df9ff; }
+badge:activity    { color: #c264ff; }
+progress          { color: #ff2e88; background: #2a1f3d; }
+
+/* Sparks in daylight are dark flecks of ink and swarf. */
+particles         { blend: normal; }
+particles.enter   { color: var(--ice) var(--ink); }
+particles.success { shape: square; size: 0.3; color: var(--ice) #0e8c9c; }
+
+bubble { background: #f4f3f8; color: var(--ink); border-color: var(--neon); }

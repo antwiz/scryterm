@@ -193,7 +193,8 @@ private func diagnostics(_ source: String) throws -> [Diagnostic] {
         """).isEmpty)
 }
 
-@Test(arguments: ["cyberpunk", "fantasy", "cyberpunk-skull", "fantasy-mimic"])
+@Test(arguments: ["cyberpunk", "fantasy", "cozy", "cyberpunk-skull", "fantasy-mimic",
+              "cyberpunk-day", "cyberpunk-skull-day", "fantasy-night", "fantasy-mimic-night", "cozy-night"])
 func theShippedThemesAreClean(_ name: String) throws {
     // The examples are the documentation; a warning in one is a bug in one.
     guard let directory = themesDirectory() else { return }

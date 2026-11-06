@@ -1,0 +1,11 @@
+/*
+ * Candlelit Scriptorium, by night, with a mimic
+ *
+ * The mimic variant's one rule, on top of the night theme rather than
+ * alongside it: importing the variant too would bring the daylit page back.
+ */
+@import "fantasy-night.css";
+@theme "Candlelit Scriptorium (Mimic, Night)";
+@description "The scriptorium after dark, with a mimic chest at the foot of the page instead of the owl. It chomps while commands run and opens an eye when something waits on you.";
+
+sprite.window          { source: "sprites/mimic-night.sprite"; track: none; rest: 9; }

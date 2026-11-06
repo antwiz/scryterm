@@ -349,6 +349,20 @@ ledger down the margin, and glows at nothing; [cozy.css](themes/cozy.css) is
 cocoa on cream inside a knitted blanket, with rounded oatmeal tabs, rose
 and sage accents, and a cast of cats and coffee.
 
+Each comes as a day and a night. The file above is whichever suits it, and
+its sibling is the other:
+
+| Theme | Day | Night |
+| --- | --- | --- |
+| Neon Sublevel | `cyberpunk-day`: smog-white concrete and signage ink, in the same dark, lit hardware | `cyberpunk` |
+| Neon Sublevel (Skull) | `cyberpunk-skull-day` | `cyberpunk-skull` |
+| Candlelit Scriptorium | `fantasy` | `fantasy-night`: pale ink on a dark sheet that falls away from the candle |
+| Candlelit Scriptorium (Mimic) | `fantasy-mimic` | `fantasy-mimic-night` |
+| Cozy Corner | `cozy` | `cozy-night`: cream on cocoa, with the blanket and the cats lit by a low lamp |
+
+Choosing one is still your call: a window does not yet follow the system's
+appearance on its own.
+
 **Programs inside carry the theme.** A TUI decides its own colours, and what
 it can learn from the terminal is what reaches it:
 
@@ -637,6 +651,9 @@ The shipped themes keep a cast in `themes/sprites/`:
 
 The last two are variants: an `@import` of the base theme and the one rule
 that differs, which is also how to make your own.
+
+The night themes use `-night` sheets of the same drawings under another
+light: `lit_by` in `pixel.py` changes the palette and leaves the frames alone.
 
 To see a sprite while you draw it, `ttysprite` renders every animation as a
 contact sheet, optionally on the theme's background:

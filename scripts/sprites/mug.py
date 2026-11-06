@@ -11,7 +11,7 @@ failed.
 
 import math
 
-from cozy import (COFFEE, CREMA, GLAZE, HEART, LATTE, PINK, STEAM, anchor, collar, face, glyph, heart, paint_flat,
+from cozy import (LAMPLIT, COFFEE, CREMA, GLAZE, HEART, LATTE, PINK, STEAM, anchor, collar, face, glyph, heart, paint_flat,
                   raincloud, sakura, sparkle, zed)
 import pixel
 from pixel import Canvas, ellipse, poly, rect, write
@@ -167,6 +167,9 @@ SAYS = {
     ],
 }
 
+ANIMATIONS = [("idle", 2, idle), ("working", 6, working), ("waiting", 6, waiting),
+     ("done", 4, done), ("failed", 3, failed)]
+
 write(
     "themes/sprites/mug.sprite",
     """
@@ -175,8 +178,18 @@ steams and bubbles while a command runs, wobbles wide-eyed when something
 waits on you, puffs a heart when work is done, and goes cold and spills
 when it failed.
 """,
-    [("idle", 2, idle), ("working", 6, working), ("waiting", 6, waiting),
-     ("done", 4, done), ("failed", 3, failed)],
+    ANIMATIONS,
     particles=PARTICLES,
     says=SAYS,
+)
+
+write(
+    "themes/sprites/mug-night.sprite",
+    """
+The neko mug with the lamp turned low.
+""",
+    ANIMATIONS,
+    particles=PARTICLES,
+    says=SAYS,
+    recolor=LAMPLIT,
 )

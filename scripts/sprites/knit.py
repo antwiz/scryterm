@@ -12,7 +12,7 @@ across and every row deep: a tile of one stitch is seamless.
 """
 
 from cozy import HEART, INK, LATTE, PINK
-from pixel import Canvas, ellipse, hue_ramp, mix, poly, rule_parts, sheet, tile
+from pixel import Canvas, ellipse, hue_ramp, lit_by, mix, poly, rule_parts, sheet, tile
 
 WOOL = ["#3e5236"] + hue_ramp("#5e7a50", "#d4e6c0", 4, shift=0.02)
 HEM = "#f3e6cf"
@@ -218,3 +218,19 @@ A running stitch with a pink paw print, between tabs.
 sheet("themes/ornaments/stitch.sprite", """
 A running stitch in latte thread, along the tab bar's seam.
 """, seam_parts)
+
+# The same blanket in a dim room. It is a whole frame's worth of bright wool,
+# so it dims further than the cats; the heart and the paw stay warm.
+DIM = lit_by((0.50, 0.46, 0.44), keep=HEART + PINK)
+sheet("themes/ornaments/knit-frame-night.sprite", """
+The hand-knitted blanket edge, in a dim room.
+""", frame_parts, recolor=DIM)
+sheet("themes/ornaments/knit-cord-night.sprite", """
+The knitted cord, in a dim room.
+""", cord_parts, recolor=DIM)
+sheet("themes/ornaments/paw-night.sprite", """
+The running stitch and paw print, in a dim room.
+""", paw_parts, recolor=DIM)
+sheet("themes/ornaments/stitch-night.sprite", """
+The running stitch, in a dim room.
+""", seam_parts, recolor=DIM)

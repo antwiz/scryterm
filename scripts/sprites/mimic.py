@@ -3,7 +3,7 @@
 import math
 
 import pixel
-from pixel import Canvas, ellipse, hue_ramp, poly, rect, stroke, write
+from pixel import Canvas, ellipse, hue_ramp, lit_by, poly, rect, stroke, write
 
 # Drawn on the 28x28 grid it was designed on, at 1.43 times the pixels.
 pixel.zoom(1.43)
@@ -180,6 +180,9 @@ SAYS = {
     ],
 }
 
+ANIMATIONS = [("idle", 4, idle), ("working", 6, working), ("waiting", 4, waiting),
+     ("done", 6, done), ("failed", 1, failed)]
+
 write(
     "themes/sprites/mimic.sprite",
     """
@@ -187,8 +190,19 @@ A treasure chest that is not one: it sits still, chomps while a command
 runs, opens an eye on you when something waits, spits a coin when work is
 done, and slams shut, dazed, when it failed.
 """,
-    [("idle", 4, idle), ("working", 6, working), ("waiting", 4, waiting),
-     ("done", 6, done), ("failed", 1, failed)],
+    ANIMATIONS,
     particles=PARTICLES,
     says=SAYS,
+)
+
+write(
+    "themes/sprites/mimic-night.sprite",
+    """
+The mimic after dark: its wood and iron in shadow, edged in candlelight, its
+gold and its eye catching what light there is.
+""",
+    ANIMATIONS,
+    particles=PARTICLES,
+    says=SAYS,
+    recolor=lit_by((0.70, 0.68, 0.74), edges={INK: "#8a6a3e"}, keep=GOLD[1:] + EYE + STAR),
 )

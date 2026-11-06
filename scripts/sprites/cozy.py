@@ -18,7 +18,7 @@ zoomed by 1.4 becomes a lopsided block, and a closed eye a scowl.
 """
 
 import pixel
-from pixel import ellipse, hue_ramp, poly
+from pixel import ellipse, hue_ramp, lit_by, poly
 
 INK = "#5a3a2e"
 CREAM = "#f6ecdc"
@@ -55,6 +55,13 @@ SAKURA = ["#e88aa4", "#fbc0d0", "#fff0f4"]
 GOLD = ["#c08a2a", "#f2c45e", "#fff0b8"]
 RAIN = ["#5a6a8a", "#8aa0c4"]
 CLOUD = ["#6a6474", "#9a94a4", "#c4bfcc"]
+
+
+# The cast with the lamp turned low. White fur would otherwise be the loudest
+# thing in a dark room, and the cocoa outline would sink into the page; what
+# shines goes on shining.
+LAMPLIT = lit_by((0.80, 0.70, 0.62), edges={INK: "#9a7a68"},
+                 keep=HEART + SAKURA + GOLD + BELL + COLLAR + PINK + [BLUSH])
 
 
 def paint_flat(c, mask, ramp, merge=None):

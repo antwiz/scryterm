@@ -193,7 +193,8 @@ private func shipped(_ name: String) throws -> ResolvedTheme? {
 
 // MARK: - Shipped themes
 
-@Test(arguments: ["cyberpunk", "fantasy", "cyberpunk-skull", "fantasy-mimic"])
+@Test(arguments: ["cyberpunk", "fantasy", "cozy", "cyberpunk-skull", "fantasy-mimic",
+              "cyberpunk-day", "cyberpunk-skull-day", "fantasy-night", "fantasy-mimic-night", "cozy-night"])
 func shippedThemesExplainThemselves(_ name: String) throws {
     // These are the documentation as much as the code.
     let path = FileManager.default.currentDirectoryPath + "/themes/\(name).css"
@@ -233,6 +234,57 @@ func shippedThemesExplainThemselves(_ name: String) throws {
     #expect(cyber.background != fantasy.background)
     #expect(fantasy.isVertical)
     #expect(!cyber.isVertical)
+}
+
+@Test func everyThemeHasADayAndANight() throws {
+    // A pair is a file and its `-day` or `-night` sibling. What makes one
+    // half a real version of the theme rather than a recolouring is what
+    // changes with the page, which nothing warns about at runtime: added
+    // light clips to white on a pale page, so sparks and glow just vanish.
+    let directory = FileManager.default.currentDirectoryPath + "/themes/"
+    guard let files = try? FileManager.default.contentsOfDirectory(atPath: directory) else { return }
+    var halves: [String: (light: Int, dark: Int)] = [:]
+    for file in files where file.hasSuffix(".css") {
+        let name = String(file.dropLast(4))
+        let theme = ResolvedTheme(try Cascade.load(contentsOf: directory + file))
+        let page = relativeLuminance(theme.background)
+        let isLight = page > 0.5
+        #expect(isLight || page < 0.1, "\(name) is neither a day nor a night page")
+
+        let family = ["-day", "-night"].reduce(name) { $0.hasSuffix($1) ? String($0.dropLast($1.count)) : $0 }
+        var counts = halves[family] ?? (0, 0)
+        if isLight { counts.light += 1 } else { counts.dark += 1 }
+        halves[family] = counts
+
+        #expect(contrast(theme.foreground, theme.background) >= 7, "\(name): text on the page")
+        if let prompt = theme.roles[.prompt]?.tint {
+            // Bold, and held at the theme's min-contrast when drawn; the
+            // bar here is for large text, so a pigment can stay a pigment.
+            #expect(contrast(prompt, theme.background) >= 3, "\(name): the prompt on the page")
+        }
+        guard isLight else { continue }
+        #expect(theme.recencyStrength == 0, "\(name): a glow on a pale page")
+        for (trigger, style) in theme.particles {
+            #expect(style.blend == .normal, "\(name): \(trigger) adds light to a pale page")
+        }
+    }
+    #expect(halves.count >= 3)
+    for (family, counts) in halves {
+        #expect(counts.light == 1 && counts.dark == 1, "\(family) has \(counts.light) day, \(counts.dark) night")
+    }
+}
+
+private func relativeLuminance(_ color: ThemeColor) -> Double {
+    func linear(_ channel: UInt8) -> Double {
+        let c = Double(channel) / 255
+        return c <= 0.03928 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
+    }
+    return 0.2126 * linear(color.red) + 0.7152 * linear(color.green) + 0.0722 * linear(color.blue)
+}
+
+private func contrast(_ a: ThemeColor, _ b: ThemeColor) -> Double {
+    let (x, y) = (relativeLuminance(a), relativeLuminance(b))
+    return (max(x, y) + 0.05) / (min(x, y) + 0.05)
 }
 
 // MARK: - Attention chrome

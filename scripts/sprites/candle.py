@@ -3,7 +3,7 @@
 import math
 import random
 
-from pixel import Canvas, ellipse, hue_ramp, poly, rect, stroke, write
+from pixel import Canvas, ellipse, hue_ramp, lit_by, poly, rect, stroke, write
 
 W, H = 16, 28
 CX = 7.5
@@ -180,6 +180,9 @@ SAYS = {
     ],
 }
 
+ANIMATIONS = [("idle", 5, idle), ("working", 8, working), ("waiting", 8, waiting),
+     ("done", 6, done), ("failed", 3, failed)]
+
 write(
     "themes/sprites/candle.sprite",
     """
@@ -187,8 +190,19 @@ A candle for the corner of a page: it flickers now and then, dances
 while a command runs, flares red when something waits on you, throws a
 spark when work is done, and gutters out in smoke when it failed.
 """,
-    [("idle", 5, idle), ("working", 8, working), ("waiting", 8, waiting),
-     ("done", 6, done), ("failed", 3, failed)],
+    ANIMATIONS,
     particles=PARTICLES,
     says=SAYS,
+)
+
+write(
+    "themes/sprites/candle-night.sprite",
+    """
+The scriptorium's candle over a dark page: the flame is the light in the
+room, and its brass and wax are lit by it.
+""",
+    ANIMATIONS,
+    particles=PARTICLES,
+    says=SAYS,
+    recolor=lit_by((0.92, 0.82, 0.74), edges={INK: "#8a6a3e"}, keep=FLAME + RED_FLAME + [EMBER, GLOW, BLUE]),
 )

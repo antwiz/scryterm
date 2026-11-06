@@ -11,7 +11,7 @@ ends up tangled in yarn when it failed.
 import math
 
 import pixel
-from cozy import (GREY_FUR, HEART, INK, PINK, WHITE_FUR, YARN, YARN_LINE, anchor, collar, glyph, heart, neko_head,
+from cozy import (LAMPLIT, GREY_FUR, HEART, INK, PINK, WHITE_FUR, YARN, YARN_LINE, anchor, collar, glyph, heart, neko_head,
                   paint_flat, patch, sakura, sparkle)
 from pixel import Canvas, curve, ellipse, poly, rect, stroke, taper, write
 
@@ -166,6 +166,9 @@ SAYS = {
     ],
 }
 
+ANIMATIONS = [("idle", 2, idle), ("working", 10, working), ("waiting", 4, waiting),
+     ("done", 5, done), ("failed", 2, failed)]
+
 write(
     "themes/sprites/kitten.sprite",
     """
@@ -174,8 +177,18 @@ its tail, chases the ball while a command runs, meows when something
 waits on you, bats the yarn into the air when work is done, and ends up
 tangled in it when it failed.
 """,
-    [("idle", 2, idle), ("working", 10, working), ("waiting", 4, waiting),
-     ("done", 5, done), ("failed", 2, failed)],
+    ANIMATIONS,
     particles=PARTICLES,
     says=SAYS,
+)
+
+write(
+    "themes/sprites/kitten-night.sprite",
+    """
+The hachiware kitten with the lamp turned low.
+""",
+    ANIMATIONS,
+    particles=PARTICLES,
+    says=SAYS,
+    recolor=LAMPLIT,
 )

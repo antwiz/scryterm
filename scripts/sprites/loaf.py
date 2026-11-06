@@ -9,7 +9,7 @@ her eyes screwed shut under a rain cloud when it failed.
 """
 
 import pixel
-from cozy import (CALICO_BROWN, CALICO_ORANGE, HEART, PINK, WHITE_FUR, collar, heart, neko_head, paint_flat,
+from cozy import (LAMPLIT, CALICO_BROWN, CALICO_ORANGE, HEART, PINK, WHITE_FUR, collar, heart, neko_head, paint_flat,
                   patch, raincloud, sakura, sparkle, zed)
 from pixel import Canvas, curve, ellipse, rect, taper, write
 
@@ -142,6 +142,9 @@ SAYS = {
     "any": ["Curled up in {dir}.", "Guarding the {branch} branch from dogs."],
 }
 
+ANIMATIONS = [("idle", 1.5, idle), ("working", 5, working), ("waiting", 3, waiting),
+     ("done", 4, done), ("failed", 3, failed)]
+
 write(
     "themes/sprites/loaf.sprite",
     """
@@ -150,8 +153,18 @@ her tab's work runs, beckons like a maneki-neko when something waits on
 you, smiles with a heart when the work is done, and sulks under a rain
 cloud when it failed.
 """,
-    [("idle", 1.5, idle), ("working", 5, working), ("waiting", 3, waiting),
-     ("done", 4, done), ("failed", 3, failed)],
+    ANIMATIONS,
     particles=PARTICLES,
     says=SAYS,
+)
+
+write(
+    "themes/sprites/loaf-night.sprite",
+    """
+The calico with the lamp turned low.
+""",
+    ANIMATIONS,
+    particles=PARTICLES,
+    says=SAYS,
+    recolor=LAMPLIT,
 )
