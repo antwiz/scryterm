@@ -28,11 +28,8 @@ private func makeHost(script: String = "sleep 30") throws -> TabbedPaneHost {
         )
     }
 
-    func panes() throws -> PaneContainerView {
-        PaneContainerView(first: try terminal()) { _ in try terminal() }
-    }
-
-    let host = TabbedPaneHost(first: try panes(), makeTab: panes)
+    let first = PaneContainerView(first: try terminal()) { _ in try terminal() }
+    let host = TabbedPaneHost(first: first) { _ in try terminal() }
     host.frame = NSRect(x: 0, y: 0, width: 800, height: 600)
     return host
 }

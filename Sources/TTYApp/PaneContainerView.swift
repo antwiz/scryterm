@@ -40,7 +40,7 @@ public final class PaneContainerView: NSView {
     /// Called when any pane's attention changes. `raised` is true for a new
     /// alert worth more than a badge.
     public var onAttentionChanged: ((_ pane: TerminalView, _ raised: Bool) -> Void)?
-    private let makePane: @MainActor (PaneID) throws -> TerminalView
+    private let makePane: @MainActor (_ directory: String?) throws -> TerminalView
 
     private var theme: ResolvedTheme?
     private var dividerThickness: CGFloat = 1
@@ -55,19 +55,55 @@ public final class PaneContainerView: NSView {
     /// pane is: the window's sprite goes to the pane it acts out.
     public var onLayout: (() -> Void)?
 
-    /// - Parameter makePane: builds the view for a new pane. The container
-    ///   installs its own exit handler on the session afterwards.
-    public init(first: TerminalView, makePane: @escaping @MainActor (PaneID) throws -> TerminalView) {
-        let id = PaneID()
-        self.tree = .leaf(id)
-        self.focused = id
+    /// - Parameter makePane: builds the view for a new split, given the
+    ///   directory of the pane being split, so the new one starts where the
+    ///   user already is. The container installs its own exit handler on the
+    ///   session afterwards.
+    public convenience init(
+        first: TerminalView,
+        makePane: @escaping @MainActor (_ directory: String?) throws -> TerminalView
+    ) {
+        self.init(tree: .leaf(first), focusing: 0, makePane: makePane)
+    }
+
+    /// Panes already running, in an arrangement: a restored session's.
+    /// `focusing` is the position of the focused pane among the leaves.
+    public init(
+        tree views: SplitTree<TerminalView>,
+        focusing index: Int,
+        makePane: @escaping @MainActor (_ directory: String?) throws -> TerminalView
+    ) {
+        var ids: [ObjectIdentifier: PaneID] = [:]
+        let tree = views.map { view in
+            let id = PaneID()
+            ids[ObjectIdentifier(view)] = id
+            return id
+        }
+        self.tree = tree
+        let leaves = tree.leaves
+        self.focused = leaves.indices.contains(index) ? leaves[index] : leaves[0]
         self.makePane = makePane
         super.init(frame: .zero)
 
-        adopt(first, as: id)
-        addSubview(first)
+        for view in views.leaves {
+            guard let id = ids[ObjectIdentifier(view)] else { continue }
+            adopt(view, as: id)
+            addSubview(view)
+        }
         focusRing.isHidden = true
         addSubview(focusRing)
+    }
+
+    /// The arrangement over the views themselves, and which leaf has focus:
+    /// what a saved session needs.
+    public var arrangement: (tree: SplitTree<TerminalView>, focused: Int) {
+        let views = self.views
+        let tree = self.tree.map { id in
+            // Every leaf has a view from the moment it joins the tree.
+            guard let view = views[id] else { preconditionFailure("a pane without a view") }
+            return view
+        }
+        return (tree, self.tree.leaves.firstIndex(of: focused) ?? 0)
     }
 
     @available(*, unavailable)
@@ -122,7 +158,7 @@ public final class PaneContainerView: NSView {
         let id = PaneID()
         let view: TerminalView
         do {
-            view = try makePane(id)
+            view = try makePane(focusedView?.currentDirectory)
         } catch {
             NSLog("could not open a pane: \(error)")
             return false

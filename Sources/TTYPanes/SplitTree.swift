@@ -10,7 +10,7 @@ public indirect enum SplitTree<Leaf: Hashable>: Hashable {
     case split(Split)
 
     /// Which way a split divides its space.
-    public enum Axis: Hashable, Sendable {
+    public enum Axis: Hashable, Sendable, Codable {
         /// Children sit side by side, divided by a vertical line.
         case horizontal
         /// Children sit stacked, divided by a horizontal line.
@@ -157,6 +157,23 @@ public indirect enum SplitTree<Leaf: Hashable>: Hashable {
         return .split(split)
     }
 
+    /// The same arrangement over other leaves: what a saved layout's panes
+    /// become when they are started again, and what live panes become when
+    /// they are saved.
+    public func map<Other: Hashable>(_ transform: (Leaf) throws -> Other) rethrows -> SplitTree<Other> {
+        switch self {
+        case .leaf(let leaf):
+            return SplitTree<Other>.leaf(try transform(leaf))
+        case .split(let split):
+            // Each tree has its own nested Axis type, generic or not.
+            let axis: SplitTree<Other>.Axis = split.axis == .horizontal ? .horizontal : .vertical
+            return SplitTree<Other>.split(SplitTree<Other>.Split(
+                axis: axis, ratio: split.ratio,
+                first: try split.first.map(transform), second: try split.second.map(transform)
+            ))
+        }
+    }
+
     /// How many splits the tree has, which is one fewer than its leaves.
     public var splitCount: Int {
         switch self {
@@ -165,3 +182,9 @@ public indirect enum SplitTree<Leaf: Hashable>: Hashable {
         }
     }
 }
+
+// A saved layout is a tree of what each pane needs to start again.
+extension SplitTree: Codable where Leaf: Codable {}
+extension SplitTree.Split: Codable where Leaf: Codable {}
+extension SplitTree: Sendable where Leaf: Sendable {}
+extension SplitTree.Split: Sendable where Leaf: Sendable {}

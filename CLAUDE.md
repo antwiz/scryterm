@@ -603,6 +603,23 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
 - Themes are chosen through `SettingsModel`, so the file says what is on
   screen, like every other change made in a window.
 
+## Working with sessions
+
+- **A saved session is a `SessionArchive`, a plain value**: windows of tabs
+  of `SplitTree<Pane>`. Panes save and restore through `SplitTree.map`, so a
+  saved layout and a live one share one shape. Test against the value, not
+  a window.
+- History goes into a restored terminal *before* its handlers are set
+  (`TerminalSession(history:)`): written after, a query in it would be
+  answered to the new shell.
+- The formatter reads only the active screen. Under a full-screen program
+  `primaryScreenHistory` copies the terminal through a snapshot and leaves
+  the alternate screen in the copy; never in the live terminal.
+- Only the app saves a session, and not when launched with a command or
+  arranged by flags; a capture restores but never saves. Otherwise a
+  `swift run` or a test would save over the user's session.
+- Quitting with no windows clears the session: the user closed them.
+
 ## Working with settings
 
 - **The config file is the source of truth; the window is an editor of

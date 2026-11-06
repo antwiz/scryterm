@@ -52,29 +52,38 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
     /// What is running anywhere in the window.
     public var runningPrograms: [String] { host.runningPrograms }
 
-    /// - Parameter makePane: builds a terminal for a new split. Called with
-    ///   nothing but the need for one, so the caller decides what a new pane
-    ///   runs -- the same shell, the focused pane's directory, whatever.
-    public init(
+    /// - Parameter makePane: builds a terminal for a new split or tab, given
+    ///   the directory of the pane it comes from, so the caller decides what a
+    ///   new pane runs and where.
+    public convenience init(
         title: String,
         session: TerminalSession,
         glyphs: SharedGlyphs,
         options: TerminalRenderer.Options,
-        makePane: @escaping @MainActor () throws -> TerminalView
+        makePane: @escaping @MainActor (_ directory: String?) throws -> TerminalView
     ) throws {
         let first = try TerminalView(session: session, glyphs: glyphs, options: options)
+        self.init(title: title, tree: .leaf(first), focusing: 0, makePane: makePane)
+    }
+
+    /// A window whose first tab is panes already running, in an arrangement:
+    /// a restored session's.
+    public init(
+        title: String,
+        tree: SplitTree<TerminalView>,
+        focusing index: Int,
+        makePane: @escaping @MainActor (_ directory: String?) throws -> TerminalView
+    ) {
+        // Tabs and splits share one notion of what a terminal is.
+        let panes = PaneContainerView(tree: tree, focusing: index, makePane: makePane)
+        let first = panes.focusedView ?? tree.leaves[0]
         self.firstView = first
-        let panes = PaneContainerView(first: first) { _ in try makePane() }
         self.firstPanes = panes
         self.themeName = title
-        // A new tab is a fresh pane tree that splits the same way this one
-        // does -- tabs and splits share one notion of what a terminal is.
-        self.host = TabbedPaneHost(first: panes) {
-            PaneContainerView(first: try makePane()) { _ in try makePane() }
-        }
+        self.host = TabbedPaneHost(first: panes, makePane: makePane)
 
         let size = first.fittingSize(
-            columns: session.size.columns, rows: session.size.rows
+            columns: first.session.size.columns, rows: first.session.size.rows
         )
         window = NSWindow(
             contentRect: NSRect(origin: .zero, size: size),

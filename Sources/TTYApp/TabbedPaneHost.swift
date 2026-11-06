@@ -29,7 +29,7 @@ public final class TabbedPaneHost: NSView {
     public let tabBar = TabBarView()
     private var theme: ResolvedTheme?
 
-    private let makeTab: @MainActor () throws -> PaneContainerView
+    private let makePane: @MainActor (_ directory: String?) throws -> TerminalView
 
     /// Called when the last tab closes.
     public var onEmpty: (() -> Void)?
@@ -59,8 +59,13 @@ public final class TabbedPaneHost: NSView {
     /// drawn there, and the cursor says the rest.
     private let barEdge = TabBarEdgeView()
 
-    public init(first: PaneContainerView, makeTab: @escaping @MainActor () throws -> PaneContainerView) {
-        self.makeTab = makeTab
+    /// - Parameter makePane: builds a terminal for a new tab or split, given
+    ///   the directory of the pane it comes from.
+    public init(
+        first: PaneContainerView,
+        makePane: @escaping @MainActor (_ directory: String?) throws -> TerminalView
+    ) {
+        self.makePane = makePane
         super.init(frame: .zero)
 
         addSubview(tabBar)
@@ -125,19 +130,33 @@ public final class TabbedPaneHost: NSView {
         }
     }
 
+    /// Opens a tab where the focused pane is, and selects it.
     @discardableResult
     public func newTab() -> Bool {
         do {
-            let panes = try makeTab()
-            if let theme { panes.apply(theme) }
-            adopt(panes)
-            select(tabs.count - 1)
+            let first = try makePane(activePanes?.focusedView?.currentDirectory)
+            addTab(PaneContainerView(first: first, makePane: makePane))
             return true
         } catch {
             NSLog("could not open a tab: \(error)")
             return false
         }
     }
+
+    /// Adds a tab of panes already running, as a restored session does.
+    public func addTab(tree: SplitTree<TerminalView>, focusing index: Int, select selecting: Bool = true) {
+        addTab(PaneContainerView(tree: tree, focusing: index, makePane: makePane), select: selecting)
+    }
+
+    private func addTab(_ panes: PaneContainerView, select selecting: Bool = true) {
+        if let theme { panes.apply(theme) }
+        adopt(panes)
+        if selecting { select(tabs.count - 1) } else { panes.isHidden = true; needsLayout = true }
+    }
+
+    /// Every tab's arrangement, and which tab is active: what a saved
+    /// session needs.
+    public var arrangement: (tabs: [PaneContainerView], active: Int) { (tabs.map(\.panes), activeIndex) }
 
     public func closeTab(at index: Int) {
         guard tabs.indices.contains(index) else { return }

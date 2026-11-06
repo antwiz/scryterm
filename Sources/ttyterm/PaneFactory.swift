@@ -43,7 +43,14 @@ final class PaneFactory {
         self.glyphs = glyphs
     }
 
-    func makeSession(onExit: (@Sendable (PtyProcess.Exit) -> Void)? = nil) throws -> TerminalSession {
+    /// - Parameters:
+    ///   - directory: where the program starts, when it still exists; a
+    ///     pane opened from another starts where that one is.
+    ///   - history: drawn into the terminal before the program's first output,
+    ///     as a restored pane's scrollback is.
+    func makeSession(directory: String? = nil, history: [UInt8]? = nil) throws -> TerminalSession {
+        var configuration = configuration
+        if let directory, Self.isDirectory(directory) { configuration.workingDirectory = directory }
         let session = try TerminalSession(
             configuration,
             size: PtySize(
@@ -52,7 +59,7 @@ final class PaneFactory {
                 cellWidthPx: glyphs.glyphs.metrics.cellWidth,
                 cellHeightPx: glyphs.glyphs.metrics.cellHeight
             ),
-            onExit: onExit
+            history: history
         )
         // Colours go on the terminal itself, so a theme changes what "red"
         // means rather than overriding what a program chose.
@@ -68,7 +75,14 @@ final class PaneFactory {
         )
     }
 
-    func makePane() throws -> TerminalView {
-        try makeView(makeSession())
+    func makePane(directory: String? = nil, history: [UInt8]? = nil) throws -> TerminalView {
+        try makeView(makeSession(directory: directory, history: history))
+    }
+
+    /// A directory that went away since it was saved -- an unmounted volume,
+    /// a deleted checkout -- would fail the spawn, not just the chdir.
+    private static func isDirectory(_ path: String) -> Bool {
+        var isDirectory: ObjCBool = false
+        return FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory) && isDirectory.boolValue
     }
 }

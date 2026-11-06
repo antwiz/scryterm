@@ -251,6 +251,9 @@ private struct TerminalPane: View {
                 Toggle("Load shell integration into zsh", isOn: onByDefault(\.shellIntegration))
                 Toggle("Ask before closing a running program", isOn: onByDefault(\.confirmClose))
                 Toggle("Notify when a pane in the background needs you", isOn: onByDefault(\.desktopNotifications))
+                Toggle("Reopen windows, tabs and splits after quitting", isOn: onByDefault(\.restoreSession))
+                Toggle("Keep each pane's scrollback too", isOn: onByDefault(\.restoreScrollback))
+                    .disabled(model.settings.restoreSession == false)
             } header: { Text("Behaviour") }
         }
         .formStyle(.grouped)

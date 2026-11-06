@@ -31,12 +31,15 @@ Closing something with a program running in it asks first, and zsh reports
 its prompts, commands and exit codes without any setup -- that is what
 colours prompts and lets sprites react to each command. ⇧⌘P opens a command
 palette: every menu command, and every theme, by typing a few of its letters.
+Quit and relaunch, and windows, tabs, splits, directories and scrollback come
+back; new splits and tabs open where the focused pane is.
 How each works is in [docs/explainers](docs/explainers/README.md).
 
 ```ini
 shell-integration = false       # leave zsh as it is
 confirm-close = false           # close without asking
 desktop-notifications = false   # no notifications from background panes
+restore-scrollback = false      # reopen windows, but write no scrollback to disk
 ```
 
 ## Status

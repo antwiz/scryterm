@@ -89,18 +89,25 @@ public final class TerminalSession: @unchecked Sendable {
 
     /// Starts `configuration` on a pty sized to `size`.
     ///
-    /// - Parameter onOutputApplied: invoked on the read queue once output has
-    ///   been written into the terminal. Do minimal work here -- set a flag,
-    ///   signal a display link -- because it runs on the I/O path.
+    /// - Parameters:
+    ///   - history: written into the terminal before the program starts, so
+    ///     it sits above the program's first output: a restored pane's
+    ///     scrollback. Written before any handler is installed, so nothing in
+    ///     it is answered to the new program or raised as an event.
+    ///   - onOutputApplied: invoked on the read queue once output has been
+    ///     written into the terminal. Do minimal work here -- set a flag,
+    ///     signal a display link -- because it runs on the I/O path.
     public init(
         _ configuration: PtyProcess.Configuration,
         size: PtySize,
+        history: [UInt8]? = nil,
         onOutputApplied: (@Sendable () -> Void)? = nil,
         onExit: (@Sendable (PtyProcess.Exit) -> Void)? = nil
     ) throws {
         self.terminal = try Terminal(columns: size.columns, rows: size.rows)
         self._size = size
         self._onOutputApplied = onOutputApplied
+        if let history { terminal.write(history) }
 
         // Replies the terminal generates -- cursor position reports, device
         // attributes, paste -- go straight back to the program. Without this

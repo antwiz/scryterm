@@ -1,3 +1,4 @@
+import Foundation
 import CoreGraphics
 import Testing
 @testable import TTYPanes
@@ -308,4 +309,22 @@ private let screen = CGRect(x: 0, y: 0, width: 800, height: 600)
     let tree = Tree.leaf("only")
     #expect(tree.leaf(after: "only") == "only")
     #expect(tree.neighbor(of: "only", direction: .right, in: screen) == nil)
+}
+
+@Test func aTreeMapsOntoOtherLeavesKeepingItsShape() {
+    let tree = SplitTree<Int>.leaf(1)
+        .splitting(1, with: 2, axis: .horizontal, ratio: 0.3)!
+        .splitting(2, with: 3, axis: .vertical)!
+    let mapped = tree.map { "pane \($0)" }
+    #expect(mapped.leaves == ["pane 1", "pane 2", "pane 3"])
+    guard case .split(let split) = mapped else { Issue.record("not a split"); return }
+    #expect(split.axis == .horizontal)
+    #expect(split.ratio == 0.3)
+}
+
+@Test func aTreeOfCodableLeavesRoundTripsThroughJSON() throws {
+    let tree = SplitTree<String>.leaf("a")
+        .splitting("a", with: "b", axis: .vertical, ratio: 0.7)!
+    let data = try JSONEncoder().encode(tree)
+    #expect(try JSONDecoder().decode(SplitTree<String>.self, from: data) == tree)
 }

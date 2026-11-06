@@ -85,7 +85,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 rows: effective.rows,
                 theme: zoom.applied(to: loaded.theme)
             )
-            let window = try openWindow()
+            let restored = effective.restoreSession ? restoreSession() : []
+            let window = try restored.first ?? openWindow()
 
             if let path = effective.themePath, effective.watchTheme {
                 startWatching(path)
@@ -97,6 +98,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             FileHandle.standardError.write(Data("could not start: \(error)\n".utf8))
             exit(1)
         }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        saveSession()
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
@@ -119,19 +124,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         activeWindow?.window.performClose(sender)
     }
 
-    /// A new window from the current theme and settings. It opens where the
-    /// last one would cascade to, so it does not land exactly on top of it.
+    /// A new window from the current theme and settings, where the active
+    /// window's focused pane is. It opens where the last one would cascade
+    /// to, so it does not land exactly on top of it.
     @discardableResult
     private func openWindow() throws -> TerminalWindow {
         guard let factory else { throw StartupError.notLaunched }
-        let theme = factory.theme
-        let window = try TerminalWindow(
-            title: theme.name,
-            session: try factory.makeSession(),
-            glyphs: factory.glyphs,
-            options: ThemeBridge.rendererOptions(for: theme),
-            makePane: { try factory.makePane() }
+        let first = try factory.makePane(directory: activeWindow?.view.currentDirectory)
+        let window = TerminalWindow(
+            title: factory.theme.name, tree: .leaf(first), focusing: 0,
+            makePane: { try factory.makePane(directory: $0) }
         )
+        if let previous = activeWindow {
+            let corner = NSPoint(x: previous.window.frame.minX, y: previous.window.frame.maxY)
+            window.window.setFrameTopLeftPoint(window.window.cascadeTopLeft(from: corner))
+        }
+        adopt(window)
+        return window
+    }
+
+    /// Themes, configures and shows a window, and keeps it in the list.
+    private func adopt(_ window: TerminalWindow) {
+        guard let theme = factory?.theme else { return }
         // Renderer options were built from the theme above, but the chrome --
         // tab bar, dividers, focus ring -- only learns it here.
         window.apply(theme)
@@ -155,13 +169,82 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // terminals running.
             if self.windows.isEmpty { NSApp.terminate(nil) }
         }
-        if let previous = activeWindow {
-            let corner = NSPoint(x: previous.window.frame.minX, y: previous.window.frame.maxY)
-            window.window.setFrameTopLeftPoint(window.window.cascadeTopLeft(from: corner))
-        }
         windows.append(window)
         window.show()
-        return window
+    }
+
+    // MARK: - Sessions
+
+    /// Where the session is kept between launches. Only the app keeps one:
+    /// a bare executable is a checkout's build or a test, and one started
+    /// with a command or arranged by flags is not the user's session --
+    /// restoring into it, or saving over the real one from it, would both
+    /// be wrong.
+    private lazy var sessions: SessionStore? = {
+        let isApp = Bundle.main.bundleURL.pathExtension == "app"
+        let isOwnSession = options.command.isEmpty && options.captureSettings == nil
+            && options.splits.isEmpty && options.extraTabs == 0
+        return isApp && isOwnSession ? SessionStore.standard() : nil
+    }()
+
+    /// A capture shows the session it opened to and saves nothing: it quits
+    /// on its own, and what it quits with is not what the user left.
+    private var savesSession: Bool { options.capture == nil }
+
+    /// Saves every window as it is. With none left, forgets the session: the
+    /// user closed them, and the next launch should start fresh.
+    private func saveSession() {
+        guard let sessions, savesSession else { return }
+        guard effective.restoreSession, !windows.isEmpty else { return sessions.clear() }
+        var histories: [String: [UInt8]] = [:]
+        let keepHistory = effective.restoreScrollback
+        let archive = SessionArchive(windows) { view in
+            guard keepHistory, let bytes = SessionArchive.history(of: view) else { return nil }
+            let name = "\(histories.count).vt"
+            histories[name] = bytes
+            return name
+        }
+        do {
+            try sessions.save(archive, histories: histories)
+        } catch {
+            NSLog("could not save the session: \(error)")
+        }
+    }
+
+    /// Opens the saved session's windows, oldest first. Empty when there is
+    /// none, or none of it would start.
+    private func restoreSession() -> [TerminalWindow] {
+        guard let sessions, let factory, let archive = sessions.load() else { return [] }
+        let marker = SessionArchive.restoredMarker()
+        let makePane: @MainActor (String?) throws -> TerminalView = { try factory.makePane(directory: $0) }
+        func start(_ pane: SessionArchive.Pane) throws -> TerminalView {
+            let history = sessions.history(named: pane.history).map { $0 + marker }
+            return try factory.makePane(directory: pane.directory, history: history)
+        }
+
+        var restored: [TerminalWindow] = []
+        for saved in archive.windows {
+            do {
+                guard let first = saved.tabs.first else { continue }
+                let window = TerminalWindow(
+                    title: factory.theme.name, tree: try first.panes.map(start),
+                    focusing: first.focused, makePane: makePane
+                )
+                for tab in saved.tabs.dropFirst() {
+                    window.host.addTab(tree: try tab.panes.map(start), focusing: tab.focused, select: false)
+                }
+                window.host.select(min(saved.activeTab, saved.tabs.count - 1))
+                // A frame from a display that is gone would open off screen.
+                if NSScreen.screens.contains(where: { $0.visibleFrame.intersects(saved.frame) }) {
+                    window.window.setFrame(saved.frame, display: false)
+                }
+                adopt(window)
+                restored.append(window)
+            } catch {
+                NSLog("could not restore a window: \(error)")
+            }
+        }
+        return restored
     }
 
     /// What the settings say about a window, applied when it opens and again
