@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleName</key>
+	<string>__NAME__</string>
+	<key>CFBundleDisplayName</key>
+	<string>__NAME__</string>
+	<key>CFBundleIdentifier</key>
+	<string>__IDENTIFIER__</string>
+	<key>CFBundleExecutable</key>
+	<string>ttyterm</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleShortVersionString</key>
+	<string>__VERSION__</string>
+	<key>CFBundleVersion</key>
+	<string>__BUILD__</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>14.0</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.developer-tools</string>
+	<key>NSPrincipalClass</key>
+	<string>NSApplication</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+
+	<!-- macOS holds a terminal responsible for what its programs reach for, and
+	     a program asking for a protected thing with no purpose string here can
+	     be refused or killed. So each is declared, in the terminal's words. -->
+	<key>NSAppleEventsUsageDescription</key>
+	<string>A program running in __NAME__ wants to control another app.</string>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>A program running in __NAME__ wants to use Bluetooth.</string>
+	<key>NSCalendarsUsageDescription</key>
+	<string>A program running in __NAME__ wants to read your calendars.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>A program running in __NAME__ wants to use the camera.</string>
+	<key>NSContactsUsageDescription</key>
+	<string>A program running in __NAME__ wants to read your contacts.</string>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>A program running in __NAME__ wants to read your Desktop folder.</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>A program running in __NAME__ wants to read your Documents folder.</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>A program running in __NAME__ wants to read your Downloads folder.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>A program running in __NAME__ wants to reach devices on your local network.</string>
+	<key>NSLocationUsageDescription</key>
+	<string>A program running in __NAME__ wants to know your location.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>A program running in __NAME__ wants to use the microphone.</string>
+	<key>NSNetworkVolumesUsageDescription</key>
+	<string>A program running in __NAME__ wants to read files on a network volume.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>A program running in __NAME__ wants to read your photos.</string>
+	<key>NSRemindersUsageDescription</key>
+	<string>A program running in __NAME__ wants to read your reminders.</string>
+	<key>NSRemovableVolumesUsageDescription</key>
+	<string>A program running in __NAME__ wants to read files on a removable volume.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>A program running in __NAME__ wants to use speech recognition.</string>
+</dict>
+</plist>

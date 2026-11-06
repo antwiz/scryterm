@@ -50,7 +50,11 @@ public final class PtyProcess: @unchecked Sendable {
             workingDirectory: String? = nil,
             environment: [String: String] = [:]
         ) -> Configuration {
-            let shell = ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh"
+            // An app launched from Finder is not promised SHELL; the account
+            // says what this user's shell is.
+            let shell = ProcessInfo.processInfo.environment["SHELL"]
+                ?? getpwuid(getuid()).flatMap { $0.pointee.pw_shell }.map { String(cString: $0) }
+                ?? "/bin/zsh"
             // A leading '-' in argv[0] is the convention that marks a login
             // shell, so profile files get sourced.
             let name = shell.split(separator: "/").last.map(String.init) ?? shell
@@ -61,6 +65,17 @@ public final class PtyProcess: @unchecked Sendable {
                 environment: environment
             )
         }
+    }
+
+    /// The UTF-8 locale for a system locale identifier, which can carry
+    /// things POSIX has no name for (`en_GB@rg=frzzzz`, `en_001`); those fall
+    /// back to one every Mac has.
+    public static func utf8Locale(for identifier: String) -> String {
+        let base = identifier.prefix { $0 != "@" }
+        let name = "\(base).UTF-8"
+        guard let locale = newlocale(LC_CTYPE_MASK, name, nil) else { return "en_US.UTF-8" }
+        freelocale(locale)
+        return name
     }
 
     /// Why the child stopped.
@@ -202,6 +217,13 @@ public final class PtyProcess: @unchecked Sendable {
         // some programs trust it over TIOCGWINSZ.
         environment.removeValue(forKey: "COLUMNS")
         environment.removeValue(forKey: "LINES")
+        // A shell inherits this from the terminal that started it, and an app
+        // launched from Finder has none to give: without a locale, the shell
+        // and everything under it treat UTF-8 as bytes, and non-ASCII text in
+        // prompts and listings breaks.
+        if !["LC_ALL", "LC_CTYPE", "LANG"].contains(where: { environment[$0]?.isEmpty == false }) {
+            environment["LANG"] = PtyProcess.utf8Locale(for: Locale.current.identifier)
+        }
         environment.merge(configuration.environment) { _, override in override }
 
         var pid: pid_t = 0

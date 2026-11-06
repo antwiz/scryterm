@@ -153,3 +153,34 @@ private final class Locked<Value>: @unchecked Sendable {
     var value: Value { lock.withLock { stored } }
     func mutate(_ change: (inout Value) -> Void) { lock.withLock { change(&stored) } }
 }
+
+@Test func theAppFindsTheThemesInsideItself() throws {
+    // Also inside a checkout, whose own themes must not win: the app should
+    // show what it shipped with, wherever it is.
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let contents = root.appendingPathComponent("build/ttyerminal.app/Contents")
+    let bundled = contents.appendingPathComponent("Resources/themes")
+    let checkout = root.appendingPathComponent("themes")
+    try FileManager.default.createDirectory(at: bundled, withIntermediateDirectories: true)
+    try FileManager.default.createDirectory(at: checkout, withIntermediateDirectories: true)
+
+    let catalog = ThemeCatalog.standard(
+        configDirectory: root.appendingPathComponent("config"),
+        executable: contents.appendingPathComponent("MacOS/ttyterm")
+    )
+    #expect(catalog.directories.last?.standardizedFileURL == bundled.standardizedFileURL)
+}
+
+@Test func aBareExecutableStillFindsItsCheckoutsThemes() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let checkout = root.appendingPathComponent("themes")
+    try FileManager.default.createDirectory(at: checkout, withIntermediateDirectories: true)
+
+    let catalog = ThemeCatalog.standard(
+        configDirectory: root.appendingPathComponent("config"),
+        executable: root.appendingPathComponent(".build/debug/ttyterm")
+    )
+    #expect(catalog.directories.last?.standardizedFileURL == checkout.standardizedFileURL)
+}

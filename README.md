@@ -10,6 +10,19 @@ whole architectural bet: owning the renderer is the only way per-cell glow,
 per-glyph animation, particles, depth and non-rectangular panes are possible
 at all.
 
+## Opening it as an app
+
+```bash
+./scripts/bootstrap.sh
+./scripts/bundle-app.sh --install
+```
+
+That builds `ttyerminal.app`, with its themes and icon, into `~/Applications`.
+Open it from Spotlight, Launchpad or Finder like any other app, and pick a
+theme with ⌘,. It is signed for this Mac only: to give it to someone else, it
+needs a Developer ID signature and notarization.
+
+
 ## Status
 
 A working terminal: panes, tabs and a renderer of its own, styled by

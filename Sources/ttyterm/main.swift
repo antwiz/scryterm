@@ -504,6 +504,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
+// Launched from Finder or the Dock, the working directory is the root of the
+// disk, and that is where the shell would open. Only the app does this: a bare
+// executable in `/` was started there by someone.
+if Bundle.main.bundleURL.pathExtension == "app",
+   FileManager.default.currentDirectoryPath == "/" {
+    FileManager.default.changeCurrentDirectoryPath(NSHomeDirectory())
+}
+
 let application = NSApplication.shared
 application.setActivationPolicy(.regular)
 

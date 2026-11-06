@@ -22,10 +22,10 @@ public enum ConfigLocation {
 /// The themes a person can pick from by name.
 ///
 /// Themes are found in folders, earlier folders winning a name: the user's
-/// own `themes` beside their config, then the ones that ship. ttyterm runs
-/// as a bare executable with no bundle, so "the ones that ship" is the
-/// nearest `themes` folder above the executable -- the checkout it was
-/// built in.
+/// own `themes` beside their config, then the ones that ship. "The ones that
+/// ship" is the nearest folder above the executable with themes in it, which
+/// is `Contents/Resources/themes` in the app and `themes` in the checkout a
+/// bare executable was built in. Asking Bundle would only answer for the app.
 public struct ThemeCatalog: Sendable {
     public struct Entry: Sendable, Equatable, Identifiable {
         public var id: String { path }
@@ -51,9 +51,11 @@ public struct ThemeCatalog: Sendable {
         var directories = [configDirectory.appendingPathComponent("themes")]
         var candidate = executable.deletingLastPathComponent()
         for _ in 0..<6 {
-            let themes = candidate.appendingPathComponent("themes")
-            if FileManager.default.fileExists(atPath: themes.path) {
-                directories.append(themes)
+            let found = ["themes", "Resources/themes"]
+                .map { candidate.appendingPathComponent($0) }
+                .first { FileManager.default.fileExists(atPath: $0.path) }
+            if let found {
+                directories.append(found)
                 break
             }
             candidate.deleteLastPathComponent()

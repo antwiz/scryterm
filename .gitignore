@@ -8,6 +8,8 @@
 
 # Swift Package Manager
 /.build/
+# The app, from scripts/bundle-app.sh
+/build/
 /.swiftpm/
 Package.resolved
 

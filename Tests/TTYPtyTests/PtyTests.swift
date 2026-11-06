@@ -208,3 +208,11 @@ private final class Collected: @unchecked Sendable {
     // /tmp is a symlink to /private/tmp; the kernel reports the real path.
     #expect(directory == "/private/tmp")
 }
+
+@Test func aChildsLocaleIsOneThatExists() {
+    #expect(PtyProcess.utf8Locale(for: "en_US") == "en_US.UTF-8")
+    // A region override in the system's identifier is not part of a POSIX name.
+    #expect(PtyProcess.utf8Locale(for: "en_GB@rg=frzzzz") == "en_GB.UTF-8")
+    // Nor does every system locale have a POSIX one.
+    #expect(PtyProcess.utf8Locale(for: "en_001") == "en_US.UTF-8")
+}

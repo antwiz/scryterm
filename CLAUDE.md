@@ -11,6 +11,7 @@ made, and move a feature's entry in the same commit that changes its status.
 ## Build
 
 `./scripts/bootstrap.sh` then `swift build` / `swift test`.
+`scripts/bundle-app.sh --install` builds the app into `~/Applications`.
 Never `brew install zig`: the toolchain is pinned in `scripts/versions.sh` and
 fetched into `.toolchain/`. See `docs/building.md`.
 
@@ -47,6 +48,8 @@ the detail.
 - `Sources/TTYApp` — everything AppKit: the view, the frame loop, key encoding,
   the window. Keeps `TTYRender` a pure drawing library with no UI framework.
 - `Sources/ttyterm` — the app.
+- `scripts/app` — what `scripts/bundle-app.sh` wraps round `ttyterm`: the
+  `Info.plist` and the generator of the icon.
 - `vendor/ghostty` — pinned upstream checkout, gitignored, **read-only**. We
   track upstream unmodified; do not patch it. If a patch seems necessary,
   that is a design discussion, not an edit.
@@ -343,8 +346,8 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   `Untrusted.text` first: no control or format characters (bidi overrides
   live there), a length cap. Alerts are rate-limited per pane.
 - No system notifications yet: `UNUserNotificationCenter` needs a bundled
-  app, and `ttyterm` runs as a bare executable. The dock badge and a single
-  bounce stand in.
+  app, and `ttyterm` can still run as a bare executable, which has none to
+  post under. The dock badge and a single bounce stand in.
 
 - **Particles are bursts with lifetimes, never ambient.** An emitter that
   never dies would make the frame loop unconditional. Motion is computed in
@@ -569,6 +572,28 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   back as an edit.
 - SwiftUI's `Settings` scene type shadows ours in any file importing both;
   write `TTYConfig.Settings`.
+
+## Working with the app
+
+- **A Finder launch is a different environment from a shell's, and tests run in
+  the shell's.** The working directory is `/`, there is no `LANG`, and `PATH`
+  is the bare system one. A child's shell puts `PATH` right as a login shell;
+  the other two are on us, in `ttyterm/main.swift` and `PtyProcess`.
+- **`open` passes the caller's environment to a new instance**, so launching
+  from a terminal proves nothing about Finder. Scrub it: `env -i HOME="$HOME"
+  USER="$USER" PATH=/usr/bin:/bin:/usr/sbin:/sbin open -n -W <app> --args …`.
+- `--capture` through `open` is how to look at the app without Screen Recording
+  permission, and `open --stderr` is the only way to see what it complained of.
+- `ThemeCatalog.standard` walks up from the executable rather than asking
+  `Bundle`, so one rule covers the app and a checkout, and a test can give it
+  any layout. A bundle's own themes are found first even when it sits inside
+  a checkout.
+- **The bundle identifier is what macOS files permissions under.** Each ad hoc
+  rebuild is a new signature, so a permission a program was granted can ask
+  again after one.
+- Every protected resource has a purpose string in `Info.plist`, because macOS
+  holds the terminal responsible for its programs, and a program asking with
+  none declared can be refused or killed.
 
 ## Benchmarking
 
