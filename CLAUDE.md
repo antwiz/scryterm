@@ -497,7 +497,9 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   scowl; `cozy.anchor` and `glyph` place hand-made pixel offsets round a
   zoomed point instead. Shapes zoom well, single pixels do not.
 - A pane sprite must fit the theme's `padding`, or it covers the first row
-  of text: the mug was shrunk to 30 pixels for cozy's 32.
+  of text, and `padding` is device pixels while `inset` is points. Cozy's mug
+  is 30 device pixels tall at `scale: 0.5`, and with a padding of 18 only its
+  saucer reaches the first row, beside the last column.
 - A sprite drawn facing one way and mirrored needs `light_from_right()`
   first, or it ends up lit from the top right.
 - **A night sheet is the same drawing with another palette.** Write it again

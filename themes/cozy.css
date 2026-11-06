@@ -17,6 +17,8 @@
  *   sage, honey, dusk blue -- and min-contrast keeps a pale one readable.
  * - Nothing glows or adds light; particles are crumbs, petals and sparkles.
  * - The outlines are cocoa rather than black, in the chrome and the art.
+ * - The chrome stays slight: a fine knit at half size, narrow margins and a
+ *   low tab bar, so the room goes to the text.
  */
 @theme "Cozy Corner";
 @description "Cocoa on cream with a knitted blanket round the window, and kawaii Japanese-style cats: a calico loafing in every tab who beckons like a maneki-neko, a hachiware kitten chasing yarn, and a neko mug of coffee in every pane.";
@@ -42,7 +44,7 @@ terminal {
   font-size: 14;
   background: var(--cream);
   color: var(--cocoa);
-  padding: 32;
+  padding: 18;
   min-contrast: 4.5;
   recency-glow: 0;
 
@@ -73,13 +75,13 @@ cell.hyperlink { color: var(--dusk); text-decoration: underline; }
 pane           { opacity: 0.92; }
 pane:focused   { opacity: 1; border-color: var(--latte); }
 pane:attention { border-color: var(--rose); }
-divider        { background: var(--oat); thickness: 3; }
+divider        { background: var(--oat); thickness: 2; }
 
 /* The blanket: sage stockinette round the window, buttoned at the corners,
    with a heart patch on top; a knitted cord between panes; a paw print
    between tabs; and a running stitch along the tab bar's seam. */
-ornament.window  { source: "ornaments/knit-frame.sprite"; scale: 1.5; }
-ornament.divider { source: "ornaments/knit-cord.sprite"; }
+ornament.window  { source: "ornaments/knit-frame.sprite"; scale: 0.5; }
+ornament.divider { source: "ornaments/knit-cord.sprite"; scale: 0.5; }
 ornament.tab     { source: "ornaments/paw.sprite"; }
 ornament.tabbar  { source: "ornaments/stitch.sprite"; }
 
@@ -87,8 +89,8 @@ ornament.tabbar  { source: "ornaments/stitch.sprite"; }
    corner. The open one is cream, underlined in rose. */
 tabbar {
   position: top;
-  size: 48;
-  gap: 4;
+  size: 40;
+  gap: 2;
   background: var(--oat);
   border-color: var(--oat-deep);
   show-single: true;
@@ -98,7 +100,7 @@ tabbar {
 tab {
   background: #f0e2ca;
   color: #8a6a54;
-  padding: 14;
+  padding: 10;
   font-family: "Avenir Next";
   font-size: 13;
   radius: 12;
@@ -151,12 +153,12 @@ particles.failure { count: 10; color: #8aa0c4 #5a6a8a; shape: dot; size: 0.12; l
 particles.alert   { count: 1; color: var(--rose); shape: ring; size: 0.6; lifetime: 0.8;
                     speed: 0; growth: 4; variation: 0; }
 
-/* A neko mug of coffee -- cat ears on its rim, a collar and bell -- keeps
-   each pane warm: it dozes with a curl of steam,
+/* A small neko mug of coffee, at half size so it fits the margin -- cat ears
+   on its rim, a collar and bell -- keeps each pane warm: it dozes with a curl of steam,
    steams and bubbles while that pane's command runs, wobbles wide-eyed
    when something there waits on you, puffs a heart of steam when the work
    is done, and goes cold and spills when it failed. */
-sprite.pane          { source: "sprites/mug.sprite"; position: top-right; scale: 1;
+sprite.pane          { source: "sprites/mug.sprite"; position: top-right; scale: 0.5;
                        inset: 1; animation: idle; rest: 4; }
 sprite.pane:working  { animation: working; loop: true; }
 sprite.pane:waiting  { animation: waiting; loop: true; }
