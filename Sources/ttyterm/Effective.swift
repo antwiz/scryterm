@@ -22,6 +22,7 @@ struct Effective: Equatable {
     var restoreScrollback: Bool
     /// The global hotkey for the quick terminal, as written; nil for none.
     var quickTerminalHotKey: String?
+    var themeRules: [ThemeRule]
     /// The shipped integration scripts, when the login shell should load them.
     var shellIntegration: URL?
     /// A `theme` setting that names nothing.
@@ -48,6 +49,7 @@ struct Effective: Equatable {
         restoreSession = settings.restoreSession ?? true
         restoreScrollback = settings.restoreScrollback ?? true
         quickTerminalHotKey = settings.quickTerminalHotKey
+        themeRules = settings.themeRules
         shellIntegration = settings.shellIntegration ?? true
             ? ShippedResources.directory("shell-integration") : nil
     }

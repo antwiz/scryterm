@@ -507,3 +507,21 @@ private func contrast(_ a: ThemeColor, _ b: ThemeColor) -> Double {
     )]))
     #expect(diagnostics.contains { $0.message.contains("weather") })
 }
+
+@Test func aThemeLaidOverAnotherKeepsWhatItDoesNotSay() throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let base = folder.appendingPathComponent("base.css").path
+    let alert = folder.appendingPathComponent("alert.css").path
+    try "@theme \"Base\";\nterminal { font-family: \"Palatino\"; padding: 30; background: #ffffff; color: #000000; }\n"
+        .write(toFile: base, atomically: true, encoding: .utf8)
+    try "@theme \"Alert\";\nterminal { background: #200000; color: #ffdddd; }\n"
+        .write(toFile: alert, atomically: true, encoding: .utf8)
+
+    let layered = try ThemeLoading.load(path: alert, over: base, overrides: ThemeOverrides()).theme
+    #expect(layered.name == "Alert")
+    #expect(layered.background == ThemeColor(red: 0x20, green: 0, blue: 0))
+    #expect(layered.fontFamily == "Palatino", "the base's font")
+    #expect(layered.padding == 30, "and its padding")
+}

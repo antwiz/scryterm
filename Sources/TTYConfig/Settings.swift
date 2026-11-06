@@ -9,6 +9,9 @@ public struct SettingKey: Sendable {
         case integer(ClosedRange<Int>)
         case boolean
         case keyword([String])
+        /// A theme rule; the key can be given on as many lines as there
+        /// are rules, and each line adds one.
+        case themeRule
     }
 
     public let name: String
@@ -73,6 +76,8 @@ public enum SettingsSchema {
                    summary: "Keep each pane's scrollback across a restart. It is saved to disk, readable only by you."),
         SettingKey(name: "quick-terminal-hotkey", kind: .text,
                    summary: "A key that drops a terminal from the top of the screen from any app, like ctrl+grave."),
+        SettingKey(name: "theme-rule", kind: .themeRule,
+                   summary: "A theme for panes by host, directory or program: `host prod-* -> red-alert`. One per line; the first match wins."),
         SettingKey(name: "command", kind: .text,
                    summary: "What a new pane runs, through /bin/sh; empty runs your login shell."),
     ]
@@ -120,6 +125,7 @@ public struct Settings: Sendable, Equatable {
     public var restoreSession: Bool?
     public var restoreScrollback: Bool?
     public var quickTerminalHotKey: String?
+    public var themeRules: [ThemeRule] = []
     public var command: String?
 
     public init() {}
@@ -159,7 +165,17 @@ public struct Settings: Sendable, Equatable {
 
     /// Writes every setting into `file`, leaving the rest of it alone.
     public func write(into file: inout ConfigFile) {
-        for key in SettingsSchema.keys { file.set(key.name, value(for: key.name)) }
+        for key in SettingsSchema.keys {
+            if key.kind == .themeRule {
+                file.setAll(key.name, themeRules.map(Self.text(of:)))
+            } else {
+                file.set(key.name, value(for: key.name))
+            }
+        }
+    }
+
+    static func text(of rule: ThemeRule) -> String {
+        "\(rule.subject.rawValue) \(rule.pattern) -> \(rule.theme)"
     }
 
     /// The theme overrides these settings make. Command-line flags are a
@@ -186,7 +202,7 @@ public struct Settings: Sendable, Equatable {
     private struct Problem: Error { let message: String }
 
     private enum Value {
-        case text(String), number(Double), integer(Int), boolean(Bool)
+        case text(String), number(Double), integer(Int), boolean(Bool), rule(ThemeRule)
     }
 
     private static func validate(_ text: String, as kind: SettingKey.Kind) -> Result<Value, Problem> {
@@ -216,6 +232,11 @@ public struct Settings: Sendable, Equatable {
                 return .failure(Problem(message: "expected one of \(allowed.joined(separator: ", ")), not '\(text)'"))
             }
             return .success(.text(text))
+        case .themeRule:
+            switch ThemeRule.parse(text) {
+            case .success(let rule): return .success(.rule(rule))
+            case .failure(let error): return .failure(Problem(message: error.message))
+            }
         }
     }
 
@@ -249,6 +270,9 @@ public struct Settings: Sendable, Equatable {
         case "restore-session": restoreSession = boolean()
         case "restore-scrollback": restoreScrollback = boolean()
         case "quick-terminal-hotkey": quickTerminalHotKey = text()
+        case "theme-rule":
+            // Each line adds a rule; an empty value clears those above it.
+            if case .rule(let rule)? = value { themeRules.append(rule) } else { themeRules = [] }
         case "command": command = text()
         default: break
         }
@@ -284,6 +308,7 @@ public struct Settings: Sendable, Equatable {
         case "restore-session": restoreSession.map { $0 ? "true" : "false" }
         case "restore-scrollback": restoreScrollback.map { $0 ? "true" : "false" }
         case "quick-terminal-hotkey": quickTerminalHotKey
+        case "theme-rule": themeRules.isEmpty ? nil : themeRules.map(Self.text(of:)).joined(separator: "\n")
         case "command": command
         default: nil
         }

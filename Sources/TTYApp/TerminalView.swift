@@ -141,6 +141,9 @@ public final class TerminalView: NSView {
 
     // MARK: - Attention
 
+    /// The theme the window gave this pane, kept for when a rule's lets go.
+    private var windowTheme: ResolvedTheme?
+
     /// Whether this pane needs the user, and why.
     public private(set) var attention = PaneAttention()
 
@@ -518,6 +521,25 @@ public final class TerminalView: NSView {
 
     // MARK: - Themes
 
+    /// Applies the window's theme. A pane a theme rule chose another for
+    /// keeps that one, laid over this, until the rule stops matching.
+    public func apply(_ theme: ResolvedTheme) {
+        windowTheme = theme
+        present(ruleTheme ?? theme)
+    }
+
+    /// The theme a rule chose for what this pane is doing -- a production
+    /// host, a directory -- over the window's; nil for the window's own.
+    public var ruleTheme: ResolvedTheme? {
+        didSet {
+            guard let shown = ruleTheme ?? windowTheme else { return }
+            present(shown)
+        }
+    }
+
+    /// The theme shown, a rule's or the window's.
+    public var theme: ResolvedTheme? { ruleTheme ?? windowTheme }
+
     /// Applies a theme to everything it controls, live.
     ///
     /// Colours land on the terminal so a theme changes what "red" means;
@@ -525,7 +547,7 @@ public final class TerminalView: NSView {
     /// typography rebuilds the font stack and atlas. Any of those can change
     /// the cell size, so the grid is re-derived afterwards and the program is
     /// told about it.
-    public func apply(_ theme: ResolvedTheme) {
+    private func present(_ theme: ResolvedTheme) {
         session.withTerminal { ThemeBridge.applyColors(theme, to: $0) }
 
         let typography = SharedGlyphs.Typography(theme)

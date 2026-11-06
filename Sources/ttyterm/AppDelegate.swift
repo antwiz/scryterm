@@ -96,6 +96,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 startWatching(path)
             }
             applyQuickTerminalHotKey(previous: nil)
+            applyThemeRules()
 
             runCaptureHooks(window)
             NSApp.activate(ignoringOtherApps: true)
@@ -349,6 +350,68 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let zoomed = zoom.applied(to: theme)
         factory?.update(zoomed)
         for window in allWindows { window.apply(zoomed) }
+        // Rule themes are laid over this one, so they are rebuilt with it.
+        ruleThemes.removeAll()
+        chosen.removeAll()
+        applyThemeRules()
+    }
+
+    // MARK: - Theme rules
+
+    /// Rule themes by path, each laid over the window's theme and zoomed.
+    private var ruleThemes: [String: ResolvedTheme] = [:]
+    /// What each pane was last given, by the theme's path (nil for the
+    /// window's), so a pane is restyled only when its answer changes. A pane
+    /// missing from it has not been asked yet.
+    private var chosen: [ObjectIdentifier: String?] = [:]
+    private var ruleTimer: Timer?
+
+    /// Matches every pane against the rules, and restyles those whose answer
+    /// changed. On a one-second beat while there are rules, like titles: a
+    /// directory or an ssh changes without telling anyone, and a second is
+    /// soon enough to turn the pane red before anything is typed there.
+    private func applyThemeRules() {
+        let rules = effective.themeRules
+        if rules.isEmpty {
+            ruleTimer?.invalidate()
+            ruleTimer = nil
+        } else if ruleTimer == nil {
+            let timer = Timer(timeInterval: 1, repeats: true) { _ in
+                MainActor.assumeIsolated { (NSApp.delegate as? AppDelegate)?.applyThemeRules() }
+            }
+            RunLoop.main.add(timer, forMode: .common)
+            ruleTimer = timer
+        }
+        var seen: Set<ObjectIdentifier> = []
+        for window in allWindows {
+            for panes in window.host.allPanes {
+                for leaf in panes.tree.leaves {
+                    guard let view = panes.view(for: leaf) else { continue }
+                    let key = ObjectIdentifier(view)
+                    seen.insert(key)
+                    let path = rules.isEmpty
+                        ? nil : ThemeRule.theme(for: view.themeContext, in: rules).flatMap(catalog.resolve)
+                    if let previous = chosen[key], previous == path { continue }
+                    chosen[key] = path
+                    if path != nil || view.ruleTheme != nil { view.ruleTheme = path.flatMap(ruleTheme(at:)) }
+                }
+            }
+        }
+        chosen = chosen.filter { seen.contains($0.key) }
+    }
+
+    private func ruleTheme(at path: String) -> ResolvedTheme? {
+        if let cached = ruleThemes[path] { return cached }
+        do {
+            let loaded = try ThemeLoading.load(path: path, over: effective.themePath, overrides: effective.overrides)
+            report(loaded.diagnostics)
+            let theme = zoom.applied(to: loaded.theme)
+            ruleThemes[path] = theme
+            return theme
+        } catch {
+            FileHandle.standardError.write(Data("theme-rule: could not load \(path): \(error)\n".utf8))
+            return nil
+        }
     }
 
     // MARK: - Settings
@@ -390,6 +453,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if let path = effective.themePath, effective.watchTheme { startWatching(path) }
         }
         for window in allWindows { configure(window) }
+        if effective.themeRules != previous.themeRules {
+            chosen.removeAll()
+            applyThemeRules()
+        }
         applyQuickTerminalHotKey(previous: previous.quickTerminalHotKey)
         factory?.configuration = effective.configuration
         factory?.columns = effective.columns

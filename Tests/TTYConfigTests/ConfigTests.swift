@@ -84,6 +84,7 @@ font-size = 16
         case .integer(let range): String(range.lowerBound + 1)
         case .boolean: "true"
         case .keyword(let words): words.last!
+        case .themeRule: "host prod-* -> red-alert"
         }
         let settings = Settings(ConfigFile(parsing: "\(key.name) = \(value)"))
         #expect(settings.value(for: key.name) == value, "\(key.name) is read into Settings")
@@ -200,4 +201,56 @@ private final class Locked<Value>: @unchecked Sendable {
     )
     #expect(found?.standardizedFileURL == resources.appendingPathComponent("shell-integration").standardizedFileURL)
     #expect(ShippedResources.directory("nothing-by-this-name", executable: root.appendingPathComponent("x")) == nil)
+}
+
+@Test func themeRulesAreReadInOrderAndWrittenBackLineByLine() {
+    let text = """
+        # production in red
+        theme-rule = host prod-* -> red-alert
+        font-size = 14
+        theme-rule = directory ~/work -> fantasy
+
+        """
+    var file = ConfigFile(parsing: text)
+    var settings = Settings(file)
+    #expect(settings.themeRules.map(\.theme) == ["red-alert", "fantasy"])
+    settings.write(into: &file)
+    #expect(file.text == text, "unchanged rules leave their lines alone")
+
+    settings.themeRules.append(ThemeRule(subject: .command, pattern: "psql", theme: "cozy"))
+    settings.write(into: &file)
+    #expect(file.text.hasSuffix("theme-rule = directory ~/work -> fantasy\ntheme-rule = command psql -> cozy\n"),
+            "a new rule goes after the last")
+    settings.themeRules.removeFirst()
+    settings.write(into: &file)
+    #expect(Settings(file).themeRules.map(\.theme) == ["fantasy", "cozy"])
+    #expect(file.text.contains("# production in red"))
+}
+
+@Test func aMalformedRuleIsReportedOnItsLine() {
+    var diagnostics: [ConfigDiagnostic] = []
+    let settings = Settings(ConfigFile(parsing: "theme-rule = host prod-*\ntheme-rule = planet mars -> x\n"),
+                            diagnostics: &diagnostics)
+    #expect(settings.themeRules.isEmpty)
+    #expect(diagnostics.map(\.line) == [1, 2])
+    #expect(diagnostics[1].message.contains("unknown subject 'planet'"))
+}
+
+@Test func aRuleMatchesItsSubjectByGlob() {
+    func rule(_ text: String) -> ThemeRule { try! ThemeRule.parse(text).get() }
+    let host = rule("host prod-* -> red")
+    #expect(host.matches(.init(host: "PROD-db-1")), "host names ignore case")
+    #expect(!host.matches(.init(host: "staging-1")))
+    #expect(!host.matches(.init(directory: "/prod-x")), "a host rule reads only the host")
+
+    let directory = rule("directory ~/work/payments/ -> red")
+    #expect(directory.matches(.init(directory: "/Users/me/work/payments"), home: "/Users/me"))
+    #expect(directory.matches(.init(directory: "/Users/me/work/payments/api/src"), home: "/Users/me"),
+            "and everything inside it")
+    #expect(!directory.matches(.init(directory: "/Users/me/work/payments-old"), home: "/Users/me"))
+
+    #expect(rule("command ps* -> x").matches(.init(command: "psql")))
+    let rules = [rule("host prod-* -> red"), rule("command * -> blue")]
+    #expect(ThemeRule.theme(for: .init(host: "prod-1", command: "ssh"), in: rules) == "red", "the first match wins")
+    #expect(ThemeRule.theme(for: .init(), in: rules) == nil)
 }

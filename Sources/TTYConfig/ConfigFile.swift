@@ -69,6 +69,27 @@ public struct ConfigFile: Sendable, Equatable {
     /// Sets `key`, editing the line that counted in place and dropping any
     /// earlier ones it overrode, or appending when the key is new. Nil
     /// removes every line for the key, so the default applies.
+    /// Sets a key given on several lines, one value per line: existing lines
+    /// are rewritten in place and in order, extras dropped, new ones added
+    /// after the last. Unchanged values leave their lines untouched.
+    public mutating func setAll(_ key: String, _ values: [String]) {
+        let matching = lines.indices.filter {
+            if case .entry(key, _) = lines[$0] { return true }
+            return false
+        }
+        for (index, value) in zip(matching, values) {
+            if case .entry(_, let current) = lines[index], current == value { continue }
+            lines[index] = .entry(key: key, value: value)
+        }
+        if matching.count > values.count {
+            for index in matching.dropFirst(values.count).reversed() { lines.remove(at: index) }
+        } else if values.count > matching.count {
+            let new = values.dropFirst(matching.count).map { Line.entry(key: key, value: $0) }
+            let at = matching.last.map { $0 + 1 } ?? lines.endIndex
+            lines.insert(contentsOf: new, at: at)
+        }
+    }
+
     public mutating func set(_ key: String, _ value: String?) {
         let matching = lines.indices.filter {
             if case .entry(key, _) = lines[$0] { return true }

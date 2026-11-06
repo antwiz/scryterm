@@ -632,6 +632,20 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   settings changes reach.
 - It hides on losing key, except to its own sheet.
 
+## Working with theme rules
+
+- **A rule's theme is laid over the window's** (`ThemeLoading.load(path:
+  over:)`), never instead of it, so a colours-only theme keeps the window's
+  font and padding. Rebuild rule themes whenever the window's changes.
+- The pane keeps the window's theme and the rule's apart: `apply` sets the
+  window's, `ruleTheme` the rule's. Merging them into one property would
+  let a theme reload silently undo a rule.
+- Restyle a pane only when its rule's answer changes. The beat runs every
+  second, and presenting a theme rebuilds renderer options.
+- The host comes from OSC 7 when it names another machine, else the
+  foreground `ssh`'s arguments. Do not run `ssh -G` or read `~/.ssh/config`
+  per beat: the name as typed is what people write rules about.
+
 ## Working with settings
 
 - **The config file is the source of truth; the window is an editor of

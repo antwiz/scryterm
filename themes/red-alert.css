@@ -1,0 +1,43 @@
+/*
+ * Red Alert
+ *
+ * For a pane you must not be careless in: a production host, a payments
+ * repository, a database shell. Made to be laid over another theme by a
+ * rule, so it sets colours and nothing else -- the window keeps its font,
+ * its padding, its chrome and its sprites, and only the page turns red:
+ *
+ *   theme-rule = host prod-* -> red-alert
+ *
+ * Chosen as a window's own theme it works too, on the default type.
+ */
+@theme "Red Alert";
+@description "A deep red page and amber warning text, for panes on production. Made for theme rules: it recolours a pane and leaves the window's style alone.";
+
+:root {
+  --blood:  #1c0606;
+  --ink:    #ffe3d6;
+  --alarm:  #ff3b30;
+  --amber:  #ffb020;
+}
+
+terminal {
+  background: var(--blood);
+  color: var(--ink);
+  min-contrast: 3;
+  recency-glow: 0.6;
+  texture: none;
+  vignette: 0.55;
+  vignette-color: #5a0000;
+
+  palette:
+    #2a0b0b var(--alarm) #7fd17a var(--amber) #6ea8ff #e07bd8 #5fd6d0 #e8cfc6
+    #6b3a36 #ff6a5f      #a6eba1 #ffd27a      #9cc4ff #f0a8ea #8eeee8 #fff2ec;
+}
+
+cursor    { background: var(--amber); color: var(--blood); }
+selection { background: #6b1414; color: #ffffff; }
+
+cell.prompt { color: var(--amber); font-weight: bold; glow: 0.4; }
+cell.input  { color: #ffffff; }
+
+pane:focused { border-color: var(--alarm); }

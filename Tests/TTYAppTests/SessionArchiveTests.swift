@@ -5,6 +5,7 @@ import TTYPanes
 import TTYPty
 import TTYRender
 import TTYSession
+import TTYTheme
 @testable import TTYApp
 
 @MainActor
@@ -161,4 +162,34 @@ private func temporaryFolder() -> URL {
     archive.version = SessionArchive.currentVersion + 1
     try store.save(archive, histories: [:])
     #expect(store.load() == nil)
+}
+
+@MainActor
+@Test func aRuleThemeOutlastsTheWindowsUntilItLetsGo() throws {
+    let view = try pane()
+    defer { view.session.terminate() }
+    var window = ResolvedTheme.defaults
+    window.name = "Window"
+    var alert = ResolvedTheme.defaults
+    alert.name = "Alert"
+
+    view.apply(window)
+    view.ruleTheme = alert
+    #expect(view.theme?.name == "Alert")
+    window.name = "Window, reloaded"
+    view.apply(window)
+    #expect(view.theme?.name == "Alert", "a window theme change does not undo the rule")
+    view.ruleTheme = nil
+    #expect(view.theme?.name == "Window, reloaded")
+}
+
+@MainActor
+@Test func aPanesContextIsItsDirectoryAndNoHostAtHome() throws {
+    let view = try pane(in: "/private/tmp")
+    defer { view.session.terminate() }
+    let context = view.themeContext
+    #expect(context.directory == "/private/tmp")
+    #expect(context.host == nil, "a local shell is not on another machine")
+    #expect(TerminalView.isThisMachine("localhost"))
+    #expect(!TerminalView.isThisMachine("prod-db-1.example.com"))
 }

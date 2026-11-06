@@ -17,3 +17,4 @@ code is, and what bit us. Read one before changing what it covers.
 | Shift-Cmd-P, every command by name | [command-palette.md](command-palette.md) |
 | Windows, tabs, splits and scrollback after a restart | [session-restore.md](session-restore.md) |
 | A terminal from the top of the screen, on a hotkey | [quick-terminal.md](quick-terminal.md) |
+| A red pane on production: themes by host, directory, program | [theme-rules.md](theme-rules.md) |

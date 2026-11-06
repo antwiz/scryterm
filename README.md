@@ -43,6 +43,7 @@ confirm-close = false           # close without asking
 desktop-notifications = false   # no notifications from background panes
 restore-scrollback = false      # reopen windows, but write no scrollback to disk
 quick-terminal-hotkey = ctrl+grave  # a terminal from the top of the screen
+theme-rule = host prod-* -> red-alert   # a red pane while on production
 ```
 
 ## Status
