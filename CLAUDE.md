@@ -216,6 +216,10 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   platform owns that value (`NSEvent.doubleClickInterval`).
 - **`setWritePTYHandler` is not optional.** Programs ask the terminal questions
   and block on the answer; without it the replies are generated and dropped.
+- **Every key goes through `interpretKeyEvents`** (`TerminalView+TextInput`),
+  or input methods, dead keys and dictation never see it. Decide after it
+  returns: text committed during the key is what the key typed; a key spent
+  composing sends nothing. Encoding still goes through libghostty-vt.
 - **Find is fed inside the frame's one visit to the terminal**
   (`readTerminal`), so matches always agree with the output drawn. A search
   is only told the terminal changed when fed, and freeing one touches the

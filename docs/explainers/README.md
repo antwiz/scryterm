@@ -5,6 +5,7 @@ code is, and what bit us. Read one before changing what it covers.
 
 | Feature | Explainer |
 | --- | --- |
+| Typing Japanese, Chinese, Korean, accents, emoji, dictation | [input-methods.md](input-methods.md) |
 | Cmd-F through the screen and scrollback | [scrollback-search.md](scrollback-search.md) |
 | Cmd-click to open a link | [links.md](links.md) |
 | More than one window | [windows.md](windows.md) |

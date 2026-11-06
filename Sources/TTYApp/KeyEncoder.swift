@@ -66,18 +66,26 @@ public final class KeyEncoder {
     /// Encodes one AppKit key event, or returns nil when the key produces
     /// nothing (a bare modifier, or a key this terminal ignores in its
     /// current mode).
-    public func encode(_ nsEvent: NSEvent, action: Action = .press) -> [UInt8]? {
+    ///
+    /// `text` is what the key inserts when an input method decided it -- a
+    /// composed é, a kana the user confirmed -- rather than the event's own
+    /// characters. `composing` marks a key spent on a composition still in
+    /// progress, which the encoder sends nothing for.
+    public func encode(
+        _ nsEvent: NSEvent, action: Action = .press, text: String? = nil, composing: Bool = false
+    ) -> [UInt8]? {
         guard let key = Self.key(forVirtualKeyCode: nsEvent.keyCode) else { return nil }
 
         ghostty_key_event_set_action(event, action.cValue)
         ghostty_key_event_set_key(event, key)
         ghostty_key_event_set_mods(event, Self.mods(from: nsEvent.modifierFlags))
+        ghostty_key_event_set_composing(event, composing)
 
         // The text the key would insert, which is what the encoder emits for
         // ordinary typing. AppKit has already applied the keyboard layout and
         // any dead-key composition, so this is the right source rather than
         // deriving text from the physical key.
-        let text = nsEvent.characters ?? ""
+        let text = text ?? nsEvent.characters ?? ""
         // Control-modified keys report control characters here; the encoder
         // wants the plain text and derives the control code itself.
         let insertable = text.unicodeScalars.contains { $0.value >= 0x20 && $0.value != 0x7F }

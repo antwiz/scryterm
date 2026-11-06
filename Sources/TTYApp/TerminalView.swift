@@ -52,6 +52,14 @@ public final class TerminalView: NSView {
     /// Whether the pointer is showing a hand for a link under it.
     var showsLinkPointer = false
 
+    /// What an input method is composing and has not committed, shown at the
+    /// cursor. Driven from `TerminalView+TextInput.swift`.
+    var markedText = NSAttributedString()
+    var preedit: PreeditView?
+    /// Text an input method committed during the key event being handled;
+    /// nil outside one.
+    var committedDuringKey: [String]?
+
     /// How long to keep drawing after the last change when effects are on.
     /// Past this the recency term has decayed to nothing and there is nothing
     /// left to animate.
@@ -202,7 +210,7 @@ public final class TerminalView: NSView {
     /// Where the cursor is now, asked of the terminal rather than remembered
     /// from the last frame: a pane in a hidden tab draws no frames, and its
     /// bell still needs somewhere to burst from.
-    private var cursorCell: (column: Int, row: Int) {
+    var cursorCell: (column: Int, row: Int) {
         session.withTerminal { $0.cursorPosition }
     }
 
@@ -396,7 +404,7 @@ public final class TerminalView: NSView {
     // MARK: - Input
 
     public override func keyDown(with event: NSEvent) {
-        handle(event, action: event.isARepeat ? .repeatKey : .press)
+        interpretKey(event)
     }
 
     public override func keyUp(with event: NSEvent) {
@@ -411,7 +419,9 @@ public final class TerminalView: NSView {
     /// synthesize an NSEvent and assert what the program received, which is
     /// the only way to check this end to end short of driving a real keyboard.
     @discardableResult
-    public func handle(_ event: NSEvent, action: KeyEncoder.Action) -> Bool {
+    public func handle(
+        _ event: NSEvent, action: KeyEncoder.Action, text: String? = nil, composing: Bool = false
+    ) -> Bool {
         // Command combinations belong to the app's menus, not the terminal.
         guard !event.modifierFlags.contains(.command) else { return false }
 
@@ -419,7 +429,7 @@ public final class TerminalView: NSView {
         // between one keystroke and the next, and the encoding depends on it.
         let bytes: [UInt8]? = session.withTerminal { terminal in
             keyEncoder.sync(with: terminal)
-            return keyEncoder.encode(event, action: action)
+            return keyEncoder.encode(event, action: action, text: text, composing: composing)
         }
         guard let bytes, !bytes.isEmpty else { return false }
 
