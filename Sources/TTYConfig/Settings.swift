@@ -9,8 +9,6 @@ public struct SettingKey: Sendable {
         case integer(ClosedRange<Int>)
         case boolean
         case keyword([String])
-        /// Comma-separated, from a fixed set; repeating the key adds to it.
-        case list([String])
     }
 
     public let name: String
@@ -69,11 +67,15 @@ public enum SettingsSchema {
                    summary: "Ask before closing a pane, tab or window, or quitting, while a program is running in it."),
         SettingKey(name: "command", kind: .text,
                    summary: "What a new pane runs, through /bin/sh; empty runs your login shell."),
-        SettingKey(name: "experimental", kind: .list(["tabs"]),
-                   summary: "Features that work but are not settled."),
     ]
 
     public static func key(_ name: String) -> SettingKey? { keys.first { $0.name == name } }
+
+    /// Keys that meant something once, with what to tell someone whose file
+    /// still has one. Reported, but gently: the file was right when written.
+    public static let retired: [String: String] = [
+        "experimental": "nothing is experimental any more, and tabs are on for everyone; this line can go",
+    ]
 }
 
 /// A problem in a config file, by line.
@@ -107,7 +109,6 @@ public struct Settings: Sendable, Equatable {
     public var shellIntegration: Bool?
     public var confirmClose: Bool?
     public var command: String?
-    public var experimental: [String] = []
 
     public init() {}
 
@@ -118,6 +119,10 @@ public struct Settings: Sendable, Equatable {
             diagnostics.append(.init(line: line, message: "expected `key = value`, not '\(text)'"))
         }
         for entry in file.entries {
+            if let note = SettingsSchema.retired[entry.key] {
+                diagnostics.append(.init(line: entry.line, message: "\(entry.key): \(note)"))
+                continue
+            }
             guard let key = SettingsSchema.key(entry.key) else {
                 diagnostics.append(.init(line: entry.line, message: "unknown setting '\(entry.key)'"))
                 continue
@@ -169,7 +174,7 @@ public struct Settings: Sendable, Equatable {
     private struct Problem: Error { let message: String }
 
     private enum Value {
-        case text(String), number(Double), integer(Int), boolean(Bool), list([String])
+        case text(String), number(Double), integer(Int), boolean(Bool)
     }
 
     private static func validate(_ text: String, as kind: SettingKey.Kind) -> Result<Value, Problem> {
@@ -199,13 +204,6 @@ public struct Settings: Sendable, Equatable {
                 return .failure(Problem(message: "expected one of \(allowed.joined(separator: ", ")), not '\(text)'"))
             }
             return .success(.text(text))
-        case .list(let allowed):
-            let words = text.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
-                .filter { !$0.isEmpty }
-            if let stray = words.first(where: { !allowed.contains($0) }) {
-                return .failure(Problem(message: "unknown '\(stray)'; known: \(allowed.joined(separator: ", "))"))
-            }
-            return .success(.list(words))
         }
     }
 
@@ -236,14 +234,6 @@ public struct Settings: Sendable, Equatable {
         case "shell-integration": shellIntegration = boolean()
         case "confirm-close": confirmClose = boolean()
         case "command": command = text()
-        case "experimental":
-            // Repeating the key adds to the list; an
-            // empty value cleared it above.
-            if case .list(let words)? = value {
-                experimental += words.filter { !experimental.contains($0) }
-            } else {
-                experimental = []
-            }
         default: break
         }
     }
@@ -275,7 +265,6 @@ public struct Settings: Sendable, Equatable {
         case "shell-integration": shellIntegration.map { $0 ? "true" : "false" }
         case "confirm-close": confirmClose.map { $0 ? "true" : "false" }
         case "command": command
-        case "experimental": experimental.isEmpty ? nil : experimental.joined(separator: ", ")
         default: nil
         }
     }

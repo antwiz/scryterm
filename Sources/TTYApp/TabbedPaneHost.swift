@@ -59,15 +59,6 @@ public final class TabbedPaneHost: NSView {
     /// drawn there, and the cursor says the rest.
     private let barEdge = TabBarEdgeView()
 
-    /// Whether this host may hold more than one tab. Off, it is one pane
-    /// tree with no bar, whatever the theme says about tabs: tabs are an
-    /// experiment (``Experiments/tabs``), and the default is for tests.
-    /// Turned off with several tabs open, the bar stays until one is left,
-    /// so no tab is stranded out of reach.
-    public var tabsEnabled = true {
-        didSet { needsLayout = true }
-    }
-
     public init(first: PaneContainerView, makeTab: @escaping @MainActor () throws -> PaneContainerView) {
         self.makeTab = makeTab
         super.init(frame: .zero)
@@ -136,7 +127,6 @@ public final class TabbedPaneHost: NSView {
 
     @discardableResult
     public func newTab() -> Bool {
-        guard tabsEnabled else { return false }
         do {
             let panes = try makeTab()
             if let theme { panes.apply(theme) }
@@ -384,7 +374,7 @@ public final class TabbedPaneHost: NSView {
         updateBar()
 
         let style = theme?.tabs ?? .init()
-        let visible = (tabsEnabled || tabs.count > 1) && tabBar.isVisible(tabCount: tabs.count)
+        let visible = tabBar.isVisible(tabCount: tabs.count)
         tabBar.isHidden = !visible
         // An ornamental frame keeps everything inside its edges.
         let inner = innerArea

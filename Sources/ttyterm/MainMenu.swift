@@ -7,21 +7,15 @@ import TTYApp
 /// all, so this is what makes Cmd-Q, Cmd-C and the pane shortcuts work.
 @MainActor
 enum MainMenu {
-    struct Built {
-        let menu: NSMenu
-        /// Added and removed by the delegate as the tabs experiment turns on
-        /// and off, from the command line or the config file.
-        let tabs: NSMenuItem
-    }
-
-    static func build(commands: PaneCommands) -> Built {
+    static func build(commands: PaneCommands) -> NSMenu {
         let menu = NSMenu()
         menu.addItem(submenu(appMenu()))
         menu.addItem(submenu(shellMenu()))
         menu.addItem(submenu(editMenu()))
         menu.addItem(submenu(viewMenu()))
         menu.addItem(submenu(paneMenu(commands)))
-        return Built(menu: menu, tabs: submenu(tabMenu(commands)))
+        menu.addItem(submenu(tabMenu(commands)))
+        return menu
     }
 
     private static func submenu(_ menu: NSMenu) -> NSMenuItem {

@@ -35,15 +35,10 @@ struct Options {
     /// Write a PNG of the settings window, on this pane, and exit.
     var captureSettings: String?
     var captureSettingsPane = 0
-    /// Unsettled features asked for, here or in TTYTERM_EXPERIMENTAL.
-    var experiments: Experiments = []
 }
 
 func parseOptions() -> Options {
     var options = Options()
-    let fromEnvironment = Experiments.fromEnvironment()
-    options.experiments = fromEnvironment.experiments
-    reportUnknownExperiments(fromEnvironment.unknown)
     var arguments = Array(CommandLine.arguments.dropFirst())
     while let first = arguments.first {
         if first == "--" {
@@ -109,28 +104,12 @@ func parseOptions() -> Options {
             options.captureSpeech = parsed
         case "--capture-find": options.captureFind = value()
         case "--split": options.splits = value().split(separator: ",").map(String.init)
-        case "--tabs":
-            options.extraTabs = Int(number())
-            // Capturing tabs means wanting them.
-            options.experiments.insert(.tabs)
-        case "--experimental":
-            let parsed = Experiments.parse(value())
-            options.experiments.formUnion(parsed.experiments)
-            reportUnknownExperiments(parsed.unknown)
+        case "--tabs": options.extraTabs = Int(number())
         default:
             FileHandle.standardError.write(Data("unknown option \(first)\n".utf8))
             exit(2)
         }
     }
     if !options.command.isEmpty { options.pinned.insert("command") }
-    if !options.experiments.isEmpty { options.pinned.insert("experimental") }
     return options
-}
-
-func reportUnknownExperiments(_ names: [String]) {
-    guard !names.isEmpty else { return }
-    let known = Experiments.names.map(\.name).joined(separator: ", ")
-    FileHandle.standardError.write(Data(
-        "unknown experiment \(names.joined(separator: ", ")); known: \(known)\n".utf8
-    ))
 }

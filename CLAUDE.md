@@ -598,7 +598,10 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
 - What wins is worked out once, in `Effective` (`ttyterm/main.swift`): flags,
   then the file, then defaults. `apply` compares the new `Effective` with
   the last and changes only what moved; reloading the theme for a toggled
-  experiment rebuilds glyph atlases for nothing.
+  setting rebuilds glyph atlases for nothing.
+- **A key that is dropped goes in `SettingsSchema.retired`**, with a note,
+  not just out of the table: someone's file still has it, and "unknown
+  setting" tells them their file was wrong when it was right.
 - The config watcher watches the folder, not the file, for the same reason
   the theme watcher re-arms: editors save by renaming over. It compares
   content, and the window tells it what it wrote, so a save is not reported

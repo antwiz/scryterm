@@ -11,7 +11,6 @@ struct Effective: Equatable {
     var themePath: String?
     var overrides: ThemeOverrides
     var watchTheme: Bool
-    var experiments: Experiments
     var command: [String]
     var columns: Int
     var rows: Int
@@ -32,10 +31,6 @@ struct Effective: Equatable {
         }
         overrides = options.overrides.layered(over: settings.overrides)
         watchTheme = options.watchTheme ?? settings.themeWatch ?? true
-        var experiments = options.experiments
-        let configured = Experiments.parse(settings.experimental.joined(separator: ","))
-        experiments.formUnion(configured.experiments)
-        self.experiments = experiments
         command = !options.command.isEmpty
             ? options.command
             : settings.command.map { ["/bin/sh", "-c", $0] } ?? []

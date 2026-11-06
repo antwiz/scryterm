@@ -50,24 +50,28 @@ font-size = 16
         colour = red
         theme cyberpunk
         minimum-contrast = 40
-        experimental = tabs, wings
         window-width = 120
         """), diagnostics: &diagnostics)
-    #expect(diagnostics.map(\.line) == [3, 1, 2, 4, 5])
+    #expect(diagnostics.map(\.line) == [3, 1, 2, 4])
     #expect(diagnostics[1].message.contains("not a number"))
     #expect(settings.windowWidth == 120, "one bad line costs only itself")
     #expect(settings.fontSize == nil)
 }
 
-@Test func anEmptyValueResetsAndListsAccumulate() {
+@Test func anEmptyValueResets() {
     let settings = Settings(ConfigFile(parsing: """
         font-family = Menlo
         font-family =
-        experimental = tabs
-        experimental = tabs
         """))
     #expect(settings.fontFamily == nil)
-    #expect(settings.experimental == ["tabs"])
+}
+
+@Test func aRetiredKeyIsExplainedRatherThanCalledUnknown() {
+    var diagnostics: [ConfigDiagnostic] = []
+    _ = Settings(ConfigFile(parsing: "experimental = tabs\n"), diagnostics: &diagnostics)
+    #expect(diagnostics.count == 1)
+    #expect(diagnostics[0].message.contains("tabs are on for everyone"))
+    #expect(!diagnostics[0].message.contains("unknown"))
 }
 
 @Test func everyKeyRoundTripsThroughSettings() {
@@ -80,7 +84,6 @@ font-size = 16
         case .integer(let range): String(range.lowerBound + 1)
         case .boolean: "true"
         case .keyword(let words): words.last!
-        case .list(let words): words[0]
         }
         let settings = Settings(ConfigFile(parsing: "\(key.name) = \(value)"))
         #expect(settings.value(for: key.name) == value, "\(key.name) is read into Settings")

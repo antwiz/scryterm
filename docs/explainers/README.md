@@ -10,5 +10,6 @@ code is, and what bit us. Read one before changing what it covers.
 | Cmd-click to open a link | [links.md](links.md) |
 | Prompts, commands and exit codes from the shell | [shell-integration.md](shell-integration.md) |
 | More than one window | [windows.md](windows.md) |
+| Tabs, and how they left the experiment | [tabs.md](tabs.md) |
 | Asking before closing a running program | [close-confirmation.md](close-confirmation.md) |
 | Cmd-plus and Cmd-minus | [font-zoom.md](font-zoom.md) |

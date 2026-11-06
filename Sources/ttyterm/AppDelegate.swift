@@ -28,12 +28,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var configWatcher: ConfigWatcher?
     private var effective: Effective
 
-    /// The Tabs menu, in the menu bar only while the experiment is on.
-    private let tabMenuItem: NSMenuItem
-
-    init(options: Options, tabMenu: NSMenuItem) {
+    init(options: Options) {
         self.options = options
-        self.tabMenuItem = tabMenu
         configFile = options.config.map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath) }
             ?? ConfigLocation.file()
         let text = try? String(contentsOf: configFile, encoding: .utf8)
@@ -84,7 +80,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 theme: zoom.applied(to: loaded.theme)
             )
             let window = try openWindow()
-            applyExperiments()
 
             if let path = effective.themePath, effective.watchTheme {
                 startWatching(path)
@@ -135,7 +130,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // tab bar, dividers, focus ring -- only learns it here.
         window.apply(theme)
         configure(window)
-        window.host.tabsEnabled = effective.experiments.contains(.tabs)
         // What a drag leaves goes into the config file, and comes back the way
         // a hand edit would.
         window.host.onTabBarResized = { [weak self] isWidth, size in
@@ -225,7 +219,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// Applies what the settings now say, changing only what moved: a
-    /// theme reload rebuilds glyphs, which a toggled experiment should not.
+    /// theme reload rebuilds glyphs, which a toggled setting should not.
     func apply(_ saved: Settings) {
         let previous = effective
         effective = Effective(options: options, settings: saved, catalog: catalog)
@@ -240,7 +234,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             themeWatcher = nil
             if let path = effective.themePath, effective.watchTheme { startWatching(path) }
         }
-        if effective.experiments != previous.experiments { applyExperiments() }
         for window in windows { configure(window) }
         factory?.configuration = effective.configuration
         factory?.columns = effective.columns
@@ -256,16 +249,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         } catch {
             settings.themeProblems = effective.problems + ["could not load the theme: \(error)"]
         }
-    }
-
-    /// An experiment that is off leaves no menu and no shortcut behind.
-    private func applyExperiments() {
-        let tabs = effective.experiments.contains(.tabs)
-        for window in windows { window.host.tabsEnabled = tabs }
-        guard let menu = NSApp.mainMenu else { return }
-        let present = menu.items.contains(tabMenuItem)
-        if tabs, !present { menu.addItem(tabMenuItem) }
-        if !tabs, present { menu.removeItem(tabMenuItem) }
     }
 
     // MARK: - Capture

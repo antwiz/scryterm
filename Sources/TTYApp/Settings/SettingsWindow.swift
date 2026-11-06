@@ -17,7 +17,6 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         let panes: [(String, String, AnyView)] = [
             ("Appearance", "paintpalette", AnyView(AppearancePane(model: model))),
             ("Terminal", "terminal", AnyView(TerminalPane(model: model))),
-            ("Experiments", "flask", AnyView(ExperimentsPane(model: model))),
             ("Config File", "doc.text", AnyView(ConfigPane(model: model))),
         ]
         for (title, symbol, view) in panes {
@@ -258,38 +257,6 @@ private struct TerminalPane: View {
         Binding(
             get: { model.settings[keyPath: path].map(Double.init) },
             set: { model.settings[keyPath: path] = $0.map { Int($0.rounded()) } }
-        )
-    }
-}
-
-private struct ExperimentsPane: View {
-    @ObservedObject var model: SettingsModel
-
-    var body: some View {
-        Form {
-            Section {
-                Toggle(isOn: experiment("tabs")) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Tabs")
-                        Text("More than one tab per window: the tab bar, the Tabs menu and its shortcuts.")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-            } footer: {
-                Text("Experiments work, but are not settled. Off, they leave no trace in the app.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-        }
-        .formStyle(.grouped)
-    }
-
-    private func experiment(_ name: String) -> Binding<Bool> {
-        Binding(
-            get: { model.settings.experimental.contains(name) },
-            set: { on in
-                model.settings.experimental.removeAll { $0 == name }
-                if on { model.settings.experimental.append(name) }
-            }
         )
     }
 }

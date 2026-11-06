@@ -141,7 +141,6 @@ tab-font-family = Palatino # tab labels, and the lines under them
 tab-font-size = 14
 tab-detail-font-size = 12
 tab-bar-width = 260         # a sidebar's width; dragging its edge sets this
-experimental = tabs
 ```
 
 The file is the source of truth. The window writes changes back into it,
@@ -154,7 +153,6 @@ over it (the window marks which), so `ttyterm --theme x.css` still means x.
 | --- | --- |
 | Appearance | the theme, from a gallery of everything in `~/.config/ttyerminal/themes` and the shipped `themes/`; font and size; tab font, title and detail sizes; minimum contrast and recency glow; pixel-art grid |
 | Terminal | what a new pane runs; the size a window opens at; theme hot reload |
-| Experiments | tabs |
 | Config File | where it is, Open in Editor, and any problems |
 
 Settings that override the theme are off until ticked: unticked, the theme
@@ -191,10 +189,6 @@ swift run ttyshot --glow 1.5 --glow-decay 1.2 --out /tmp/glow.png -- /bin/sh
 ```
 
 ## Tabs
-
-Tabs are **experimental** and off by default. Turn them on with
-`ttyterm --experimental tabs` or `TTYTERM_EXPERIMENTAL=tabs`; without that, a
-window is one tree of panes, with no tab bar and no Tabs menu.
 
 | Shortcut | |
 | --- | --- |

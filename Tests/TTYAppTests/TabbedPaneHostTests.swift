@@ -494,21 +494,6 @@ private func mouse(_ type: NSEvent.EventType, at point: CGPoint, clicks: Int = 1
 }
 
 @MainActor
-@Test func withTabsOffAHostIsOnePaneTreeWithNoBar() throws {
-    let host = try makeHost()
-    defer { teardown(host) }
-    var theme = ResolvedTheme.defaults
-    theme.tabs.showWithSingleTab = true
-    host.apply(theme)
-    host.tabsEnabled = false
-    host.layoutSubtreeIfNeeded()
-    #expect(!host.newTab(), "no second tab")
-    #expect(host.tabCount == 1)
-    #expect(host.tabBar.isHidden, "even a theme that shows a single tab's bar")
-    #expect(host.activePanes?.frame == host.bounds, "the panes get the whole window")
-}
-
-@MainActor
 @Test func theWindowsSpriteIsHomedOnThePaneItActsOut() throws {
     let host = try makeHost()
     defer { teardown(host) }

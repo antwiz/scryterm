@@ -21,9 +21,8 @@ if Bundle.main.bundleURL.pathExtension == "app",
 let application = NSApplication.shared
 application.setActivationPolicy(.regular)
 
-let menu = MainMenu.build(commands: PaneCommands.shared)
-application.mainMenu = menu.menu
+application.mainMenu = MainMenu.build(commands: PaneCommands.shared)
 
-let delegate = AppDelegate(options: parseOptions(), tabMenu: menu.tabs)
+let delegate = AppDelegate(options: parseOptions())
 application.delegate = delegate
 application.run()
