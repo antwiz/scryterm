@@ -44,6 +44,11 @@ public final class TerminalView: NSView {
     private var lastChange = Date.distantPast
     var needsRedraw = true
 
+    /// Cmd-F's search and its bar, while open. Driven from
+    /// `TerminalView+Search.swift`.
+    var search: TerminalSearch?
+    var findBar: FindBar?
+
     /// Whether the pointer is showing a hand for a link under it.
     var showsLinkPointer = false
 
@@ -82,7 +87,7 @@ public final class TerminalView: NSView {
     /// purpose and is magnified afterwards. Using the font's scale to convert
     /// points then sizes the window as if the display were 1x, and the grid
     /// comes out twice as wide as asked for.
-    private var backingScale: CGFloat {
+    var backingScale: CGFloat {
         window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
     }
 
@@ -291,6 +296,7 @@ public final class TerminalView: NSView {
     public override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
         synchronizeSize()
+        placeFindBar()
     }
 
     /// Matches the drawable, the terminal and the tty to the view's size.
@@ -345,6 +351,18 @@ public final class TerminalView: NSView {
         )
     }
 
+    deinit {
+        // A search keeps state inside its terminal and releases it when freed,
+        // so freeing one is terminal access like any other and takes the lock:
+        // the pty's reader may still be writing to this terminal. Views are
+        // released on the main thread, which is what makes this assumption
+        // safe.
+        MainActor.assumeIsolated {
+            guard search != nil else { return }
+            session.withTerminal { _ in search = nil }
+        }
+    }
+
     // MARK: - Frame loop
 
     @objc private func tick() {
@@ -361,8 +379,7 @@ public final class TerminalView: NSView {
         do {
             // The only part that needs the terminal. The pty's reader is
             // blocked for exactly this long.
-            try session.withTerminal { try renderState.beginUpdate(from: $0) }
-            try renderState.endUpdate()
+            try readTerminal()
 
             guard let drawable = metalLayer.nextDrawable() else { return }
             try renderer.draw(renderState, into: drawable.texture, drawable: drawable)
@@ -441,9 +458,25 @@ public final class TerminalView: NSView {
     /// window uses, so this works with no screen-recording permission and
     /// captures exactly the surface rather than whatever is composited over it.
     public func captureImage() throws -> CGImage {
-        try session.withTerminal { try renderState.beginUpdate(from: $0) }
-        try renderState.endUpdate()
+        try readTerminal()
         return try renderer.renderImage(renderState)
+    }
+
+    /// Everything a frame needs from the terminal, in one visit under its
+    /// lock: the render state, and Find's matches, which are fed here so they
+    /// follow the output that frame shows.
+    private func readTerminal() throws {
+        let size = session.size
+        let found = try session.withTerminal { terminal -> SearchProgress? in
+            try renderState.beginUpdate(from: terminal)
+            return refreshSearch(rows: size.rows, columns: size.columns)
+        }
+        try renderState.endUpdate()
+        guard let found else { return }
+        // Outside the lock: the pty's reader waits for as long as it is held.
+        findBar?.show(matches: found.matches, selected: found.selected, needle: found.needle)
+        // A long scrollback is searched over several frames.
+        if !found.caughtUp { needsRedraw = true }
     }
 
     /// Writes ``captureImage()`` to a PNG.

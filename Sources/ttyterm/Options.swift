@@ -26,6 +26,8 @@ struct Options {
     var captureAfter: Double = 1.5
     /// A sprite to click just before capturing, to show its cloud.
     var captureSpeech: SpriteAnchor?
+    /// Text to find just before capturing, to show the find bar and matches.
+    var captureFind: String?
     /// Split before capturing, to inspect the pane layout: "right", "down".
     var splits: [String] = []
     /// Open this many extra tabs before capturing.
@@ -105,6 +107,7 @@ func parseOptions() -> Options {
                 exit(2)
             }
             options.captureSpeech = parsed
+        case "--capture-find": options.captureFind = value()
         case "--split": options.splits = value().split(separator: ",").map(String.init)
         case "--tabs":
             options.extraTabs = Int(number())

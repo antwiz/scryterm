@@ -306,6 +306,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 if let anchor = self.options.captureSpeech {
                     print("said: \(window.host.speakForCapture(anchor) ?? "nothing")")
                 }
+                if let needle = self.options.captureFind {
+                    window.view.showFind(nil)
+                    window.view.find(needle)
+                    window.view.findNext(nil)
+                }
                 do {
                     try window.capturePNG(to: path)
                     print("wrote \(path)")

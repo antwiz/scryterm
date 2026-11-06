@@ -153,6 +153,12 @@ public enum ThemeVocabulary {
             properties: ["background": .color, "color": .color],
             classes: [], states: []
         ),
+        // Find's matches; `:selected` is the one Find Next moved to.
+        ElementSchema(
+            element: "search",
+            properties: ["background": .color, "color": .color],
+            classes: [], states: ["selected"]
+        ),
         ElementSchema(
             element: "cell",
             properties: [

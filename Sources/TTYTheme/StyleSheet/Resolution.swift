@@ -227,6 +227,13 @@ extension ResolvedTheme {
         selectionBackground = reader.color(selection, "background")
         selectionForeground = reader.color(selection, "color")
 
+        let match = reader.style("search")
+        let current = reader.style("search", states: ["selected"])
+        search.matchBackground = reader.color(match, "background") ?? search.matchBackground
+        search.matchForeground = reader.color(match, "color") ?? search.matchForeground
+        search.selectedBackground = reader.color(current, "background") ?? search.selectedBackground
+        search.selectedForeground = reader.color(current, "color") ?? search.selectedForeground
+
         // Cell roles, resolved once into the table the renderer reads.
         var roles: [CellRole: RoleStyle] = [:]
         for role in CellRole.allCases {

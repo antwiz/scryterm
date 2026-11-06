@@ -150,9 +150,10 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   cursor-text colour or the cell's background. Cell data does not outlive the
   traversal, so the glyph and background are captured during the cell pass.
   A cursor on a wide character's tail belongs to the head.
-- A cell's colours are decided in a fixed order: role tint, inverse,
-  selection, faint, contrast. A tint applied after the selection repaints
-  selected text.
+- A cell's colours are decided in a fixed order: role tint, inverse, search
+  match, selection, faint, contrast. A tint applied after the selection
+  repaints selected text; a role's glow is dropped on a search match, whose
+  dark text it would wash out.
 - Selection and cursor-text colours are renderer options, not terminal
   colours: libghostty-vt has no slot for them.
 - **A surface is a function of pixel position alone.** Nothing in it may
@@ -215,6 +216,10 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   platform owns that value (`NSEvent.doubleClickInterval`).
 - **`setWritePTYHandler` is not optional.** Programs ask the terminal questions
   and block on the answer; without it the replies are generated and dropped.
+- **Find is fed inside the frame's one visit to the terminal**
+  (`readTerminal`), so matches always agree with the output drawn. A search
+  is only told the terminal changed when fed, and freeing one touches the
+  terminal, so it too goes under the lock.
 - **Link text is untrusted.** Only http(s), ftp, mailto and file open; a URL
   handed to an arbitrary scheme's app can make that app do things. A file
   that would run when opened -- an app, a script, an executable, a `.webloc`

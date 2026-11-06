@@ -5,6 +5,7 @@ code is, and what bit us. Read one before changing what it covers.
 
 | Feature | Explainer |
 | --- | --- |
+| Cmd-F through the screen and scrollback | [scrollback-search.md](scrollback-search.md) |
 | Cmd-click to open a link | [links.md](links.md) |
 | More than one window | [windows.md](windows.md) |
 | Asking before closing a running program | [close-confirmation.md](close-confirmation.md) |

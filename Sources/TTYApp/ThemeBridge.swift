@@ -71,6 +71,12 @@ public enum ThemeBridge {
         options.selectionBackground = theme.selectionBackground.map(simd)
         options.selectionForeground = theme.selectionForeground.map(simd)
         options.cursorText = theme.cursorText.map(simd)
+        options.searchMatch = .init(
+            background: simd(theme.search.matchBackground), foreground: simd(theme.search.matchForeground)
+        )
+        options.searchSelected = .init(
+            background: simd(theme.search.selectedBackground), foreground: simd(theme.search.selectedForeground)
+        )
 
         options.surface.texture = switch theme.surface.texture {
         case .none: .none

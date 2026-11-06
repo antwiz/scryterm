@@ -1,4 +1,5 @@
 import AppKit
+import TTYApp
 
 /// The app's menu bar.
 ///
@@ -88,6 +89,12 @@ enum MainMenu {
         menu.addItem(item("Copy", #selector(NSText.copy(_:)), "c"))
         menu.addItem(item("Paste", #selector(NSText.paste(_:)), "v"))
         menu.addItem(item("Select All", #selector(NSText.selectAll(_:)), "a"))
+        menu.addItem(.separator())
+        // Nil targets too: Find belongs to whichever pane has focus, or to
+        // its find bar's field, which hands it up the chain to the pane.
+        menu.addItem(item("Find…", #selector(TerminalView.showFind(_:)), "f"))
+        menu.addItem(item("Find Next", #selector(TerminalView.findNext(_:)), "g"))
+        menu.addItem(item("Find Previous", #selector(TerminalView.findPrevious(_:)), "g", [.command, .shift]))
         return menu
     }
 

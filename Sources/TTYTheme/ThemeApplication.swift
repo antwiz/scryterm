@@ -20,6 +20,8 @@ public struct ResolvedTheme: Equatable, Sendable {
     /// Nil leaves selection as an inversion of each cell's own colours.
     public var selectionBackground: ThemeColor?
     public var selectionForeground: ThemeColor?
+    /// Find's matches, and the one Find Next is on.
+    public var search = SearchColors()
     public var ansi: [ThemeColor]
     /// Derive palette entries 16-255 from `ansi` and the default colours,
     /// so programs that use the 256-colour cube match the theme too.
@@ -110,4 +112,16 @@ public struct ResolvedTheme: Equatable, Sendable {
         "#555753", "#ef2929", "#8ae234", "#fce94f",
         "#729fcf", "#ad7fa8", "#34e2e2", "#eeeeec",
     ].compactMap(ThemeColor.init(hex:))
+}
+
+/// How Find marks what it found. Unlike a selection these are never an
+/// inversion: a match has to stand out from text that may itself be inverse,
+/// and the current match from the rest.
+public struct SearchColors: Equatable, Sendable {
+    public var matchBackground = ThemeColor(red: 0xFF, green: 0xD8, blue: 0x66)
+    public var matchForeground = ThemeColor(red: 0x1A, green: 0x1A, blue: 0x1A)
+    public var selectedBackground = ThemeColor(red: 0xFF, green: 0x8C, blue: 0x2E)
+    public var selectedForeground = ThemeColor(red: 0x1A, green: 0x1A, blue: 0x1A)
+
+    public init() {}
 }

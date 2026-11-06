@@ -47,6 +47,23 @@ public final class TerminalRenderer {
         public var selectionBackground: SIMD4<UInt8>?
         public var selectionForeground: SIMD4<UInt8>?
 
+        /// Find's matches, and the one Find Next is on.
+        public var searchMatch = HighlightColors(
+            background: SIMD4(0xFF, 0xD8, 0x66, 255), foreground: SIMD4(0x1A, 0x1A, 0x1A, 255)
+        )
+        public var searchSelected = HighlightColors(
+            background: SIMD4(0xFF, 0x8C, 0x2E, 255), foreground: SIMD4(0x1A, 0x1A, 0x1A, 255)
+        )
+
+        public struct HighlightColors: Equatable, Sendable {
+            public var background: SIMD4<UInt8>
+            public var foreground: SIMD4<UInt8>
+            public init(background: SIMD4<UInt8>, foreground: SIMD4<UInt8>) {
+                self.background = background
+                self.foreground = foreground
+            }
+        }
+
         /// The glyph colour under a block cursor. Unset means the cell's own
         /// background, which is what makes a block cursor read as inverse
         /// video rather than as a box drawn over the text.
@@ -240,6 +257,11 @@ public final class TerminalRenderer {
     private var random = ParticleRandom(seed: 0x5EED_1E55_C0FF_EE00)
     /// Where the cursor was in the last frame built, for bursts that start
     /// there.
+    /// Find's matches on screen, by viewport row, for the next frame. Set by
+    /// whoever runs the search: like the cell data, they are only true of
+    /// the terminal as it was when they were read.
+    public var searchHighlights: [Int: [TerminalSearch.Highlight]] = [:]
+
     private var lastCursor: (column: Int, row: Int)?
     /// The width of the last frame built, for bursts born along a row.
     private var lastColumns = 0
@@ -710,6 +732,9 @@ public final class TerminalRenderer {
             let viewportY = row.viewportY
             let rowKey = RecencyTracker.RowKey(row.id)
             let selection = row.selection
+            // Once per row: with Find closed this is one lookup in an empty
+            // dictionary, rather than one per cell.
+            let rowMatches = searchHighlights.isEmpty ? nil : searchHighlights[viewportY]
 
             try row.forEachCell { cell in
                 let column = cell.column
@@ -766,6 +791,16 @@ public final class TerminalRenderer {
                 // After roles, so a tint stays inside the selection's colours
                 // rather than repainting selected text.
                 if style?.inverse == true { swap(&foreground, &background) }
+                // Before the selection, so selecting a match shows the
+                // selection: it is the more recent thing the user did.
+                if let match = rowMatches?.first(where: { $0.columns.contains(column) }) {
+                    let colors = match.isSelected ? options.searchSelected : options.searchMatch
+                    background = colors.background
+                    foreground = colors.foreground
+                    // A role's glow adds light, which washes dark text out of
+                    // a bright highlight.
+                    roleGlow = 0
+                }
                 if isSelected {
                     if options.selectionBackground == nil,
                        options.selectionForeground == nil {
