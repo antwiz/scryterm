@@ -19,11 +19,13 @@ let package = Package(
         .library(name: "TTYPanes", targets: ["TTYPanes"]),
         .library(name: "TTYAttention", targets: ["TTYAttention"]),
         .library(name: "TTYConfig", targets: ["TTYConfig"]),
+        .library(name: "TTYControl", targets: ["TTYControl"]),
         .executable(name: "ttyvt-dump", targets: ["ttyvt-dump"]),
         .executable(name: "ttyrun", targets: ["ttyrun"]),
         .executable(name: "ttyshot", targets: ["ttyshot"]),
         .executable(name: "ttysprite", targets: ["ttysprite"]),
         .executable(name: "ttyterm", targets: ["ttyterm"]),
+        .executable(name: "ttyterm-ctl", targets: ["ttyterm-ctl"]),
         .executable(name: "ttybench", targets: ["ttybench"]),
     ],
     targets: [
@@ -156,10 +158,25 @@ let package = Package(
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),
 
+        // The control socket's messages, client and server. Foundation only,
+        // so the command-line tool that talks to the app links nothing else.
+        .target(
+            name: "TTYControl",
+            swiftSettings: [.swiftLanguageMode(.v6)]
+        ),
+
+        // Drives a running ttyerminal from a shell or an agent: list panes,
+        // split, type, read.
+        .executableTarget(
+            name: "ttyterm-ctl",
+            dependencies: ["TTYControl"],
+            swiftSettings: [.swiftLanguageMode(.v6)]
+        ),
+
         // The terminal, in a window.
         .executableTarget(
             name: "ttyterm",
-            dependencies: ["TTYApp", "TTYConfig"],
+            dependencies: ["TTYApp", "TTYConfig", "TTYControl", "TTYPanes"],
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),
 
@@ -208,6 +225,12 @@ let package = Package(
         .testTarget(
             name: "TTYThemeTests",
             dependencies: ["TTYTheme"],
+            swiftSettings: [.swiftLanguageMode(.v6)]
+        ),
+
+        .testTarget(
+            name: "TTYControlTests",
+            dependencies: ["TTYControl"],
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),
 

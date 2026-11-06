@@ -132,14 +132,20 @@ public final class TabbedPaneHost: NSView {
 
     /// Opens a tab where the focused pane is, and selects it.
     @discardableResult
-    public func newTab() -> Bool {
+    public func newTab() -> Bool { openTab() != nil }
+
+    /// Opens a tab, in `directory` or where the focused pane is, and returns
+    /// its pane. Unselected, it opens behind the tab in front: what a script
+    /// starting work in the background wants.
+    @discardableResult
+    public func openTab(directory: String? = nil, select selecting: Bool = true) -> TerminalView? {
         do {
-            let first = try makePane(activePanes?.focusedView?.currentDirectory)
-            addTab(PaneContainerView(first: first, makePane: makePane))
-            return true
+            let first = try makePane(directory ?? activePanes?.focusedView?.currentDirectory)
+            addTab(PaneContainerView(first: first, makePane: makePane), select: selecting)
+            return first
         } catch {
             NSLog("could not open a tab: \(error)")
-            return false
+            return nil
         }
     }
 

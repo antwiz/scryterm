@@ -51,3 +51,10 @@ private func text(_ bytes: [UInt8]) -> String { String(decoding: bytes, as: UTF8
     let history = text(try terminal.primaryScreenHistory())
     #expect(history.contains("one\r\ntwo"))
 }
+
+@Test func plainTextIsTheWordsWithoutTheirColours() throws {
+    let terminal = try Terminal(columns: 10, rows: 3)
+    terminal.write("\u{1b}[31mred\u{1b}[0m\r\nabcdefghijklmno\r\n")
+    let text = try terminal.text()
+    #expect(text.hasPrefix("red\nabcdefghijklmno"), "no escapes, and a wrapped line whole")
+}

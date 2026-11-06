@@ -646,6 +646,28 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   foreground `ssh`'s arguments. Do not run `ssh -G` or read `~/.ssh/config`
   per beat: the name as typed is what people write rules about.
 
+## Working with the control socket
+
+- **Who connected comes from the socket (`LOCAL_PEERPID`), never from the
+  request.** Under `control = panes` the peer must descend from one of the
+  app's pane processes; anything that can connect can run commands in any
+  pane.
+- `TTYControl` imports Foundation and nothing else: it is all
+  `ttyterm-ctl` links, and a CLI that loads Metal and AppKit to send a line
+  of JSON starts slowly.
+- Requests are answered on the main actor; the server only reads, decodes
+  and writes. A split or tab made for a request leaves focus where it was.
+- Pane ids come from `PaneFactory` and are never reused while the app runs.
+  The id has to exist before the session does, since it goes in the
+  pane's environment.
+- The socket is bound under `umask(0o177)`, so it is never briefly open to
+  others before a chmod.
+- **The command the app is launched with runs in the first pane only.**
+  Given to every pane, an agent launched that way that opens a split starts
+  itself again in it, and that one splits too: a fork bomb of agents.
+- After `--`, one argument is a whole command line and goes in as
+  written; several are words, each quoted. Agents write `-- 'a && b'`.
+
 ## Working with settings
 
 - **The config file is the source of truth; the window is an editor of

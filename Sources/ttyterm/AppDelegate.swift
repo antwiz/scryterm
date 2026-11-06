@@ -1,6 +1,7 @@
 import AppKit
 import TTYApp
 import TTYConfig
+import TTYControl
 import TTYTheme
 
 func report(_ diagnostics: [Diagnostic]) {
@@ -15,7 +16,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Every terminal window, oldest first.
     private(set) var windows: [TerminalWindow] = []
     private var themeWatcher: ThemeWatcher?
-    private var factory: PaneFactory?
+    private(set) var factory: PaneFactory?
     /// The theme as last loaded, before the zoom, so zooming does not read the
     /// file again.
     private var loadedTheme: ResolvedTheme?
@@ -26,7 +27,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private(set) var settings: SettingsModel
     private var settingsWindow: SettingsWindowController?
     private var configWatcher: ConfigWatcher?
-    private var effective: Effective
+    private(set) var effective: Effective
+    /// Answers `ttyterm-ctl`, while the `control` setting allows it.
+    var controlServer: ControlServer?
     /// One for the app: a notice's click can lead to any window.
     private let notifier = DesktopNotifier.system()
 
@@ -89,6 +92,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 rows: effective.rows,
                 theme: zoom.applied(to: loaded.theme)
             )
+            // Before the first pane, which is told where the socket is.
+            startControl()
             let restored = effective.restoreSession ? restoreSession() : []
             let window = try restored.first ?? openWindow()
 
@@ -108,6 +113,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         saveSession()
+        controlServer?.stop()
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
@@ -191,7 +197,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Every terminal window, the quick terminal's last: what theme and
     /// settings changes reach, and what quitting asks about.
-    private var allWindows: [TerminalWindow] { windows + [quickTerminal?.terminal].compactMap { $0 } }
+    var allWindows: [TerminalWindow] { windows + [quickTerminal?.terminal].compactMap { $0 } }
 
     @objc func toggleQuickTerminal(_ sender: Any?) {
         if quickTerminal == nil {

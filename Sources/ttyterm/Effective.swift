@@ -23,6 +23,9 @@ struct Effective: Equatable {
     /// The global hotkey for the quick terminal, as written; nil for none.
     var quickTerminalHotKey: String?
     var themeRules: [ThemeRule]
+    /// Who may drive the app through `ttyterm-ctl`.
+    var control: Control
+    enum Control: String { case panes, all, off }
     /// The shipped integration scripts, when the login shell should load them.
     var shellIntegration: URL?
     /// A `theme` setting that names nothing.
@@ -50,6 +53,7 @@ struct Effective: Equatable {
         restoreScrollback = settings.restoreScrollback ?? true
         quickTerminalHotKey = settings.quickTerminalHotKey
         themeRules = settings.themeRules
+        control = settings.control.flatMap(Control.init(rawValue:)) ?? .panes
         shellIntegration = settings.shellIntegration ?? true
             ? ShippedResources.directory("shell-integration") : nil
     }

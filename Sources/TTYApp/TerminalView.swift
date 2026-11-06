@@ -141,6 +141,10 @@ public final class TerminalView: NSView {
 
     // MARK: - Attention
 
+    /// What scripts and agents call this pane through the control socket,
+    /// and what its programs find in `TTYTERM_PANE_ID`.
+    public var controlID: String?
+
     /// The theme the window gave this pane, kept for when a rule's lets go.
     private var windowTheme: ResolvedTheme?
 

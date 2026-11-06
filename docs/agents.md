@@ -95,3 +95,26 @@ documented plugin events and has not yet been run against OpenCode itself.
 [kind] [app] [message]`, which writes OSC 7501 to the controlling terminal.
 Hooks run with their output captured, so it writes to `/dev/tty` -- and
 never fails, since a failing hook can block the agent it reports on.
+
+## Letting an agent drive the terminal
+
+`ttyterm-ctl` opens panes and tabs, runs commands in them, types into them
+and reads them back, so an agent can start a dev server or a test watcher
+beside itself, where you can see it, and check on it without blocking its
+own shell:
+
+```sh
+pane=$(ttyterm-ctl split right -- npm run dev)
+ttyterm-ctl read --pane "$pane" --lines 20
+```
+
+It is on PATH in every pane. To teach Claude Code to use it, install the
+skill:
+
+```sh
+cp -R scripts/agents/skills/ttyerminal ~/.claude/skills/
+```
+
+Only programs running in ttyerminal's panes may use it -- an agent, the
+commands an agent runs -- unless `control = all`; `control = off` turns it
+off. How it works is in [explainers/control.md](explainers/control.md).

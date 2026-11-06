@@ -150,15 +150,18 @@ public final class PaneContainerView: NSView {
     // MARK: - Splitting
 
     /// Splits the focused pane and moves focus into the new one.
+    /// - Parameter directory: where the new pane starts, instead of where
+    ///   the focused one is.
     @discardableResult
     public func splitFocused(
         axis: SplitTree<PaneID>.Axis,
-        before: Bool = false
+        before: Bool = false,
+        directory: String? = nil
     ) -> Bool {
         let id = PaneID()
         let view: TerminalView
         do {
-            view = try makePane(focusedView?.currentDirectory)
+            view = try makePane(directory ?? focusedView?.currentDirectory)
         } catch {
             NSLog("could not open a pane: \(error)")
             return false
@@ -212,6 +215,12 @@ public final class PaneContainerView: NSView {
     }
 
     public func closeFocused() { close(focused) }
+
+    /// Closes the pane showing `view`, if it is one of these.
+    public func close(_ view: TerminalView) {
+        guard let id = views.first(where: { $0.value === view })?.key else { return }
+        close(id)
+    }
 
     // MARK: - Focus
 

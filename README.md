@@ -34,7 +34,9 @@ palette: every menu command, and every theme, by typing a few of its letters.
 Quit and relaunch, and windows, tabs, splits, directories and scrollback come
 back; new splits and tabs open where the focused pane is. Give
 `quick-terminal-hotkey` a key and it drops a terminal from the top of the
-screen from any app.
+screen from any app. Agents can drive it: `ttyterm-ctl split right -- npm
+test` opens a pane running the tests beside them, and `ttyterm-ctl read`
+reads it back ([docs/agents.md](docs/agents.md#letting-an-agent-drive-the-terminal)).
 How each works is in [docs/explainers](docs/explainers/README.md).
 
 ```ini
@@ -44,6 +46,7 @@ desktop-notifications = false   # no notifications from background panes
 restore-scrollback = false      # reopen windows, but write no scrollback to disk
 quick-terminal-hotkey = ctrl+grave  # a terminal from the top of the screen
 theme-rule = host prod-* -> red-alert   # a red pane while on production
+control = off                   # no ttyterm-ctl (by default, only programs in panes may)
 ```
 
 ## Status

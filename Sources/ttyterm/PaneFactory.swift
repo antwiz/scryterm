@@ -1,5 +1,6 @@
 import AppKit
 import TTYApp
+import TTYControl
 import TTYPty
 import TTYSession
 import TTYTheme
@@ -48,9 +49,34 @@ final class PaneFactory {
     ///     pane opened from another starts where that one is.
     ///   - history: drawn into the terminal before the program's first output,
     ///     as a restored pane's scrollback is.
-    func makeSession(directory: String? = nil, history: [UInt8]? = nil) throws -> TerminalSession {
+    /// The app's control socket, told to every pane so `ttyterm-ctl` in it
+    /// reaches this app; nil when there is none.
+    var controlSocket: String?
+    private var nextPaneID = 1
+    /// Where `ttyterm-ctl` is: beside this executable, in the app bundle and
+    /// in a build folder alike.
+    private let toolFolder: String? = {
+        guard let folder = Bundle.main.executableURL?.deletingLastPathComponent().path,
+              FileManager.default.isExecutableFile(atPath: folder + "/ttyterm-ctl") else { return nil }
+        return folder
+    }()
+
+    func makeSession(directory: String? = nil, history: [UInt8]? = nil, id: String? = nil) throws -> TerminalSession {
         var configuration = configuration
         if let directory, Self.isDirectory(directory) { configuration.workingDirectory = directory }
+        if let controlSocket, let id {
+            configuration.environment[ControlSocket.socketVariable] = controlSocket
+            configuration.environment[ControlSocket.paneVariable] = id
+        }
+        // On the end of PATH, which a login shell's path_helper keeps: the
+        // tool is there to be found, never to shadow anything.
+        if let toolFolder {
+            let path = configuration.environment["PATH"] ?? ProcessInfo.processInfo.environment["PATH"]
+                ?? "/usr/bin:/bin:/usr/sbin:/sbin"
+            if !path.split(separator: ":").contains(Substring(toolFolder)) {
+                configuration.environment["PATH"] = path + ":" + toolFolder
+            }
+        }
         let session = try TerminalSession(
             configuration,
             size: PtySize(
@@ -75,8 +101,14 @@ final class PaneFactory {
         )
     }
 
+    /// A pane, numbered for the control socket: ids are never reused while
+    /// the app runs, so a script holding one cannot reach a different pane.
     func makePane(directory: String? = nil, history: [UInt8]? = nil) throws -> TerminalView {
-        try makeView(makeSession(directory: directory, history: history))
+        let id = String(nextPaneID)
+        nextPaneID += 1
+        let view = try makeView(makeSession(directory: directory, history: history, id: id))
+        view.controlID = id
+        return view
     }
 
     /// A directory that went away since it was saved -- an unmounted volume,

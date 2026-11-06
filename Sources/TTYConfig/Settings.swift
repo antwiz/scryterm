@@ -78,6 +78,8 @@ public enum SettingsSchema {
                    summary: "A key that drops a terminal from the top of the screen from any app, like ctrl+grave."),
         SettingKey(name: "theme-rule", kind: .themeRule,
                    summary: "A theme for panes by host, directory or program: `host prod-* -> red-alert`. One per line; the first match wins."),
+        SettingKey(name: "control", kind: .keyword(["off", "all", "panes"]),
+                   summary: "Who may drive ttyerminal with ttyterm-ctl: programs in its panes (the default), any of your programs, or nothing. Applies at the next launch."),
         SettingKey(name: "command", kind: .text,
                    summary: "What a new pane runs, through /bin/sh; empty runs your login shell."),
     ]
@@ -126,6 +128,7 @@ public struct Settings: Sendable, Equatable {
     public var restoreScrollback: Bool?
     public var quickTerminalHotKey: String?
     public var themeRules: [ThemeRule] = []
+    public var control: String?
     public var command: String?
 
     public init() {}
@@ -270,6 +273,7 @@ public struct Settings: Sendable, Equatable {
         case "restore-session": restoreSession = boolean()
         case "restore-scrollback": restoreScrollback = boolean()
         case "quick-terminal-hotkey": quickTerminalHotKey = text()
+        case "control": control = text()
         case "theme-rule":
             // Each line adds a rule; an empty value clears those above it.
             if case .rule(let rule)? = value { themeRules.append(rule) } else { themeRules = [] }
@@ -308,6 +312,7 @@ public struct Settings: Sendable, Equatable {
         case "restore-session": restoreSession.map { $0 ? "true" : "false" }
         case "restore-scrollback": restoreScrollback.map { $0 ? "true" : "false" }
         case "quick-terminal-hotkey": quickTerminalHotKey
+        case "control": control
         case "theme-rule": themeRules.isEmpty ? nil : themeRules.map(Self.text(of:)).joined(separator: "\n")
         case "command": command
         default: nil

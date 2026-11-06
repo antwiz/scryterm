@@ -1,0 +1,155 @@
+import AppKit
+import TTYApp
+import TTYControl
+import TTYPanes
+
+/// What `ttyterm-ctl` can ask of the app, over its control socket.
+///
+/// Answered on the main actor, where the windows live. Who may ask is the
+/// `control` setting: by default only programs running in this app's panes
+/// -- a shell, an agent, a command an agent ran -- so a script elsewhere on
+/// the machine cannot type into a terminal it was never in.
+extension AppDelegate {
+    func startControl() {
+        guard effective.control != .off else { return }
+        ControlSocket.removeStale()
+        let path = ControlSocket.path()
+        let server = ControlServer(path: path) { request, peer in
+            await MainActor.run {
+                guard let delegate = NSApp.delegate as? AppDelegate else { return .failure("shutting down") }
+                return delegate.answer(request, from: peer)
+            }
+        }
+        do {
+            try server.start()
+            controlServer = server
+            factory?.controlSocket = path
+        } catch {
+            FileHandle.standardError.write(Data("control: \(error)\n".utf8))
+        }
+    }
+
+    func answer(_ request: ControlRequest, from peer: pid_t) -> ControlResponse {
+        guard authorizes(peer) else {
+            return .failure("only programs running in a ttyerminal pane may control it (control = all allows any)")
+        }
+        if request.command == .list { return ControlResponse(panes: paneInfo()) }
+        guard let (window, panes, view) = locate(request.pane) else {
+            return .failure(request.pane.map { "no pane \($0)" } ?? "no pane to act on")
+        }
+
+        switch request.command {
+        case .list:
+            return ControlResponse(panes: paneInfo())
+
+        case .split:
+            // The new pane opens beside the one named, and focus stays where
+            // it was: an agent starting tests should not take the keyboard.
+            let previous = panes.focusedView
+            panes.focus(view)
+            let axis: SplitTree<PaneContainerView.PaneID>.Axis = request.direction == "down" ? .vertical : .horizontal
+            guard panes.splitFocused(axis: axis, directory: request.directory),
+                  let created = panes.focusedView, created !== view else { return .failure("could not split") }
+            if let previous { panes.focus(previous) }
+            run(request.run, in: created)
+            return ControlResponse(pane: created.controlID)
+
+        case .tab:
+            guard let created = window.host.openTab(directory: request.directory, select: false) else {
+                return .failure("could not open a tab")
+            }
+            run(request.run, in: created)
+            return ControlResponse(pane: created.controlID)
+
+        case .send:
+            guard let text = request.text, !text.isEmpty else { return .failure("nothing to send") }
+            do { try view.session.send(text) } catch { return .failure("could not write to the pane: \(error)") }
+            return ControlResponse(pane: view.controlID)
+
+        case .read:
+            let text = view.session.withTerminal { try? $0.text() } ?? ""
+            if request.all == true { return ControlResponse(pane: view.controlID, text: text) }
+            let count = request.lines ?? view.session.size.rows
+            var lines = text.split(separator: "\n", omittingEmptySubsequences: false)
+            while lines.last?.isEmpty == true { lines.removeLast() }
+            return ControlResponse(pane: view.controlID, text: lines.suffix(count).joined(separator: "\n"))
+
+        case .focus:
+            NSApp.activate(ignoringOtherApps: true)
+            window.reveal(view)
+            return ControlResponse(pane: view.controlID)
+
+        case .close:
+            panes.close(view)
+            return ControlResponse(pane: view.controlID)
+        }
+    }
+
+    /// Typed into a new pane's shell once it has drawn its prompt. The pty
+    /// would hold it from the start, but the tty echoes type-ahead before
+    /// the line editor runs, and the command shows twice. Three seconds at
+    /// most: a shell that prints nothing still gets it.
+    private func run(_ command: String?, in view: TerminalView) {
+        guard let command, !command.isEmpty else { return }
+        Task { @MainActor [weak view] in
+            for _ in 0..<100 {
+                guard let view else { return }
+                if view.session.withTerminal({ (try? $0.text())?.isEmpty == false }) { break }
+                try? await Task.sleep(for: .milliseconds(30))
+            }
+            try? view?.session.send(command + "\r")
+        }
+    }
+
+    /// Whether `peer` may control the app: anyone of this user's, with
+    /// `control = all`; otherwise only a pane's program or its descendants.
+    private func authorizes(_ peer: pid_t) -> Bool {
+        switch effective.control {
+        case .off: return false
+        case .all: return true
+        case .panes:
+            let roots = Set(everyPane.map { $0.view.session.process.pid })
+            return ProcessAncestry.descends(peer, from: roots)
+        }
+    }
+
+    /// Every pane, with where it is: window, tab and container.
+    private var everyPane: [(window: TerminalWindow, windowIndex: Int, tab: Int, panes: PaneContainerView, view: TerminalView)] {
+        var found: [(TerminalWindow, Int, Int, PaneContainerView, TerminalView)] = []
+        for (windowIndex, window) in allWindows.enumerated() {
+            for (tab, panes) in window.host.allPanes.enumerated() {
+                for leaf in panes.tree.leaves {
+                    if let view = panes.view(for: leaf) { found.append((window, windowIndex, tab, panes, view)) }
+                }
+            }
+        }
+        return found
+    }
+
+    /// The pane an id names, or the focused pane of the frontmost window.
+    private func locate(_ id: String?) -> (TerminalWindow, PaneContainerView, TerminalView)? {
+        if let id {
+            return everyPane.first { $0.view.controlID == id }.map { ($0.window, $0.panes, $0.view) }
+        }
+        guard let window = activeWindow else { return nil }
+        return (window, window.panes, window.view)
+    }
+
+    private func paneInfo() -> [PaneInfo] {
+        everyPane.map { entry in
+            let view = entry.view
+            let active = entry.window.host.arrangement.active == entry.tab
+            return PaneInfo(
+                id: view.controlID ?? "?",
+                window: entry.windowIndex + 1,
+                tab: entry.tab + 1,
+                title: view.session.withTerminal { $0.title },
+                directory: view.currentDirectory,
+                program: view.session.process.foregroundProgram,
+                focused: entry.panes.focusedView === view,
+                visible: active && entry.window.window.isVisible,
+                mood: view.attention.mood.rawValue
+            )
+        }
+    }
+}

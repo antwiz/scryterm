@@ -29,10 +29,14 @@ esac
 
 cd "$root"
 swift build -c release --product ttyterm
+swift build -c release --product ttyterm-ctl
 
 rm -rf "$app"
 mkdir -p "$contents/MacOS" "$contents/Resources"
-cp "$(swift build -c release --show-bin-path)/ttyterm" "$contents/MacOS/ttyterm"
+bin="$(swift build -c release --show-bin-path)"
+cp "$bin/ttyterm" "$contents/MacOS/ttyterm"
+# Beside the app, where its panes find it on PATH.
+cp "$bin/ttyterm-ctl" "$contents/MacOS/ttyterm-ctl"
 # Sprites and ornaments resolve against the theme that names them, so the
 # folder goes whole.
 cp -R themes "$contents/Resources/themes"
