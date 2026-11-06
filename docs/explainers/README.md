@@ -8,6 +8,7 @@ code is, and what bit us. Read one before changing what it covers.
 | Typing Japanese, Chinese, Korean, accents, emoji, dictation | [input-methods.md](input-methods.md) |
 | Cmd-F through the screen and scrollback | [scrollback-search.md](scrollback-search.md) |
 | Cmd-click to open a link | [links.md](links.md) |
+| Prompts, commands and exit codes from the shell | [shell-integration.md](shell-integration.md) |
 | More than one window | [windows.md](windows.md) |
 | Asking before closing a running program | [close-confirmation.md](close-confirmation.md) |
 | Cmd-plus and Cmd-minus | [font-zoom.md](font-zoom.md) |

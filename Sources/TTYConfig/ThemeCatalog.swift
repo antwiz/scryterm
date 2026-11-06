@@ -22,10 +22,8 @@ public enum ConfigLocation {
 /// The themes a person can pick from by name.
 ///
 /// Themes are found in folders, earlier folders winning a name: the user's
-/// own `themes` beside their config, then the ones that ship. "The ones that
-/// ship" is the nearest folder above the executable with themes in it, which
-/// is `Contents/Resources/themes` in the app and `themes` in the checkout a
-/// bare executable was built in. Asking Bundle would only answer for the app.
+/// own `themes` beside their config, then the ones that ship
+/// (``ShippedResources``).
 public struct ThemeCatalog: Sendable {
     public struct Entry: Sendable, Equatable, Identifiable {
         public var id: String { path }
@@ -46,21 +44,11 @@ public struct ThemeCatalog: Sendable {
 
     public static func standard(
         configDirectory: URL = ConfigLocation.directory(),
-        executable: URL = URL(fileURLWithPath: CommandLine.arguments[0]).resolvingSymlinksInPath()
+        executable: URL = ShippedResources.executable
     ) -> ThemeCatalog {
-        var directories = [configDirectory.appendingPathComponent("themes")]
-        var candidate = executable.deletingLastPathComponent()
-        for _ in 0..<6 {
-            let found = ["themes", "Resources/themes"]
-                .map { candidate.appendingPathComponent($0) }
-                .first { FileManager.default.fileExists(atPath: $0.path) }
-            if let found {
-                directories.append(found)
-                break
-            }
-            candidate.deleteLastPathComponent()
-        }
-        return ThemeCatalog(directories: directories)
+        let mine = configDirectory.appendingPathComponent("themes")
+        let shipped = ShippedResources.directory("themes", executable: executable)
+        return ThemeCatalog(directories: [mine] + (shipped.map { [$0] } ?? []))
     }
 
     /// Every theme, by name, the first folder's winning. A theme that does

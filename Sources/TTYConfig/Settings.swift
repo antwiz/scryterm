@@ -63,6 +63,8 @@ public enum SettingsSchema {
                    summary: "Columns in a new window."),
         SettingKey(name: "window-height", kind: .integer(4...500),
                    summary: "Rows in a new window."),
+        SettingKey(name: "shell-integration", kind: .boolean,
+                   summary: "Load ttyerminal's shell integration into zsh, without editing your own startup files."),
         SettingKey(name: "confirm-close", kind: .boolean,
                    summary: "Ask before closing a pane, tab or window, or quitting, while a program is running in it."),
         SettingKey(name: "command", kind: .text,
@@ -102,6 +104,7 @@ public struct Settings: Sendable, Equatable {
     public var bitmapFont: String?
     public var windowWidth: Int?
     public var windowHeight: Int?
+    public var shellIntegration: Bool?
     public var confirmClose: Bool?
     public var command: String?
     public var experimental: [String] = []
@@ -230,6 +233,7 @@ public struct Settings: Sendable, Equatable {
         case "bitmap-font": bitmapFont = text()
         case "window-width": windowWidth = integer()
         case "window-height": windowHeight = integer()
+        case "shell-integration": shellIntegration = boolean()
         case "confirm-close": confirmClose = boolean()
         case "command": command = text()
         case "experimental":
@@ -268,6 +272,7 @@ public struct Settings: Sendable, Equatable {
         case "bitmap-font": bitmapFont
         case "window-width": windowWidth.map(String.init)
         case "window-height": windowHeight.map(String.init)
+        case "shell-integration": shellIntegration.map { $0 ? "true" : "false" }
         case "confirm-close": confirmClose.map { $0 ? "true" : "false" }
         case "command": command
         case "experimental": experimental.isEmpty ? nil : experimental.joined(separator: ", ")

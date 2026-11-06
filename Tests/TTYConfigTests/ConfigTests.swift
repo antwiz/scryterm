@@ -184,3 +184,17 @@ private final class Locked<Value>: @unchecked Sendable {
     )
     #expect(catalog.directories.last?.standardizedFileURL == checkout.standardizedFileURL)
 }
+
+@Test func theShellIntegrationShipsBesideTheThemes() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let resources = root.appendingPathComponent("ttyerminal.app/Contents/Resources")
+    try FileManager.default.createDirectory(
+        at: resources.appendingPathComponent("shell-integration"), withIntermediateDirectories: true
+    )
+    let found = ShippedResources.directory(
+        "shell-integration", executable: root.appendingPathComponent("ttyerminal.app/Contents/MacOS/ttyterm")
+    )
+    #expect(found?.standardizedFileURL == resources.appendingPathComponent("shell-integration").standardizedFileURL)
+    #expect(ShippedResources.directory("nothing-by-this-name", executable: root.appendingPathComponent("x")) == nil)
+}

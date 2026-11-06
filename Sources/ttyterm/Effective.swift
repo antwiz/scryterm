@@ -18,6 +18,8 @@ struct Effective: Equatable {
     var tabBarWidth: Int?
     var tabBarHeight: Int?
     var confirmsClose: Bool
+    /// The shipped integration scripts, when the login shell should load them.
+    var shellIntegration: URL?
     /// A `theme` setting that names nothing.
     var problems: [String] = []
 
@@ -42,9 +44,15 @@ struct Effective: Equatable {
         tabBarWidth = settings.tabBarWidth
         tabBarHeight = settings.tabBarHeight
         confirmsClose = settings.confirmClose ?? true
+        shellIntegration = settings.shellIntegration ?? true
+            ? ShippedResources.directory("shell-integration") : nil
     }
 
     var configuration: PtyProcess.Configuration {
-        command.isEmpty ? .loginShell() : .init(executable: command[0], arguments: command)
+        // A command of the user's choosing runs as given; only the login
+        // shell gets the integration.
+        guard command.isEmpty else { return .init(executable: command[0], arguments: command) }
+        guard let shellIntegration else { return .loginShell() }
+        return ShellIntegration.apply(to: .loginShell(), resources: shellIntegration)
     }
 }

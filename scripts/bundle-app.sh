@@ -36,6 +36,7 @@ cp "$(swift build -c release --show-bin-path)/ttyterm" "$contents/MacOS/ttyterm"
 # Sprites and ornaments resolve against the theme that names them, so the
 # folder goes whole.
 cp -R themes "$contents/Resources/themes"
+cp -R shell-integration "$contents/Resources/shell-integration"
 
 build="$(git rev-list --count HEAD 2>/dev/null || echo 1)"
 sed -e "s/__NAME__/$NAME/g" -e "s/__IDENTIFIER__/$IDENTIFIER/g" \

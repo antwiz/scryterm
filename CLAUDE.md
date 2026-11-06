@@ -50,6 +50,8 @@ the detail.
 - `Sources/ttyterm` — the app.
 - `scripts/app` — what `scripts/bundle-app.sh` wraps round `ttyterm`: the
   `Info.plist` and the generator of the icon.
+- `shell-integration` — the scripts a shell loads to report prompts,
+  commands and its directory; shipped in the app's Resources.
 - `docs/explainers` — a short note per feature on how it works. Read the one
   for what you are changing, and write one for anything that needed a deep
   dive.
@@ -599,6 +601,17 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   back as an edit.
 - SwiftUI's `Settings` scene type shadows ours in any file importing both;
   write `TTYConfig.Settings`.
+
+## Working with shell integration
+
+- **Never put the input mark in `PS1`.** Prompt themes (Powerlevel10k)
+  rebuild `PS1` after our hooks run. It is sent from `zle-line-init`.
+- **A zle hook added while `.zshenv` runs is silently dropped**: the line
+  editor is not loaded yet. That one hook waits for the first prompt; `precmd`
+  and `preexec` are added at once, so `precmd` reads `$?` first.
+- Test a change against a real interactive zsh on a pty, and against the
+  user's own dotfiles as well as an empty home: each bug above only showed up
+  one way or the other.
 
 ## Working with the app
 
