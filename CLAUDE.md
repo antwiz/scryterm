@@ -503,6 +503,10 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   three pixels are painted without an outline -- an outline would be all
   of them -- and a dark theme's sprite takes a neon `rim` instead of a dark
   outline, which vanishes against its background.
+- **A palette change in a shared module means rerunning everything that
+  imports it.** `knit.py` takes cozy's pinks from `cozy.py`; the kawaii redraw
+  changed them and only the cats were regenerated, so the blanket's hearts
+  and paw drifted until a later run caught it.
 - Shipped sprites are drawn at `scale: 1`. Detail comes from more pixels,
   not bigger ones; `scale` stays the knob for a user who wants them larger.
 - **Draw with `pixelSize`, never `style.scale`.** The scale is rounded to
