@@ -16,6 +16,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private(set) var windows: [TerminalWindow] = []
     private var themeWatcher: ThemeWatcher?
     private var factory: PaneFactory?
+    /// The theme as last loaded, before the zoom, so zooming does not read the
+    /// file again.
+    private var loadedTheme: ResolvedTheme?
+    private var zoom = FontZoom()
 
     let catalog = ThemeCatalog.standard()
     let configFile: URL
@@ -71,12 +75,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // the defaults or over the theme, never a separate code path.
             let loaded = try ThemeLoading.load(path: effective.themePath, overrides: effective.overrides)
             report(loaded.diagnostics)
+            loadedTheme = loaded.theme
 
             factory = try PaneFactory(
                 configuration: effective.configuration,
                 columns: effective.columns,
                 rows: effective.rows,
-                theme: loaded.theme
+                theme: zoom.applied(to: loaded.theme)
             )
             let window = try openWindow()
             applyExperiments()
@@ -169,10 +174,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     enum StartupError: Error { case notLaunched }
 
-    /// Hands a loaded theme to new panes and every window.
+    // MARK: - Font size
+
+    @objc func makeTextBigger(_ sender: Any?) {
+        guard let loadedTheme else { return }
+        zoom.bigger(than: loadedTheme)
+        present(loadedTheme)
+    }
+
+    @objc func makeTextSmaller(_ sender: Any?) {
+        guard let loadedTheme else { return }
+        zoom.smaller(than: loadedTheme)
+        present(loadedTheme)
+    }
+
+    @objc func makeTextStandardSize(_ sender: Any?) {
+        guard let loadedTheme else { return }
+        zoom.reset()
+        present(loadedTheme)
+    }
+
+    /// Hands a loaded theme, at the current zoom, to new panes and every window.
     private func present(_ theme: ResolvedTheme) {
-        factory?.update(theme)
-        for window in windows { window.apply(theme) }
+        loadedTheme = theme
+        let zoomed = zoom.applied(to: theme)
+        factory?.update(zoomed)
+        for window in windows { window.apply(zoomed) }
     }
 
     // MARK: - Settings

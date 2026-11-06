@@ -18,6 +18,7 @@ enum MainMenu {
         menu.addItem(submenu(appMenu()))
         menu.addItem(submenu(shellMenu()))
         menu.addItem(submenu(editMenu()))
+        menu.addItem(submenu(viewMenu()))
         menu.addItem(submenu(paneMenu(commands)))
         return Built(menu: menu, tabs: submenu(tabMenu(commands)))
     }
@@ -61,6 +62,21 @@ enum MainMenu {
         menu.addItem(item("New Window", #selector(AppDelegate.newWindow(_:)), "n"))
         menu.addItem(.separator())
         menu.addItem(item("Close Window", #selector(AppDelegate.closeWindow(_:)), "w", [.command, .option]))
+        return menu
+    }
+
+    /// The font size, for this session, over whatever the theme chose.
+    private static func viewMenu() -> NSMenu {
+        let menu = NSMenu(title: "View")
+        menu.addItem(item("Bigger", #selector(AppDelegate.makeTextBigger(_:)), "+"))
+        // Plus is shifted on most layouts; Cmd-= is the same key unshifted,
+        // and what people press. A hidden item still answers its shortcut.
+        let unshifted = item("Bigger", #selector(AppDelegate.makeTextBigger(_:)), "=")
+        unshifted.isHidden = true
+        unshifted.allowsKeyEquivalentWhenHidden = true
+        menu.addItem(unshifted)
+        menu.addItem(item("Smaller", #selector(AppDelegate.makeTextSmaller(_:)), "-"))
+        menu.addItem(item("Actual Size", #selector(AppDelegate.makeTextStandardSize(_:)), "0"))
         return menu
     }
 
