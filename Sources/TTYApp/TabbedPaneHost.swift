@@ -39,7 +39,7 @@ public final class TabbedPaneHost: NSView {
 
     /// Called when attention changes anywhere in any tab. `raised` is true
     /// for a new alert worth more than a badge.
-    public var onAttentionChanged: ((_ raised: Bool) -> Void)?
+    public var onAttentionChanged: ((_ pane: TerminalView, _ raised: Bool) -> Void)?
 
     /// The bar's size as the user set it, instead of the theme's: by axis,
     /// because a theme can move the bar, and a sidebar's width means nothing
@@ -119,9 +119,9 @@ public final class TabbedPaneHost: NSView {
             self?.homeWindowSprite()
         }
         panes.onLayout = { [weak self] in self?.homeWindowSprite() }
-        panes.onAttentionChanged = { [weak self] raised in
+        panes.onAttentionChanged = { [weak self] pane, raised in
             self?.updateBar()
-            self?.onAttentionChanged?(raised)
+            self?.onAttentionChanged?(pane, raised)
         }
     }
 
@@ -343,6 +343,15 @@ public final class TabbedPaneHost: NSView {
         if index != activeIndex { select(index) }
         tabs[index].panes.focus(pane)
         return true
+    }
+
+    /// Brings the tab holding `pane` forward and focuses it. False when the
+    /// pane is not in this window.
+    @discardableResult
+    public func reveal(_ pane: TerminalView) -> Bool {
+        guard let index = tabs.firstIndex(where: { $0.panes.contains(pane) }) else { return false }
+        if index != activeIndex { select(index) }
+        return tabs[index].panes.focus(pane)
     }
 
     /// Notes which panes printed something since the last beat, and where

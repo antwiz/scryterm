@@ -27,6 +27,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var settingsWindow: SettingsWindowController?
     private var configWatcher: ConfigWatcher?
     private var effective: Effective
+    /// One for the app: a notice's click can lead to any window.
+    private let notifier = DesktopNotifier.system()
 
     init(options: Options) {
         self.options = options
@@ -40,6 +42,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         effective = Effective(options: options, settings: settings.settings, catalog: catalog)
         super.init()
 
+        notifier?.onReveal = { [weak self] pane in
+            NSApp.activate(ignoringOtherApps: true)
+            _ = self?.windows.first { $0.reveal(pane) }
+        }
         settings.themeProblems = effective.problems
         settings.onSave = { [weak self] saved, text in
             self?.configWatcher?.noteWritten(text)
@@ -164,6 +170,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.host.tabBarWidth = effective.tabBarWidth
         window.host.tabBarHeight = effective.tabBarHeight
         window.confirmsClose = effective.confirmsClose
+        window.notifier = notifier
+        notifier?.isEnabled = effective.desktopNotifications
     }
 
     enum StartupError: Error { case notLaunched }

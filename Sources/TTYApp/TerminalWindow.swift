@@ -37,6 +37,18 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
     /// asks first.
     public var confirmsClose = true
 
+    /// Posts desktop notifications for this window's panes, when the app can.
+    public var notifier: DesktopNotifier?
+
+    /// Brings `pane` to the front: its window, its tab, its focus.
+    @discardableResult
+    public func reveal(_ pane: TerminalView) -> Bool {
+        guard host.reveal(pane) else { return false }
+        updateResizeIncrements()
+        window.makeKeyAndOrderFront(nil)
+        return true
+    }
+
     /// What is running anywhere in the window.
     public var runningPrograms: [String] { host.runningPrograms }
 
@@ -92,8 +104,9 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
             // which is what a shell with no title integration leaves you.
             self.window.title = title ?? self.themeName
         }
-        host.onAttentionChanged = { [weak self] raised in
+        host.onAttentionChanged = { [weak self] pane, raised in
             self?.attentionChanged(raised: raised)
+            self?.notifier?.attentionChanged(in: pane, raised: raised)
         }
         host.confirmClose = { [weak self] programs, close in
             self?.confirm(.tab, programs: programs, then: close)

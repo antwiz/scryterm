@@ -244,13 +244,26 @@ private struct TerminalPane: View {
             }
 
             Section {
-                Toggle("Reload the theme when it is saved", isOn: Binding(
-                    get: { model.settings.themeWatch ?? true },
-                    set: { model.settings.themeWatch = $0 ? nil : false }
-                ))
+                Toggle("Reload the theme when it is saved", isOn: onByDefault(\.themeWatch))
             } header: { Text("Themes") }
+
+            Section {
+                Toggle("Load shell integration into zsh", isOn: onByDefault(\.shellIntegration))
+                Toggle("Ask before closing a running program", isOn: onByDefault(\.confirmClose))
+                Toggle("Notify when a pane in the background needs you", isOn: onByDefault(\.desktopNotifications))
+            } header: { Text("Behaviour") }
         }
         .formStyle(.grouped)
+    }
+
+    /// A setting that is on unless the file says otherwise, and is written
+    /// only when turned off, so a default the app later changes reaches a
+    /// file that never chose.
+    private func onByDefault(_ path: WritableKeyPath<TTYConfig.Settings, Bool?>) -> Binding<Bool> {
+        Binding(
+            get: { model.settings[keyPath: path] ?? true },
+            set: { model.settings[keyPath: path] = $0 ? nil : false }
+        )
     }
 
     private func integer(_ path: WritableKeyPath<TTYConfig.Settings, Int?>) -> Binding<Double?> {

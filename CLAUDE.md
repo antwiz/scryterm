@@ -374,9 +374,16 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
 - **Program text is untrusted.** Anything shown outside the grid goes through
   `Untrusted.text` first: no control or format characters (bidi overrides
   live there), a length cap. Alerts are rate-limited per pane.
-- No system notifications yet: `UNUserNotificationCenter` needs a bundled
-  app, and `ttyterm` can still run as a bare executable, which has none to
-  post under. The dock badge and a single bounce stand in.
+- **Never touch `UNUserNotificationCenter` outside an app bundle.**
+  `current()` raises an exception in a bare executable, which is how tests
+  and `swift run` start. `DesktopNotifier.system()` is nil there, and tests
+  give the notifier a recorder.
+- A desktop notice goes out for what `raised` already says is worth more
+  than a badge, which `PaneAttention` rate-limits, plus an agent's turn
+  ending unseen (`hasUnseenReply`), once per turn. Do not post on
+  `level` changes: activity and finished commands would bury the
+  notices that matter.
+- Permission is asked for with the first notice, not at launch.
 
 - **Particles are bursts with lifetimes, never ambient.** An emitter that
   never dies would make the frame loop unconditional. Motion is computed in

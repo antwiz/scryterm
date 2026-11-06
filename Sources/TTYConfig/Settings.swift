@@ -65,6 +65,8 @@ public enum SettingsSchema {
                    summary: "Load ttyerminal's shell integration into zsh, without editing your own startup files."),
         SettingKey(name: "confirm-close", kind: .boolean,
                    summary: "Ask before closing a pane, tab or window, or quitting, while a program is running in it."),
+        SettingKey(name: "desktop-notifications", kind: .boolean,
+                   summary: "Post a notification when a pane you are not looking at needs you, or an agent there finishes."),
         SettingKey(name: "command", kind: .text,
                    summary: "What a new pane runs, through /bin/sh; empty runs your login shell."),
     ]
@@ -108,6 +110,7 @@ public struct Settings: Sendable, Equatable {
     public var windowHeight: Int?
     public var shellIntegration: Bool?
     public var confirmClose: Bool?
+    public var desktopNotifications: Bool?
     public var command: String?
 
     public init() {}
@@ -233,6 +236,7 @@ public struct Settings: Sendable, Equatable {
         case "window-height": windowHeight = integer()
         case "shell-integration": shellIntegration = boolean()
         case "confirm-close": confirmClose = boolean()
+        case "desktop-notifications": desktopNotifications = boolean()
         case "command": command = text()
         default: break
         }
@@ -264,6 +268,7 @@ public struct Settings: Sendable, Equatable {
         case "window-height": windowHeight.map(String.init)
         case "shell-integration": shellIntegration.map { $0 ? "true" : "false" }
         case "confirm-close": confirmClose.map { $0 ? "true" : "false" }
+        case "desktop-notifications": desktopNotifications.map { $0 ? "true" : "false" }
         case "command": command
         default: nil
         }

@@ -480,6 +480,11 @@ public struct PaneAttention: Equatable, Sendable {
         return .idle
     }
 
+    /// An agent's turn ended while nobody was looking. Not an alert -- it
+    /// asks nothing of anyone -- but what someone running agents in the
+    /// background most wants to hear about.
+    public var hasUnseenReply: Bool { agentUnseen && agent?.phase == .replied }
+
     public var isBlocked: Bool {
         agent?.phase == .waiting || records.values.contains { $0.state == .blocked }
     }

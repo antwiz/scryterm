@@ -17,6 +17,7 @@ struct Effective: Equatable {
     var tabBarWidth: Int?
     var tabBarHeight: Int?
     var confirmsClose: Bool
+    var desktopNotifications: Bool
     /// The shipped integration scripts, when the login shell should load them.
     var shellIntegration: URL?
     /// A `theme` setting that names nothing.
@@ -39,6 +40,7 @@ struct Effective: Equatable {
         tabBarWidth = settings.tabBarWidth
         tabBarHeight = settings.tabBarHeight
         confirmsClose = settings.confirmClose ?? true
+        desktopNotifications = settings.desktopNotifications ?? true
         shellIntegration = settings.shellIntegration ?? true
             ? ShippedResources.directory("shell-integration") : nil
     }

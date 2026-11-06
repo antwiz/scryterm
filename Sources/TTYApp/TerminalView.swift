@@ -148,6 +148,16 @@ public final class TerminalView: NSView {
     /// change was a new alert worth more than a badge.
     public var onAttentionChanged: ((TerminalView, _ raised: Bool) -> Void)?
 
+    /// Where this pane is: what the shell reported (OSC 7), else what the
+    /// kernel says the foreground process's directory is.
+    public var currentDirectory: String? {
+        if let reported = session.withTerminal({ $0.workingDirectory }),
+           let path = TabDetails.path(fromReported: reported) {
+            return path
+        }
+        return session.process.workingDirectory
+    }
+
     /// Whether the user is looking at this pane right now: its window is key,
     /// the app is frontmost, and it has focus.
     public var isVisibleToUser: Bool {

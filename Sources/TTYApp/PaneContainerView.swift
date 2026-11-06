@@ -39,7 +39,7 @@ public final class PaneContainerView: NSView {
 
     /// Called when any pane's attention changes. `raised` is true for a new
     /// alert worth more than a badge.
-    public var onAttentionChanged: ((_ raised: Bool) -> Void)?
+    public var onAttentionChanged: ((_ pane: TerminalView, _ raised: Bool) -> Void)?
     private let makePane: @MainActor (PaneID) throws -> TerminalView
 
     private var theme: ResolvedTheme?
@@ -80,6 +80,9 @@ public final class PaneContainerView: NSView {
 
     public var focusedView: TerminalView? { views[focused] }
 
+    /// Whether `view` is one of these panes.
+    public func contains(_ view: TerminalView) -> Bool { views.values.contains { $0 === view } }
+
     public var paneCount: Int { tree.count }
 
     /// What is running in these panes, for asking before closing them.
@@ -96,10 +99,10 @@ public final class PaneContainerView: NSView {
 
     private func adopt(_ view: TerminalView, as id: PaneID) {
         views[id] = view
-        view.onAttentionChanged = { [weak self] _, raised in
+        view.onAttentionChanged = { [weak self] pane, raised in
             self?.placeAttentionRings()
             self?.placeSprites()
-            self?.onAttentionChanged?(raised)
+            self?.onAttentionChanged?(pane, raised)
         }
         // A program ending takes its pane with it, the way closing a shell
         // closes the pane you ran it in.
@@ -175,6 +178,14 @@ public final class PaneContainerView: NSView {
     public func closeFocused() { close(focused) }
 
     // MARK: - Focus
+
+    /// Focuses the pane showing `view`. False when it is not one of these.
+    @discardableResult
+    public func focus(_ view: TerminalView) -> Bool {
+        guard let id = views.first(where: { $0.value === view })?.key else { return false }
+        focus(id)
+        return true
+    }
 
     public func focus(_ id: PaneID) {
         guard let view = views[id] else { return }

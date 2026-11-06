@@ -72,15 +72,7 @@ enum TabDetails {
         }
     }
 
-    /// What the shell reported (OSC 7), else what the kernel says the
-    /// foreground process's directory is.
-    static func workingDirectory(of view: TerminalView) -> String? {
-        if let reported = view.session.withTerminal({ $0.workingDirectory }),
-           let path = path(fromReported: reported) {
-            return path
-        }
-        return view.session.process.workingDirectory
-    }
+    static func workingDirectory(of view: TerminalView) -> String? { view.currentDirectory }
 
     /// OSC 7 carries a `file://host/path` URL; some programs send a bare path.
     static func path(fromReported value: String) -> String? {

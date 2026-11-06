@@ -513,6 +513,11 @@ alert while the app is in the background, and ⌘⇧U jumps to the most recent
 one, switching tabs if it has to. Looking at a pane clears what it was
 waiting to show you.
 
+In the app, an alert -- or an agent finishing -- in a pane you are not
+looking at also posts a notification saying what and where; clicking it
+brings that pane forward, and looking at the pane takes it back. macOS asks
+once, the first time. `desktop-notifications = false` turns them off.
+
 Themes decide how all of it looks -- the app keeps no colours, sizes or
 shapes of its own. A theme that says nothing gets the defaults (an orange dot
 and ring), which are themselves theme values:
