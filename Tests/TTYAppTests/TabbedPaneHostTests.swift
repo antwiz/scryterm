@@ -348,6 +348,42 @@ private func mouse(_ type: NSEvent.EventType, at point: CGPoint, clicks: Int = 1
 }
 
 @MainActor
+@Test func aTabsOwnCloseButtonAsksBeforeClosing() throws {
+    let host = try makeHost()
+    defer { teardown(host) }
+    host.newTab()
+    var asked: [[String]] = []
+    var pending: (@MainActor () -> Void)?
+    host.confirmClose = { programs, close in
+        asked.append(programs)
+        pending = close
+    }
+
+    // The button, not the menu: both must ask.
+    host.tabBar.onClose?(0)
+    #expect(asked.count == 1)
+    #expect(host.tabCount == 2, "nothing closes until the answer")
+    pending?()
+    #expect(host.tabCount == 1)
+}
+
+@MainActor
+@Test func aTabClosesTheOneAskedAboutEvenIfOthersMoved() throws {
+    let host = try makeHost()
+    defer { teardown(host) }
+    host.newTab()
+    host.newTab()
+    var pending: (@MainActor () -> Void)?
+    host.confirmClose = { _, close in pending = close }
+
+    host.requestClose(tabAt: 2)
+    // While the question is open, another tab closes and the indices shift.
+    host.closeTab(at: 0)
+    pending?()
+    #expect(host.tabCount == 1, "the third tab went, not whichever is third now")
+}
+
+@MainActor
 @Test func aHiddenBarGivesTheWholeWindowToTheContent() throws {
     let host = try makeHost()
     defer { teardown(host) }

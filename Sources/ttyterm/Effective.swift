@@ -17,6 +17,7 @@ struct Effective: Equatable {
     var rows: Int
     var tabBarWidth: Int?
     var tabBarHeight: Int?
+    var confirmsClose: Bool
     /// A `theme` setting that names nothing.
     var problems: [String] = []
 
@@ -40,6 +41,7 @@ struct Effective: Equatable {
         rows = options.rows ?? settings.windowHeight ?? 28
         tabBarWidth = settings.tabBarWidth
         tabBarHeight = settings.tabBarHeight
+        confirmsClose = settings.confirmClose ?? true
     }
 
     var configuration: PtyProcess.Configuration {

@@ -216,3 +216,38 @@ private final class Collected: @unchecked Sendable {
     // Nor does every system locale have a POSIX one.
     #expect(PtyProcess.utf8Locale(for: "en_001") == "en_US.UTF-8")
 }
+
+/// Polls `condition` until it holds or `timeout` passes: a child takes a
+/// moment to fork and take the foreground.
+private func eventually(timeout: TimeInterval = 5, _ condition: () -> Bool) -> Bool {
+    let deadline = Date().addingTimeInterval(timeout)
+    while Date() < deadline {
+        if condition() { return true }
+        Thread.sleep(forTimeInterval: 0.02)
+    }
+    return condition()
+}
+
+@Test func aShellWaitingForInputRunsNoForegroundProgram() throws {
+    // `read` is a builtin: the shell is its own foreground job, as at a prompt.
+    let process = try PtyProcess(
+        .init(executable: "/bin/sh", arguments: ["/bin/sh", "-c", "read line"]),
+        size: PtySize(columns: 80, rows: 24, cellWidthPx: 8, cellHeightPx: 17),
+        onOutput: { _ in }, onExit: { _ in }
+    )
+    defer { process.terminate() }
+    Thread.sleep(forTimeInterval: 0.2)
+    #expect(process.foregroundProgram == nil)
+}
+
+@Test func aJobTheShellStartedIsTheForegroundProgram() throws {
+    // With job control on, the shell puts what it runs in a process group of
+    // its own and hands it the terminal, exactly as at an interactive prompt.
+    let process = try PtyProcess(
+        .init(executable: "/bin/sh", arguments: ["/bin/sh", "-c", "set -m; sleep 5"]),
+        size: PtySize(columns: 80, rows: 24, cellWidthPx: 8, cellHeightPx: 17),
+        onOutput: { _ in }, onExit: { _ in }
+    )
+    defer { process.terminate() }
+    #expect(eventually { process.foregroundProgram == "sleep" })
+}

@@ -80,7 +80,7 @@ public final class TabbedPaneHost: NSView {
         barEdge.onReset = { [weak self] in self?.resetTabBarSize() }
 
         tabBar.onSelect = { [weak self] index in self?.select(index) }
-        tabBar.onClose = { [weak self] index in self?.closeTab(at: index) }
+        tabBar.onClose = { [weak self] index in self?.requestClose(tabAt: index) }
         tabBar.spriteFacts = { [weak self] index in
             guard let self, self.tabs.indices.contains(index) else { return [:] }
             let panes = self.tabs[index].panes
@@ -107,6 +107,9 @@ public final class TabbedPaneHost: NSView {
     }
     /// Every tab's panes, for a window that needs to shut them all down.
     public var allPanes: [PaneContainerView] { tabs.map(\.panes) }
+
+    /// What is running in any tab, for asking before closing the window.
+    public var runningPrograms: [String] { tabs.flatMap(\.panes.runningPrograms) }
 
     // MARK: - Tabs
 
@@ -166,6 +169,25 @@ public final class TabbedPaneHost: NSView {
     }
 
     public func closeActiveTab() { closeTab(at: activeIndex) }
+
+    /// Asked before a tab closes at the user's request, with what is running
+    /// in it; calls `close` to go ahead. Nil closes without asking.
+    public var confirmClose: ((_ programs: [String], _ close: @escaping @MainActor () -> Void) -> Void)?
+
+    /// Closes a tab the user asked to close -- from the menu or the tab's own
+    /// button -- once `confirmClose` agrees.
+    public func requestClose(tabAt index: Int) {
+        guard tabs.indices.contains(index) else { return }
+        guard let confirmClose else { return closeTab(at: index) }
+        // By identity: other tabs can close while the question is open.
+        let id = tabs[index].id
+        confirmClose(tabs[index].panes.runningPrograms) { [weak self] in
+            guard let self, let current = self.tabs.firstIndex(where: { $0.id == id }) else { return }
+            self.closeTab(at: current)
+        }
+    }
+
+    public func requestCloseActiveTab() { requestClose(tabAt: activeIndex) }
 
     public func select(_ index: Int) {
         guard tabs.indices.contains(index) else { return }

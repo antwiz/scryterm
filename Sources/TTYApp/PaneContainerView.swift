@@ -82,6 +82,11 @@ public final class PaneContainerView: NSView {
 
     public var paneCount: Int { tree.count }
 
+    /// What is running in these panes, for asking before closing them.
+    public var runningPrograms: [String] {
+        tree.leaves.compactMap { views[$0]?.runningProgram }
+    }
+
     /// The ring around the focused pane, when one is showing. Exposed for
     /// capture, which composites panes itself and would otherwise leave the
     /// ring out of what it claims is the screen.

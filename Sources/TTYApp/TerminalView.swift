@@ -369,6 +369,10 @@ public final class TerminalView: NSView {
         }
     }
 
+    /// The program running in this pane, other than the shell waiting at
+    /// its prompt: what closing the pane would interrupt.
+    public var runningProgram: String? { session.process.foregroundProgram }
+
     // MARK: - Input
 
     public override func keyDown(with event: NSEvent) {

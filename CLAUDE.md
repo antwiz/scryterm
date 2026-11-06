@@ -215,6 +215,8 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   platform owns that value (`NSEvent.doubleClickInterval`).
 - **`setWritePTYHandler` is not optional.** Programs ask the terminal questions
   and block on the answer; without it the replies are generated and dropped.
+- **"Is a program running here?" is the tty's foreground process group**, not
+  "is the cursor at a prompt": the latter needs shell integration.
 - **A program with mouse tracking on owns the mouse**, wheel included. Only
   when it is off does a wheel mean scrollback — or, on the alternate screen,
   arrow keys, which is the convention pagers rely on.

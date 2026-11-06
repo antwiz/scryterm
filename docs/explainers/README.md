@@ -6,3 +6,4 @@ code is, and what bit us. Read one before changing what it covers.
 | Feature | Explainer |
 | --- | --- |
 | More than one window | [windows.md](windows.md) |
+| Asking before closing a running program | [close-confirmation.md](close-confirmation.md) |

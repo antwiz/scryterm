@@ -406,3 +406,29 @@ extension PtyProcess {
         }
     }
 }
+
+// MARK: - Foreground program
+
+extension PtyProcess {
+    /// The name of the program in the foreground, when it is not the one we
+    /// spawned: what closing this pane would interrupt.
+    ///
+    /// The foreground process group is the job the tty sends keystrokes to,
+    /// and a shell waiting at its prompt is its own foreground group. So a
+    /// different group there was started from the shell and is still running
+    /// -- an editor, a build, ssh. Asking whether the cursor sits at a prompt
+    /// would do too, but only under shell integration; this needs none.
+    public var foregroundProgram: String? {
+        let foreground = tcgetpgrp(pty.masterFD)
+        guard foreground > 0, foreground != pid else { return nil }
+        return Self.name(of: foreground) ?? "a program"
+    }
+
+    static func name(of pid: pid_t) -> String? {
+        // proc_name writes at most twice MAXCOMLEN, and says how much.
+        var buffer = [CChar](repeating: 0, count: Int(MAXCOMLEN) * 2 + 1)
+        let length = proc_name(pid, &buffer, UInt32(buffer.count))
+        guard length > 0 else { return nil }
+        return String(decoding: buffer.prefix(Int(length)).map { UInt8(bitPattern: $0) }, as: UTF8.self)
+    }
+}

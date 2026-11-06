@@ -93,6 +93,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard effective.confirmsClose else { return .terminateNow }
+        let running = windows.flatMap(\.runningPrograms)
+        return CloseConfirmation.askNow(closing: .app, programs: running) ? .terminateNow : .terminateCancel
+    }
+
     // MARK: - Windows
 
     @objc func newWindow(_ sender: Any?) {
@@ -158,6 +164,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func configure(_ window: TerminalWindow) {
         window.host.tabBarWidth = effective.tabBarWidth
         window.host.tabBarHeight = effective.tabBarHeight
+        window.confirmsClose = effective.confirmsClose
     }
 
     enum StartupError: Error { case notLaunched }

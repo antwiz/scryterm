@@ -33,6 +33,13 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
     /// Called when the window closes or the program exits, whichever is first.
     public var onClose: (() -> Void)?
 
+    /// Whether closing a pane, tab or window with a program running in it
+    /// asks first.
+    public var confirmsClose = true
+
+    /// What is running anywhere in the window.
+    public var runningPrograms: [String] { host.runningPrograms }
+
     /// - Parameter makePane: builds a terminal for a new split. Called with
     ///   nothing but the need for one, so the caller decides what a new pane
     ///   runs -- the same shell, the focused pane's directory, whatever.
@@ -87,6 +94,9 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
         }
         host.onAttentionChanged = { [weak self] raised in
             self?.attentionChanged(raised: raised)
+        }
+        host.confirmClose = { [weak self] programs, close in
+            self?.confirm(.tab, programs: programs, then: close)
         }
         Self.open.add(self)
 
@@ -145,7 +155,7 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
         updateResizeIncrements()
     }
 
-    public func closeTab() { host.closeActiveTab() }
+    public func closeTab() { host.requestCloseActiveTab() }
     public func nextTab() { host.selectNext() }
     public func previousTab() { host.selectPrevious() }
     public func selectTab(ordinal: Int) { host.selectOrdinal(ordinal) }
@@ -171,7 +181,18 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
     }
 
     /// Closes the focused pane, and the tab with it when it was the last one.
-    public func closeFocusedPane() { panes.closeFocused() }
+    public func closeFocusedPane() {
+        let running = view.runningProgram.map { [$0] } ?? []
+        confirm(.pane, programs: running) { [weak self] in self?.panes.closeFocused() }
+    }
+
+    private func confirm(
+        _ target: CloseConfirmation.Target,
+        programs: [String],
+        then close: @escaping @MainActor () -> Void
+    ) {
+        CloseConfirmation.ask(closing: target, programs: confirmsClose ? programs : [], in: window, then: close)
+    }
 
     public func moveFocus(_ direction: SplitTree<PaneContainerView.PaneID>.Direction) {
         panes.moveFocus(direction)
@@ -298,6 +319,19 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
     public func show() {
         window.makeKeyAndOrderFront(nil)
     }
+
+    /// The close button and Cmd-W on the last pane both arrive here; a
+    /// confirmed close goes round again with nothing left to ask about.
+    public func windowShouldClose(_ sender: NSWindow) -> Bool {
+        guard confirmsClose, !closeConfirmed, !runningPrograms.isEmpty else { return true }
+        confirm(.window, programs: runningPrograms) { [weak self] in
+            self?.closeConfirmed = true
+            self?.window.performClose(nil)
+        }
+        return false
+    }
+
+    private var closeConfirmed = false
 
     public func windowWillClose(_ notification: Notification) {
         for panes in host.allPanes {

@@ -63,6 +63,8 @@ public enum SettingsSchema {
                    summary: "Columns in a new window."),
         SettingKey(name: "window-height", kind: .integer(4...500),
                    summary: "Rows in a new window."),
+        SettingKey(name: "confirm-close", kind: .boolean,
+                   summary: "Ask before closing a pane, tab or window, or quitting, while a program is running in it."),
         SettingKey(name: "command", kind: .text,
                    summary: "What a new pane runs, through /bin/sh; empty runs your login shell."),
         SettingKey(name: "experimental", kind: .list(["tabs"]),
@@ -100,6 +102,7 @@ public struct Settings: Sendable, Equatable {
     public var bitmapFont: String?
     public var windowWidth: Int?
     public var windowHeight: Int?
+    public var confirmClose: Bool?
     public var command: String?
     public var experimental: [String] = []
 
@@ -227,6 +230,7 @@ public struct Settings: Sendable, Equatable {
         case "bitmap-font": bitmapFont = text()
         case "window-width": windowWidth = integer()
         case "window-height": windowHeight = integer()
+        case "confirm-close": confirmClose = boolean()
         case "command": command = text()
         case "experimental":
             // Repeating the key adds to the list; an
@@ -264,6 +268,7 @@ public struct Settings: Sendable, Equatable {
         case "bitmap-font": bitmapFont
         case "window-width": windowWidth.map(String.init)
         case "window-height": windowHeight.map(String.init)
+        case "confirm-close": confirmClose.map { $0 ? "true" : "false" }
         case "command": command
         case "experimental": experimental.isEmpty ? nil : experimental.joined(separator: ", ")
         default: nil
