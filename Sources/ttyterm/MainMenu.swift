@@ -1,0 +1,113 @@
+import AppKit
+
+/// The app's menu bar.
+///
+/// Without a main menu AppKit gives an app no standard key equivalents at
+/// all, so this is what makes Cmd-Q, Cmd-C and the pane shortcuts work.
+@MainActor
+enum MainMenu {
+    struct Built {
+        let menu: NSMenu
+        /// Added and removed by the delegate as the tabs experiment turns on
+        /// and off, from the command line or the config file.
+        let tabs: NSMenuItem
+    }
+
+    static func build(commands: PaneCommands) -> Built {
+        let menu = NSMenu()
+        menu.addItem(submenu(appMenu()))
+        menu.addItem(submenu(editMenu()))
+        menu.addItem(submenu(paneMenu(commands)))
+        return Built(menu: menu, tabs: submenu(tabMenu(commands)))
+    }
+
+    private static func submenu(_ menu: NSMenu) -> NSMenuItem {
+        let item = NSMenuItem()
+        item.submenu = menu
+        return item
+    }
+
+    private static func item(
+        _ title: String,
+        _ action: Selector,
+        _ key: String,
+        _ modifiers: NSEvent.ModifierFlags = .command,
+        target: AnyObject? = nil,
+        tag: Int = 0
+    ) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
+        item.keyEquivalentModifierMask = modifiers
+        item.target = target
+        item.tag = tag
+        return item
+    }
+
+    /// Nil targets: the responder chain ends at the app's delegate, which
+    /// owns the settings. The shortcuts follow macOS conventions.
+    private static func appMenu() -> NSMenu {
+        let menu = NSMenu()
+        menu.addItem(item("Settings…", #selector(AppDelegate.showSettings(_:)), ","))
+        menu.addItem(item("Open Config File", #selector(AppDelegate.openConfigFile(_:)), ""))
+        menu.addItem(item("Reload Configuration", #selector(AppDelegate.reloadConfig(_:)), ",", [.command, .shift]))
+        menu.addItem(.separator())
+        menu.addItem(item("Quit ttyerminal", #selector(NSApplication.terminate(_:)), "q"))
+        return menu
+    }
+
+    /// Nil targets, so Cmd-C/V/A travel the responder chain to the terminal
+    /// view. Without these AppKit never dispatches them at all -- the view's
+    /// copy(_:) would simply never be called.
+    private static func editMenu() -> NSMenu {
+        let menu = NSMenu(title: "Edit")
+        menu.addItem(item("Copy", #selector(NSText.copy(_:)), "c"))
+        menu.addItem(item("Paste", #selector(NSText.paste(_:)), "v"))
+        menu.addItem(item("Select All", #selector(NSText.selectAll(_:)), "a"))
+        return menu
+    }
+
+    /// Targeted at PaneCommands rather than left to the responder chain,
+    /// because they act on the window's arrangement and must work whichever
+    /// pane currently has focus.
+    private static func paneMenu(_ commands: PaneCommands) -> NSMenu {
+        let menu = NSMenu(title: "Panes")
+        func add(_ title: String, _ action: Selector, _ key: String, _ modifiers: NSEvent.ModifierFlags = .command) {
+            menu.addItem(item(title, action, key, modifiers, target: commands))
+        }
+        add("Split Right", #selector(PaneCommands.splitRight(_:)), "d")
+        add("Split Down", #selector(PaneCommands.splitDown(_:)), "d", [.command, .shift])
+        add("Close Pane", #selector(PaneCommands.closePane(_:)), "w")
+        menu.addItem(.separator())
+        // Cmd-Option-arrow: the same shape as moving between panes in every
+        // tiling window manager, and it does not collide with a program's own
+        // Cmd-arrow.
+        add("Focus Left", #selector(PaneCommands.focusLeft(_:)), "\u{2190}", [.command, .option])
+        add("Focus Right", #selector(PaneCommands.focusRight(_:)), "\u{2192}", [.command, .option])
+        add("Focus Up", #selector(PaneCommands.focusUp(_:)), "\u{2191}", [.command, .option])
+        add("Focus Down", #selector(PaneCommands.focusDown(_:)), "\u{2193}", [.command, .option])
+        menu.addItem(.separator())
+        add("Next Pane", #selector(PaneCommands.cycleForward(_:)), "]")
+        add("Previous Pane", #selector(PaneCommands.cycleBack(_:)), "[")
+        menu.addItem(.separator())
+        // The pane whose alert arrived most recently, in whichever tab it is.
+        add("Jump to Latest Alert", #selector(PaneCommands.jumpToAlert(_:)), "u", [.command, .shift])
+        return menu
+    }
+
+    private static func tabMenu(_ commands: PaneCommands) -> NSMenu {
+        let menu = NSMenu(title: "Tabs")
+        func add(_ title: String, _ action: Selector, _ key: String,
+                 _ modifiers: NSEvent.ModifierFlags = .command, tag: Int = 0) {
+            menu.addItem(item(title, action, key, modifiers, target: commands, tag: tag))
+        }
+        add("New Tab", #selector(PaneCommands.newTab(_:)), "t")
+        add("Close Tab", #selector(PaneCommands.closeTab(_:)), "w", [.command, .shift])
+        menu.addItem(.separator())
+        add("Next Tab", #selector(PaneCommands.nextTab(_:)), "}", [.command, .shift])
+        add("Previous Tab", #selector(PaneCommands.previousTab(_:)), "{", [.command, .shift])
+        menu.addItem(.separator())
+        for ordinal in 1...9 {
+            add("Tab \(ordinal)", #selector(PaneCommands.selectTab(_:)), String(ordinal), tag: ordinal)
+        }
+        return menu
+    }
+}

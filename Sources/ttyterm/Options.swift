@@ -1,0 +1,133 @@
+import Foundation
+import TTYApp
+import TTYTheme
+
+struct Options {
+    /// Nil leaves it to the config file, then the default.
+    var columns: Int?
+    var rows: Int?
+    var command: [String] = []
+
+    /// A stylesheet that sets palette, typography, chrome and effects.
+    var theme: String?
+    /// False when --no-watch was given; nil leaves it to the config file.
+    var watchTheme: Bool?
+    /// The config file; nil means the standard place.
+    var config: String?
+    /// The config keys these flags set, which win over the file.
+    var pinned: Set<String> = []
+    /// Appearance flags. Each one given becomes an !important declaration
+    /// layered over the theme; ones not given contribute nothing.
+    var overrides = ThemeOverrides()
+
+    /// Write a PNG of the live window and exit. The app draws itself, which
+    /// needs no screen-recording permission.
+    var capture: String?
+    var captureAfter: Double = 1.5
+    /// A sprite to click just before capturing, to show its cloud.
+    var captureSpeech: SpriteAnchor?
+    /// Split before capturing, to inspect the pane layout: "right", "down".
+    var splits: [String] = []
+    /// Open this many extra tabs before capturing.
+    var extraTabs = 0
+    /// Write a PNG of the settings window, on this pane, and exit.
+    var captureSettings: String?
+    var captureSettingsPane = 0
+    /// Unsettled features asked for, here or in TTYTERM_EXPERIMENTAL.
+    var experiments: Experiments = []
+}
+
+func parseOptions() -> Options {
+    var options = Options()
+    let fromEnvironment = Experiments.fromEnvironment()
+    options.experiments = fromEnvironment.experiments
+    reportUnknownExperiments(fromEnvironment.unknown)
+    var arguments = Array(CommandLine.arguments.dropFirst())
+    while let first = arguments.first {
+        if first == "--" {
+            arguments.removeFirst()
+            options.command = arguments
+            break
+        }
+        guard first.hasPrefix("--") else {
+            options.command = arguments
+            break
+        }
+        arguments.removeFirst()
+        func value() -> String {
+            guard !arguments.isEmpty else {
+                FileHandle.standardError.write(Data("missing value for \(first)\n".utf8))
+                exit(2)
+            }
+            return arguments.removeFirst()
+        }
+        func number() -> Double {
+            let text = value()
+            guard let parsed = Double(text) else {
+                FileHandle.standardError.write(Data("\(first) expects a number, not '\(text)'\n".utf8))
+                exit(2)
+            }
+            return parsed
+        }
+        switch first {
+        case "--columns": options.columns = Int(number()); options.pinned.insert("window-width")
+        case "--rows": options.rows = Int(number()); options.pinned.insert("window-height")
+        case "--theme": options.theme = value(); options.pinned.insert("theme")
+        case "--no-watch": options.watchTheme = false; options.pinned.insert("theme-watch")
+        case "--config": options.config = value()
+        case "--capture-settings": options.captureSettings = value()
+        case "--capture-settings-pane": options.captureSettingsPane = Int(number())
+        case "--font": options.overrides.fontFamily = value(); options.pinned.insert("font-family")
+        case "--size": options.overrides.fontSize = number(); options.pinned.insert("font-size")
+        case "--glow": options.overrides.recencyGlow = number(); options.pinned.insert("recency-glow")
+        case "--glow-decay":
+            options.overrides.recencyDecay = number(); options.pinned.insert("recency-decay")
+        case "--min-contrast":
+            options.overrides.minimumContrast = number(); options.pinned.insert("minimum-contrast")
+        case "--pixelize": options.overrides.pixelMode = "threshold"; options.pinned.insert("pixel-mode")
+        case "--pixel-scale":
+            options.overrides.pixelScale = Int(number()); options.pinned.insert("pixel-scale")
+        case "--sprite-scale":
+            options.overrides.spriteScale = number(); options.pinned.insert("sprite-scale")
+        case "--tab-font":
+            options.overrides.tabFontFamily = value(); options.pinned.insert("tab-font-family")
+        case "--tab-font-size":
+            options.overrides.tabFontSize = number(); options.pinned.insert("tab-font-size")
+        case "--tab-detail-font-size":
+            options.overrides.tabDetailFontSize = number(); options.pinned.insert("tab-detail-font-size")
+        case "--bdf": options.overrides.bitmapFont = value(); options.pinned.insert("bitmap-font")
+        case "--capture": options.capture = value()
+        case "--capture-after": options.captureAfter = number()
+        case "--capture-speech":
+            let anchor = value()
+            guard let parsed = SpriteAnchor(rawValue: anchor) else {
+                FileHandle.standardError.write(Data("--capture-speech expects tab, pane or window\n".utf8))
+                exit(2)
+            }
+            options.captureSpeech = parsed
+        case "--split": options.splits = value().split(separator: ",").map(String.init)
+        case "--tabs":
+            options.extraTabs = Int(number())
+            // Capturing tabs means wanting them.
+            options.experiments.insert(.tabs)
+        case "--experimental":
+            let parsed = Experiments.parse(value())
+            options.experiments.formUnion(parsed.experiments)
+            reportUnknownExperiments(parsed.unknown)
+        default:
+            FileHandle.standardError.write(Data("unknown option \(first)\n".utf8))
+            exit(2)
+        }
+    }
+    if !options.command.isEmpty { options.pinned.insert("command") }
+    if !options.experiments.isEmpty { options.pinned.insert("experimental") }
+    return options
+}
+
+func reportUnknownExperiments(_ names: [String]) {
+    guard !names.isEmpty else { return }
+    let known = Experiments.names.map(\.name).joined(separator: ", ")
+    FileHandle.standardError.write(Data(
+        "unknown experiment \(names.joined(separator: ", ")); known: \(known)\n".utf8
+    ))
+}
