@@ -5,6 +5,7 @@ code is, and what bit us. Read one before changing what it covers.
 
 | Feature | Explainer |
 | --- | --- |
+| Cmd-click to open a link | [links.md](links.md) |
 | More than one window | [windows.md](windows.md) |
 | Asking before closing a running program | [close-confirmation.md](close-confirmation.md) |
 | Cmd-plus and Cmd-minus | [font-zoom.md](font-zoom.md) |

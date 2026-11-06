@@ -215,6 +215,11 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   platform owns that value (`NSEvent.doubleClickInterval`).
 - **`setWritePTYHandler` is not optional.** Programs ask the terminal questions
   and block on the answer; without it the replies are generated and dropped.
+- **Link text is untrusted.** Only http(s), ftp, mailto and file open; a URL
+  handed to an arbitrary scheme's app can make that app do things. A file
+  that would run when opened -- an app, a script, an executable, a `.webloc`
+  -- is shown in the Finder instead. Cmd-click is checked before a click goes
+  to a program with mouse tracking on.
 - **"Is a program running here?" is the tty's foreground process group**, not
   "is the cursor at a prompt": the latter needs shell integration.
 - **A program with mouse tracking on owns the mouse**, wheel included. Only

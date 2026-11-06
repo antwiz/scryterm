@@ -42,7 +42,10 @@ public final class TerminalView: NSView {
     /// When the last content change happened, so effects can keep animating
     /// for their own duration after the terminal goes quiet.
     private var lastChange = Date.distantPast
-    private var needsRedraw = true
+    var needsRedraw = true
+
+    /// Whether the pointer is showing a hand for a link under it.
+    var showsLinkPointer = false
 
     /// How long to keep drawing after the last change when effects are on.
     /// Past this the recency term has decayed to nothing and there is nothing
@@ -500,18 +503,67 @@ public final class TerminalView: NSView {
 
     public override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
+        // Before the program sees it: Cmd-click is the terminal's even under
+        // mouse tracking, which is how every terminal opens links.
+        clickOpenedLink = openLink(at: event.locationInWindow, modifiers: event.modifierFlags)
+        guard !clickOpenedLink else { return }
         guard !sendMouse(event, action: .press, button: .left) else { return }
         handleSelection(event, phase: .press)
     }
 
     public override func mouseDragged(with event: NSEvent) {
+        guard !clickOpenedLink else { return }
         guard !sendMouse(event, action: .motion, button: .left) else { return }
         handleSelection(event, phase: .drag)
     }
 
     public override func mouseUp(with event: NSEvent) {
+        guard !clickOpenedLink else { return }
         guard !sendMouse(event, action: .release, button: .left) else { return }
         handleSelection(event, phase: .release)
+    }
+
+    /// The press opened a link, so its drag and release are not a selection.
+    private var clickOpenedLink = false
+
+    public override func mouseMoved(with event: NSEvent) {
+        updatePointer(at: event.locationInWindow, modifiers: event.modifierFlags)
+    }
+
+    public override func flagsChanged(with event: NSEvent) {
+        // Pressing or letting go of Command over a link changes the pointer
+        // without the mouse moving.
+        if let window {
+            updatePointer(at: window.mouseLocationOutsideOfEventStream, modifiers: event.modifierFlags)
+        }
+        super.flagsChanged(with: event)
+    }
+
+    public override func resetCursorRects() {
+        addCursorRect(bounds, cursor: .iBeam)
+    }
+
+    public override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let pointerTracking { removeTrackingArea(pointerTracking) }
+        let area = NSTrackingArea(
+            rect: .zero, options: [.mouseMoved, .activeInKeyWindow, .inVisibleRect], owner: self
+        )
+        addTrackingArea(area)
+        pointerTracking = area
+    }
+
+    private var pointerTracking: NSTrackingArea?
+
+    /// The viewport cell under a point in the window.
+    func cell(atWindowPoint point: NSPoint) -> (column: Int, row: Int) {
+        let local = convert(point, from: nil)
+        let cell = renderer.scaledCellSize
+        let padding = CGFloat(renderer.options.padding)
+        return (
+            column: max(0, Int((local.x * backingScale - padding) / CGFloat(cell.width))),
+            row: max(0, Int((local.y * backingScale - padding) / CGFloat(cell.height)))
+        )
     }
 
     // MARK: - Selection
@@ -520,10 +572,9 @@ public final class TerminalView: NSView {
     /// boundaries, and drag semantics.
     private func handleSelection(_ event: NSEvent, phase: SelectionGesture.Phase) {
         let position = surfacePosition(of: event)
-        let cell = renderer.scaledCellSize
+        let cellSize = renderer.scaledCellSize
         let padding = renderer.options.padding
-        let column = Int((position.x - CGFloat(padding)) / CGFloat(cell.width))
-        let row = Int((position.y - CGFloat(padding)) / CGFloat(cell.height))
+        let (column, row) = cell(atWindowPoint: event.locationInWindow)
 
         // NSEvent timestamps are seconds since boot; the gesture wants
         // nanoseconds, and uses them to tell a double click from two clicks.
@@ -531,7 +582,7 @@ public final class TerminalView: NSView {
 
         let geometry = SelectionGesture.Geometry(
             columns: session.size.columns,
-            cellWidth: cell.width,
+            cellWidth: cellSize.width,
             paddingLeft: padding,
             screenHeight: Int(surfaceSizeInPixels.height)
         )
@@ -546,8 +597,8 @@ public final class TerminalView: NSView {
             let selection = try? selectionGesture.handle(
                 phase,
                 terminal: terminal,
-                column: max(0, column),
-                row: max(0, row),
+                column: column,
+                row: row,
                 position: (x: Double(position.x), y: Double(position.y)),
                 geometry: geometry,
                 time: time
