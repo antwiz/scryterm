@@ -29,12 +29,14 @@ Type in any language (input methods, dead keys, dictation), ⌘F to search the
 scrollback, ⌘-click links, ⌘N for another window, ⌘+ and ⌘- for the font size.
 Closing something with a program running in it asks first, and zsh reports
 its prompts, commands and exit codes without any setup -- that is what
-colours prompts and lets sprites react to each command. How each works is in
-[docs/explainers](docs/explainers/README.md).
+colours prompts and lets sprites react to each command. ⇧⌘P opens a command
+palette: every menu command, and every theme, by typing a few of its letters.
+How each works is in [docs/explainers](docs/explainers/README.md).
 
 ```ini
-shell-integration = false   # leave zsh as it is
-confirm-close = false       # close without asking
+shell-integration = false       # leave zsh as it is
+confirm-close = false           # close without asking
+desktop-notifications = false   # no notifications from background panes
 ```
 
 ## Status

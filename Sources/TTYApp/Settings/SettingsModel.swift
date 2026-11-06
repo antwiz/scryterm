@@ -105,7 +105,7 @@ public final class SettingsModel: ObservableObject {
         settings.theme.flatMap(catalog.resolve)
     }
 
-    func choose(themeAt path: String?) {
+    public func choose(themeAt path: String?) {
         settings.theme = path.map(catalog.settingValue(for:))
     }
 

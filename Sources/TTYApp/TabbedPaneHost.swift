@@ -435,6 +435,48 @@ public final class TabbedPaneHost: NSView {
         homeWindowSprite()
         // The cloud over everything, the window's sprite included.
         addSubview(speechBubble, positioned: .above, relativeTo: nil)
+        placePalette()
+    }
+
+    // MARK: - Command palette
+
+    /// The palette, while it is open.
+    public private(set) var palette: CommandPaletteView?
+
+    /// Opens the palette over this window's panes, or closes it if open.
+    /// Focus goes back to the pane that had it, and a command runs after
+    /// that, so one that travels the responder chain -- Copy, Find --
+    /// reaches the pane rather than the palette's field.
+    public func togglePalette(_ commands: [PaletteCommand]) {
+        if palette != nil { return closePalette() }
+        let palette = CommandPaletteView(commands: commands)
+        palette.onDismiss = { [weak self] in self?.closePalette() }
+        palette.onRun = { [weak self] command in
+            self?.closePalette()
+            Task { @MainActor in command.run() }
+        }
+        palette.onHeightChange = { [weak self] in self?.placePalette() }
+        self.palette = palette
+        addSubview(palette, positioned: .above, relativeTo: nil)
+        placePalette()
+        window?.makeFirstResponder(palette.field)
+    }
+
+    public func closePalette() {
+        guard let palette else { return }
+        self.palette = nil
+        palette.removeFromSuperview()
+        if let pane = activePanes?.focusedView { window?.makeFirstResponder(pane) }
+    }
+
+    /// Centred over the panes, a little below their top, above everything.
+    private func placePalette() {
+        guard let palette else { return }
+        let content = activePanes?.frame ?? bounds
+        let width = min(CommandPaletteView.width, content.width - 32)
+        palette.frame = CGRect(x: content.midX - width / 2, y: content.minY + 24,
+                               width: width, height: min(palette.fittingHeight, content.height - 48))
+        if subviews.last !== palette { addSubview(palette, positioned: .above, relativeTo: nil) }
     }
 
     // MARK: - Resizing the bar

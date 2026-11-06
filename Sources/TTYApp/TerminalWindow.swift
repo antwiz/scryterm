@@ -301,9 +301,15 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
         var overlays = (panes.visibleDividers + panes.visibleSprites).map {
             ($0, $0.frame.offsetBy(dx: panes.frame.minX, dy: panes.frame.minY))
         }
+        // A find bar lives inside its pane, which the renderer drew without it.
+        for leaf in panes.tree.leaves {
+            guard let pane = panes.view(for: leaf), let bar = pane.findBar else { continue }
+            overlays.append((bar, host.convert(bar.frame, from: pane)))
+        }
         if !host.ornamentFrame.isHidden { overlays.append((host.ornamentFrame, host.ornamentFrame.frame)) }
         if !host.windowSprite.isHidden { overlays.append((host.windowSprite, host.windowSprite.frame)) }
         if !host.speechBubble.isHidden { overlays.append((host.speechBubble, host.speechBubble.frame)) }
+        if let palette = host.palette { overlays.append((palette, palette.frame)) }
         for (overlay, frame) in overlays where overlay.bounds.width > 0 {
             guard let rep = overlay.bitmapImageRepForCachingDisplay(in: overlay.bounds) else { continue }
             overlay.cacheDisplay(in: overlay.bounds, to: rep)

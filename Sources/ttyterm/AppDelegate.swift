@@ -176,6 +176,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     enum StartupError: Error { case notLaunched }
 
+    // MARK: - Command palette
+
+    @objc func toggleCommandPalette(_ sender: Any?) {
+        guard let window = activeWindow, let menu = NSApp.mainMenu else { return }
+        // Listed before it opens, while the pane still has focus: that is
+        // what decides which commands can run.
+        let commands = window.host.palette == nil ? PaletteCatalog.commands(menu: menu, settings: settings) : []
+        window.host.togglePalette(commands)
+    }
+
     // MARK: - Font size
 
     @objc func makeTextBigger(_ sender: Any?) {
@@ -296,6 +306,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 try? await Task.sleep(for: .seconds(self.options.captureAfter))
                 if let anchor = self.options.captureSpeech {
                     print("said: \(window.host.speakForCapture(anchor) ?? "nothing")")
+                }
+                if let query = self.options.capturePalette {
+                    self.toggleCommandPalette(nil)
+                    window.host.palette?.type(query)
+                    try? await Task.sleep(for: .milliseconds(200))
                 }
                 if let needle = self.options.captureFind {
                     window.view.showFind(nil)

@@ -528,3 +528,17 @@ private func mouse(_ type: NSEvent.EventType, at point: CGPoint, clicks: Int = 1
     #expect(host.windowSprite.mood == .waiting)
     #expect(host.windowSprite.home == span(of: other), "it goes to the pane that wants you")
 }
+
+@MainActor
+@Test func thePaletteOpensOverThePanesAndClosesAgain() throws {
+    let host = try makeHost()
+    defer { teardown(host) }
+    host.layoutSubtreeIfNeeded()
+    host.togglePalette([PaletteCommand(title: "New Tab") {}])
+    let palette = try #require(host.palette)
+    #expect(host.subviews.last === palette, "over everything")
+    #expect(host.activePanes.map { $0.frame.contains(palette.frame) } == true)
+    host.togglePalette([])
+    #expect(host.palette == nil)
+    #expect(palette.superview == nil)
+}

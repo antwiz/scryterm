@@ -591,6 +591,18 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
 - `everyShippedThemesOrnamentsExistAndHaveTheirParts` checks a shipped
   theme's ornaments: a frame needs four edges, a rule both directions.
 
+## Working with the command palette
+
+- **The palette lists the menu bar, not a list of its own.** A command
+  added to a menu is in the palette with its title and shortcut; one the
+  menu would grey out is left out, because `update()` validates against
+  the focused pane. Build the list before the palette takes focus.
+- A command runs after the palette has closed and focus is back on the
+  pane, on the next turn of the run loop. Run it sooner and Copy, Find and
+  the rest travel the responder chain from the palette's field.
+- Themes are chosen through `SettingsModel`, so the file says what is on
+  screen, like every other change made in a window.
+
 ## Working with settings
 
 - **The config file is the source of truth; the window is an editor of
