@@ -55,6 +55,8 @@ enum MainMenu {
     private static func shellMenu() -> NSMenu {
         let menu = NSMenu(title: "Shell")
         menu.addItem(item("New Window", #selector(AppDelegate.newWindow(_:)), "n"))
+        // Its own key is global, from the config; the menu works without one.
+        menu.addItem(item("Quick Terminal", #selector(AppDelegate.toggleQuickTerminal(_:)), ""))
         menu.addItem(.separator())
         menu.addItem(item("Close Window", #selector(AppDelegate.closeWindow(_:)), "w", [.command, .option]))
         return menu

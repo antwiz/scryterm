@@ -71,6 +71,8 @@ public enum SettingsSchema {
                    summary: "Reopen the windows, tabs and splits you quit with, each in its directory."),
         SettingKey(name: "restore-scrollback", kind: .boolean,
                    summary: "Keep each pane's scrollback across a restart. It is saved to disk, readable only by you."),
+        SettingKey(name: "quick-terminal-hotkey", kind: .text,
+                   summary: "A key that drops a terminal from the top of the screen from any app, like ctrl+grave."),
         SettingKey(name: "command", kind: .text,
                    summary: "What a new pane runs, through /bin/sh; empty runs your login shell."),
     ]
@@ -117,6 +119,7 @@ public struct Settings: Sendable, Equatable {
     public var desktopNotifications: Bool?
     public var restoreSession: Bool?
     public var restoreScrollback: Bool?
+    public var quickTerminalHotKey: String?
     public var command: String?
 
     public init() {}
@@ -245,6 +248,7 @@ public struct Settings: Sendable, Equatable {
         case "desktop-notifications": desktopNotifications = boolean()
         case "restore-session": restoreSession = boolean()
         case "restore-scrollback": restoreScrollback = boolean()
+        case "quick-terminal-hotkey": quickTerminalHotKey = text()
         case "command": command = text()
         default: break
         }
@@ -279,6 +283,7 @@ public struct Settings: Sendable, Equatable {
         case "desktop-notifications": desktopNotifications.map { $0 ? "true" : "false" }
         case "restore-session": restoreSession.map { $0 ? "true" : "false" }
         case "restore-scrollback": restoreScrollback.map { $0 ? "true" : "false" }
+        case "quick-terminal-hotkey": quickTerminalHotKey
         case "command": command
         default: nil
         }

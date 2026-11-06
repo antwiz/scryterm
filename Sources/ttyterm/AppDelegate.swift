@@ -44,7 +44,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         notifier?.onReveal = { [weak self] pane in
             NSApp.activate(ignoringOtherApps: true)
-            _ = self?.windows.first { $0.reveal(pane) }
+            guard let self else { return }
+            if self.quickTerminal?.terminal.host.allPanes.contains(where: { $0.contains(pane) }) == true {
+                self.quickTerminal?.show()
+            }
+            _ = self.allWindows.first { $0.reveal(pane) }
         }
         settings.themeProblems = effective.problems
         settings.onSave = { [weak self] saved, text in
@@ -65,7 +69,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// The window menu commands act on: the key window, or failing that the
     /// main one -- the settings window can be key while a terminal is main.
     var activeWindow: TerminalWindow? {
-        windows.first { $0.window.isKeyWindow } ?? windows.first { $0.window.isMainWindow } ?? windows.last
+        allWindows.first { $0.window.isKeyWindow } ?? windows.first { $0.window.isMainWindow } ?? windows.last
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -91,6 +95,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if let path = effective.themePath, effective.watchTheme {
                 startWatching(path)
             }
+            applyQuickTerminalHotKey(previous: nil)
 
             runCaptureHooks(window)
             NSApp.activate(ignoringOtherApps: true)
@@ -106,7 +111,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard effective.confirmsClose else { return .terminateNow }
-        let running = windows.flatMap(\.runningPrograms)
+        let running = allWindows.flatMap(\.runningPrograms)
         return CloseConfirmation.askNow(closing: .app, programs: running) ? .terminateNow : .terminateCancel
     }
 
@@ -145,6 +150,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Themes, configures and shows a window, and keeps it in the list.
     private func adopt(_ window: TerminalWindow) {
+        prepare(window)
+        window.onClose = { [weak self, weak window] in
+            guard let self else { return }
+            self.windows.removeAll { $0 === window }
+            // Explicitly rather than on the last window closing: the settings
+            // window being open would otherwise keep a terminal with no
+            // terminals running.
+            if self.windows.isEmpty { NSApp.terminate(nil) }
+        }
+        windows.append(window)
+        window.show()
+    }
+
+    /// What every terminal window gets, the quick terminal's included.
+    private func prepare(_ window: TerminalWindow) {
         guard let theme = factory?.theme else { return }
         // Renderer options were built from the theme above, but the chrome --
         // tab bar, dividers, focus ring -- only learns it here.
@@ -161,16 +181,50 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             self.settings.saveNow()
         }
-        window.onClose = { [weak self, weak window] in
-            guard let self else { return }
-            self.windows.removeAll { $0 === window }
-            // Explicitly rather than on the last window closing: the settings
-            // window being open would otherwise keep a terminal with no
-            // terminals running.
-            if self.windows.isEmpty { NSApp.terminate(nil) }
+    }
+
+    // MARK: - Quick terminal
+
+    private var quickTerminal: QuickTerminal?
+    private var quickTerminalHotKey: GlobalHotKey?
+
+    /// Every terminal window, the quick terminal's last: what theme and
+    /// settings changes reach, and what quitting asks about.
+    private var allWindows: [TerminalWindow] { windows + [quickTerminal?.terminal].compactMap { $0 } }
+
+    @objc func toggleQuickTerminal(_ sender: Any?) {
+        if quickTerminal == nil {
+            guard let factory, let first = try? factory.makePane() else { return }
+            let window = TerminalWindow(
+                title: factory.theme.name, tree: .leaf(first), focusing: 0, kind: .quick,
+                makePane: { try factory.makePane(directory: $0) }
+            )
+            prepare(window)
+            // Closing its last pane ends it; the next toggle starts another.
+            window.onClose = { [weak self] in self?.quickTerminal = nil }
+            quickTerminal = QuickTerminal(terminal: window)
         }
-        windows.append(window)
-        window.show()
+        quickTerminal?.toggle()
+    }
+
+    /// Registers the configured hotkey, releasing the last one. A key
+    /// another app holds is reported rather than silently not working.
+    private func applyQuickTerminalHotKey(previous: String?) {
+        guard effective.quickTerminalHotKey != previous || quickTerminalHotKey == nil else { return }
+        quickTerminalHotKey?.unregister()
+        quickTerminalHotKey = nil
+        settings.hotKeyProblem = nil
+        guard let text = effective.quickTerminalHotKey else { return }
+        guard let key = HotKey(text) else {
+            settings.hotKeyProblem = "Cannot read '\(text)'. A modifier and a key, like ctrl+grave."
+            FileHandle.standardError.write(Data("config: quick-terminal-hotkey: \(settings.hotKeyProblem!)\n".utf8))
+            return
+        }
+        quickTerminalHotKey = GlobalHotKey(key) { [weak self] in self?.toggleQuickTerminal(nil) }
+        if quickTerminalHotKey == nil { settings.hotKeyProblem = "'\(text)' is taken by another app." }
+        if let problem = settings.hotKeyProblem {
+            FileHandle.standardError.write(Data("config: quick-terminal-hotkey: \(problem)\n".utf8))
+        }
     }
 
     // MARK: - Sessions
@@ -294,7 +348,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         loadedTheme = theme
         let zoomed = zoom.applied(to: theme)
         factory?.update(zoomed)
-        for window in windows { window.apply(zoomed) }
+        for window in allWindows { window.apply(zoomed) }
     }
 
     // MARK: - Settings
@@ -335,7 +389,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             themeWatcher = nil
             if let path = effective.themePath, effective.watchTheme { startWatching(path) }
         }
-        for window in windows { configure(window) }
+        for window in allWindows { configure(window) }
+        applyQuickTerminalHotKey(previous: previous.quickTerminalHotKey)
         factory?.configuration = effective.configuration
         factory?.columns = effective.columns
         factory?.rows = effective.rows
@@ -399,6 +454,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     window.view.showFind(nil)
                     window.view.find(needle)
                     window.view.findNext(nil)
+                }
+                var window = window
+                if self.options.captureQuick {
+                    self.toggleQuickTerminal(nil)
+                    try? await Task.sleep(for: .seconds(1))
+                    if let quick = self.quickTerminal?.terminal { window = quick }
                 }
                 do {
                     try window.capturePNG(to: path)

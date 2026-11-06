@@ -66,14 +66,27 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
         self.init(title: title, tree: .leaf(first), focusing: 0, makePane: makePane)
     }
 
+    /// What kind of window holds the panes.
+    public enum Kind: Sendable {
+        /// A titled window like any other.
+        case standard
+        /// The quick terminal's: borderless, over other apps' windows, on
+        /// every Space, placed and shown by ``QuickTerminal``.
+        case quick
+    }
+
+    public let kind: Kind
+
     /// A window whose first tab is panes already running, in an arrangement:
     /// a restored session's.
     public init(
         title: String,
         tree: SplitTree<TerminalView>,
         focusing index: Int,
+        kind: Kind = .standard,
         makePane: @escaping @MainActor (_ directory: String?) throws -> TerminalView
     ) {
+        self.kind = kind
         // Tabs and splits share one notion of what a terminal is.
         let panes = PaneContainerView(tree: tree, focusing: index, makePane: makePane)
         let first = panes.focusedView ?? tree.leaves[0]
@@ -85,12 +98,17 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
         let size = first.fittingSize(
             columns: first.session.size.columns, rows: first.session.size.rows
         )
-        window = NSWindow(
-            contentRect: NSRect(origin: .zero, size: size),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable],
-            backing: .buffered,
-            defer: false
-        )
+        switch kind {
+        case .standard:
+            window = NSWindow(
+                contentRect: NSRect(origin: .zero, size: size),
+                styleMask: [.titled, .closable, .miniaturizable, .resizable],
+                backing: .buffered,
+                defer: false
+            )
+        case .quick:
+            window = QuickTerminalPanel(contentRect: NSRect(origin: .zero, size: size))
+        }
         window.title = title
         window.contentView = host
         host.frame = NSRect(origin: .zero, size: size)

@@ -620,6 +620,18 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   `swift run` or a test would save over the user's session.
 - Quitting with no windows clears the session: the user closed them.
 
+## Working with the quick terminal
+
+- **The hotkey is Carbon's `RegisterEventHotKey`**, not an `NSEvent`
+  global monitor: no Accessibility permission, and the key is taken rather
+  than observed. Its callback is C and carries only an id, hence
+  `GlobalHotKey.actions`.
+- The quick terminal is a `TerminalWindow(kind: .quick)` kept out of
+  `windows`: it must not count towards quitting when the last window
+  closes, nor be saved with the session. `allWindows` is what theme and
+  settings changes reach.
+- It hides on losing key, except to its own sheet.
+
 ## Working with settings
 
 - **The config file is the source of truth; the window is an editor of

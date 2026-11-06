@@ -22,6 +22,8 @@ public final class SettingsModel: ObservableObject {
     @Published public private(set) var themes: [ThemeCatalog.Entry] = []
     /// Problems with the theme the settings point at, from the app.
     @Published public var themeProblems: [String] = []
+    /// Why the quick terminal's hotkey is not working, from the app.
+    @Published public var hotKeyProblem: String?
 
     public let file: URL
     public let catalog: ThemeCatalog

@@ -254,6 +254,14 @@ private struct TerminalPane: View {
                 Toggle("Reopen windows, tabs and splits after quitting", isOn: onByDefault(\.restoreSession))
                 Toggle("Keep each pane's scrollback too", isOn: onByDefault(\.restoreScrollback))
                     .disabled(model.settings.restoreSession == false)
+                TextField("Quick terminal hotkey", text: Binding(
+                    get: { model.settings.quickTerminalHotKey ?? "" },
+                    set: { model.settings.quickTerminalHotKey = $0.isEmpty ? nil : $0 }
+                ), prompt: Text("none, or e.g. ctrl+grave"))
+                if let problem = model.hotKeyProblem {
+                    Label(problem, systemImage: "exclamationmark.triangle")
+                        .font(.caption).foregroundStyle(.orange)
+                }
             } header: { Text("Behaviour") }
         }
         .formStyle(.grouped)

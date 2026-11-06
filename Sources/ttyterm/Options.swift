@@ -30,6 +30,8 @@ struct Options {
     var captureFind: String?
     /// Text to type into the command palette just before capturing.
     var capturePalette: String?
+    /// Capture the quick terminal, dropped down, instead of the window.
+    var captureQuick = false
     /// Split before capturing, to inspect the pane layout: "right", "down".
     var splits: [String] = []
     /// Open this many extra tabs before capturing.
@@ -106,6 +108,7 @@ func parseOptions() -> Options {
             options.captureSpeech = parsed
         case "--capture-find": options.captureFind = value()
         case "--capture-palette": options.capturePalette = value()
+        case "--capture-quick": options.captureQuick = true
         case "--split": options.splits = value().split(separator: ",").map(String.init)
         case "--tabs": options.extraTabs = Int(number())
         default:
