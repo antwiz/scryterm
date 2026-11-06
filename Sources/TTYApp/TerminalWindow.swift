@@ -88,6 +88,7 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
         host.onAttentionChanged = { [weak self] raised in
             self?.attentionChanged(raised: raised)
         }
+        Self.open.add(self)
 
         // Coming back to the window, or to the app, is looking at the pane
         // that has focus there.
@@ -117,12 +118,20 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
         (window.firstResponder as? TerminalView)?.markAttentionSeen()
     }
 
+    /// Every open window, for the dock's count: it is the app's, not one
+    /// window's, and a window that set it alone would hide the others'.
+    private static let open = NSHashTable<TerminalWindow>.weakObjects()
+
+    private static func updateDockBadge() {
+        let count = open.allObjects.reduce(0) { $0 + $1.host.alertCount }
+        NSApp.dockTile.badgeLabel = count > 0 ? "\(count)" : nil
+    }
+
     /// The dock carries a count of panes that need the user, and bounces once
     /// for a new alert while the app is in the background. The window's
     /// subtitle says why, so the reason is readable without hunting.
     private func attentionChanged(raised: Bool) {
-        let count = host.alertCount
-        NSApp.dockTile.badgeLabel = count > 0 ? "\(count)" : nil
+        Self.updateDockBadge()
         window.subtitle = host.latestAlertSummary ?? ""
         if raised, !NSApp.isActive {
             NSApp.requestUserAttention(.informationalRequest)
@@ -296,6 +305,8 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
                 panes.view(for: leaf)?.session.terminate()
             }
         }
+        Self.open.remove(self)
+        Self.updateDockBadge()
         onClose?()
     }
 }

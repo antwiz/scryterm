@@ -8,7 +8,7 @@ final class PaneCommands: NSObject {
     static let shared = PaneCommands()
 
     private var window: TerminalWindow? {
-        (NSApp.delegate as? AppDelegate)?.terminal
+        (NSApp.delegate as? AppDelegate)?.activeWindow
     }
 
     @objc func splitRight(_ sender: Any?) { window?.splitRight() }

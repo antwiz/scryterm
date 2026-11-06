@@ -16,6 +16,7 @@ enum MainMenu {
     static func build(commands: PaneCommands) -> Built {
         let menu = NSMenu()
         menu.addItem(submenu(appMenu()))
+        menu.addItem(submenu(shellMenu()))
         menu.addItem(submenu(editMenu()))
         menu.addItem(submenu(paneMenu(commands)))
         return Built(menu: menu, tabs: submenu(tabMenu(commands)))
@@ -51,6 +52,15 @@ enum MainMenu {
         menu.addItem(item("Reload Configuration", #selector(AppDelegate.reloadConfig(_:)), ",", [.command, .shift]))
         menu.addItem(.separator())
         menu.addItem(item("Quit ttyerminal", #selector(NSApplication.terminate(_:)), "q"))
+        return menu
+    }
+
+    /// Windows.
+    private static func shellMenu() -> NSMenu {
+        let menu = NSMenu(title: "Shell")
+        menu.addItem(item("New Window", #selector(AppDelegate.newWindow(_:)), "n"))
+        menu.addItem(.separator())
+        menu.addItem(item("Close Window", #selector(AppDelegate.closeWindow(_:)), "w", [.command, .option]))
         return menu
     }
 

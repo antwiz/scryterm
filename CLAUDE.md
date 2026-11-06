@@ -50,6 +50,9 @@ the detail.
 - `Sources/ttyterm` — the app.
 - `scripts/app` — what `scripts/bundle-app.sh` wraps round `ttyterm`: the
   `Info.plist` and the generator of the icon.
+- `docs/explainers` — a short note per feature on how it works. Read the one
+  for what you are changing, and write one for anything that needed a deep
+  dive.
 - `vendor/ghostty` — pinned upstream checkout, gitignored, **read-only**. We
   track upstream unmodified; do not patch it. If a patch seems necessary,
   that is a design discussion, not an edit.
@@ -590,6 +593,10 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
 - **`open` passes the caller's environment to a new instance**, so launching
   from a terminal proves nothing about Finder. Scrub it: `env -i HOME="$HOME"
   USER="$USER" PATH=/usr/bin:/bin:/usr/sbin:/sbin open -n -W <app> --args …`.
+- **The app delegate holds a list of windows.** Menu commands act on
+  `activeWindow` (key, else main); theme and settings changes go to all. A
+  window drops out when it closes, and the last one out quits explicitly --
+  an open settings window would otherwise keep the app alive.
 - `--capture` through `open` is how to look at the app without Screen Recording
   permission, and `open --stderr` is the only way to see what it complained of.
 - `ThemeCatalog.standard` walks up from the executable rather than asking

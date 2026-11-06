@@ -1,0 +1,8 @@
+# Explainers
+
+Short notes on how one feature works: the idea, the moving parts, where the
+code is, and what bit us. Read one before changing what it covers.
+
+| Feature | Explainer |
+| --- | --- |
+| More than one window | [windows.md](windows.md) |

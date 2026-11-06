@@ -12,9 +12,10 @@ func report(_ diagnostics: [Diagnostic]) {
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let options: Options
-    var terminal: TerminalWindow?
-    var themeWatcher: ThemeWatcher?
-    var factory: PaneFactory?
+    /// Every terminal window, oldest first.
+    private(set) var windows: [TerminalWindow] = []
+    private var themeWatcher: ThemeWatcher?
+    private var factory: PaneFactory?
 
     let catalog = ThemeCatalog.standard()
     let configFile: URL
@@ -55,6 +56,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         configWatcher = watcher
     }
 
+    /// The window menu commands act on: the key window, or failing that the
+    /// main one -- the settings window can be key while a terminal is main.
+    var activeWindow: TerminalWindow? {
+        windows.first { $0.window.isKeyWindow } ?? windows.first { $0.window.isMainWindow } ?? windows.last
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         do {
             for problem in effective.problems {
@@ -64,52 +71,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // the defaults or over the theme, never a separate code path.
             let loaded = try ThemeLoading.load(path: effective.themePath, overrides: effective.overrides)
             report(loaded.diagnostics)
-            let theme = loaded.theme
 
-            let factory = try PaneFactory(
+            factory = try PaneFactory(
                 configuration: effective.configuration,
                 columns: effective.columns,
                 rows: effective.rows,
-                theme: theme
+                theme: loaded.theme
             )
-            self.factory = factory
-
-            let session = try factory.makeSession(onExit: { _ in
-                // The first shell exiting before any split is the user closing
-                // the terminal; once split, its pane closes instead.
-                Task { @MainActor in
-                    if (NSApp.delegate as? AppDelegate)?.terminal?.panes.paneCount ?? 0 <= 1 {
-                        NSApp.terminate(nil)
-                    }
-                }
-            })
-
-            let window = try TerminalWindow(
-                title: loaded.cascade.name ?? "ttyerminal",
-                session: session,
-                glyphs: factory.glyphs,
-                options: ThemeBridge.rendererOptions(for: theme),
-                makePane: { try factory.makePane() }
-            )
-            // Renderer options were built from the theme above, but the
-            // chrome -- tab bar, dividers, focus ring -- only learns it here.
-            window.apply(theme)
-            window.onClose = { NSApp.terminate(nil) }
-            window.host.tabBarWidth = effective.tabBarWidth
-            window.host.tabBarHeight = effective.tabBarHeight
-            // What a drag leaves goes into the config file, and comes back
-            // the way a hand edit would.
-            window.host.onTabBarResized = { [weak self] isWidth, size in
-                guard let self else { return }
-                if isWidth {
-                    self.settings.settings.tabBarWidth = size
-                } else {
-                    self.settings.settings.tabBarHeight = size
-                }
-                self.settings.saveNow()
-            }
-            window.show()
-            terminal = window
+            let window = try openWindow()
             applyExperiments()
 
             if let path = effective.themePath, effective.watchTheme {
@@ -122,6 +91,81 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             FileHandle.standardError.write(Data("could not start: \(error)\n".utf8))
             exit(1)
         }
+    }
+
+    // MARK: - Windows
+
+    @objc func newWindow(_ sender: Any?) {
+        do {
+            try openWindow()
+        } catch {
+            NSLog("could not open a window: \(error)")
+        }
+    }
+
+    @objc func closeWindow(_ sender: Any?) {
+        activeWindow?.window.performClose(sender)
+    }
+
+    /// A new window from the current theme and settings. It opens where the
+    /// last one would cascade to, so it does not land exactly on top of it.
+    @discardableResult
+    private func openWindow() throws -> TerminalWindow {
+        guard let factory else { throw StartupError.notLaunched }
+        let theme = factory.theme
+        let window = try TerminalWindow(
+            title: theme.name,
+            session: try factory.makeSession(),
+            glyphs: factory.glyphs,
+            options: ThemeBridge.rendererOptions(for: theme),
+            makePane: { try factory.makePane() }
+        )
+        // Renderer options were built from the theme above, but the chrome --
+        // tab bar, dividers, focus ring -- only learns it here.
+        window.apply(theme)
+        configure(window)
+        window.host.tabsEnabled = effective.experiments.contains(.tabs)
+        // What a drag leaves goes into the config file, and comes back the way
+        // a hand edit would.
+        window.host.onTabBarResized = { [weak self] isWidth, size in
+            guard let self else { return }
+            if isWidth {
+                self.settings.settings.tabBarWidth = size
+            } else {
+                self.settings.settings.tabBarHeight = size
+            }
+            self.settings.saveNow()
+        }
+        window.onClose = { [weak self, weak window] in
+            guard let self else { return }
+            self.windows.removeAll { $0 === window }
+            // Explicitly rather than on the last window closing: the settings
+            // window being open would otherwise keep a terminal with no
+            // terminals running.
+            if self.windows.isEmpty { NSApp.terminate(nil) }
+        }
+        if let previous = activeWindow {
+            let corner = NSPoint(x: previous.window.frame.minX, y: previous.window.frame.maxY)
+            window.window.setFrameTopLeftPoint(window.window.cascadeTopLeft(from: corner))
+        }
+        windows.append(window)
+        window.show()
+        return window
+    }
+
+    /// What the settings say about a window, applied when it opens and again
+    /// whenever they change.
+    private func configure(_ window: TerminalWindow) {
+        window.host.tabBarWidth = effective.tabBarWidth
+        window.host.tabBarHeight = effective.tabBarHeight
+    }
+
+    enum StartupError: Error { case notLaunched }
+
+    /// Hands a loaded theme to new panes and every window.
+    private func present(_ theme: ResolvedTheme) {
+        factory?.update(theme)
+        for window in windows { window.apply(theme) }
     }
 
     // MARK: - Settings
@@ -163,8 +207,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if let path = effective.themePath, effective.watchTheme { startWatching(path) }
         }
         if effective.experiments != previous.experiments { applyExperiments() }
-        terminal?.host.tabBarWidth = effective.tabBarWidth
-        terminal?.host.tabBarHeight = effective.tabBarHeight
+        for window in windows { configure(window) }
         factory?.configuration = effective.configuration
         factory?.columns = effective.columns
         factory?.rows = effective.rows
@@ -175,9 +218,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let loaded = try ThemeLoading.load(path: effective.themePath, overrides: effective.overrides)
             report(loaded.diagnostics)
             settings.themeProblems = effective.problems + loaded.diagnostics.prefix(5).map(\.description)
-            factory?.update(loaded.theme)
-            terminal?.apply(loaded.theme)
-            terminal?.window.title = loaded.cascade.name ?? "ttyerminal"
+            present(loaded.theme)
         } catch {
             settings.themeProblems = effective.problems + ["could not load the theme: \(error)"]
         }
@@ -186,7 +227,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// An experiment that is off leaves no menu and no shortcut behind.
     private func applyExperiments() {
         let tabs = effective.experiments.contains(.tabs)
-        terminal?.host.tabsEnabled = tabs
+        for window in windows { window.host.tabsEnabled = tabs }
         guard let menu = NSApp.mainMenu else { return }
         let present = menu.items.contains(tabMenuItem)
         if tabs, !present { menu.addItem(tabMenuItem) }
@@ -254,9 +295,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 report(ThemeVocabulary.validate(cascade))
                 let theme = ResolvedTheme(cascade)
                 Task { @MainActor in
-                    guard let delegate = NSApp.delegate as? AppDelegate else { return }
-                    delegate.factory?.update(theme)
-                    delegate.terminal?.apply(theme)
+                    (NSApp.delegate as? AppDelegate)?.present(theme)
                 }
             case .failure(let error):
                 FileHandle.standardError.write(Data("theme not reloaded: \(error)\n".utf8))
@@ -266,7 +305,4 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         themeWatcher = watcher
     }
 
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-        true
-    }
 }
