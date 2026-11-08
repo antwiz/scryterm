@@ -116,6 +116,5 @@ func parseOptions() -> Options {
             exit(2)
         }
     }
-    if !options.command.isEmpty { options.pinned.insert("command") }
     return options
 }

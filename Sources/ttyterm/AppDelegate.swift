@@ -2,6 +2,7 @@ import AppKit
 import TTYApp
 import TTYConfig
 import TTYControl
+import TTYPty
 import TTYTheme
 
 func report(_ diagnostics: [Diagnostic]) {
@@ -95,7 +96,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // Before the first pane, which is told where the socket is.
             startControl()
             let restored = effective.restoreSession ? restoreSession() : []
-            let window = try restored.first ?? openWindow()
+            let window = try restored.first ?? openWindow(program: effective.launchConfiguration)
 
             if let path = effective.themePath, effective.watchTheme {
                 startWatching(path)
@@ -140,9 +141,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// window's focused pane is. It opens where the last one would cascade
     /// to, so it does not land exactly on top of it.
     @discardableResult
-    private func openWindow() throws -> TerminalWindow {
+    private func openWindow(program: PtyProcess.Configuration? = nil) throws -> TerminalWindow {
         guard let factory else { throw StartupError.notLaunched }
-        let first = try factory.makePane(directory: activeWindow?.view.currentDirectory)
+        let first = try factory.makePane(directory: activeWindow?.view.currentDirectory, program: program)
         let window = TerminalWindow(
             title: factory.theme.name, tree: .leaf(first), focusing: 0,
             makePane: { try factory.makePane(directory: $0) }

@@ -11,7 +11,13 @@ struct Effective: Equatable {
     var themePath: String?
     var overrides: ThemeOverrides
     var watchTheme: Bool
+    /// The `command` setting: what every pane runs instead of a login shell.
     var command: [String]
+    /// What the app was launched with. Only the first pane runs it; panes
+    /// opened later get the shell, as in other terminals. Given to every
+    /// pane, a program that opens panes -- an agent using `ttyterm-ctl` --
+    /// starts itself again in each one, and each of those does the same.
+    var launchCommand: [String]
     var columns: Int
     var rows: Int
     var tabBarWidth: Int?
@@ -40,9 +46,8 @@ struct Effective: Equatable {
         }
         overrides = options.overrides.layered(over: settings.overrides)
         watchTheme = options.watchTheme ?? settings.themeWatch ?? true
-        command = !options.command.isEmpty
-            ? options.command
-            : settings.command.map { ["/bin/sh", "-c", $0] } ?? []
+        command = settings.command.map { ["/bin/sh", "-c", $0] } ?? []
+        launchCommand = options.command
         columns = options.columns ?? settings.windowWidth ?? 96
         rows = options.rows ?? settings.windowHeight ?? 28
         tabBarWidth = settings.tabBarWidth
@@ -64,5 +69,10 @@ struct Effective: Equatable {
         guard command.isEmpty else { return .init(executable: command[0], arguments: command) }
         guard let shellIntegration else { return .loginShell() }
         return ShellIntegration.apply(to: .loginShell(), resources: shellIntegration)
+    }
+
+    /// What the first pane runs instead of `configuration`, if anything.
+    var launchConfiguration: PtyProcess.Configuration? {
+        launchCommand.first.map { .init(executable: $0, arguments: launchCommand) }
     }
 }

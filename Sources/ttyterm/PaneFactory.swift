@@ -61,8 +61,13 @@ final class PaneFactory {
         return folder
     }()
 
-    func makeSession(directory: String? = nil, history: [UInt8]? = nil, id: String? = nil) throws -> TerminalSession {
-        var configuration = configuration
+    /// - Parameter program: run instead of the configured shell -- the
+    ///   command the app was launched with, for its first pane.
+    func makeSession(
+        directory: String? = nil, history: [UInt8]? = nil, id: String? = nil,
+        program: PtyProcess.Configuration? = nil
+    ) throws -> TerminalSession {
+        var configuration = program ?? configuration
         if let directory, Self.isDirectory(directory) { configuration.workingDirectory = directory }
         if let controlSocket, let id {
             configuration.environment[ControlSocket.socketVariable] = controlSocket
@@ -103,10 +108,12 @@ final class PaneFactory {
 
     /// A pane, numbered for the control socket: ids are never reused while
     /// the app runs, so a script holding one cannot reach a different pane.
-    func makePane(directory: String? = nil, history: [UInt8]? = nil) throws -> TerminalView {
+    func makePane(
+        directory: String? = nil, history: [UInt8]? = nil, program: PtyProcess.Configuration? = nil
+    ) throws -> TerminalView {
         let id = String(nextPaneID)
         nextPaneID += 1
-        let view = try makeView(makeSession(directory: directory, history: history, id: id))
+        let view = try makeView(makeSession(directory: directory, history: history, id: id, program: program))
         view.controlID = id
         return view
     }
