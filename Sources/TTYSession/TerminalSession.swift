@@ -52,6 +52,45 @@ public final class TerminalSession: @unchecked Sendable {
 
     private var _onExit: (@Sendable (PtyProcess.Exit) -> Void)?
 
+    /// How many times a program has turned focus reporting (mode 1004) on,
+    /// and whether it is on now. Guarded by the terminal lock.
+    private var focusReportingRequests = 0
+    private var isFocusReporting = false
+    private var _onFocusReportingRequested: (@Sendable () -> Void)?
+
+    /// Installs the handler for a program turning on focus reporting, called
+    /// on the read queue once the lock is released.
+    ///
+    /// libghostty-vt reports no mode changes, and the embedder owes a program
+    /// the current focus the moment it asks: one that asks while the user is
+    /// away otherwise believes it has focus. So the mode is checked after
+    /// each batch of output, which is the only thing that can turn it on.
+    /// If it is already on, the handler is called at once -- a program can
+    /// ask before the view listening for it exists.
+    public func setFocusReportingRequestedHandler(_ handler: (@Sendable () -> Void)?) {
+        handlerLock.withLock { _onFocusReportingRequested = handler }
+        if focusReportingRequest != nil { handler?() }
+    }
+
+    /// The program's request for focus reports in force, or nil when there
+    /// is none. Each time the mode turns on it is a new request with a new
+    /// number, so a reply can be matched to the request it answers.
+    public var focusReportingRequest: Int? {
+        withTerminal { terminal in
+            terminal.isFocusReportingEnabled ? focusReportingRequests : nil
+        }
+    }
+
+    /// Notes whether the last write turned focus reporting on. Called under
+    /// the terminal lock.
+    private func noteFocusReportingMode() -> Bool {
+        let enabled = terminal.isFocusReportingEnabled
+        defer { isFocusReporting = enabled }
+        guard enabled, !isFocusReporting else { return false }
+        focusReportingRequests += 1
+        return true
+    }
+
     private let events = EventBuffer()
 
     /// Installs the handler for what programs say besides screen content:
@@ -135,9 +174,13 @@ public final class TerminalSession: @unchecked Sendable {
                 guard let self else { return }
                 self.terminalLock.lock()
                 self.terminal.write(bytes)
+                let requested = self.noteFocusReportingMode()
                 self.terminalLock.unlock()
                 self.events.noteOutput()
                 self.events.flush()
+                if requested {
+                    self.handlerLock.withLock { self._onFocusReportingRequested }?()
+                }
                 self.onOutputApplied?()
             },
             onExit: { [weak self] exit in

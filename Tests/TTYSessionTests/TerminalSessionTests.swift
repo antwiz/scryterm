@@ -276,3 +276,46 @@ private final class EventLog: @unchecked Sendable {
             .programStatus(.init(state: .done, app: "claude-code")),
         ])
 }
+
+/// Counts calls from the read queue.
+private final class Counter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var _value = 0
+    var value: Int { lock.withLock { _value } }
+    func increment() { lock.withLock { _value += 1 } }
+}
+
+@Test func turningFocusReportingOnIsARequestEachTime() throws {
+    // Asking again while it is on is not a new request; turning it off and on
+    // is. The sleeps keep each change in its own read: the mode is checked
+    // after each batch of output, not each sequence.
+    let script = """
+        sleep 0.3; printf '\\033[?1004h'; sleep 0.2; printf '\\033[?1004h'; sleep 0.2
+        printf '\\033[?1004l'; sleep 0.2; printf '\\033[?1004h'; sleep 0.2; printf done; sleep 30
+        """
+    let session = try TerminalSession(
+        .init(executable: "/bin/sh", arguments: ["/bin/sh", "-c", script]), size: size
+    )
+    defer { session.terminate() }
+    let requests = Counter()
+    session.setFocusReportingRequestedHandler { requests.increment() }
+    #expect(session.focusReportingRequest == nil)
+
+    #expect(try wait { try frame(session).first?.hasPrefix("done") == true })
+    #expect(requests.value == 2)
+    #expect(session.focusReportingRequest == 2)
+}
+
+@Test func aHandlerSetAfterTheRequestHearsItAtOnce() throws {
+    let session = try TerminalSession(
+        .init(executable: "/bin/sh",
+              arguments: ["/bin/sh", "-c", "printf '\\033[?1004hasked'; sleep 30"]),
+        size: size
+    )
+    defer { session.terminate() }
+    #expect(try wait { try frame(session).first?.hasPrefix("asked") == true })
+
+    let requests = Counter()
+    session.setFocusReportingRequestedHandler { requests.increment() }
+    #expect(requests.value == 1)
+}

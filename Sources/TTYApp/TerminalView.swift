@@ -138,6 +138,9 @@ public final class TerminalView: NSView {
         session.setEventHandler { [weak self] events in
             Task { @MainActor in self?.receive(events) }
         }
+        session.setFocusReportingRequestedHandler { [weak self] in
+            Task { @MainActor in self?.answerFocusReportingRequest() }
+        }
     }
 
     // MARK: - Attention
@@ -269,6 +272,12 @@ public final class TerminalView: NSView {
     /// too and quit while the user was away.
     private var isFocusedForReporting = false
 
+    /// The request (``TerminalSession/focusReportingRequest``) the last
+    /// report went out under. The request's own answer arrives by a main-actor
+    /// hop, so the user can leave in between; a request already told
+    /// something is not told it again.
+    private var answeredFocusRequest: Int?
+
     /// Tells a program that asked (mode 1004) that the user came or went.
     ///
     /// The caller says which, because `isVisibleToUser` still answers true
@@ -279,8 +288,23 @@ public final class TerminalView: NSView {
     func reportFocus(_ focused: Bool) {
         guard focused != isFocusedForReporting else { return }
         isFocusedForReporting = focused
-        guard session.withTerminal({ $0.isFocusReportingEnabled }),
-              let bytes = try? (focused ? FocusEvent.gained : .lost).encoded() else { return }
+        sendFocusReport()
+    }
+
+    /// A program just turned focus reporting on: tell it where focus is now. Reports otherwise come only with a change, so
+    /// a program that asks while the user is away would believe it had focus
+    /// until they came back and left again.
+    func answerFocusReportingRequest() {
+        guard let request = session.focusReportingRequest,
+              request != answeredFocusRequest else { return }
+        sendFocusReport()
+    }
+
+    private func sendFocusReport() {
+        guard let request = session.focusReportingRequest,
+              let bytes = try? (isFocusedForReporting ? FocusEvent.gained : .lost).encoded()
+        else { return }
+        answeredFocusRequest = request
         try? session.send(bytes)
     }
 

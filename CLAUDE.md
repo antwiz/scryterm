@@ -286,6 +286,12 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   `reportFocus` is told which way focus went. And removing the first responder
   from its window calls no `resignFirstResponder` at all, so
   `viewDidMoveToWindow` reports the loss too.
+- **A program that turns on mode 1004 is told where focus is at once.**
+  libghostty-vt reports no mode changes, so `TerminalSession` checks the mode
+  after each batch of output, the only thing that can turn it on; a mode
+  turned off and on within one read is not a new request. Each request has a
+  number, and the view answers each once: its answer arrives by a main-actor
+  hop, and a focus change in between has already told the program.
 
 ## Working with glyph providers
 

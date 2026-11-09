@@ -536,6 +536,98 @@ private func makeListener(asking: Bool = true) throws -> TerminalView {
 }
 
 @MainActor
+@Test func aRequestAlreadyToldOfAChangeIsNotToldAgain() throws {
+    // The listener turned the mode on before printing "ready", and the
+    // answer to that request is still waiting for the main actor when the
+    // user arrives. The change has told the program; the answer must not
+    // repeat it.
+    let view = try makeListener()
+    defer { view.session.terminate() }
+
+    view.reportFocus(true)
+    view.answerFocusReportingRequest()
+
+    #expect(try heardByListener(view) == "^[[I")
+}
+
+/// A listener that turns focus reporting on when it reads `h` and off at `l`,
+/// one byte at a time so a command takes effect before the next is read.
+private let askingOnRequest = """
+    stty -icanon -echo min 1; printf 'ready\\n'
+    while c=$(dd bs=1 count=1 2>/dev/null); do
+      case "$c" in
+        h) printf '\\033[?1004h' ;;
+        l) printf '\\033[?1004l' ;;
+        *) printf '%s' "$c" | cat -v ;;
+      esac
+    done
+    """
+
+/// Waits without holding the main actor, so the view's main-actor hops run.
+@MainActor
+private func eventually(
+    upTo timeout: TimeInterval = 5, _ condition: () throws -> Bool
+) async throws -> Bool {
+    let deadline = Date().addingTimeInterval(timeout)
+    while Date() < deadline {
+        if try condition() { return true }
+        try await Task.sleep(for: .milliseconds(20))
+    }
+    return try condition()
+}
+
+@MainActor
+private func screenText(_ view: TerminalView) throws -> String {
+    var text = ""
+    _ = try waitForScreen(view, upTo: 0) { text = $0; return true }
+    return text
+}
+
+@MainActor
+@Test func aProgramThatAsksWhileTheUserIsAwayIsToldAtOnce() async throws {
+    // The case Codex is in when it starts in a pane the user has left: no
+    // change of focus is coming to tell it.
+    let view = try makeView(script: askingOnRequest)
+    defer { view.session.terminate() }
+    #expect(try waitForScreen(view) { $0.contains("ready") })
+
+    try view.session.send("h")
+
+    #expect(try await eventually { try screenText(view).contains("^[[O") })
+    #expect(try heardByListener(view) == "^[[O")
+}
+
+@MainActor
+@Test func aProgramThatAsksWhileTheUserIsLookingIsToldSo() async throws {
+    let view = try makeView(script: askingOnRequest)
+    defer { view.session.terminate() }
+    #expect(try waitForScreen(view) { $0.contains("ready") })
+    view.reportFocus(true)  // Not asked yet: nothing goes out.
+
+    try view.session.send("h")
+
+    #expect(try await eventually { try screenText(view).contains("^[[I") })
+    #expect(try heardByListener(view) == "^[[I")
+}
+
+@MainActor
+@Test func askingAgainAfterTurningItOffIsAnsweredAgain() async throws {
+    // A program restarting, as far as the terminal can tell.
+    let view = try makeView(script: askingOnRequest)
+    defer { view.session.terminate() }
+    #expect(try waitForScreen(view) { $0.contains("ready") })
+
+    try view.session.send("h")
+    #expect(try await eventually { try screenText(view).contains("^[[O") })
+    try view.session.send("l")
+    #expect(try await eventually { view.session.focusReportingRequest == nil })
+    try view.session.send("h")
+
+    #expect(try await eventually { try screenText(view).contains("^[[O^[[O") })
+    #expect(try heardByListener(view) == "^[[O^[[O")
+}
+
+@MainActor
 @Test func gainingFirstResponderOutOfSightIsNotFocus() throws {
     // A window sets its first responder before it is key, and a pane focused
     // in a background window is not one the user is looking at.
