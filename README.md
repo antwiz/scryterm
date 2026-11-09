@@ -1,16 +1,58 @@
 # Spritty
 
-A macOS terminal with many live terminals and a deeply customizable,
-themeable UI — fantasy, sci-fi, cyberpunk skins that make a terminal feel
-like a game interface rather than a teleprinter.
+**A macOS terminal with a personality.** Every theme restyles the whole
+window -- frame, tab bar, dividers, paper, fonts -- and a small cast of
+pixel-art sprites lives in it, acting out what your terminal is doing: a
+kitten that chases its yarn beneath whichever pane is busy, a dragon whelp
+that breathes fire when something waits on you, an owl that droops when a
+command fails.
+
+![Spritty's fantasy theme: a parchment page with a margin ledger of tabs](docs/images/fantasy.jpg)
+
+| | |
+| --- | --- |
+| ![Cozy](docs/images/cozy.jpg) | ![Cyberpunk](docs/images/cyberpunk.png) |
+| ![Fantasy mimic, at night](docs/images/fantasy-mimic-night.jpg) | ![Cozy, at night](docs/images/cozy-night.jpg) |
 
 It is built on **libghostty-vt**, the terminal emulator extracted from
-[Ghostty](https://ghostty.org), and **owns its own renderer**. That is the
-whole architectural bet: owning the renderer is the only way per-cell glow,
-per-glyph animation, particles, depth and non-rectangular panes are possible
-at all.
+[Ghostty](https://ghostty.org), and draws every frame with **its own Metal
+renderer**. Owning the renderer is what makes per-cell glow, particles thrown from the cursor, pixel-art fonts
+and theme-drawn chrome possible at all.
+[docs/architecture-analysis.md](docs/architecture-analysis.md) has the
+reasoning and what each layer costs.
 
-## Opening it as an app
+## What it does
+
+- **Themes that restyle everything**, written as stylesheets -- a CSS subset
+  for palette, typography, chrome, ornaments, particles and sprites -- that
+  reload as you save. Every theme has a day and a night version.
+- **Sprites and moods.** Each theme brings a cast that reacts to commands,
+  failures, bells and agents' turns; click one and it tells you what it is
+  watching.
+- **Splits, tabs and windows**, a command palette (⇧⌘P), search through the
+  scrollback (⌘F), ⌘-click links, and a quick terminal that drops from the
+  top of the screen on a global hotkey.
+- **Sessions survive a restart**: windows, tabs, splits, directories and
+  scrollback come back.
+- **Attention for background panes**: a badge, a bounce and a desktop
+  notification when a pane needs you, and nothing when it doesn't.
+- **Made for coding agents.** Spritty follows Claude Code's, Codex's and
+  OpenCode's turns, and `spritty-ctl` lets an agent open a pane beside
+  itself, run a dev server there and read it back
+  ([docs/agents.md](docs/agents.md)).
+- **Themes chosen by where you are**: a red pane on a production host, a
+  different look per project or per program.
+- Input methods, dead keys and dictation; zsh integration with no setup;
+  pixel-art and bitmap fonts at integer scale.
+
+## Install
+
+Spritty runs on **macOS 14 or later, on Apple Silicon**. Download the
+latest `Spritty-<version>.zip` from the Releases page, unzip it and move
+`Spritty.app` to Applications.
+
+Or build it yourself -- a pinned Zig toolchain and the pinned ghostty commit
+are fetched for you, so nothing needs installing first:
 
 ```bash
 ./scripts/bootstrap.sh
@@ -18,26 +60,13 @@ at all.
 ```
 
 That builds `Spritty.app`, with its themes and icon, into `~/Applications`.
-Open it from Spotlight, Launchpad or Finder like any other app, and pick a
-theme with ⌘,. It is signed for this Mac only: to give it to someone else, it
-needs a Developer ID signature and notarization.
+Pick a theme with ⌘, or the command palette.
 
+## Configuration
 
-## Everyday basics
-
-Type in any language (input methods, dead keys, dictation), ⌘F to search the
-scrollback, ⌘-click links, ⌘N for another window, ⌘+ and ⌘- for the font size.
-Closing something with a program running in it asks first, and zsh reports
-its prompts, commands and exit codes without any setup -- that is what
-colours prompts and lets sprites react to each command. ⇧⌘P opens a command
-palette: every menu command, and every theme, by typing a few of its letters.
-Quit and relaunch, and windows, tabs, splits, directories and scrollback come
-back; new splits and tabs open where the focused pane is. Give
-`quick-terminal-hotkey` a key and it drops a terminal from the top of the
-screen from any app. Agents can drive it: `spritty-ctl split right -- npm
-test` opens a pane running the tests beside them, and `spritty-ctl read`
-reads it back ([docs/agents.md](docs/agents.md#letting-an-agent-drive-the-terminal)).
-How each works is in [docs/explainers](docs/explainers/README.md).
+Settings live in `~/.config/spritty/config`, as `key = value` lines, and the
+settings window (⌘,) edits the same file -- change either and the other
+follows. A few to start with:
 
 ```ini
 shell-integration = false       # leave zsh as it is
@@ -49,32 +78,17 @@ theme-rule = host prod-* -> red-alert   # a red pane while on production
 control = off                   # no spritty-ctl (by default, only programs in panes may)
 ```
 
+Every setting is in [Settings](#settings) below, and how each feature works is
+in [docs/explainers](docs/explainers/README.md).
+
 ## Status
 
-A working terminal: panes, tabs and a renderer of its own, styled by
-stylesheets and held to a performance baseline.
+Spritty is new: version 0.1, used daily by its author, and still moving.
+[docs/features.md](docs/features.md) lists what is shipped, in progress and
+planned. Bug reports and ideas are welcome -- see
+[CONTRIBUTING.md](CONTRIBUTING.md).
 
-| | |
-| --- | --- |
-| ✅ | Pinned toolchain, vendored ghostty, libghostty-vt XCFramework build |
-| ✅ | `TTYVT` — Swift wrapper over the terminal and render-state C APIs |
-| ✅ | `ttyvt-dump` — render-state smoke test, the data path minus the GPU |
-| ✅ | `TTYPty` — pty allocation, process spawning, read loop |
-| ✅ | `TTYSession` — pty bound to a terminal under one lock |
-| ✅ | `ttyrun` — runs vim, top, anything, and prints the frame it produced |
-| ✅ | `TTYRender` — CoreText glyph atlas + Metal cell passes |
-| ✅ | `ttyshot` — renders a frame to a PNG, no window needed |
-| ✅ | `TTYApp` / `spritty` — window, display link, key encoding |
-| ✅ | Pixel-art path — bitmap fonts, 1-bit glyphs, integer magnification |
-| ✅ | Scrollback and mouse reporting |
-| ✅ | Selection, clipboard, bracketed paste |
-| ✅ | Stylesheet themes — a CSS subset for palette, typography, chrome and effects |
-| ✅ | Release-mode benchmark with a recorded baseline |
-| ✅ | Split panes — layout tree, dividers, directional focus |
-| ✅ | Tabs — themeable bar, placement, indicators |
-| ⬜ | Scripted overlay UI |
-
-## Quick start
+## Building from source
 
 ```bash
 ./scripts/bootstrap.sh && swift test && swift run spritty
@@ -908,3 +922,10 @@ What we own, and why it has to be ours:
 Not in libghostty-vt, and therefore ours to write: fonts, shaping, glyph
 atlases, anything GPU, and windowing. The font stack is the real cost here,
 not the terminal emulation.
+
+## License
+
+Spritty is released under the [MIT License](LICENSE). It includes
+libghostty-vt and the libraries it links, under their own licenses; see
+[THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt), which the app also
+carries.

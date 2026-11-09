@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    # Apple Silicon, like the only Macs Spritty is built for.
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      # Swift 6 and xcodebuild come from Xcode 26 (docs/building.md); take the
+      # newest the runner image has rather than pinning a point release that
+      # an image update removes.
+      - name: Select Xcode 26
+        run: |
+          xcode="$(ls -d /Applications/Xcode_26*.app | sort -V | tail -n 1)"
+          sudo xcode-select -s "$xcode"
+          swift --version
+
+      # The pinned Zig, ghostty checkout and its packages, keyed on the one
+      # file that pins them all.
+      - name: Cache toolchain and ghostty
+        uses: actions/cache@v4
+        with:
+          path: |
+            .toolchain
+            vendor/ghostty
+            vendor/artifacts
+          key: ghostty-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/versions.sh', 'scripts/build-ghostty-vt.sh', 'scripts/fetch-zig-deps.sh') }}
+
+      - name: Bootstrap
+        run: ./scripts/bootstrap.sh
+
+      - name: Build
+        run: swift build
+
+      # Parallel tests can stall in CoreText's font daemon (CLAUDE.md, build
+      # gotchas); serially they never have.
+      - name: Test
+        run: swift test --no-parallel
+
+      - name: Bundle the app
+        run: scripts/bundle-app.sh
