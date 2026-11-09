@@ -6,8 +6,8 @@
 #   scripts/bundle-app.sh
 #   scripts/bundle-app.sh --install
 #
-# Signed ad hoc, which is enough to run on the Mac that built it. Sending it to
-# anyone else needs a Developer ID signature and notarization.
+# Signed ad hoc, which is enough to run on the Mac that built it. A build for
+# anyone else comes from scripts/release.sh, which signs and notarizes this one.
 set -euo pipefail
 
 # The name is here and nowhere else. The identifier is what macOS files this

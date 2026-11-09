@@ -49,7 +49,9 @@ the detail.
   the window. Keeps `TTYRender` a pure drawing library with no UI framework.
 - `Sources/spritty` — the app.
 - `scripts/app` — what `scripts/bundle-app.sh` wraps round `spritty`: the
-  `Info.plist` and the generator of the icon.
+  `Info.plist`, the entitlements and the generator of the icon.
+- `scripts/release.sh` — a signed, notarized zip to hand out;
+  `scripts/notices.sh` writes `THIRD_PARTY_NOTICES.txt`.
 - `shell-integration` — the scripts a shell loads to report prompts,
   commands and its directory; shipped in the app's Resources.
 - `docs/explainers` — a short note per feature on how it works. Read the one
@@ -729,6 +731,23 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
 - Every protected resource has a purpose string in `Info.plist`, because macOS
   holds the terminal responsible for its programs, and a program asking with
   none declared can be refused or killed.
+
+## Working with releases
+
+- **libghostty-vt is static, and so is what it links**: simdutf, Highway,
+  Wuffs and zlib are in our binary, under licenses that must travel with
+  it. `scripts/notices.sh` writes the notices from the pinned sources;
+  after a ghostty bump, rerun it and check the list against `nm`.
+- **Every purpose string in `Info.plist` needs its entitlement** in
+  `Spritty.entitlements`. Under the hardened runtime a notarized app is
+  refused anything it does not claim, and macOS charges a terminal's
+  programs to the terminal: drop one and no command in Spritty can use it.
+- Sign inside out -- `spritty-ctl`, then the app -- and zip with `ditto`,
+  which keeps what a bundle needs. A signature covers what it contains.
+- The build is arm64 only, because libghostty-vt is built for the host.
+- Screenshots come from a scripted demo set as the `command` setting,
+  never a real shell: a prompt, a tab's directory and a window title all
+  show whoever took them. A tab shows its pane's OSC 7 directory.
 
 ## Benchmarking
 

@@ -113,3 +113,30 @@ changes, point `GHOSTTY_REPO` at a fork and move both values together.
 `include/ghostty/vt.h` says the API "is not yet stable and is definitely going
 to change," so expect a pin bump to occasionally break the wrapper. That break
 should always land in `Sources/TTYVT`, which exists partly to keep it there.
+
+## Releasing
+
+```bash
+SPRITTY_SIGN_IDENTITY="Developer ID Application: Name (TEAMID)" \
+SPRITTY_NOTARY_PROFILE=spritty scripts/release.sh
+```
+
+`scripts/release.sh` builds the app, signs it with the Developer ID under the
+hardened runtime, notarizes and staples it, and writes
+`build/Spritty-<version>.zip` with its SHA-256. The version is `VERSION` in
+`scripts/bundle-app.sh`; the build number is the commit count. The notary
+profile is saved once, with `xcrun notarytool store-credentials spritty`.
+Without the two variables the zip is signed ad hoc and runs only on the Mac
+that built it.
+
+The hardened runtime refuses a notarized app the camera, microphone,
+contacts, AppleScript and the rest unless it claims them, and macOS holds a
+terminal responsible for its programs. `scripts/app/Spritty.entitlements`
+claims each one Info.plist has a purpose string for, so a command run in
+Spritty can still ask.
+
+libghostty-vt is linked statically, and with it simdutf, Highway, Wuffs and
+zlib, whose licenses travel with the app in `THIRD_PARTY_NOTICES.txt`. After
+a ghostty pin bump, rerun `scripts/notices.sh` and check its list against
+`nm` of a build.
+
