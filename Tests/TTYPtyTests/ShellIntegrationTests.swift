@@ -11,14 +11,14 @@ private let shipped = URL(fileURLWithPath: #filePath)
         to: .init(executable: "/bin/zsh", arguments: ["-zsh"]), resources: shipped, environment: [:]
     )
     #expect(configuration.environment["ZDOTDIR"] == shipped.appendingPathComponent("zsh").path)
-    #expect(configuration.environment["TTYTERM_ZSH_ZDOTDIR"] == nil, "nothing to put back")
+    #expect(configuration.environment["SPRITTY_ZSH_ZDOTDIR"] == nil, "nothing to put back")
 }
 
 @Test func theUsersOwnZdotdirIsKeptToPutBack() {
     let configuration = ShellIntegration.apply(
         to: .init(executable: "/bin/zsh"), resources: shipped, environment: ["ZDOTDIR": "/Users/me/.zsh"]
     )
-    #expect(configuration.environment["TTYTERM_ZSH_ZDOTDIR"] == "/Users/me/.zsh")
+    #expect(configuration.environment["SPRITTY_ZSH_ZDOTDIR"] == "/Users/me/.zsh")
 }
 
 @Test func aShellWithNoWayInIsLeftAlone() {

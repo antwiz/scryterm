@@ -109,10 +109,10 @@ public struct SessionStore: Sendable {
 
     public init(folder: URL) { self.folder = folder }
 
-    /// `~/Library/Application Support/ttyerminal/session`.
+    /// `~/Library/Application Support/spritty/session`.
     public static func standard() -> SessionStore {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        return SessionStore(folder: support.appendingPathComponent("ttyerminal/session", isDirectory: true))
+        return SessionStore(folder: support.appendingPathComponent("spritty/session", isDirectory: true))
     }
 
     private var archiveFile: URL { folder.appendingPathComponent("session.json") }

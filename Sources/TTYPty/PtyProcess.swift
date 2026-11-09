@@ -108,7 +108,7 @@ public final class PtyProcess: @unchecked Sendable {
     ) throws {
         self.configuration = configuration
         self.pty = try Pty(size: size)
-        self.queue = DispatchQueue(label: "dev.ttyerminal.pty.\(configuration.executable)")
+        self.queue = DispatchQueue(label: "dev.spritty.pty.\(configuration.executable)")
 
         do {
             self.pid = try Self.spawn(configuration, slavePath: pty.slavePath)
@@ -211,7 +211,7 @@ public final class PtyProcess: @unchecked Sendable {
         environment["COLORTERM"] = "truecolor"
         // Launched from another terminal, we would otherwise pass on its
         // name, and programs that special-case terminals would treat us as it.
-        environment["TERM_PROGRAM"] = "ttyerminal"
+        environment["TERM_PROGRAM"] = "spritty"
         environment.removeValue(forKey: "TERM_PROGRAM_VERSION")
         // Stale geometry in the environment would contradict the real tty, and
         // some programs trust it over TIOCGWINSZ.

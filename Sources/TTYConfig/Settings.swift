@@ -16,7 +16,7 @@ public struct SettingKey: Sendable {
 
     public let name: String
     public let kind: Kind
-    /// One line for the settings window and for `ttyterm --help`.
+    /// One line for the settings window and for `spritty --help`.
     public let summary: String
 }
 
@@ -65,7 +65,7 @@ public enum SettingsSchema {
         SettingKey(name: "window-height", kind: .integer(4...500),
                    summary: "Rows in a new window."),
         SettingKey(name: "shell-integration", kind: .boolean,
-                   summary: "Load ttyerminal's shell integration into zsh, without editing your own startup files."),
+                   summary: "Load Spritty's shell integration into zsh, without editing your own startup files."),
         SettingKey(name: "confirm-close", kind: .boolean,
                    summary: "Ask before closing a pane, tab or window, or quitting, while a program is running in it."),
         SettingKey(name: "desktop-notifications", kind: .boolean,
@@ -79,7 +79,7 @@ public enum SettingsSchema {
         SettingKey(name: "theme-rule", kind: .themeRule,
                    summary: "A theme for panes by host, directory or program: `host prod-* -> red-alert`. One per line; the first match wins."),
         SettingKey(name: "control", kind: .keyword(["off", "all", "panes"]),
-                   summary: "Who may drive ttyerminal with ttyterm-ctl: programs in its panes (the default), any of your programs, or nothing. Applies at the next launch."),
+                   summary: "Who may drive Spritty with spritty-ctl: programs in its panes (the default), any of your programs, or nothing. Applies at the next launch."),
         SettingKey(name: "command", kind: .text,
                    summary: "What a new pane runs, through /bin/sh; empty runs your login shell."),
     ]

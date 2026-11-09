@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Builds the app: a release ttyterm, the themes it ships with and its icon, in
-# build/ttyerminal.app. With --install, moves it to ~/Applications, where
+# Builds the app: a release spritty, the themes it ships with and its icon, in
+# build/Spritty.app. With --install, moves it to ~/Applications, where
 # Launchpad finds it.
 #
 #   scripts/bundle-app.sh
@@ -12,8 +12,8 @@ set -euo pipefail
 
 # The name is here and nowhere else. The identifier is what macOS files this
 # app's permissions under, so changing it asks for all of them again.
-NAME="ttyerminal"
-IDENTIFIER="com.anantjoshi.ttyerminal"
+NAME="Spritty"
+IDENTIFIER="com.anantjoshi.spritty"
 VERSION="0.1.0"
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -28,15 +28,15 @@ case "${1:-}" in
 esac
 
 cd "$root"
-swift build -c release --product ttyterm
-swift build -c release --product ttyterm-ctl
+swift build -c release --product spritty
+swift build -c release --product spritty-ctl
 
 rm -rf "$app"
 mkdir -p "$contents/MacOS" "$contents/Resources"
 bin="$(swift build -c release --show-bin-path)"
-cp "$bin/ttyterm" "$contents/MacOS/ttyterm"
+cp "$bin/spritty" "$contents/MacOS/spritty"
 # Beside the app, where its panes find it on PATH.
-cp "$bin/ttyterm-ctl" "$contents/MacOS/ttyterm-ctl"
+cp "$bin/spritty-ctl" "$contents/MacOS/spritty-ctl"
 # Sprites and ornaments resolve against the theme that names them, so the
 # folder goes whole.
 cp -R themes "$contents/Resources/themes"

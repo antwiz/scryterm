@@ -47,7 +47,7 @@ enum MainMenu {
         menu.addItem(item("Open Config File", #selector(AppDelegate.openConfigFile(_:)), ""))
         menu.addItem(item("Reload Configuration", #selector(AppDelegate.reloadConfig(_:)), ",", [.command, .shift]))
         menu.addItem(.separator())
-        menu.addItem(item("Quit ttyerminal", #selector(NSApplication.terminate(_:)), "q"))
+        menu.addItem(item("Quit Spritty", #selector(NSApplication.terminate(_:)), "q"))
         return menu
     }
 

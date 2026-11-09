@@ -5,7 +5,7 @@ import PackageDescription
 // ghostty checkout by `scripts/bootstrap.sh`. If Swift PM reports the artifact
 // as missing, that script has not been run yet.
 let package = Package(
-    name: "ttyerminal",
+    name: "spritty",
     platforms: [
         .macOS(.v14),
     ],
@@ -24,8 +24,8 @@ let package = Package(
         .executable(name: "ttyrun", targets: ["ttyrun"]),
         .executable(name: "ttyshot", targets: ["ttyshot"]),
         .executable(name: "ttysprite", targets: ["ttysprite"]),
-        .executable(name: "ttyterm", targets: ["ttyterm"]),
-        .executable(name: "ttyterm-ctl", targets: ["ttyterm-ctl"]),
+        .executable(name: "spritty", targets: ["spritty"]),
+        .executable(name: "spritty-ctl", targets: ["spritty-ctl"]),
         .executable(name: "ttybench", targets: ["ttybench"]),
     ],
     targets: [
@@ -165,17 +165,17 @@ let package = Package(
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),
 
-        // Drives a running ttyerminal from a shell or an agent: list panes,
+        // Drives a running Spritty from a shell or an agent: list panes,
         // split, type, read.
         .executableTarget(
-            name: "ttyterm-ctl",
+            name: "spritty-ctl",
             dependencies: ["TTYControl"],
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),
 
         // The terminal, in a window.
         .executableTarget(
-            name: "ttyterm",
+            name: "spritty",
             dependencies: ["TTYApp", "TTYConfig", "TTYControl", "TTYPanes"],
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),

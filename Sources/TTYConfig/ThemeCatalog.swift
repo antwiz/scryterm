@@ -3,15 +3,15 @@ import TTYTheme
 
 /// Where configuration lives.
 public enum ConfigLocation {
-    /// `$XDG_CONFIG_HOME/ttyerminal`, else `~/.config/ttyerminal`, on macOS too: one place a person already looks.
+    /// `$XDG_CONFIG_HOME/spritty`, else `~/.config/spritty`, on macOS too: one place a person already looks.
     public static func directory(
         environment: [String: String] = ProcessInfo.processInfo.environment
     ) -> URL {
         if let xdg = environment["XDG_CONFIG_HOME"], !xdg.isEmpty {
-            return URL(fileURLWithPath: xdg).appendingPathComponent("ttyerminal")
+            return URL(fileURLWithPath: xdg).appendingPathComponent("spritty")
         }
         return FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent(".config/ttyerminal")
+            .appendingPathComponent(".config/spritty")
     }
 
     public static func file(environment: [String: String] = ProcessInfo.processInfo.environment) -> URL {

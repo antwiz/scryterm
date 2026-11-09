@@ -1,11 +1,11 @@
 // The terminal, in a window.
 //
-//   swift run ttyterm
-//   swift run ttyterm --theme themes/cyberpunk.css
-//   swift run ttyterm --theme themes/fantasy.css --size 15
-//   swift run ttyterm --font "SF Mono" --glow 1.2 -- vim
+//   swift run spritty
+//   swift run spritty --theme themes/cyberpunk.css
+//   swift run spritty --theme themes/fantasy.css --size 15
+//   swift run spritty --font "SF Mono" --glow 1.2 -- vim
 //
-// Settings live in ~/.config/ttyerminal/config (`key = value` lines), edited by
+// Settings live in ~/.config/spritty/config (`key = value` lines), edited by
 // hand or in the Settings window; flags here win over it.
 
 import AppKit

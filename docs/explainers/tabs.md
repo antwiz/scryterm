@@ -28,7 +28,7 @@ gone. `experimental = tabs` left in a config file is reported as a line that
 can go rather than as an unknown setting (`SettingsSchema.retired`).
 
 **Where:** `TabbedPaneHost.swift`, `TabBarView.swift`, `TabDetails.swift`;
-the Tabs menu in `ttyterm/MainMenu.swift`.
+the Tabs menu in `spritty/MainMenu.swift`.
 
 **Gotchas**
 - Detach a tab's `onEmpty` before tearing it down, or it closes twice.

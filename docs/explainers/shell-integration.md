@@ -15,12 +15,12 @@ tab details and the end of an agent's turn all depend on these. Most shells
 send none of them unless set up to, which is why the terminal installs it.
 
 **Getting in without editing anyone's files.** zsh reads its first startup
-file from `$ZDOTDIR`. ttyerminal sets `ZDOTDIR` to the shipped
+file from `$ZDOTDIR`. Spritty sets `ZDOTDIR` to the shipped
 `shell-integration/zsh`, whose `.zshenv`:
 
-1. puts `ZDOTDIR` back as it was (kept in `TTYTERM_ZSH_ZDOTDIR`);
+1. puts `ZDOTDIR` back as it was (kept in `SPRITTY_ZSH_ZDOTDIR`);
 2. runs the user's own `.zshenv`;
-3. loads `ttyerminal-integration.zsh` into interactive shells.
+3. loads `spritty-integration.zsh` into interactive shells.
 
 zsh then reads `.zprofile`, `.zshrc` and `.zlogin` from the user's own place,
 as it always would.

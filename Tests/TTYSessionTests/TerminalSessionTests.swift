@@ -218,7 +218,7 @@ private final class EventLog: @unchecked Sendable {
     // terminal itself, and say something the terminal accepts.
     let script = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        .appendingPathComponent("scripts/agents/ttyterm-status").path
+        .appendingPathComponent("scripts/agents/spritty-status").path
     let session = try TerminalSession(
         .init(executable: "/bin/sh", arguments: [
             "/bin/sh", "-c",

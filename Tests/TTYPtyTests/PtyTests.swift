@@ -132,7 +132,7 @@ private final class Collected: @unchecked Sendable {
     let result = try run("printf 'TERM=%s COLUMNS=[%s] LINES=[%s]' \"$TERM\" \"$COLUMNS\" \"$LINES\"")
     #expect(result.output.contains("TERM=xterm-256color"))
     let identity = try run("printf '%s %s' \"$COLORTERM\" \"$TERM_PROGRAM\"")
-    #expect(identity.output.contains("truecolor ttyerminal"))
+    #expect(identity.output.contains("truecolor spritty"))
     #expect(result.output.contains("COLUMNS=[]"))
     #expect(result.output.contains("LINES=[]"))
 }

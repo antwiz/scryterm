@@ -1,18 +1,18 @@
 ---
-name: ttyerminal
-description: Open panes and tabs in the ttyerminal terminal you are running in, run commands in them, type into them and read what they show. Use when running inside ttyerminal (TTYTERM_PANE_ID is set) and a long-running process -- a dev server, a test watcher, a build, logs -- should run beside you where the user can see it, instead of blocking your own shell.
+name: spritty
+description: Open panes and tabs in the Spritty terminal you are running in, run commands in them, type into them and read what they show. Use when running inside Spritty (SPRITTY_PANE_ID is set) and a long-running process -- a dev server, a test watcher, a build, logs -- should run beside you where the user can see it, instead of blocking your own shell.
 ---
 
-# Driving ttyerminal
+# Driving Spritty
 
-You are in a ttyerminal pane when `TTYTERM_PANE_ID` is set. `ttyterm-ctl`
+You are in a Spritty pane when `SPRITTY_PANE_ID` is set. `spritty-ctl`
 is on PATH there and talks to the terminal you are in.
 
 ## Run something beside you
 
 ```bash
-pane=$(ttyterm-ctl split right -- npm run dev)   # or: split down
-pane=$(ttyterm-ctl split right -- './build.sh && ./serve.sh')
+pane=$(spritty-ctl split right -- npm run dev)   # or: split down
+pane=$(spritty-ctl split right -- './build.sh && ./serve.sh')
 ```
 
 The command is typed into a new shell in a new pane, in your directory,
@@ -26,22 +26,22 @@ not watch: it opens behind the current tab.
 ## Read what a pane shows
 
 ```bash
-ttyterm-ctl read --pane "$pane" --lines 40    # the last 40 lines
-ttyterm-ctl read --pane "$pane" --all         # all of its scrollback
+spritty-ctl read --pane "$pane" --lines 40    # the last 40 lines
+spritty-ctl read --pane "$pane" --all         # all of its scrollback
 ```
 
 Plain text, wrapped lines joined. Poll it to wait for something, rather
 than sleeping a fixed time:
 
 ```bash
-until ttyterm-ctl read --pane "$pane" --lines 20 | grep -q "ready on"; do sleep 1; done
+until spritty-ctl read --pane "$pane" --lines 20 | grep -q "ready on"; do sleep 1; done
 ```
 
 ## Type into a pane
 
 ```bash
-ttyterm-ctl send --pane "$pane" --enter "npm test -- --watch"
-ttyterm-ctl send --pane "$pane" $'\x03'       # Ctrl-C
+spritty-ctl send --pane "$pane" --enter "npm test -- --watch"
+spritty-ctl send --pane "$pane" $'\x03'       # Ctrl-C
 ```
 
 `--enter` presses Return after the text. Without it the text is typed and
@@ -50,11 +50,11 @@ left on the line.
 ## Everything else
 
 ```bash
-ttyterm-ctl list              # every pane: id, window, tab, mood, program, directory
-ttyterm-ctl list --json
-ttyterm-ctl focus --pane 4    # bring a pane forward, when the user should look
-ttyterm-ctl close --pane 4    # close it, and whatever runs in it, without asking
-ttyterm-ctl id                # your own pane
+spritty-ctl list              # every pane: id, window, tab, mood, program, directory
+spritty-ctl list --json
+spritty-ctl focus --pane 4    # bring a pane forward, when the user should look
+spritty-ctl close --pane 4    # close it, and whatever runs in it, without asking
+spritty-ctl id                # your own pane
 ```
 
 ## Manners

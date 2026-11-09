@@ -133,7 +133,7 @@ func everyIndicatorDrawsWithoutCrashing(_ indicator: TabBarStyle.Indicator) {
 @Test func longTitlesKeepTheirEnd() {
     // Titles are usually a path or a command with the distinguishing part
     // last, so trimming the tail would leave every tab reading the same.
-    let truncated = TabBarView.truncate("~/projects/ttyerminal/Sources/TTYApp", to: 14)
+    let truncated = TabBarView.truncate("~/projects/spritty/Sources/TTYApp", to: 14)
     #expect(truncated.count == 14)
     #expect(truncated.hasPrefix("…"))
     #expect(truncated.hasSuffix("TTYApp"))

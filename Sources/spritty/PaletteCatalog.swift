@@ -21,7 +21,7 @@ enum PaletteCatalog {
             // Validation runs against the responder chain as it is now --
             // the focused pane -- which is what a command will run against.
             submenu.update()
-            let group = submenu.title.isEmpty ? "ttyerminal" : submenu.title
+            let group = submenu.title.isEmpty ? "Spritty" : submenu.title
             for item in submenu.items {
                 guard !item.isSeparatorItem, !item.isHidden, item.submenu == nil, item.isEnabled,
                       let action = item.action, action != #selector(AppDelegate.toggleCommandPalette(_:))

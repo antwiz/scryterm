@@ -2,7 +2,7 @@
 # Tells the terminal what a coding agent is doing, as a program status
 # report (OSC 7501), for agent hooks to call:
 #
-#   ttyterm-status <state> [kind] [app] [message]
+#   spritty-status <state> [kind] [app] [message]
 #
 # state:   idle, working, done, blocked, error or clear
 # kind:    for blocked -- permission, question or auth

@@ -1,7 +1,7 @@
-# Driving the terminal from outside: ttyterm-ctl
+# Driving the terminal from outside: spritty-ctl
 
 **What:** a command an agent or a script runs to work the terminal it is
-in. `ttyterm-ctl split right -- npm test` opens a pane beside it running
+in. `spritty-ctl split right -- npm test` opens a pane beside it running
 the tests and prints the pane's id; `read --pane 4` returns what that pane
 shows; `send --pane 4 --enter …` types into it; `list`, `tab`, `focus`,
 `close` do what they say. Focus stays where it was, so the user keeps
@@ -12,12 +12,12 @@ typing to the agent while its work appears beside it.
 per connection, a line of JSON each way:
 
 ```
-ttyterm-ctl ──{"command":"split","pane":"3","run":"npm test"}──▶ app
+spritty-ctl ──{"command":"split","pane":"3","run":"npm test"}──▶ app
             ◀─{"ok":true,"pane":"7"}──────────────────────────
 ```
 
-Every pane is told the socket and its own id (`TTYTERM_SOCKET`,
-`TTYTERM_PANE_ID`), and the folder holding `ttyterm-ctl` is put on the end
+Every pane is told the socket and its own id (`SPRITTY_SOCKET`,
+`SPRITTY_PANE_ID`), and the folder holding `spritty-ctl` is put on the end
 of its PATH. So inside a pane the tool reaches the right app, "this pane"
 is the default target, and nothing needs installing. Pane ids are numbers
 never reused while the app runs, so a script holding a stale id gets an
@@ -41,7 +41,7 @@ a single argument is a command line already and goes in as written, so
 `-- 'npm i && npm run dev'` means the `&&`. An agent's first try quoted
 exactly that into one word, and the shell looked for a file by that name.
 
-The command the *app* is launched with (`ttyterm -- claude`) runs in the
+The command the *app* is launched with (`spritty -- claude`) runs in the
 first pane only; later panes get the shell. Given to every pane, it made
 an agent that split a pane start itself again in the split, which split
 again -- a dozen Claude sessions before anyone noticed.
@@ -52,8 +52,8 @@ wants, without the colours.
 
 **Where:** `TTYControl` (messages, socket client and server, process
 ancestry -- Foundation only, which is all the tool links),
-`Sources/ttyterm-ctl`, `ttyterm/ControlCommands.swift`;
-`scripts/agents/skills/ttyerminal/SKILL.md` teaches Claude Code to use it.
+`Sources/spritty-ctl`, `spritty/ControlCommands.swift`;
+`scripts/agents/skills/spritty/SKILL.md` teaches Claude Code to use it.
 
 **Gotchas**
 - zsh has a builtin called `ttyctl`, which is why the tool is not called

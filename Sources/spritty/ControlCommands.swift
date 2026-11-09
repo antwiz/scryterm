@@ -3,7 +3,7 @@ import TTYApp
 import TTYControl
 import TTYPanes
 
-/// What `ttyterm-ctl` can ask of the app, over its control socket.
+/// What `spritty-ctl` can ask of the app, over its control socket.
 ///
 /// Answered on the main actor, where the windows live. Who may ask is the
 /// `control` setting: by default only programs running in this app's panes
@@ -31,7 +31,7 @@ extension AppDelegate {
 
     func answer(_ request: ControlRequest, from peer: pid_t) -> ControlResponse {
         guard authorizes(peer) else {
-            return .failure("only programs running in a ttyerminal pane may control it (control = all allows any)")
+            return .failure("only programs running in a Spritty pane may control it (control = all allows any)")
         }
         if request.command == .list { return ControlResponse(panes: paneInfo()) }
         guard let (window, panes, view) = locate(request.pane) else {

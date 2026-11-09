@@ -239,7 +239,7 @@ private struct TerminalPane: View {
                     }
                 }
             } header: { Text("New Windows") } footer: {
-                Text("The size a window opens at. Applies the next time ttyerminal starts.")
+                Text("The size a window opens at. Applies the next time Spritty starts.")
                     .font(.caption).foregroundStyle(.secondary)
             }
 
@@ -319,7 +319,7 @@ private struct ConfigPane: View {
                     Text(model.pinned.sorted().joined(separator: ", "))
                         .font(.system(.body, design: .monospaced))
                 } header: { Text("Set on the Command Line") } footer: {
-                    Text("These win over the file until ttyerminal restarts.")
+                    Text("These win over the file until Spritty restarts.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
@@ -331,7 +331,7 @@ private struct ConfigPane: View {
     /// nothing useful.
     private func openInEditor() {
         if !FileManager.default.fileExists(atPath: model.file.path) { model.saveNow() }
-        let probe = URL(fileURLWithPath: "/tmp/ttyerminal.txt")
+        let probe = URL(fileURLWithPath: "/tmp/spritty.txt")
         if let editor = NSWorkspace.shared.urlForApplication(toOpen: probe) {
             NSWorkspace.shared.open([model.file], withApplicationAt: editor, configuration: NSWorkspace.OpenConfiguration())
         } else {
@@ -447,7 +447,7 @@ private struct Pinned: View {
         if model.pinned.contains(key) {
             Image(systemName: "terminal")
                 .foregroundStyle(.secondary)
-                .help("Set on the command line, which wins until ttyerminal restarts.")
+                .help("Set on the command line, which wins until Spritty restarts.")
         }
     }
 }

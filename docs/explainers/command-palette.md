@@ -30,7 +30,7 @@ travels the responder chain from the first responder; run it while the
 palette's field has focus and Copy copies from the field.
 
 **Where:** `TTYApp/CommandPalette.swift` (matcher, view),
-`TabbedPaneHost.togglePalette`, `ttyterm/PaletteCatalog.swift` (the list).
+`TabbedPaneHost.togglePalette`, `spritty/PaletteCatalog.swift` (the list).
 
 **Gotchas**
 - The palette is an AppKit overlay over the panes, so `--capture` adds it

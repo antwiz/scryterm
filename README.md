@@ -1,4 +1,4 @@
-# ttyerminal
+# Spritty
 
 A macOS terminal with many live terminals and a deeply customizable,
 themeable UI — fantasy, sci-fi, cyberpunk skins that make a terminal feel
@@ -17,7 +17,7 @@ at all.
 ./scripts/bundle-app.sh --install
 ```
 
-That builds `ttyerminal.app`, with its themes and icon, into `~/Applications`.
+That builds `Spritty.app`, with its themes and icon, into `~/Applications`.
 Open it from Spotlight, Launchpad or Finder like any other app, and pick a
 theme with ⌘,. It is signed for this Mac only: to give it to someone else, it
 needs a Developer ID signature and notarization.
@@ -34,8 +34,8 @@ palette: every menu command, and every theme, by typing a few of its letters.
 Quit and relaunch, and windows, tabs, splits, directories and scrollback come
 back; new splits and tabs open where the focused pane is. Give
 `quick-terminal-hotkey` a key and it drops a terminal from the top of the
-screen from any app. Agents can drive it: `ttyterm-ctl split right -- npm
-test` opens a pane running the tests beside them, and `ttyterm-ctl read`
+screen from any app. Agents can drive it: `spritty-ctl split right -- npm
+test` opens a pane running the tests beside them, and `spritty-ctl read`
 reads it back ([docs/agents.md](docs/agents.md#letting-an-agent-drive-the-terminal)).
 How each works is in [docs/explainers](docs/explainers/README.md).
 
@@ -46,7 +46,7 @@ desktop-notifications = false   # no notifications from background panes
 restore-scrollback = false      # reopen windows, but write no scrollback to disk
 quick-terminal-hotkey = ctrl+grave  # a terminal from the top of the screen
 theme-rule = host prod-* -> red-alert   # a red pane while on production
-control = off                   # no ttyterm-ctl (by default, only programs in panes may)
+control = off                   # no spritty-ctl (by default, only programs in panes may)
 ```
 
 ## Status
@@ -64,7 +64,7 @@ stylesheets and held to a performance baseline.
 | ✅ | `ttyrun` — runs vim, top, anything, and prints the frame it produced |
 | ✅ | `TTYRender` — CoreText glyph atlas + Metal cell passes |
 | ✅ | `ttyshot` — renders a frame to a PNG, no window needed |
-| ✅ | `TTYApp` / `ttyterm` — window, display link, key encoding |
+| ✅ | `TTYApp` / `spritty` — window, display link, key encoding |
 | ✅ | Pixel-art path — bitmap fonts, 1-bit glyphs, integer magnification |
 | ✅ | Scrollback and mouse reporting |
 | ✅ | Selection, clipboard, bracketed paste |
@@ -77,7 +77,7 @@ stylesheets and held to a performance baseline.
 ## Quick start
 
 ```bash
-./scripts/bootstrap.sh && swift test && swift run ttyterm
+./scripts/bootstrap.sh && swift test && swift run spritty
 ```
 
 `bootstrap.sh` downloads a pinned Zig, fetches the pinned ghostty commit, and
@@ -100,9 +100,9 @@ swift run ttyrun --rows 40 --columns 120 -- /bin/sh -c 'tty; tput cols'
 ## Running it
 
 ```bash
-swift run ttyterm                              # a terminal, in a window
-swift run ttyterm --font "SF Mono" --size 14
-swift run ttyterm --glow 1.2 -- vim
+swift run spritty                              # a terminal, in a window
+swift run spritty --font "SF Mono" --size 14
+swift run spritty --glow 1.2 -- vim
 ```
 
 Input goes through libghostty-vt's key encoder rather than a table here. What a
@@ -136,17 +136,17 @@ pane redrawing at the display's rate while nothing changes is only battery
 drain. A frame is drawn when output arrives, when an effect is still animating,
 or when something structural changed.
 
-`ttyterm --capture out.png` makes the app photograph itself through the
+`spritty --capture out.png` makes the app photograph itself through the
 renderer's own path. That works with no screen-recording permission and
 captures the surface rather than whatever is composited over it.
 
 ## Settings
 
-**ttyerminal → Settings…** (⌘,) edits `~/.config/ttyerminal/config`, a plain
+**Spritty → Settings…** (⌘,) edits `~/.config/spritty/config`, a plain
 file of `key = value` lines that you can just as well edit by hand:
 
 ```
-# ~/.config/ttyerminal/config
+# ~/.config/spritty/config
 theme = fantasy            # a name from the themes folders, or a path
 font-size = 15             # overrides the theme
 tab-font-family = Palatino # tab labels, and the lines under them
@@ -159,16 +159,16 @@ The file is the source of truth. The window writes changes back into it,
 editing lines in place so your comments and order survive; an edit saved in
 an editor applies the moment it lands, and shows in the window. Problems are
 reported by line rather than refusing the file. Flags on the command line win
-over it (the window marks which), so `ttyterm --theme x.css` still means x.
+over it (the window marks which), so `spritty --theme x.css` still means x.
 
 | Pane | |
 | --- | --- |
-| Appearance | the theme, from a gallery of everything in `~/.config/ttyerminal/themes` and the shipped `themes/`; font and size; tab font, title and detail sizes; minimum contrast and recency glow; pixel-art grid |
+| Appearance | the theme, from a gallery of everything in `~/.config/spritty/themes` and the shipped `themes/`; font and size; tab font, title and detail sizes; minimum contrast and recency glow; pixel-art grid |
 | Terminal | what a new pane runs; the size a window opens at; theme hot reload |
 | Config File | where it is, Open in Editor, and any problems |
 
 Settings that override the theme are off until ticked: unticked, the theme
-decides. `ttyterm --config <file>` uses another file, and **Reload
+decides. `spritty --config <file>` uses another file, and **Reload
 Configuration** (⇧⌘,) rereads it.
 
 ## Rendering
@@ -333,7 +333,7 @@ and the effect parameters. To someone designing a look these are one thing, so
 here they are one file, in a syntax designers already know.
 
 ```bash
-swift run ttyterm --theme themes/cyberpunk.css
+swift run spritty --theme themes/cyberpunk.css
 swift run ttyshot --sample --theme themes/fantasy.css --out /tmp/f.png
 ```
 
@@ -375,7 +375,7 @@ Command-line flags (`--font`, `--size`, `--glow`, `--pixelize` …) are a sheet
 of their own, layered on top as `!important`, so a flag beats the theme and the
 theme still decides everything the flag does not.
 
-Themes hot-reload: `ttyterm --theme` watches the file *and everything it
+Themes hot-reload: `spritty --theme` watches the file *and everything it
 imports*, and reapplies on save, including typography, which rebuilds the
 glyph atlas and re-derives the grid. A theme being edited is invalid a lot of
 the time, so a parse failure keeps the last good version and logs — a stray
@@ -413,7 +413,7 @@ it can learn from the terminal is what reaches it:
   the theme's background, and a program that opted in (mode 2031) is told
   when a theme change flips it.
 - OSC 4, 10 and 11 queries return the theme's colours.
-- `COLORTERM=truecolor` and `TERM_PROGRAM=ttyerminal` are set for children.
+- `COLORTERM=truecolor` and `TERM_PROGRAM=spritty` are set for children.
 
 What a program does with that is up to it. opencode's `system` theme and
 Claude Code's `dark-ansi`/`light-ansi` themes follow the terminal; their
@@ -761,7 +761,7 @@ bubble { background: #f7ecd0; color: #3a2818; border-color: #8a6216;
 ```
 
 Its edge is pixel art and its words are drawn sharp, like a pixel-art tab
-bar's. `ttyterm --capture out.png --capture-speech tab` (or `pane`,
+bar's. `spritty --capture out.png --capture-speech tab` (or `pane`,
 `window`) clicks that sprite just before capturing.
 
 ## Ornaments
@@ -817,8 +817,8 @@ through `GlyphProvider`, so where they come from is not the renderer's
 business.
 
 ```bash
-swift run ttyterm --size 12 --pixelize --pixel-scale 2   # 1-bit from any font
-swift run ttyterm --bdf ~/fonts/cozette.bdf --pixel-scale 2
+swift run spritty --size 12 --pixelize --pixel-scale 2   # 1-bit from any font
+swift run spritty --bdf ~/fonts/cozette.bdf --pixel-scale 2
 swift run ttyshot --sample --size 12 --scale 1 --pixelize --pixel-scale 2 --out /tmp/pixel.png
 ```
 
@@ -855,7 +855,7 @@ Sources/ttyshot/           renders a frame to a PNG
 Sources/TTYPanes/          pane layout tree, pure value logic
 Sources/TTYTheme/          stylesheet parser, cascade, validation, hot reload
 Sources/TTYApp/            Metal-backed view, frame loop, key encoding, window
-Sources/ttyterm/           the terminal, in a window
+Sources/spritty/           the terminal, in a window
 Sources/ttybench/          release-mode benchmark
 benchmarks/baseline.json   the numbers a change is compared against
 themes/                    example stylesheets
