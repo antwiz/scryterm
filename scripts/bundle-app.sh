@@ -41,6 +41,8 @@ cp "$bin/spritty-ctl" "$contents/MacOS/spritty-ctl"
 # folder goes whole.
 cp -R themes "$contents/Resources/themes"
 cp -R shell-integration "$contents/Resources/shell-integration"
+# The licenses travel with the binary: libghostty-vt and what it links are in it.
+cp LICENSE THIRD_PARTY_NOTICES.txt "$contents/Resources/"
 
 build="$(git rev-list --count HEAD 2>/dev/null || echo 1)"
 sed -e "s/__NAME__/$NAME/g" -e "s/__IDENTIFIER__/$IDENTIFIER/g" \
