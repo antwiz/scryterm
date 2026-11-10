@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Spritty — a macOS terminal with a personality</title>
+  <meta name="description" content="Spritty is a macOS terminal built on libghostty-vt with its own Metal renderer. Every theme restyles the whole window, and a cast of pixel-art sprites acts out what your terminal is doing.">
+  <meta property="og:title" content="Spritty — a macOS terminal with a personality">
+  <meta property="og:description" content="Themes that restyle the whole window, and pixel-art sprites that react to your commands and your coding agents.">
+  <meta property="og:image" content="__SITE__/images/fantasy.jpg">
+  <meta name="theme-color" content="#17131d">
+  <link rel="icon" href="favicon.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body data-theme="fantasy">
+  <header class="bar">
+    <a class="brand" href="#top" aria-label="Spritty, back to top">
+      <img src="icon.png" alt="" width="36" height="36">
+      <span>Spritty</span>
+    </a>
+    <nav aria-label="Sections">
+      <a href="#cast">Sprites</a>
+      <a href="#features">Features</a>
+      <a href="#agents">Agents</a>
+      <a href="#install">Install</a>
+      <a href="https://github.com/__REPO__">GitHub</a>
+    </nav>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <div class="pitch">
+        <p class="eyebrow">A terminal for macOS</p>
+        <h1>A terminal with a&nbsp;personality.</h1>
+        <p class="lede">
+          Every theme restyles the whole window — frame, tab bar, dividers,
+          paper, fonts — and a small cast of pixel-art sprites lives in it,
+          acting out what your terminal is doing.
+        </p>
+        <div class="actions">
+          <a class="button primary" href="https://github.com/__REPO__/releases/latest">Download for Mac</a>
+          <a class="button" href="#install">Build from source</a>
+        </div>
+        <p class="fine">Free and open source · macOS 14+ · Apple&nbsp;Silicon</p>
+      </div>
+
+      <figure class="showcase">
+        <div class="switcher" role="tablist" aria-label="Themes">
+          <button role="tab" aria-selected="true" data-shot="fantasy" data-alt="The fantasy theme: a parchment page with a margin ledger of tabs, each guarded by a dragon whelp">Fantasy</button>
+          <button role="tab" aria-selected="false" data-shot="cozy" data-alt="The cozy theme: a knitted frame on cream paper, a calico cat in the tab bar and a kitten by its yarn">Cozy</button>
+          <button role="tab" aria-selected="false" data-shot="cyberpunk" data-alt="The cyberpunk theme: neon pink frame and dividers on a black void, with a drone and a cyber-cat" data-ext="png">Cyberpunk</button>
+          <button role="tab" aria-selected="false" data-shot="fantasy-mimic-night" data-alt="The fantasy theme at night, with a treasure-chest mimic at the foot of the page">Mimic, at night</button>
+          <button role="tab" aria-selected="false" data-shot="cozy-night" data-alt="The cozy theme at night: the same knitted frame on warm cocoa">Cozy, at night</button>
+        </div>
+        <img id="shot" src="images/fantasy.jpg" width="1800" height="562"
+             alt="The fantasy theme: a parchment page with a margin ledger of tabs, each guarded by a dragon whelp">
+        <figcaption>Two panes side by side. Every theme has a day and a night version.</figcaption>
+      </figure>
+    </section>
+
+    <section id="cast" class="section">
+      <h2>Meet the cast</h2>
+      <p class="intro">
+        Each theme brings its own sprites, and they react to every command:
+        working while something runs, waiting when something needs you,
+        happy when it's done, glum when it fails. Click one and it tells you
+        what it's watching. Each animation below plays through those moods.
+      </p>
+      <div class="cast">
+        <article class="sprite" style="--card:#f6ecdc; --card-ink:#4a3428">
+          <picture>
+            <source srcset="sprites/kitten.png" media="(prefers-reduced-motion: reduce)">
+            <img src="sprites/kitten.gif" width="380" height="296" alt="A grey-capped hachiware kitten with a ball of pink yarn" loading="lazy">
+          </picture>
+          <h3>The kitten</h3>
+          <p>Cozy's window cat chases its yarn beneath whichever pane is busy, and sits and meows under the one that wants you.</p>
+        </article>
+        <article class="sprite" style="--card:#f6ecdc; --card-ink:#4a3428">
+          <picture>
+            <source srcset="sprites/loaf.png" media="(prefers-reduced-motion: reduce)">
+            <img src="sprites/loaf.gif" width="300" height="236" alt="A calico cat curled into a loaf" loading="lazy">
+          </picture>
+          <h3>The calico</h3>
+          <p>Loafs in each tab: kneading while the tab works, raising a paw like a maneki-neko when something there needs you.</p>
+        </article>
+        <article class="sprite" style="--card:#f6ecdc; --card-ink:#4a3428">
+          <picture>
+            <source srcset="sprites/mug.png" media="(prefers-reduced-motion: reduce)">
+            <img src="sprites/mug.gif" width="156" height="184" alt="A neko coffee mug with cat ears and a bell" loading="lazy">
+          </picture>
+          <h3>The neko mug</h3>
+          <p>Keeps each pane warm. It bubbles while a command runs, puffs a heart of steam when it's done, and spills when it fails.</p>
+        </article>
+        <article class="sprite" style="--card:#24150c; --card-ink:#ead9b4">
+          <picture>
+            <source srcset="sprites/dragon.png" media="(prefers-reduced-motion: reduce)">
+            <img src="sprites/dragon.gif" width="320" height="232" alt="A green dragon whelp with red wings" loading="lazy">
+          </picture>
+          <h3>The dragon whelp</h3>
+          <p>Curls in a corner of each fantasy tab, takes wing while it works, and breathes fire when something waits on you.</p>
+        </article>
+        <article class="sprite" style="--card:#ead9b4; --card-ink:#3a2818">
+          <picture>
+            <source srcset="sprites/owl.png" media="(prefers-reduced-motion: reduce)">
+            <img src="sprites/owl.gif" width="264" height="252" alt="A brown owl" loading="lazy">
+          </picture>
+          <h3>The owl</h3>
+          <p>Keeps watch along the foot of the page: it flaps along the margin while a command runs and droops when it fails.</p>
+        </article>
+        <article class="sprite" style="--card:#ead9b4; --card-ink:#3a2818">
+          <picture>
+            <source srcset="sprites/mimic.png" media="(prefers-reduced-motion: reduce)">
+            <img src="sprites/mimic.gif" width="264" height="264" alt="A treasure chest with teeth" loading="lazy">
+          </picture>
+          <h3>The mimic</h3>
+          <p>A treasure chest that isn't one. It chomps while a command runs, opens an eye when something waits, and spits a coin when the work is done.</p>
+        </article>
+        <article class="sprite" style="--card:#0a0812; --card-ink:#c0caf5">
+          <picture>
+            <source srcset="sprites/cat.png" media="(prefers-reduced-motion: reduce)">
+            <img src="sprites/cat.gif" width="320" height="248" alt="A purple cyber-cat with neon highlights" loading="lazy">
+          </picture>
+          <h3>The cyber-cat</h3>
+          <p>Prowls the bottom of the window: it runs while anything works, arches when something needs you, and glitches on failure.</p>
+        </article>
+        <article class="sprite" style="--card:#0a0812; --card-ink:#c0caf5">
+          <picture>
+            <source srcset="sprites/drone.png" media="(prefers-reduced-motion: reduce)">
+            <img src="sprites/drone.gif" width="160" height="144" alt="A small hovering drone with a glowing visor" loading="lazy">
+          </picture>
+          <h3>The drone</h3>
+          <p>Hovers over each pane, spins up while a command runs, flashes its visor when something waits, and shorts out when it fails.</p>
+        </article>
+        <article class="sprite" style="--card:#ead9b4; --card-ink:#3a2818">
+          <picture>
+            <source srcset="sprites/candle.png" media="(prefers-reduced-motion: reduce)">
+            <img src="sprites/candle.gif" width="128" height="176" alt="A lit candle" loading="lazy">
+          </picture>
+          <h3>The candle</h3>
+          <p>Burns in the corner of every page: it dances while a command runs and gutters out in smoke when it fails.</p>
+        </article>
+      </div>
+    </section>
+
+    <section id="features" class="section">
+      <h2>A real terminal underneath</h2>
+      <p class="intro">
+        Spritty is built on <strong>libghostty-vt</strong>, the terminal emulator
+        from <a href="https://ghostty.org">Ghostty</a>, and draws every frame
+        with its own Metal renderer. That's what lets a theme reach individual
+        cells: glow on new output, particles thrown from the cursor, pixel-art
+        fonts, chrome drawn by the theme.
+      </p>
+      <ul class="features">
+        <li>
+          <h3>Themes as stylesheets</h3>
+          <p>A CSS subset for palette, typography, chrome, ornaments, particles and sprites. Save the file and the window restyles itself.</p>
+        </li>
+        <li>
+          <h3>Splits, tabs, windows</h3>
+          <p>A command palette (⇧⌘P), search through the scrollback (⌘F), ⌘-click links, and a quick terminal that drops down on a global hotkey.</p>
+        </li>
+        <li>
+          <h3>Picks up where you left off</h3>
+          <p>Quit and relaunch: windows, tabs, splits, directories and scrollback all come back.</p>
+        </li>
+        <li>
+          <h3>Tells you when a pane needs you</h3>
+          <p>A badge, a bounce and a notification when a background pane needs you, and nothing when it doesn't.</p>
+        </li>
+        <li>
+          <h3>Themes chosen by place</h3>
+          <p>A red pane while you're on a production host, a different look per project or per program.</p>
+        </li>
+        <li>
+          <h3>The basics, done properly</h3>
+          <p>Input methods, dead keys and dictation; zsh integration without editing your dotfiles; bitmap fonts at a true integer scale.</p>
+        </li>
+      </ul>
+    </section>
+
+    <section id="agents" class="section split">
+      <div>
+        <h2>Made for coding agents</h2>
+        <p>
+          Spritty follows Claude Code, Codex and OpenCode as they work, so the
+          sprites know when an agent is thinking, when it's asking for
+          permission and when its turn is over — and a notification finds you
+          if you've wandered off.
+        </p>
+        <p>
+          With <code>spritty-ctl</code>, an agent can open a pane beside
+          itself, run a dev server there where you can watch it, and read the
+          output back — without blocking its own shell. Only programs running
+          inside Spritty's panes may use it.
+        </p>
+      </div>
+      <pre class="term" aria-label="Example spritty-ctl commands"><code><span class="c"># an agent starts a dev server beside itself</span>
+<span class="p">❯</span> pane=$(spritty-ctl split right -- 'npm i &amp;&amp; npm run dev')
+<span class="p">❯</span> spritty-ctl read --pane "$pane" --lines 20
+<span class="o">  ➜  Local:   http://localhost:5173/</span>
+<span class="p">❯</span> spritty-ctl send --pane "$pane" --enter "rs"
+<span class="p">❯</span> spritty-ctl close --pane "$pane"</code></pre>
+    </section>
+
+    <section id="install" class="section">
+      <h2>Install</h2>
+      <div class="install">
+        <div>
+          <h3>Download</h3>
+          <p>
+            Get the latest <code>Spritty-&lt;version&gt;.zip</code> from the
+            <a href="https://github.com/__REPO__/releases/latest">releases page</a>,
+            unzip it and move <code>Spritty.app</code> to Applications.
+            Spritty needs macOS 14 or later on Apple Silicon.
+          </p>
+        </div>
+        <div>
+          <h3>Build from source</h3>
+          <p>Needs Xcode 26. The pinned Zig toolchain and Ghostty source are fetched for you.</p>
+          <pre class="term small"><code><span class="p">❯</span> git clone https://github.com/__REPO__.git
+<span class="p">❯</span> cd __NAME__
+<span class="p">❯</span> ./scripts/bootstrap.sh
+<span class="p">❯</span> ./scripts/bundle-app.sh --install</code></pre>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <p>
+      Spritty is open source under the
+      <a href="https://github.com/__REPO__/blob/main/LICENSE">MIT License</a>.
+      It is built on <a href="https://github.com/ghostty-org/ghostty">libghostty-vt</a>
+      and includes software under
+      <a href="https://github.com/__REPO__/blob/main/THIRD_PARTY_NOTICES.txt">other licenses</a>.
+    </p>
+  </footer>
+
+  <script>
+    // The switcher swaps the screenshot and the page's accent; without it the
+    // page shows the fantasy theme, which is what the markup says.
+    const shot = document.getElementById("shot");
+    const tabs = document.querySelectorAll(".switcher [role=tab]");
+    for (const tab of tabs) {
+      tab.addEventListener("click", () => {
+        for (const other of tabs) other.setAttribute("aria-selected", String(other === tab));
+        shot.src = `images/${tab.dataset.shot}.${tab.dataset.ext || "jpg"}`;
+        shot.alt = tab.dataset.alt;
+        document.body.dataset.theme = tab.dataset.shot;
+      });
+    }
+  </script>
+</body>
+</html>

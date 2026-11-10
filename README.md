@@ -7,12 +7,12 @@ kitten that chases its yarn beneath whichever pane is busy, a dragon whelp
 that breathes fire when something waits on you, an owl that droops when a
 command fails.
 
-![Spritty's fantasy theme: a parchment page with a margin ledger of tabs](docs/images/fantasy.jpg)
+![Spritty's fantasy theme: a parchment page with a margin ledger of tabs](site/images/fantasy.jpg)
 
 | | |
 | --- | --- |
-| ![Cozy](docs/images/cozy.jpg) | ![Cyberpunk](docs/images/cyberpunk.png) |
-| ![Fantasy mimic, at night](docs/images/fantasy-mimic-night.jpg) | ![Cozy, at night](docs/images/cozy-night.jpg) |
+| ![Cozy](site/images/cozy.jpg) | ![Cyberpunk](site/images/cyberpunk.png) |
+| ![Fantasy mimic, at night](site/images/fantasy-mimic-night.jpg) | ![Cozy, at night](site/images/cozy-night.jpg) |
 
 It is built on **libghostty-vt**, the terminal emulator extracted from
 [Ghostty](https://ghostty.org), and draws every frame with **its own Metal

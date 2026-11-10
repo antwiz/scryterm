@@ -52,6 +52,8 @@ the detail.
   `Info.plist`, the entitlements and the generator of the icon.
 - `scripts/release.sh` — a signed, notarized zip to hand out;
   `scripts/notices.sh` writes `THIRD_PARTY_NOTICES.txt`.
+- `site` — the website, static, published to GitHub Pages by
+  `.github/workflows/pages.yml`. The README's screenshots live there too.
 - `shell-integration` — the scripts a shell loads to report prompts,
   commands and its directory; shipped in the app's Resources.
 - `docs/explainers` — a short note per feature on how it works. Read the one
@@ -748,6 +750,11 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
 - Screenshots come from a scripted demo set as the `command` setting,
   never a real shell: a prompt, a tab's directory and a window title all
   show whoever took them. A tab shows its pane's OSC 7 directory.
+- The website's sprites are `ttysprite <sprite> site/sprites/<name>.gif
+  --scale 4 --background <its theme's colour>`, with the first frame as a
+  `.png` (`sips -s format png`) for visitors who ask for reduced motion.
+  Its links say `__REPO__`, `__NAME__` and `__SITE__`; the Pages workflow
+  fills them in, so never write the repository's address into the page.
 
 ## Benchmarking
 

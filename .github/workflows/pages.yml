@@ -1,0 +1,45 @@
+name: Website
+
+# Publishes site/ to GitHub Pages. The page names its repository as __REPO__
+# and __NAME__ and its own address as __SITE__ (link previews need an
+# absolute image URL), all filled in here, so a fork, a rename or a custom
+# domain needs no edit.
+on:
+  push:
+    branches: [main]
+    paths: [site/**, .github/workflows/pages.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: pages
+        uses: actions/configure-pages@v5
+
+      - name: Fill in the repository and the address
+        env:
+          REPO: ${{ github.repository }}
+          NAME: ${{ github.event.repository.name }}
+          SITE: ${{ steps.pages.outputs.base_url }}
+        run: sed -i -e "s|__REPO__|$REPO|g" -e "s|__NAME__|$NAME|g" -e "s|__SITE__|$SITE|g" site/*.html
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deployment
+        uses: actions/deploy-pages@v4
