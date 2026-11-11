@@ -47,6 +47,10 @@ struct Effective: Equatable {
         } else if let name = settings.theme {
             themePath = catalog.resolve(name)
             if themePath == nil { problems.append("no theme named '\(name)'") }
+        } else {
+            // With nothing chosen, the shipped default rather than the bare
+            // built-in look, which is a fallback for a missing theme folder.
+            themePath = catalog.resolve("spritty")
         }
         overrides = options.overrides.layered(over: settings.overrides)
         watchTheme = options.watchTheme ?? settings.themeWatch ?? true

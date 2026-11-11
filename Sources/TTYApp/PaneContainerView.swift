@@ -37,6 +37,7 @@ public final class PaneContainerView: NSView {
     private var attentionRings: [PaneID: FocusRingView] = [:]
     private var sprites: [PaneID: SpriteView] = [:]
     private var directoryBars: [PaneID: DirectoryBarView] = [:]
+    private var statusStrips: [PaneID: PaneStatusView] = [:]
     private var branches = BranchCache()
 
     /// Where each pane's directory bar goes, if anywhere. The bar takes its
@@ -150,6 +151,7 @@ public final class PaneContainerView: NSView {
         views[id] = view
         view.onAttentionChanged = { [weak self] pane, raised in
             self?.placeAttentionRings()
+            self?.placeStatusStrips()
             self?.placeSprites()
             self?.onAttentionChanged?(pane, raised)
         }
@@ -284,6 +286,37 @@ public final class PaneContainerView: NSView {
         refreshDirectoryBars()
     }
 
+    /// The status strip along a pane's top edge.
+    func statusStrip(for id: PaneID) -> PaneStatusView? { statusStrips[id] }
+
+    /// Every pane's status strip, for capture.
+    public var visibleStatusStrips: [NSView] { statusStrips.values.filter { $0.state != .idle } }
+
+    /// A strip along each pane's top edge saying what it is doing, over its
+    /// grid and its rings, under its sprite.
+    func placeStatusStrips() {
+        let colours = PaneStatusView.Colours(theme ?? .defaults)
+        var placed: [PaneID: PaneStatusView] = [:]
+        for (id, view) in views {
+            let strip = statusStrips[id] ?? PaneStatusView()
+            strip.colours = colours
+            // Inside the focus border, so the two keep their own colours.
+            let inset = tree.count > 1 ? CGFloat(theme?.focusBorderWidth ?? 0) : 0
+            let frame = CGRect(x: view.frame.minX + inset, y: view.frame.minY + inset,
+                               width: view.frame.width - 2 * inset, height: PaneStatusView.height)
+            if strip.frame != frame { strip.frame = frame }
+            // Under the focus ring, which stays the topmost overlay but for
+            // sprites; the strip is inset inside it, so neither hides the other.
+            if strip.superview !== self {
+                addSubview(strip, positioned: .below, relativeTo: focusRing.superview === self ? focusRing : nil)
+            }
+            strip.show(PaneStatusView.State(view.attention), noticed: id == focused && view.isVisibleToUser)
+            placed[id] = strip
+        }
+        for (id, strip) in statusStrips where placed[id] == nil { strip.removeFromSuperview() }
+        statusStrips = placed
+    }
+
     /// Every directory bar on screen, for capture.
     public var visibleDirectoryBars: [NSView] { Array(directoryBars.values) }
 
@@ -385,6 +418,7 @@ public final class PaneContainerView: NSView {
         }
         placeFocusRing()
         placeAttentionRings()
+        placeStatusStrips()
         // Sprites cover their panes; left out, a pane that shrank kept a
         // sprite sized for the old frame, its corner sprite past the edge.
         placeSprites()

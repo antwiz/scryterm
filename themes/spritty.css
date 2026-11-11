@@ -1,0 +1,113 @@
+/*
+ * Spritty
+ *
+ * The default: a quiet, well-lit dark terminal for working in all day, with
+ * nothing on screen that is not telling you something.
+ *
+ * - A charcoal page with a violet cast, so the accent belongs to it, and a
+ *   palette tuned so each colour is distinct from its neighbours and none
+ *   glares: programs that colour their own output still read as intended.
+ * - Room round the text, and a bar that says where each tab is and what it
+ *   is doing: a spinner while it runs, a pill when it wants you.
+ * - Each pane carries a hairline of status along its top (a sweep while a
+ *   command runs, a flash as it finishes), and the cursor and focus share
+ *   one accent so the eye goes to where typing lands.
+ * - No sprites and no ornament. Every other theme adds those; this one is
+ *   the page they are laid on.
+ */
+@theme "Spritty";
+@description "The default: a calm charcoal page with a violet accent, generous padding, and a tab bar and panes that show what is running, finished or failed.";
+
+:root {
+  --page:    #16151d;
+  --raised:  #1f1d29;
+  --sunk:    #111017;
+  --line:    #2a2836;
+  --text:    #e4e2ec;
+  --dim:     #8e8b9c;
+  --accent:  #a690ff;
+  --good:    #7fd88f;
+  --warn:    #f2c46d;
+  --bad:     #f0707a;
+}
+
+terminal {
+  font-family: "Menlo";
+  font-size: 13;
+  background: var(--page);
+  color: var(--text);
+  padding: 24;
+  min-contrast: 3;
+  /* New output settles in, rather than blinking into place. */
+  recency-glow: 0.35;
+  recency-decay: 10;
+
+  palette:
+    #2b2935      var(--bad)  var(--good) var(--warn)
+    #74a7f8      #c792ea     #6fd6d0     #c9c7d4
+    #5f5c6e      #ff8a93     #9ce6a8     #ffd78a
+    #94bcff      #d9aef5     #8ce8e2     #f4f3f8;
+}
+
+cursor    { background: var(--accent); color: var(--page); }
+selection { background: #3a3456; color: #ffffff; }
+
+cell.prompt    { font-weight: bold; }
+cell.hyperlink { color: #94bcff; text-decoration: underline; }
+
+/* The pane you are typing in is the bright one, edged in the accent. */
+pane           { opacity: 0.78; }
+pane:focused   { opacity: 1; border-color: #4f4680; }
+pane:attention { border-color: var(--warn); }
+divider        { background: var(--line); thickness: 1; }
+
+tabbar {
+  position: top;
+  size: 36;
+  gap: 4;
+  background: var(--sunk);
+  border-color: var(--line);
+  show-single: true;
+}
+
+tab {
+  color: var(--dim);
+  padding: 12;
+  font-size: 12;
+  radius: 8;
+  max-title-length: 28;
+  lines: title directory status;
+  line-spacing: 2;
+}
+
+tab:active {
+  background: var(--raised);
+  color: #f3f1fa;
+  indicator: underline;
+  indicator-color: var(--accent);
+  indicator-thickness: 2;
+  indicator-inset: 12;
+}
+
+/* Where each tab is, on quiet pills marked with what each line is, and the
+   one loud colour kept for a tab that wants you. */
+tab-detail           { banner: pill; icon: true; color: #9a97aa; font-size: 10.5;
+                       background: #1c1a25; }
+tab-detail:active    { color: #cfcbe0; background: #2a2738; }
+tab-detail.status    { color: var(--sunk); background: var(--warn); font-weight: bold; }
+
+badge           { position: leading; }
+badge:attention { shape: dot; size: 7; color: var(--warn); }
+badge:finished  { shape: ring; color: var(--good); border-width: 1.5; }
+badge:activity  { shape: dot; size: 4; color: #6a6778; }
+
+progress        { color: var(--accent); background: var(--line); thickness: 2; }
+progress:failed { color: var(--bad); }
+
+/* A finished command says so where it ended: a few sparks for a success, a
+   short drizzle for a failure. Small, so they never cover the output. */
+particles.success { count: 8; color: #9ce6a8 var(--good) #e6fff0; shape: star; size: 0.32;
+                    lifetime: 0.9; origin: line; speed: 0.6; direction: 270; spread: 60;
+                    gravity: -0.5; flicker: 0.3; }
+particles.failure { count: 8; color: var(--bad) #ff8a93; shape: dot; size: 0.12; lifetime: 0.7;
+                    origin: line; speed: 2; direction: 90; spread: 10; gravity: 20; }

@@ -299,6 +299,11 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   rather than covering a row; rings and sprites follow the terminal's
   frame and sit below it. A click opens the Finder there and never types
   `cd`: the pane may be running anything.
+- **A pane's status strip is Core Animation, not the frame loop.** The
+  sweep and pulse run on the render server; driving them from the display
+  link would make the loop unconditional while anything runs. It sits
+  inside the focus border and under the ring, and shows the pane's mood,
+  read from its attention on every change.
 - The focus ring is an overlay, so it has to be re-raised after every layout:
   a split adds its pane above everything. It returns nil from `hitTest`, and a
   capture draws it separately for the same reason it applies pane alpha.
@@ -310,6 +315,10 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   would be cheaper and wrong.
 - **Detach a tab's `onEmpty` before tearing it down**, or the container
   reports emptiness mid-teardown and the tab is closed twice.
+- **The bar shows its state while it changes and nothing at rest.** A
+  working tab's spinner ticks on a timer that exists only while some tab
+  works, and the close button appears only under the pointer, so a theme's
+  bar at rest is the theme's alone.
 - **The bar is drawn, not built from controls.** A theme decides its placement,
   thickness, corner radius and indicator style, and a stack of NSButtons would
   make each of those a fight with a control's own idea of how it looks.
@@ -436,6 +445,9 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
 
 ## Working with themes
 
+- **With no theme chosen, the app loads `themes/spritty.css`**, in
+  `Effective`. `ResolvedTheme.defaults` is the fallback for a missing
+  themes folder, not a look anyone should see.
 - **`TTYTheme` depends on nothing.** A theme is a document; keeping it free of
   Metal, CoreText and AppKit means a settings UI or a linter can parse one
   without a graphics stack. `ThemeBridge` in `TTYApp` is the only place that

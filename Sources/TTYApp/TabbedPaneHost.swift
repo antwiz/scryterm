@@ -635,6 +635,7 @@ public final class TabbedPaneHost: NSView {
         // to it, taken from the terminal palette rather than the system's.
         tabBar.fallbackBackground = Self.color(theme.background)
         tabBar.fallbackForeground = Self.color(theme.foreground)
+        if theme.ansi.indices.contains(9) { tabBar.failureColour = Self.color(theme.ansi[9]) }
         if let cursor = theme.cursor { tabBar.fallbackAccent = Self.color(cursor) }
 
         for tab in tabs { tab.panes.apply(theme) }

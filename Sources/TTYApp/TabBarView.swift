@@ -40,8 +40,20 @@ public final class TabBarView: NSView {
         didSet {
             needsDisplay = true
             placeSprites()
+            updateSpinner()
         }
     }
+
+    /// The tab under the pointer, and whether the pointer is on its close
+    /// button: what the bar lights up so a click is never a guess.
+    private(set) var hovered: Int?
+    private var hoveringClose = false
+    private var tracking: NSTrackingArea?
+
+    /// Which of a working tab's spinner dots is brightest. Ticks only while
+    /// some tab is working; a quiet bar runs no timer.
+    private var spinnerPhase = 0
+    private var spinnerTimer: Timer?
 
     /// A sprite inside each tab, tracking that tab's panes. Its own view per
     /// tab, over the drawn bar, so it animates without redrawing the bar.
@@ -271,17 +283,35 @@ public final class TabBarView: NSView {
             let color = tab.isActive
                 ? activeForeground
                 : stateColors(tab.attention)?.foreground.map(Self.color) ?? inactiveForeground
+            if index == hovered, !tab.isActive {
+                // Under the pointer: a wash of the tab's own text colour.
+                painter.fill(.rect(frame, radius: radius), color.withAlphaComponent(0.08))
+            }
+            let working = tab.mood == .working
             let badge = badgeStyle(tab.attention)
-            let reserve = badge.map { CGFloat($0.size + $0.glow * 4) + 7 } ?? 0
+            let showsClose = index == hovered && tabs.count > 1
+            // A working tab shows a spinner where its badge would go: the
+            // badge's quieter states say less than "this is running".
+            let leading: CGFloat = working ? Self.spinnerSize + 9
+                : badge?.position == .leading ? badge.map { CGFloat($0.size + $0.glow * 4) + 7 } ?? 0 : 0
+            var trailing: CGFloat = !working && badge?.position == .trailing
+                ? badge.map { CGFloat($0.size + $0.glow * 4) + 7 } ?? 0 : 0
+            if showsClose { trailing = max(trailing, Self.closeSize + 10) }
             drawLabel(
                 tab, in: frame, color: color,
                 bold: tab.isActive ? style.activeBold : style.bold,
-                leadingReserve: badge?.position == .leading ? reserve : 0,
-                trailingReserve: badge?.position == .trailing ? reserve : 0,
+                leadingReserve: leading,
+                trailingReserve: trailing,
                 painter: painter
             )
-            if let badge {
-                drawBadge(badge, in: frame, fade: color, painter: painter)
+            if working {
+                drawSpinner(in: frame, color: style.indicatorColor.map(Self.color) ?? color, painter: painter)
+            } else if let badge {
+                drawBadge(badge, in: frame, fade: tab.mood == .failed ? failureColour : color, painter: painter,
+                          failed: tab.mood == .failed)
+            }
+            if showsClose {
+                drawClose(in: frame, color: color, lit: hoveringClose, painter: painter)
             }
             if let progress = tab.progress {
                 drawProgress(progress, in: frame, accent: accent, painter: painter)
@@ -407,9 +437,11 @@ public final class TabBarView: NSView {
     /// so a theme that styles only the loud state still gets quiet ones that
     /// belong to it.
     private func drawBadge(
-        _ badge: BadgeStyle, in frame: CGRect, fade: NSColor, painter: ChromePainter
+        _ badge: BadgeStyle, in frame: CGRect, fade: NSColor, painter: ChromePainter, failed: Bool = false
     ) {
-        let color = badge.color.map(Self.color) ?? fade.withAlphaComponent(0.6)
+        // A failure overrides the theme's colour: whatever shape a theme
+        // gives "finished", red is what says it went wrong.
+        let color = failed ? fade : badge.color.map(Self.color) ?? fade.withAlphaComponent(0.6)
         let size = CGFloat(badge.size)
         let inset = max(6, CGFloat(style.padding) / 2) + CGFloat(badge.glow) * 2
         let x = badge.position == .leading ? frame.minX + inset : frame.maxX - inset - size
@@ -427,6 +459,77 @@ public final class TabBarView: NSView {
             painter.stroke(shape, width: max(CGFloat(badge.borderWidth), painter.pixel), color)
         } else {
             painter.fill(shape, color)
+        }
+    }
+
+    static let spinnerSize: CGFloat = 10
+    static let closeSize: CGFloat = 16
+
+    /// Red for a failed command: the palette's, when the bar is given one.
+    public var failureColour: NSColor = .systemRed { didSet { needsDisplay = true } }
+
+    /// Eight dots in a ring, one bright and the rest fading behind it, in
+    /// the badge's place. Dots rather than an arc, so a pixel-art bar can
+    /// lay them on its lattice.
+    private func drawSpinner(in frame: CGRect, color: NSColor, painter: ChromePainter) {
+        let size = Self.spinnerSize
+        let inset = max(6, CGFloat(style.padding) / 2)
+        let centre = CGPoint(x: frame.minX + inset + size / 2, y: frame.midY)
+        let dot = max(2, size / 4)
+        for i in 0..<8 {
+            let angle = CGFloat(i) / 8 * 2 * .pi - .pi / 2
+            let behind = (spinnerPhase - i + 8) % 8
+            let alpha = max(0.15, 1 - CGFloat(behind) * 0.14)
+            let p = CGPoint(x: centre.x + cos(angle) * (size / 2 - dot / 2), y: centre.y + sin(angle) * (size / 2 - dot / 2))
+            painter.fill(.ellipse(CGRect(x: p.x - dot / 2, y: p.y - dot / 2, width: dot, height: dot)),
+                         color.withAlphaComponent(alpha))
+        }
+    }
+
+    /// Where a tab's close button sits: its trailing edge, centred.
+    func closeRect(in frame: CGRect) -> CGRect {
+        let size = Self.closeSize
+        let inset = max(6, CGFloat(style.padding) / 2)
+        return CGRect(x: frame.maxX - inset - size, y: (frame.midY - size / 2).rounded(), width: size, height: size)
+    }
+
+    private func drawClose(in frame: CGRect, color: NSColor, lit: Bool, painter: ChromePainter) {
+        let rect = closeRect(in: frame)
+        if lit { painter.fill(.ellipse(rect), color.withAlphaComponent(0.16)) }
+        let mark = NSAttributedString(string: "✕", attributes: [
+            .font: NSFont.systemFont(ofSize: 9, weight: .bold),
+            .foregroundColor: color.withAlphaComponent(lit ? 0.95 : 0.6),
+        ])
+        let size = mark.size()
+        painter.draw(mark, in: CGRect(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2,
+                                      width: ceil(size.width), height: ceil(size.height)))
+    }
+
+    private func updateSpinner() {
+        let anyWorking = tabs.contains { $0.mood == .working }
+        if anyWorking, spinnerTimer == nil, window != nil {
+            let timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
+                Task { @MainActor in
+                    guard let self else { return }
+                    self.spinnerPhase = (self.spinnerPhase + 1) % 8
+                    self.needsDisplay = true
+                }
+            }
+            RunLoop.main.add(timer, forMode: .common)
+            spinnerTimer = timer
+        } else if !anyWorking {
+            spinnerTimer?.invalidate()
+            spinnerTimer = nil
+        }
+    }
+
+    public override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil {
+            spinnerTimer?.invalidate()
+            spinnerTimer = nil
+        } else {
+            updateSpinner()
         }
     }
 
@@ -699,16 +802,45 @@ public final class TabBarView: NSView {
 
     // MARK: - Input
 
+    public override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let tracking { removeTrackingArea(tracking) }
+        let area = NSTrackingArea(rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways],
+                                  owner: self, userInfo: nil)
+        addTrackingArea(area)
+        tracking = area
+    }
+
+    public override func mouseMoved(with event: NSEvent) {
+        hover(at: convert(event.locationInWindow, from: nil))
+    }
+
+    public override func mouseExited(with event: NSEvent) {
+        hover(at: nil)
+    }
+
+    /// Lights the tab under `point`, and its close button when the point is
+    /// on it. Redraws only for a change.
+    func hover(at point: CGPoint?) {
+        let index = point.flatMap { p in tabFrames.firstIndex { $0.contains(p) } }
+        let onClose = index.map { tabs.count > 1 && closeRect(in: tabFrames[$0]).insetBy(dx: -2, dy: -2).contains(point!) } ?? false
+        guard index != hovered || onClose != hoveringClose else { return }
+        hovered = index
+        hoveringClose = onClose
+        needsDisplay = true
+    }
+
     public override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
         guard let index = tabFrames.firstIndex(where: { $0.contains(point) })
         else { return }
 
-        // Option-click closes, which keeps a close affordance off a bar whose
-        // shape the theme controls -- a drawn X would have to live somewhere
-        // the theme did not ask for.
-        if event.modifierFlags.contains(.option) {
+        // The close button shows while the pointer is over a tab, so a bar
+        // at rest is the theme's alone; Option-click closes too.
+        let onCloseButton = tabs.count > 1 && closeRect(in: tabFrames[index]).insetBy(dx: -2, dy: -2).contains(point)
+        if onCloseButton || event.modifierFlags.contains(.option) {
             onClose?(index)
+            hover(at: nil)
         } else {
             onSelect?(index)
         }

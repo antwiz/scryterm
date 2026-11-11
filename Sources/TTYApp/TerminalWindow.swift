@@ -360,7 +360,8 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
         // live inside the bar and were cached with it. Dividers draw their
         // own colour and ornament, and the window's frame goes over all of
         // it but the window's sprite.
-        var overlays = (panes.visibleDividers + panes.visibleDirectoryBars + panes.visibleSprites).map {
+        var overlays = (panes.visibleDividers + panes.visibleDirectoryBars + panes.visibleStatusStrips
+                        + panes.visibleSprites).map {
             ($0, $0.frame.offsetBy(dx: panes.frame.minX, dy: panes.frame.minY))
         }
         // A find bar lives inside its pane, which the renderer drew without it.

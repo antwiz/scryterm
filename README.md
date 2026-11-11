@@ -350,6 +350,11 @@ A theme is a stylesheet: one file owns the palette, the typography, the chrome
 and the effect parameters. To someone designing a look these are one thing, so
 here they are one file, in a syntax designers already know.
 
+With no theme chosen, Spritty uses `themes/spritty.css` (and
+`spritty-day.css` for a light page): a calm charcoal page with a violet
+accent, room round the text, and no sprites or ornament. It is the page the
+other themes are laid on.
+
 ```bash
 swift run spritty --theme themes/cyberpunk.css
 swift run ttyshot --sample --theme themes/fantasy.css --out /tmp/f.png

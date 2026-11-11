@@ -20,3 +20,4 @@ code is, and what bit us. Read one before changing what it covers.
 | A red pane on production: themes by host, directory, program | [theme-rules.md](theme-rules.md) |
 | spritty-ctl: agents opening panes, typing, reading | [control.md](control.md) |
 | Where a pane is: a directory bar, and the folder in the title bar | [directory-bar.md](directory-bar.md) |
+| Seeing what is happening: status strips, tab spinners, hover | [status-feedback.md](status-feedback.md) |
