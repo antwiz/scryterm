@@ -50,6 +50,15 @@ public final class TabbedPaneHost: NSView {
     public var tabBarHeight: Int? {
         didSet { needsLayout = true }
     }
+
+    /// Where every tab's panes show their directory bar, if anywhere.
+    public var directoryBar: DirectoryBarPlacement = .off {
+        didSet { for tab in tabs { tab.panes.directoryBar = directoryBar } }
+    }
+
+    /// Called on the title timer's beat, for what else polls on it: a
+    /// directory changes without telling anyone.
+    public var onBeat: (() -> Void)?
     /// Called when a drag of the bar's edge ends, or a double click resets it:
     /// whether the size is a width, and the size. The drag itself moves the
     /// bar; this is so the result can go where settings live.
@@ -156,6 +165,7 @@ public final class TabbedPaneHost: NSView {
 
     private func addTab(_ panes: PaneContainerView, select selecting: Bool = true) {
         if let theme { panes.apply(theme) }
+        panes.directoryBar = directoryBar
         adopt(panes)
         if selecting { select(tabs.count - 1) } else { panes.isHidden = true; needsLayout = true }
     }
@@ -278,6 +288,8 @@ public final class TabbedPaneHost: NSView {
                 self?.pollActivity()
                 // Directories and branches change without telling anyone.
                 self?.updateBar()
+                self?.activePanes?.refreshDirectoryBars()
+                self?.onBeat?()
             }
         }
         RunLoop.main.add(timer, forMode: .common)

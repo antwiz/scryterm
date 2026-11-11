@@ -23,6 +23,10 @@ struct Effective: Equatable {
     var tabBarWidth: Int?
     var tabBarHeight: Int?
     var confirmsClose: Bool
+    /// Experimental: a bar of each pane's directory, and the focused pane's
+    /// folder in the title bar.
+    var directoryBar: DirectoryBarPlacement
+    var windowDirectory: Bool
     var desktopNotifications: Bool
     var restoreSession: Bool
     var restoreScrollback: Bool
@@ -53,6 +57,8 @@ struct Effective: Equatable {
         tabBarWidth = settings.tabBarWidth
         tabBarHeight = settings.tabBarHeight
         confirmsClose = settings.confirmClose ?? true
+        directoryBar = settings.directoryBar.flatMap(DirectoryBarPlacement.init(rawValue:)) ?? .off
+        windowDirectory = settings.windowDirectory ?? false
         desktopNotifications = settings.desktopNotifications ?? true
         restoreSession = settings.restoreSession ?? true
         restoreScrollback = settings.restoreScrollback ?? true

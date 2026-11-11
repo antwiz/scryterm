@@ -263,6 +263,25 @@ private struct TerminalPane: View {
                         .font(.caption).foregroundStyle(.orange)
                 }
             } header: { Text("Behaviour") }
+
+            Section {
+                Picker("Directory bar", selection: Binding(
+                    get: { model.settings.directoryBar ?? "off" },
+                    set: { model.settings.directoryBar = $0 == "off" ? nil : $0 }
+                )) {
+                    Text("Off").tag("off")
+                    Text("Above each pane").tag("top")
+                    Text("Below each pane").tag("bottom")
+                }
+                Toggle("Show the folder in the title bar", isOn: Binding(
+                    get: { model.settings.windowDirectory ?? false },
+                    set: { model.settings.windowDirectory = $0 ? true : nil }
+                ))
+            } header: { Text("Experimental") } footer: {
+                Text("Where each pane is: its folders, which open in the Finder, and its git branch; "
+                     + "and the focused pane's folder as a title-bar icon you can drag or Command-click.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
         }
         .formStyle(.grouped)
     }

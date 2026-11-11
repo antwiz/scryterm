@@ -295,6 +295,10 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   what is on screen.
 - `contentResizeIncrements` only makes sense with one pane: a whole cell in one
   pane is not a whole cell in another.
+- **A directory bar takes its height from its pane**, in `layoutPanes`,
+  rather than covering a row; rings and sprites follow the terminal's
+  frame and sit below it. A click opens the Finder there and never types
+  `cd`: the pane may be running anything.
 - The focus ring is an overlay, so it has to be re-raised after every layout:
   a split adds its pane above everything. It returns nil from `hitTest`, and a
   capture draws it separately for the same reason it applies pane alpha.

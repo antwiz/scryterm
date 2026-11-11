@@ -315,6 +315,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.host.tabBarWidth = effective.tabBarWidth
         window.host.tabBarHeight = effective.tabBarHeight
         window.confirmsClose = effective.confirmsClose
+        window.host.directoryBar = effective.directoryBar
+        window.showsDirectory = effective.windowDirectory
         window.notifier = notifier
         notifier?.isEnabled = effective.desktopNotifications
     }

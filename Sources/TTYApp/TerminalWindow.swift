@@ -1,6 +1,7 @@
 import AppKit
 import CoreGraphics
 import ImageIO
+import TTYAttention
 import TTYPanes
 import TTYPty
 import TTYRender
@@ -39,6 +40,13 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
 
     /// Posts desktop notifications for this window's panes, when the app can.
     public var notifier: DesktopNotifier?
+
+    /// Whether the title bar carries the focused pane's folder, as a proxy
+    /// icon to drag or Command-click for its parents, with the path under
+    /// the title. Experimental: the `window-directory` setting.
+    public var showsDirectory = false {
+        didSet { if showsDirectory != oldValue { updateDirectory() } }
+    }
 
     /// Brings `pane` to the front: its window, its tab, its focus.
     @discardableResult
@@ -130,7 +138,9 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
             // A program's own title wins; the theme's name is the fallback,
             // which is what a shell with no title integration leaves you.
             self.window.title = title ?? self.themeName
+            self.updateDirectory()
         }
+        host.onBeat = { [weak self] in self?.updateDirectory() }
         host.onAttentionChanged = { [weak self] pane, raised in
             self?.attentionChanged(raised: raised)
             self?.notifier?.attentionChanged(in: pane, raised: raised)
@@ -182,10 +192,35 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
     /// subtitle says why, so the reason is readable without hunting.
     private func attentionChanged(raised: Bool) {
         Self.updateDockBadge()
-        window.subtitle = host.latestAlertSummary ?? ""
+        updateSubtitle()
         if raised, !NSApp.isActive {
             NSApp.requestUserAttention(.informationalRequest)
         }
+    }
+
+    /// What the subtitle says: an alert is worth more than where the pane
+    /// is, and the path is left out when the title already says it.
+    private func updateSubtitle() {
+        let subtitle: String
+        if let alert = host.latestAlertSummary {
+            subtitle = alert
+        } else if showsDirectory, let path = view.currentDirectory.map(TabDetails.abbreviate),
+                  path != window.title {
+            subtitle = Untrusted.text(path, limit: 200)
+        } else {
+            subtitle = ""
+        }
+        if window.subtitle != subtitle { window.subtitle = subtitle }
+    }
+
+    /// Points the title bar's proxy icon at the focused pane's folder.
+    ///
+    /// The path is program text (OSC 7), but a proxy icon only shows and
+    /// drags a file; nothing here opens it.
+    private func updateDirectory() {
+        let url = showsDirectory ? view.currentDirectory.map { URL(fileURLWithPath: $0, isDirectory: true) } : nil
+        if window.representedURL != url { window.representedURL = url }
+        updateSubtitle()
     }
 
     // MARK: - Tabs
@@ -325,7 +360,7 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
         // live inside the bar and were cached with it. Dividers draw their
         // own colour and ornament, and the window's frame goes over all of
         // it but the window's sprite.
-        var overlays = (panes.visibleDividers + panes.visibleSprites).map {
+        var overlays = (panes.visibleDividers + panes.visibleDirectoryBars + panes.visibleSprites).map {
             ($0, $0.frame.offsetBy(dx: panes.frame.minX, dy: panes.frame.minY))
         }
         // A find bar lives inside its pane, which the renderer drew without it.

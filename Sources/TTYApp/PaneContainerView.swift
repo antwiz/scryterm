@@ -36,6 +36,19 @@ public final class PaneContainerView: NSView {
     private let focusRing = FocusRingView()
     private var attentionRings: [PaneID: FocusRingView] = [:]
     private var sprites: [PaneID: SpriteView] = [:]
+    private var directoryBars: [PaneID: DirectoryBarView] = [:]
+    private var branches = BranchCache()
+
+    /// Where each pane's directory bar goes, if anywhere. The bar takes its
+    /// height from the pane, so the grid loses a row's worth rather than
+    /// having one covered.
+    public var directoryBar: DirectoryBarPlacement = .off {
+        didSet {
+            guard directoryBar != oldValue else { return }
+            layoutPanes()
+            refreshDirectoryBars()
+        }
+    }
 
     /// Called when any pane's attention changes. `raised` is true for a new
     /// alert worth more than a badge.
@@ -268,6 +281,28 @@ public final class PaneContainerView: NSView {
         placeFocusRing()
         placeAttentionRings()
         placeSprites()
+        refreshDirectoryBars()
+    }
+
+    /// Every directory bar on screen, for capture.
+    public var visibleDirectoryBars: [NSView] { Array(directoryBars.values) }
+
+    /// Re-reads each pane's directory and branch into its bar.
+    ///
+    /// Polled on the title timer's beat, like a tab's details: a directory
+    /// changes without telling anyone. Bars that show the same thing do
+    /// not redraw.
+    public func refreshDirectoryBars() {
+        for (id, bar) in directoryBars {
+            guard let view = views[id] else { continue }
+            let path = view.currentDirectory
+            bar.show(
+                path: path,
+                branch: path.flatMap { branches.branch(for: $0) },
+                theme: view.theme,
+                focused: id == focused || tree.count == 1
+            )
+        }
     }
 
     /// With one pane there is nothing to tell apart, so the ring would only
@@ -303,9 +338,32 @@ public final class PaneContainerView: NSView {
         guard bounds.width > 0, bounds.height > 0 else { return }
         let placed = tree.layout(in: bounds, dividerThickness: dividerThickness)
 
+        var bars: [PaneID: DirectoryBarView] = [:]
         for pane in placed.panes {
-            views[pane.leaf]?.frame = pane.frame
+            var frame = pane.frame
+            // A pane too short to spare the room keeps all of it.
+            if directoryBar != .off, frame.height > DirectoryBarView.height * 3 {
+                let bar = directoryBars[pane.leaf] ?? DirectoryBarView()
+                let height = DirectoryBarView.height
+                let barFrame: CGRect
+                if directoryBar == .top {
+                    barFrame = CGRect(x: frame.minX, y: frame.minY, width: frame.width, height: height)
+                    frame = CGRect(x: frame.minX, y: frame.minY + height, width: frame.width, height: frame.height - height)
+                } else {
+                    barFrame = CGRect(x: frame.minX, y: frame.maxY - height, width: frame.width, height: height)
+                    frame.size.height -= height
+                }
+                bar.frame = barFrame.integral
+                bar.placement = directoryBar
+                if bar.superview !== self { addSubview(bar) }
+                bars[pane.leaf] = bar
+            }
+            views[pane.leaf]?.frame = frame
         }
+        for (id, bar) in directoryBars where bars[id] == nil { bar.removeFromSuperview() }
+        let added = bars.keys.contains { directoryBars[$0] == nil }
+        directoryBars = bars
+        if added { refreshDirectoryBars() }
 
         // Dividers are rebuilt rather than reused: there are at most a handful
         // and their count changes with every split.

@@ -82,6 +82,10 @@ public enum SettingsSchema {
                    summary: "Who may drive Spritty with spritty-ctl: programs in its panes (the default), any of your programs, or nothing. Applies at the next launch."),
         SettingKey(name: "command", kind: .text,
                    summary: "What a new pane runs, through /bin/sh; empty runs your login shell."),
+        SettingKey(name: "directory-bar", kind: .keyword(["off", "top", "bottom"]),
+                   summary: "Experimental: a strip along each pane with its directory as a path you can click through to the Finder, and its git branch."),
+        SettingKey(name: "window-directory", kind: .boolean,
+                   summary: "Experimental: put the focused pane's folder in the title bar, to drag from or Command-click for its parents."),
     ]
 
     public static func key(_ name: String) -> SettingKey? { keys.first { $0.name == name } }
@@ -130,6 +134,8 @@ public struct Settings: Sendable, Equatable {
     public var themeRules: [ThemeRule] = []
     public var control: String?
     public var command: String?
+    public var directoryBar: String?
+    public var windowDirectory: Bool?
 
     public init() {}
 
@@ -278,6 +284,8 @@ public struct Settings: Sendable, Equatable {
             // Each line adds a rule; an empty value clears those above it.
             if case .rule(let rule)? = value { themeRules.append(rule) } else { themeRules = [] }
         case "command": command = text()
+        case "directory-bar": directoryBar = text()
+        case "window-directory": windowDirectory = boolean()
         default: break
         }
     }
@@ -315,6 +323,8 @@ public struct Settings: Sendable, Equatable {
         case "control": control
         case "theme-rule": themeRules.isEmpty ? nil : themeRules.map(Self.text(of:)).joined(separator: "\n")
         case "command": command
+        case "directory-bar": directoryBar
+        case "window-directory": windowDirectory.map { $0 ? "true" : "false" }
         default: nil
         }
     }
