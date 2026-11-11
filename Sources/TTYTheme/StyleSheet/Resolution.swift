@@ -347,7 +347,8 @@ extension ResolvedTheme {
                 activeBackground: reader.color(active, "background"),
                 borderColor: reader.color(style, "border-color"),
                 activeBorderColor: reader.color(active, "border-color"),
-                glow: reader.number(style, "glow")
+                glow: reader.number(style, "glow"),
+                icon: reader.boolean(style, "icon") ?? false
             )
             // Only what a theme said: a missing entry already means "follow
             // the title", and an empty theme must equal the defaults.

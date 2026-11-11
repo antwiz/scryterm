@@ -471,6 +471,19 @@ private func contrast(_ a: ThemeColor, _ b: ThemeColor) -> Double {
     #expect(try resolve("").tabs.pixel == 0, "smooth unless a theme asks")
 }
 
+@Test func pillsAndLineIconsResolve() throws {
+    let tabs = try resolve("""
+        tab { lines: title directory branch; }
+        tab-detail { banner: pill; icon: true; }
+        tab-detail.branch { icon: false; }
+        """).tabs
+    #expect(tabs.details[.directory]?.banner == .pill)
+    #expect(tabs.details[.directory]?.icon == true)
+    #expect(tabs.details[.branch]?.icon == false, "a class can take its icon away")
+    #expect(try resolve("tab { lines: title directory; }").tabs.details[.directory] == nil,
+            "no icon unless a theme asks")
+}
+
 @Test func anEmitterWithNoCountIsNotKept() throws {
     #expect(try resolve("particles.typing { color: #ffffff; }").particles.isEmpty)
 }

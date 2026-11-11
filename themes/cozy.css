@@ -77,11 +77,11 @@ pane:focused   { opacity: 1; border-color: var(--latte); }
 pane:attention { border-color: var(--rose); }
 divider        { background: var(--oat); thickness: 2; }
 
-/* The blanket: sage stockinette round the window, buttoned at the corners,
-   with a heart patch on top; a knitted cord between panes; a paw print
-   between tabs; and a running stitch along the tab bar's seam. */
-ornament.window  { source: "ornaments/knit-frame.sprite"; scale: 0.5; }
-ornament.divider { source: "ornaments/knit-cord.sprite"; scale: 0.5; }
+/* The blanket, kept to its stitches: an oatmeal band round the window
+   with a running stitch in rose and a heart at each corner, a sage stitch
+   between panes, and a running stitch between tabs and along the seam. */
+ornament.window  { source: "ornaments/knit-frame.sprite"; }
+ornament.divider { source: "ornaments/knit-cord.sprite"; }
 ornament.tab     { source: "ornaments/paw.sprite"; }
 ornament.tabbar  { source: "ornaments/stitch.sprite"; }
 
@@ -118,10 +118,12 @@ tab:active {
   indicator-inset: 10;
 }
 
-tab-detail           { banner: plate; color: #8a6a54; font-size: 10; background: var(--oat);
-                       border-color: var(--oat-deep); }
-tab-detail:active    { color: var(--mocha); border-color: var(--latte); background: #f6e8d2; }
-tab-detail.status    { banner: ribbon; color: var(--cream-hi); background: var(--rose-deep);
+/* Where a tab is, on soft oatmeal pills marked with what each line is; a
+   tab that wants you says so on a rose one. */
+tab-detail           { banner: pill; icon: true; color: #8a6a54; font-size: 10;
+                       background: var(--oat); }
+tab-detail:active    { color: var(--mocha); background: #f3e3c9; }
+tab-detail.status    { color: var(--cream-hi); background: var(--rose-deep);
                        font-weight: bold; }
 
 /* A pink button for a tab that wants you, a sage ring for work done. */

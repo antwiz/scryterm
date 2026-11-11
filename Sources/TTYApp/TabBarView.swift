@@ -514,64 +514,120 @@ public final class TabBarView: NSView {
             return .zero
         }
         let glow = CGFloat(detail.glow ?? 0)
-        return CGSize(width: 5 + glow, height: 2 + (detail.banner == .sign ? min(glow, 3) : 0))
+        switch detail.banner {
+        // A capsule's ends are round, so it needs more room across than a
+        // plate to keep the text off them, and less above.
+        case .pill: return CGSize(width: 7 + glow, height: 1.5)
+        case .sign: return CGSize(width: 5 + glow, height: 2 + min(glow, 3))
+        default: return CGSize(width: 5 + glow, height: 2)
+        }
     }
 
-    /// One line, on its banner if the theme gives it one.
+    /// One line, on its banner if the theme gives it one, after its icon if
+    /// it asks for one.
     private func drawLine(
         _ text: NSAttributedString, line: TabLine, tab: Tab, in slot: CGRect, painter: ChromePainter
     ) {
+        let detail = line == .title ? nil : style.details[line]
         let padding = bannerPadding(line)
-        guard padding != .zero, let detail = style.details[line] else {
-            painter.draw(text, in: slot)
-            return
-        }
-
+        let banner = detail?.banner ?? .none
+        // An empty title has no attributes to read, and asking throws.
+        let textColour = (text.length > 0 ? text.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor : nil)
+            ?? fallbackForeground
         let textHeight = slot.height - 2 * padding.height
-        let notch = detail.banner == .ribbon ? (textHeight / 2).rounded() : 0
-        let room = slot.width - 2 * (padding.width + notch)
+        // An icon is about as tall as a capital, in whole art pixels -- or
+        // whole points, on a smooth bar -- and sits a few points before the text.
+        let glyph = detail?.icon == true ? Self.icon(for: line) : []
+        let cell = painter.isPixelArt
+            ? painter.pixel : max(1, (textHeight * 0.62 / CGFloat(max(1, glyph.count))).rounded())
+        let iconWidth = CGFloat(glyph.map(\.count).max() ?? 0) * cell
+        let iconRoom = iconWidth > 0 ? iconWidth + 4 : 0
+        let notch = banner == .ribbon ? (textHeight / 2).rounded() : 0
+        let room = slot.width - 2 * (padding.width + notch) - iconRoom
         guard room > 0 else { return }
         let width = min(ceil(text.size().width), room)
-        let textRect = CGRect(
-            x: style.isVertical ? slot.minX + padding.width + notch : (slot.midX - width / 2).rounded(),
-            y: slot.minY + padding.height, width: width, height: textHeight
-        )
-        let plate = textRect.insetBy(dx: -(padding.width - CGFloat(detail.glow ?? 0)) - notch, dy: -1)
-        let textColour = (text.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor)
-            ?? fallbackForeground
-        let fill = (tab.isActive ? detail.activeBackground ?? detail.background : detail.background)
-            .map(Self.color)
-        let edge = (tab.isActive ? detail.activeBorderColor ?? detail.borderColor : detail.borderColor)
-            .map(Self.color)
-        let glow = CGFloat(detail.glow ?? 0)
-        // Art pixels are whole points, and so is a tube's thinnest line.
-        let line = max(1, painter.pixel)
+        let content = iconRoom + width
+        let left = style.isVertical ? slot.minX + padding.width + notch : (slot.midX - content / 2).rounded()
+        let textRect = CGRect(x: left + iconRoom, y: slot.minY + padding.height, width: width, height: textHeight)
 
-        switch detail.banner {
-        case .none:
-            break
-        case .plate:
-            let shape = ChromeShape.rect(plate, radius: line)
-            if let fill { painter.glow(shape, radius: glow, fill) }
-            painter.fill(shape, fill ?? textColour.withAlphaComponent(0.15))
-            if let edge { painter.stroke(shape, width: line, edge) }
-        case .ribbon:
-            let shape = ChromeShape.ribbon(plate, notch: notch)
-            if let fill { painter.glow(shape, radius: glow, fill) }
-            painter.fill(shape, fill ?? textColour.withAlphaComponent(0.2))
-            if let edge { painter.stroke(shape, width: line, edge) }
-        case .sign:
-            // A neon sign is light, not paint: the tube lights the wall, and
-            // the letters are tubes too, so they glow in their own colour.
-            let tube = edge ?? textColour
-            let shape = ChromeShape.rect(plate, radius: 2 * line)
-            if let fill { painter.fill(shape, fill) }
-            painter.glow(outline: shape, width: line, radius: glow, tube.withAlphaComponent(0.7))
-            painter.stroke(shape, width: line, tube)
-            painter.draw(text, in: textRect, glow: textColour, radius: glow)
-            return
+        if let detail, banner != .none {
+            let glow = CGFloat(detail.glow ?? 0)
+            let plate = CGRect(x: left, y: textRect.minY, width: content, height: textHeight)
+                .insetBy(dx: -(padding.width - glow) - notch, dy: -1)
+            let fill = (tab.isActive ? detail.activeBackground ?? detail.background : detail.background)
+                .map(Self.color)
+            let edge = (tab.isActive ? detail.activeBorderColor ?? detail.borderColor : detail.borderColor)
+                .map(Self.color)
+            // Art pixels are whole points, and so is a tube's thinnest line.
+            let line = max(1, painter.pixel)
+
+            switch banner {
+            case .none:
+                break
+            case .plate:
+                let shape = ChromeShape.rect(plate, radius: line)
+                if let fill { painter.glow(shape, radius: glow, fill) }
+                painter.fill(shape, fill ?? textColour.withAlphaComponent(0.15))
+                if let edge { painter.stroke(shape, width: line, edge) }
+            case .ribbon:
+                let shape = ChromeShape.ribbon(plate, notch: notch)
+                if let fill { painter.glow(shape, radius: glow, fill) }
+                painter.fill(shape, fill ?? textColour.withAlphaComponent(0.2))
+                if let edge { painter.stroke(shape, width: line, edge) }
+            case .pill:
+                let shape = ChromeShape.rect(plate, radius: plate.height / 2)
+                if let fill { painter.glow(shape, radius: glow, fill) }
+                // Without a colour of its own, a tint of the text: present
+                // on any background, loud on none.
+                painter.fill(shape, fill ?? textColour.withAlphaComponent(0.12))
+                if let edge { painter.stroke(shape, width: line, edge) }
+            case .sign:
+                // A neon sign is light, not paint: the tube lights the wall, and
+                // the letters are tubes too, so they glow in their own colour.
+                let tube = edge ?? textColour
+                let shape = ChromeShape.rect(plate, radius: 2 * line)
+                if let fill { painter.fill(shape, fill) }
+                painter.glow(outline: shape, width: line, radius: glow, tube.withAlphaComponent(0.7))
+                painter.stroke(shape, width: line, tube)
+            }
         }
-        painter.draw(text, in: textRect)
+        if !glyph.isEmpty {
+            // On the lattice, so each glyph pixel is exactly one art pixel.
+            let snap = { (value: CGFloat) in (value / cell).rounded() * cell }
+            let origin = CGPoint(x: snap(left), y: snap(textRect.midY - CGFloat(glyph.count) * cell / 2))
+            let colour = textColour.withAlphaComponent(0.85)
+            for (row, pixels) in glyph.enumerated() {
+                for (column, pixel) in pixels.enumerated() where pixel == "x" {
+                    painter.fill(.rect(CGRect(x: origin.x + CGFloat(column) * cell, y: origin.y + CGFloat(row) * cell,
+                                              width: cell, height: cell)), colour)
+                }
+            }
+        }
+        if banner == .sign {
+            painter.draw(text, in: textRect, glow: textColour, radius: CGFloat(detail?.glow ?? 0))
+        } else {
+            painter.draw(text, in: textRect)
+        }
+    }
+
+    /// The glyph for a kind of line: rows of pixels, `x` drawn.
+    ///
+    /// Drawn by hand at five pixels tall rather than taken from a symbol
+    /// font or traced as curves: at that size only a glyph made for the
+    /// grid reads, and a pixel-art bar can lay it on its lattice exactly.
+    static func icon(for line: TabLine) -> [String] {
+        switch line {
+        case .title: []
+        // A folder, its tab up on the left.
+        case .directory: ["xx....", "xxxxxx", "x....x", "x....x", "xxxxxx"]
+        // A trunk, and a branch joining it from the right.
+        case .branch: ["x...x", "x...x", "x..x.", "xxx..", "x...."]
+        // A prompt: a chevron and the line after it.
+        case .command: ["x....", ".x...", "..x..", ".x...", "x.xxx"]
+        case .status: [".xx.", "xxxx", "xxxx", ".xx."]
+        // Two panes side by side.
+        case .panes: ["xxxxxxx", "x..x..x", "x..x..x", "x..x..x", "xxxxxxx"]
+        }
     }
 
     /// A detail's own colour if the theme gave one, else the title's, faded.

@@ -275,14 +275,18 @@ tab-detail.status    { color: #7df9ff; font-weight: bold; }
 
 A line with nothing to say is left out, not drawn blank.
 
-A line can sit on a banner. `plate` is a small filled plate, `ribbon` a band
-with a notch cut into each end, and `sign` a neon sign: a lit tube around the
-text, which glows with it.
+A line can sit on a banner. `pill` is a capsule of soft colour, the quietest
+and the one the shipped themes use; `plate` is a small filled plate, `ribbon`
+a band with a notch cut into each end, and `sign` a neon sign: a lit tube
+around the text, which glows with it. `icon: true` puts a small glyph before
+the line saying what it is -- a folder, a branch, a prompt -- drawn as pixels,
+so it stays crisp on a pixel-art bar.
 
 ```css
-tab-detail        { banner: sign; glow: 4; background: #0d0a18; }   /* tube = text colour */
-tab-detail.branch { banner: ribbon; background: #a8822f; border-color: #6b4a22; }
-tab-detail:active { background: #2e1b10; border-color: #c0913a; }
+tab-detail        { banner: pill; icon: true; background: #331f12; }
+tab-detail:active { background: #5a3a20; }
+tab-detail.status { background: #a5301b; font-weight: bold; }
+tab-detail.branch { banner: sign; glow: 4; border-color: #ff2e88; }   /* tube = text colour if unset */
 ```
 
 **Pixel art.** `tabbar { pixel: 2 }` draws the whole bar as pixel art, two

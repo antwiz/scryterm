@@ -388,7 +388,8 @@ private func count(_ rep: NSBitmapImageRep, where match: (NSColor) -> Bool) -> I
 
 @MainActor
 private func bannerBar(
-    _ banner: TabDetailStyle.Banner, pixel: Int = 0, pixelText: Bool = false
+    _ banner: TabDetailStyle.Banner, pixel: Int = 0, pixelText: Bool = false, icon: Bool = false,
+    border: Bool = true
 ) throws -> NSBitmapImageRep {
     var style = TabBarStyle()
     style.background = ThemeColor(hex: "#000000")
@@ -401,7 +402,8 @@ private func bannerBar(
     style.inactiveForeground = ThemeColor(hex: "#ffffff")
     style.details[.directory] = TabDetailStyle(
         color: ThemeColor(hex: "#ffffff"), banner: banner,
-        background: ThemeColor(hex: "#0000ff"), borderColor: ThemeColor(hex: "#00ff00")
+        background: ThemeColor(hex: "#0000ff"), borderColor: border ? ThemeColor(hex: "#00ff00") : nil,
+        icon: icon
     )
     let view = TabBarView()
     view.style = style
@@ -422,6 +424,38 @@ private func bannerBar(
     // A sign's tube is its border colour, and it is lit: a halo of it.
     let sign = try bannerBar(.sign)
     #expect(count(sign, where: green) > 20)
+}
+
+@MainActor
+@Test func aPillIsACapsuleBehindItsLine() throws {
+    let blue: (NSColor) -> Bool = { $0.blueComponent > 0.8 && $0.redComponent < 0.2 && $0.greenComponent < 0.2 }
+    let pill = try bannerBar(.pill, border: false)
+    #expect(count(pill, where: blue) > 100, "a pill is filled")
+    // Its ends are round: the blue in its first column is shorter than in
+    // its middle, where a plate's would be the same height.
+    let columns = (0..<pill.pixelsWide).map { x in
+        (0..<pill.pixelsHigh).filter { y in pill.colorAt(x: x, y: y)?.usingColorSpace(.sRGB).map(blue) ?? false }.count
+    }
+    let filled = columns.indices.filter { columns[$0] > 0 }
+    let first = try #require(filled.first), last = try #require(filled.last)
+    #expect(columns[first] < columns[(first + last) / 2])
+}
+
+@MainActor
+@Test func aLineIconIsDrawnInTheLinesColour() throws {
+    // White on the blue banner: the text, and with an icon, the glyph too.
+    // The glyph is drawn a little faded, so it reads under the text.
+    let white: (NSColor) -> Bool = { $0.redComponent > 0.7 && $0.greenComponent > 0.7 && $0.blueComponent > 0.9 }
+    let plain = try bannerBar(.pill, pixel: 2, border: false)
+    let marked = try bannerBar(.pill, pixel: 2, icon: true, border: false)
+    #expect(count(marked, where: white) > count(plain, where: white) + 20)
+    // Every glyph is whole pixels of a five-row grid, so a pixel-art bar can
+    // lay it on its lattice.
+    for line in TabLine.allCases where line != .title {
+        let glyph = TabBarView.icon(for: line)
+        #expect(!glyph.isEmpty && glyph.count <= 5, "\(line) has a glyph")
+        #expect(Set(glyph.map(\.count)).count == 1, "\(line)'s rows are one width")
+    }
 }
 
 @MainActor

@@ -249,6 +249,7 @@ public enum ThemeVocabulary {
                 "background": .color,
                 "border-color": .color,
                 "glow": .number(0...24),
+                "icon": .boolean,
             ],
             classes: ["directory", "branch", "command", "status", "panes"],
             states: ["active"]

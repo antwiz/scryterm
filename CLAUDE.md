@@ -583,6 +583,11 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
 - **An ornament is a `.sprite` file of named parts**, read by the same
   parser and previewed by the same `ttysprite`. Each animation keeps its own
   size for this: a corner, an edge tile and a clasp are not one size.
+- **The shipped frames are trim**: flat stripes from `trim.py`, a few
+  points thick, with at most a small mark at each corner. Keep them that
+  way; a frame is the loudest thing in a window. A flat mark may be turned
+  to fit each corner, since it has no light to get wrong; the rules below
+  about painting corners and tiles are for shaded ornaments.
 - **Ornaments decorate; they never cover.** The window lays out inside the
   frame's edge thickness, a divider grows to its rod and the tab gap to its
   separator. Keep a frame's corners inside its band too: just past it is a

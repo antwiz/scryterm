@@ -73,11 +73,10 @@ pane:attention { border-color: var(--vermilion); }
 /* The binding between two pages. */
 divider      { background: var(--leather); thickness: 3; }
 
-/* The book's binding, in gilt pixel art: a tooled leather band round the
-   window with garnet-set corners and a lapis clasp, a gilt rod between
-   pages, a printer's flower between the ledger's entries and a twisted
-   cord down its seam. The window keeps its contents inside the band, and
-   a divider widens to hold its rod. */
+/* The book's binding, kept to its lines: a narrow leather band with a gold
+   fillet round the window and a stud at each corner, a gold rule between
+   pages and down the ledger's seam, and a hairline with a small lozenge
+   between entries. */
 ornament.window  { source: "ornaments/gilt-frame.sprite"; }
 ornament.divider { source: "ornaments/gilt-rod.sprite"; }
 ornament.tab     { source: "ornaments/fleuron.sprite"; }
@@ -118,16 +117,14 @@ tab:active {
   indicator-thickness: 3;
 }
 
-/* Each entry's particulars are lettered on small plates and ribbons: the
-   place on a leather plate edged in gold, the branch on a gold ribbon,
-   and a summons on a vermilion one. */
-tab-detail           { banner: plate; color: #d2bd93; font-size: 11;
-                       background: #2e1b10; border-color: #6b4a22; }
-tab-detail:active    { color: #f2e4c4; border-color: var(--gold); }
-tab-detail.branch    { banner: ribbon; color: var(--hide); background: #a8822f;
-                       font-weight: bold; }
-tab-detail.branch:active { background: var(--gold-hi); }
-tab-detail.status    { banner: ribbon; color: var(--paper-hi); background: var(--vermilion);
+/* Each entry's particulars sit on quiet leather pills, each marked by what
+   it is -- a folder for the place, a branch in gold -- and a summons on a
+   vermilion one, the only loud thing in the ledger. */
+tab-detail           { banner: pill; icon: true; color: #c9b089; font-size: 11;
+                       background: #331f12; }
+tab-detail:active    { color: #f2e4c4; background: #5a3a20; }
+tab-detail.branch    { color: var(--gold-hi); }
+tab-detail.status    { color: var(--paper-hi); background: var(--vermilion);
                        font-weight: bold; }
 
 /* Marks in the margin before each entry: a wax seal for a summons, a gold

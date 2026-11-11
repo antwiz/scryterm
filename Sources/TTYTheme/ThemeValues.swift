@@ -86,6 +86,8 @@ public struct TabDetailStyle: Equatable, Sendable {
         case ribbon
         /// A neon sign: a lit tube around the text, which glows with it.
         case sign
+        /// A capsule of soft colour: the quietest way to set a line apart.
+        case pill
     }
 
     public var color: ThemeColor?
@@ -102,6 +104,9 @@ public struct TabDetailStyle: Equatable, Sendable {
     public var activeBorderColor: ThemeColor?
     /// Halo width in points: a sign's light, or a soft edge on the others.
     public var glow: Double?
+    /// A small glyph before the text saying what kind of line it is -- a
+    /// folder, a branch, a prompt -- so a line can say less in words.
+    public var icon: Bool
 
     public init(
         color: ThemeColor? = nil, activeColor: ThemeColor? = nil,
@@ -109,7 +114,7 @@ public struct TabDetailStyle: Equatable, Sendable {
         banner: Banner = .none,
         background: ThemeColor? = nil, activeBackground: ThemeColor? = nil,
         borderColor: ThemeColor? = nil, activeBorderColor: ThemeColor? = nil,
-        glow: Double? = nil
+        glow: Double? = nil, icon: Bool = false
     ) {
         self.color = color
         self.activeColor = activeColor
@@ -122,6 +127,7 @@ public struct TabDetailStyle: Equatable, Sendable {
         self.borderColor = borderColor
         self.activeBorderColor = activeBorderColor
         self.glow = glow
+        self.icon = icon
     }
 }
 
