@@ -519,6 +519,16 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   three pixels are painted without an outline -- an outline would be all
   of them -- and a dark theme's sprite takes a neon `rim` instead of a dark
   outline, which vanishes against its background.
+- **The house style is flat** (`pixel.FLAT`): `paint` gives a shape at most
+  three tones, no dither and no texture, and outlines it in a dark shade of
+  its own colour. Five-step shading and feather noise read as mud at thirty
+  pixels. Turning it off brings every script's full ramps back.
+- **The dragon, owl and cyber-cat are drawn by hand** as pixel maps
+  (`art.py`), animated by stamping parts -- eyes, wings, legs, a mouth --
+  over a base. Below thirty pixels a face is single pixels, which shapes
+  from ellipses put wherever the arithmetic lands. A part repaints what it
+  covers; `_` clears to transparent and leaves a hole in a face, so an eye
+  that closes paints skin, not `_`.
 - **A palette change in a shared module means rerunning everything that
   imports it.** `knit.py` takes cozy's pinks from `cozy.py`; the kawaii redraw
   changed them and only the cats were regenerated, so the blanket's hearts

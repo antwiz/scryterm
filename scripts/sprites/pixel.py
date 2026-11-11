@@ -24,6 +24,14 @@ On top of that, the finer tools a sprite this size can afford:
 - particles: `Canvas.emit` marks a burst on a frame, and `write` takes
   the particles' definitions.
 
+The house style is flat (`FLAT`): whatever ramp a script hands `paint`,
+a shape gets at most three tones -- shadow, body, light -- with no dither
+and no texture, and its outline is a dark shade of its own colour rather
+than one ink for everything. At thirty pixels a sprite reads by its
+silhouette and its face; five-step shading, checkered dither and feather
+noise only muddied both, and a near-black outline round every part made
+a creature look like a stained-glass window.
+
 The output is an ordinary `.sprite` file, still readable and editable, but
 regenerate it from the script rather than editing it: the script is the
 source.
@@ -38,6 +46,10 @@ import os
 
 _n = math.sqrt(0.45**2 + 0.65**2 + 0.62**2)
 LIGHT = (-0.45 / _n, -0.65 / _n, 0.62 / _n)
+
+# The flat house style; see the module's docstring. Off brings back the
+# full ramps, dither and texture each script asks for.
+FLAT = True
 
 # Scales every shape, canvas and placement a script makes, so a sprite
 # drawn for one size can be drawn larger: its silhouettes and shading gain
@@ -329,6 +341,17 @@ class Canvas:
         light = light or LIGHT
         lit_x = -1 if light[0] < 0 else 1
         shades = ramp[1:] if outline else ramp
+        edge_colour = ramp[0]
+        if FLAT:
+            texture, dither = None, 0.0
+            if len(shades) > 3:
+                n = len(shades)
+                shades = [shades[round((n - 1) * f)] for f in (0.3, 0.6, 0.9)]
+                steps = None
+            if outline:
+                # A dark shade of the part's own colour, not a shared ink:
+                # parts stay separate without being caged in black.
+                edge_colour = mix(ramp[0], shades[0], 0.4)
         merged = points | (merge.points if merge else set())
 
         border = {
@@ -372,11 +395,11 @@ class Canvas:
                 # A side facing the light can take the shadow colour rather
                 # than the outline, which keeps a lit edge from looking cut out.
                 if lit_outline and all(d in ((lit_x, 0), (0, -1)) for d in outward):
-                    self.native(x, y, ramp[1])
+                    self.native(x, y, shades[0] if FLAT else ramp[1])
                 elif rim and any(d in ((-lit_x, 0), (0, 1)) for d in outward):
                     self.native(x, y, rim)
                 else:
-                    self.native(x, y, ramp[0])
+                    self.native(x, y, edge_colour)
 
     def outline_outside(self, color, only_empty=True):
         """Rings everything drawn so far with `color`, outside it."""

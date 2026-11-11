@@ -1,189 +1,173 @@
-"""The fantasy theme's window sprite: the scriptorium's owl, facing out."""
+"""The fantasy theme's window sprite: the scriptorium's owl, facing out.
 
-import pixel
-from pixel import Canvas, ellipse, hue_ramp, lit_by, poly, rect, stroke, write
+Drawn by hand as a pixel map (`art.py`), and symmetric, so only its left
+half is drawn: a round brown body, pale facial discs with big amber eyes,
+ear tufts, a barred chest, folded wings at its sides that open to flap.
+Moods swap the eyes, beak, tufts and wings. The old owl was shaded with
+feather texture and dither; at this size that read as noise.
+"""
 
-# Drawn on the 28x26 grid it was designed on, at 1.43 times the pixels.
-pixel.zoom(1.43)
+from art import check, stamp
+from pixel import Canvas, lit_by, write
 
-W, H = 28, 26
-CX = 13.5
+W, H = 30, 27
+X0, Y0 = 5, 4
 
-INK = "#21170e"
-PLUMAGE = [INK] + hue_ramp("#3e2412", "#e8b878", 6, shift=0.05, saturate=0.12)
-WING = [INK] + hue_ramp("#2a1a0e", "#b07a40", 5, shift=0.05, saturate=0.1)
-CHEST = ["#5a3a1e"] + hue_ramp("#a87e50", "#fbecc8", 4, shift=0.03)
-DISC = ["#6e4a26"] + hue_ramp("#c8ac82", "#fff6e0", 4, shift=0.02)
-BEAK = ["#3b2a18", "#a87a26", "#d9a840", "#f2d27a"]
-IRIS = ["#b8741e", "#e8a33a", "#f6cf6a"]
-RED = ["#7a1a12", "#c2432a", "#f06a4a"]
-WHITE = "#fffaf0"
+INK = "#3a2414"
+IRIS = ["#f2b23a", "#c47a1a"]
+RED = ["#e0402a", "#a01e14"]
+WHITE = "#ffffff"
 SPARK = ["#c0913a", "#f2d27a", "#fff6d8"]
+PLUMAGE = ["#6e4626", "#9a6a3a", "#c4935a", "#e2c08a"]
+
+P = {
+    "o": INK, "d": PLUMAGE[0], "f": PLUMAGE[1], "F": PLUMAGE[2],
+    "c": "#f2deb4", "C": "#d4b07a", "w": "#fbf0d6", "W": "#e2cfa8",
+    "k": "#1b120a", "e": WHITE, "y": IRIS[0], "Y": IRIS[1], "r": RED[0], "R": RED[1],
+    "b": "#e8a83a", "B": "#a8701c",
+}
 
 
-def feathers(x, y):
-    """Rows of overlapping feathers, a dark tip under each."""
-    row = y // 3
-    return -0.15 if y % 3 == 2 and (x + row * 2) % 4 in (0, 1) else 0.04 * (y % 3 == 0)
+def mirrored(halves):
+    """Whole rows from left halves: each row and its reflection."""
+    return [half + half[::-1] for half in halves]
 
 
-def barring(x, y):
-    """Wing feathers: dark bars across them."""
-    return -0.18 if (x + y) % 4 == 0 else 0
+#                    left half, ten pixels; the right is its reflection
+BODY = check("body", mirrored([
+                    "...oo.....",  # 0
+                    "...oFo....",  # 1
+                    "...oFFoooo",  # 2
+                    "....oFFFFF",  # 3
+                    "...oFFffff",  # 4
+                    "..oFwwwwwf",  # 5
+                    "..oWwwwwww",  # 6
+                    "..oWwwwwww",  # 7
+                    "..oWwwwwww",  # 8
+                    "..ofWwwwww",  # 9
+                    ".odfWWWWWf",  # 10
+                    ".oddfccccc",  # 11
+                    "oddffccCcc",  # 12
+                    "oddfccccCc",  # 13
+                    "oddfcCcccc",  # 14
+                    "oddffccccc",  # 15
+                    ".oddfcccCc",  # 16
+                    ".odddfcccc",  # 17
+                    "..odddffff",  # 18
+                    "...ooooooo",  # 19
+]))
+DROOPED = check("drooped", mirrored([
+                    "..........",  # 0
+                    "..oo......",  # 1
+                    "..oFFooooo",  # 2
+]))
+FEET = check("feet", ["......b.b..b.b......"])
+
+# Each eye four by four, the same map for both so both catch the light
+# from the top left. Left and right only differ when the face is lopsided.
+EYES = {
+    "open": ["wkkw", "keyk", "kyYk", "wkkw"],
+    "look": ["wkkw", "ekyk", "yyYk", "wkkw"],
+    "half": ["wwww", "kkkk", "kyYk", "wkkw"],
+    "closed": ["wwww", "wwww", "kkkk", "wwww"],
+    "happy": ["wwww", "wkkw", "kwwk", "wwww"],
+    "red": ["wkkw", "kerk", "krRk", "wkkw"],
+}
+SAD = (["wwww", "kkkw", "kyYk", "wkkw"], ["wwww", "wkkk", "kyYk", "wkkw"])
+BEAK = {"shut": ["bb", "BB"], "open": ["bb", "kk", "BB"]}
+
+L_OUT = check("out", [
+                    "....oooo",
+                    "..oodddf",
+                    ".oddddff",
+                    "odddddfo",
+                    "oddooddo",
+                    ".oo..oo.",
+])
+L_UP = check("up", [
+                    "o.......",
+                    "do......",
+                    "ddo.....",
+                    "dddo....",
+                    "fddoo...",
+                    "ffddoo..",
+                    ".ffdddo.",
+                    "..ffddo.",
+                    "...oooo.",
+])
 
 
-def mirror_x(x):
-    return 2 * CX - x
-
-
-def owl(dy=0, eyes="open", wings="rest", beak="shut", puff=0, tufts="up", look=0):
-    c = Canvas(W, H)
-    by = 15 + dy
-    body = ellipse(CX, by, 8.5 + puff, 9 + puff * 0.5)
-
-    # Wings behind the body when raised, so the body overlaps their roots.
-    if wings in ("out", "up"):
-        for side in (1, -1):
-            if wings == "out":
-                pts = [(7, by - 4), (1, by - 1), (0, by + 3), (2, by + 4), (3, by + 2), (5, by + 5), (8, by + 3)]
-            else:
-                pts = [(7, by - 3), (3, by - 9), (0, by - 11), (1, by - 7), (2, by - 4), (3, by - 2), (7, by + 1)]
-            if side < 0:
-                pts = [(mirror_x(x), y) for x, y in pts]
-            c.paint(poly(*pts), WING, roundness=2, texture=barring, dither=0.4)
-            # Primary feathers: dark bars across the wing's tip.
-            for (x0, y0), (x1, y1) in zip(pts[1:4], pts[2:5]):
-                c.put(round((x0 + x1) / 2), round((y0 + y1) / 2), WING[1])
-
-    tuft_lift = 0 if tufts == "up" else 2
-    for side in (1, -1):
-        pts = [(7, by - 6), (5, by - 11 + tuft_lift), (6.5, by - 11 + tuft_lift), (10, by - 7)]
-        if tufts == "droop":
-            pts = [(7, by - 6), (4, by - 7.5), (5, by - 8.5), (10, by - 7)]
-        if side < 0:
-            pts = [(mirror_x(x), y) for x, y in pts]
-        c.paint(poly(*pts), PLUMAGE, roundness=1.5)
-
-    c.paint(body, PLUMAGE, texture=feathers, dither=0.5)
-
-    # The chest, barred with small chevrons in rows.
-    chest = ellipse(CX, by + 3.5, 5.5 + puff, 5) & body
-    c.paint(chest, CHEST, roundness=3)
-    for row, y in enumerate(range(round(by + 1), round(by + 8), 2)):
-        for x in range(round(CX - 5 + row % 2), round(CX + 5), 3):
-            # The chest is a mask at full resolution; these are design pixels.
-            if all((round(pixel._z(px)), round(pixel._z(py))) in chest for px, py in ((x, y), (x + 1, y + 1))):
-                c.dots(CHEST[1], (x, y), (x + 1, y + 1), (x + 2, y))
-
-    # The facial disc: two pale rounds meeting at the beak.
-    disc = ellipse(CX - 3.8, by - 3, 4.3, 3.9) | ellipse(CX + 3.8, by - 3, 4.3, 3.9)
-    c.paint(disc, DISC, roundness=2.5, dither=0.5)
-    c.fill(stroke([(CX - 1, by - 6), (CX - 0.5, by - 2)]), DISC[0])
-    c.fill(stroke([(CX + 1, by - 6), (CX + 0.5, by - 2)]), DISC[0])
-
-    for side in (-1, 1):
-        ex = round(CX + side * 3.8 - 0.5)
-        ey = round(by - 3)
-        if eyes in ("open", "red"):
-            ramp = IRIS if eyes == "open" else RED
-            c.paint(ellipse(ex + 0.5, ey + 0.5, 2.9, 2.9), [INK] + ramp, roundness=2,
-                    steps=None if eyes == "open" else [0.1, 0.5])
-            px = ex + look
-            if eyes == "open":
-                c.dots(INK, (px, ey), (px + 1, ey), (px, ey + 1), (px + 1, ey + 1))
-                c.put(px, ey, WHITE)
-            else:
-                # Glaring: a slit of pupil in a lit red eye.
-                c.dots(INK, (px, ey), (px, ey + 1))
-                c.dots(WHITE, (px + 1, ey - 1))
-        elif eyes == "half":
-            c.paint(ellipse(ex + 0.5, ey + 1, 2.9, 1.8), [INK] + IRIS, roundness=1)
-            c.fill(stroke([(ex - 2, ey - 0.5), (ex + 3, ey - 0.5)]), DISC[0])
-            c.dots(INK, (ex, ey + 1), (ex + 1, ey + 1))
-        elif eyes == "closed":
-            c.fill(stroke([(ex - 1.5, ey + 0.5), (ex + 2.5, ey + 0.5)]), INK)
-        elif eyes == "happy":
-            c.dots(INK, (ex - 1, ey + 1), (ex, ey), (ex + 1, ey), (ex + 2, ey + 1))
-        elif eyes == "sad":
-            c.paint(ellipse(ex + 0.5, ey + 1.5, 2.9, 1.6), [INK] + IRIS, roundness=1)
-            c.fill(stroke([(ex - 1.5, ey + side * 0.0 - 0.5 + (1 if side > 0 else 0)),
-                           (ex + 2.5, ey - 0.5 + (0 if side > 0 else 1))]), INK)
-            c.dots(INK, (ex + (1 if side < 0 else 0), ey + 1))
-
-    if beak == "shut":
-        c.paint(poly((CX - 1.5, by - 1.5), (CX + 1.5, by - 1.5), (CX, by + 2)), BEAK, roundness=1)
+def owl(dy=0, eyes="open", wings="rest", beak="shut", tufts="up"):
+    c = Canvas(W, H, native=True)
+    x, y = X0, Y0 + dy
+    if wings == "out":
+        stamp(c, L_OUT, P, x - 6, y + 10)
+        stamp(c, [r[::-1] for r in L_OUT], P, x + 18, y + 10)
+    elif wings == "up":
+        stamp(c, L_UP, P, x - 5, y + 3)
+        stamp(c, [r[::-1] for r in L_UP], P, x + 17, y + 3)
+    stamp(c, BODY, P, x, y)
+    if tufts == "droop":
+        stamp(c, DROOPED, P, x, y)
+    if eyes == "sad":
+        stamp(c, SAD[0], P, x + 5, y + 6)
+        stamp(c, SAD[1], P, x + 11, y + 6)
     else:
-        c.paint(poly((CX - 1.5, by - 2), (CX + 1.5, by - 2), (CX, by)), BEAK, roundness=1)
-        c.paint(poly((CX - 1, by + 0.5), (CX + 1, by + 0.5), (CX, by + 2.5)), BEAK, roundness=1)
-        c.dots("#5a1a14", (round(CX - 0.5), round(by)), (round(CX + 0.5), round(by)))
-
-    if wings == "rest":
-        for side in (1, -1):
-            pts = [(6.5, by - 4), (3.5, by + 1), (4, by + 6), (6, by + 7.5), (8, by + 4)]
-            if side < 0:
-                pts = [(mirror_x(x), y) for x, y in pts]
-            c.paint(poly(*pts), WING, roundness=2, texture=barring, dither=0.4)
-            for i in range(3):
-                x = 5 + i if side > 0 else mirror_x(5 + i)
-                c.put(round(x), round(by + 5 - i), WING[1])
-
-    # Talons gripping the bottom edge.
-    feet_y = min(H - 1, round(by + 9))
-    for side in (-1, 1):
-        fx = round(CX + side * 3 - 0.5)
-        c.paint(rect(fx - 1, feet_y - 1, 3, 2), BEAK, roundness=1)
-        c.dots(BEAK[0], (fx - 1, feet_y), (fx, feet_y), (fx + 1, feet_y))
-        c.dots(BEAK[2], (fx, feet_y - 1))
+        stamp(c, EYES[eyes], P, x + 5, y + 6)
+        stamp(c, EYES[eyes], P, x + 11, y + 6)
+    stamp(c, BEAK[beak], P, x + 9, y + 9)
+    stamp(c, FEET, P, x, y + 20)
     return c
 
 
 def sparkle(c, x, y):
-    c.dots(SPARK[1], (x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1))
-    c.put(x, y, SPARK[2])
+    for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+        c.native(x + dx, y + dy, SPARK[1])
+    c.native(x, y, SPARK[2])
 
 
 def note(c, x, y):
-    # A hoot, drawn as an eighth note.
-    c.fill(rect(x + 2, y, 1, 5), INK)
-    c.dots(INK, (x + 3, y), (x + 4, y + 1), (x + 4, y + 2))
-    c.fill(ellipse(x + 1, y + 5, 1.5, 1.1), INK)
+    """A hoot, as an eighth note."""
+    stamp(c, [".kk.", ".k.k", ".k..", "kk..", "kk.."], P, x, y)
 
 
 # Blinking, with a glance aside before it.
-idle = [owl(), owl(look=-1), owl(eyes="half"), owl(eyes="closed"), owl(eyes="half"), owl()]
+idle = [owl(), owl(eyes="look"), owl(eyes="half"), owl(eyes="closed"), owl(eyes="half"), owl()]
 
 # Flapping along the margin: wings down, out, up, out, the body rising.
-working = [owl(dy=1), owl(dy=0, wings="out"), owl(dy=-1, wings="up"), owl(dy=0, wings="out")]
+working = [owl(dy=1), owl(wings="out"), owl(dy=-1, wings="up"), owl(wings="out")]
 
-# Hooting, red-eyed and puffed up.
-waiting = [owl(eyes="red", beak="open", puff=1), owl(eyes="red", puff=0)]
-note(waiting[0], 22, 0)
-note(waiting[1], 23, 2)
+# Hooting, red-eyed.
+waiting = [owl(eyes="red", beak="open", dy=-1), owl(eyes="red")]
+note(waiting[0], 24, 1)
+note(waiting[1], 25, 3)
 
 # A hop of delight.
 done = [owl(dy=1, eyes="happy"), owl(dy=-2, eyes="happy", wings="up"),
         owl(dy=-1, eyes="happy", wings="out"), owl(dy=1, eyes="happy")]
-sparkle(done[1], 3, 3)
-sparkle(done[1], 24, 2)
-sparkle(done[2], 2, 5)
+sparkle(done[1], 2, 2)
+sparkle(done[1], 27, 2)
+sparkle(done[2], 1, 6)
 
-# Drooping, a feather drifting down.
+# Drooping, tufts flat, a feather drifting down.
 failed = [owl(dy=2, eyes="sad", tufts="droop"), owl(dy=2, eyes="sad", tufts="droop")]
-for frame, (x, y) in zip(failed, ((23, 6), (24, 10))):
-    frame.fill(stroke([(x, y), (x + 2, y + 2)]), PLUMAGE[3])
-    frame.put(x + 2, y + 2, PLUMAGE[1])
+for frame, (fx, fy) in zip(failed, ((25, 8), (26, 12))):
+    for i in range(3):
+        frame.native(fx + i, fy + i, PLUMAGE[2])
+    frame.native(fx + 2, fy + 2, PLUMAGE[0])
 
 # Bursts: down shaken loose on the upstroke, gold when it is done, and a
 # feather drifting off when it failed.
-working[2].emit("down", 4, 9).emit("down", 23, 9)
-done[1].emit("sparkle", 13, 2)
-done[2].emit("sparkle", 6, 5).emit("sparkle", 21, 5)
-failed[0].emit("feather", 20, 10)
+working[2].emit("down", 3, 12).emit("down", 26, 12)
+done[1].emit("sparkle", 15, 2)
+done[2].emit("sparkle", 6, 6).emit("sparkle", 24, 6)
+failed[0].emit("feather", 23, 12)
 
+DISC = ["#a88a5a", "#e2cfa8", "#fbf0d6", "#fffaf0"]
 PARTICLES = {
-    "down": {"color": [DISC[3], DISC[2], PLUMAGE[4], PLUMAGE[3]], "count": 3, "life": (0.9, 1.6),
+    "down": {"color": [DISC[3], DISC[2], PLUMAGE[3], PLUMAGE[3]], "count": 3, "life": (0.9, 1.6),
              "speed": (4, 12), "direction": 90, "spread": 80, "gravity": 8, "size": (2, 1), "jitter": 2},
-    "feather": {"color": [PLUMAGE[5], PLUMAGE[4], PLUMAGE[3], PLUMAGE[2]], "count": 2, "life": (1.6, 2.4),
+    "feather": {"color": [PLUMAGE[3], PLUMAGE[3], PLUMAGE[3], PLUMAGE[2]], "count": 2, "life": (1.6, 2.4),
                 "speed": (3, 8), "direction": 100, "spread": 40, "gravity": 6, "size": (2, 2), "jitter": 2},
     "sparkle": {"color": ["#fff6d8", "#f2d27a", "#c0913a"], "count": 5, "life": (0.5, 0.9),
                 "speed": (8, 20), "direction": 270, "spread": 80, "gravity": 25, "size": (3, 1), "shape": "plus"},
@@ -219,7 +203,7 @@ SAYS = {
 }
 
 ANIMATIONS = [("idle", 6, idle), ("working", 6, working), ("waiting", 5, waiting),
-     ("done", 6, done), ("failed", 1, failed)]
+              ("done", 6, done), ("failed", 1, failed)]
 
 write(
     "themes/sprites/owl.sprite",
