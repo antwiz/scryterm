@@ -1,6 +1,7 @@
 import Darwin
 import Foundation
 import Testing
+
 @testable import TTYControl
 
 private func socketPath() -> String {

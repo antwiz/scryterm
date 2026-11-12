@@ -1,8 +1,9 @@
 import AppKit
-import Testing
 import TTYPty
 import TTYRender
 import TTYSession
+import Testing
+
 @testable import TTYApp
 
 @MainActor
@@ -19,9 +20,10 @@ private func pane() throws -> TerminalView {
     let glyphs = try SharedGlyphs.lookUp(.init(family: "Menlo", size: 13), displayScale: 2)
     let session = try TerminalSession(
         .init(executable: "/bin/sh", arguments: ["/bin/sh", "-c", "sleep 30"]),
-        size: PtySize(columns: 30, rows: 6,
-                      cellWidthPx: glyphs.glyphs.metrics.cellWidth,
-                      cellHeightPx: glyphs.glyphs.metrics.cellHeight)
+        size: PtySize(
+            columns: 30, rows: 6,
+            cellWidthPx: glyphs.glyphs.metrics.cellWidth,
+            cellHeightPx: glyphs.glyphs.metrics.cellHeight)
     )
     return try TerminalView(session: session, glyphs: glyphs, options: TerminalRenderer.Options())
 }
@@ -100,8 +102,9 @@ private func pane() throws -> TerminalView {
     view.receive([.bell], visible: false)
     notifier.attentionChanged(in: view, raised: true)
 
-    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 200),
-                          styleMask: [.titled], backing: .buffered, defer: false)
+    let window = NSWindow(
+        contentRect: NSRect(x: 0, y: 0, width: 300, height: 200),
+        styleMask: [.titled], backing: .buffered, defer: false)
     window.contentView = view
     window.makeKeyAndOrderFront(nil)
     window.makeFirstResponder(view)

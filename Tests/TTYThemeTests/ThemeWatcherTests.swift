@@ -1,6 +1,7 @@
 import Dispatch
 import Foundation
 import Testing
+
 @testable import TTYTheme
 
 /// Collects the versions a watcher reports.
@@ -184,7 +185,6 @@ private func temporaryPath() -> String {
     #expect(reports.awaitNext(timeout: 6))
     #expect(reports.names.contains("Arrived"))
 }
-
 
 @Test func editingAnImportedFileIsSeen() throws {
     // A theme built on a base theme changes when the base does. Watching only

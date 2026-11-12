@@ -113,9 +113,11 @@ extension Terminal {
     public func isModeEnabled(_ mode: GhosttyMode) -> Bool {
         var value = GhosttyTerminalModeConfig()
         value.mode = mode
-        guard ghostty_terminal_get(
-            handle, GHOSTTY_TERMINAL_DATA_MODE, &value
-        ) == GHOSTTY_SUCCESS else { return false }
+        guard
+            ghostty_terminal_get(
+                handle, GHOSTTY_TERMINAL_DATA_MODE, &value
+            ) == GHOSTTY_SUCCESS
+        else { return false }
         return value.value
     }
 

@@ -14,7 +14,8 @@ import AppKit
 // disk, and that is where the shell would open. Only the app does this: a bare
 // executable in `/` was started there by someone.
 if Bundle.main.bundleURL.pathExtension == "app",
-   FileManager.default.currentDirectoryPath == "/" {
+    FileManager.default.currentDirectoryPath == "/"
+{
     FileManager.default.changeCurrentDirectoryPath(NSHomeDirectory())
 }
 

@@ -1,6 +1,7 @@
 import CoreGraphics
 import Foundation
 import Testing
+
 @testable import TTYRender
 
 /// Renders one character into a coverage mask and returns it as a grid of
@@ -16,7 +17,7 @@ private func mask(
     var drew = false
     pixels.withUnsafeMutableBytes { buffer in
         guard let base = buffer.baseAddress,
-              let context = CGContext(
+            let context = CGContext(
                 data: base,
                 width: width,
                 height: height,
@@ -24,7 +25,7 @@ private func mask(
                 bytesPerRow: width,
                 space: CGColorSpaceCreateDeviceGray(),
                 bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue
-              )
+            )
         else { return }
         context.setShouldAntialias(false)
         drew = BoxDrawing.draw(scalar, into: context, cellWidth: width, cellHeight: height)
@@ -52,10 +53,10 @@ private func columnsCovered(_ mask: [[Bool]]) -> [Int] {
 }
 
 @Test func handlesOnlyTheRangesItDraws() {
-    #expect(BoxDrawing.handles("\u{2500}"))   // ─
-    #expect(BoxDrawing.handles("\u{253C}"))   // ┼
-    #expect(BoxDrawing.handles("\u{2588}"))   // █
-    #expect(BoxDrawing.handles("\u{259F}"))   // ▟
+    #expect(BoxDrawing.handles("\u{2500}"))  // ─
+    #expect(BoxDrawing.handles("\u{253C}"))  // ┼
+    #expect(BoxDrawing.handles("\u{2588}"))  // █
+    #expect(BoxDrawing.handles("\u{259F}"))  // ▟
     // Double lines and arcs still come from the font.
     #expect(!BoxDrawing.handles("\u{2550}"))  // ═
     #expect(!BoxDrawing.handles("\u{256D}"))  // ╭
@@ -163,10 +164,10 @@ private func columnsCovered(_ mask: [[Bool]]) -> [Int] {
 }
 
 @Test func halvesAndEighthsCoverTheirOwnEdges() {
-    #expect(rowsCovered(mask("\u{2580}")) == Array(0..<16))   // ▀ upper half
-    #expect(columnsCovered(mask("\u{2590}")) == Array(8..<16)) // ▐ right half
-    #expect(rowsCovered(mask("\u{2594}")) == Array(0..<4))     // ▔ upper eighth
-    #expect(columnsCovered(mask("\u{2595}")) == Array(14..<16)) // ▕ right eighth
+    #expect(rowsCovered(mask("\u{2580}")) == Array(0..<16))  // ▀ upper half
+    #expect(columnsCovered(mask("\u{2590}")) == Array(8..<16))  // ▐ right half
+    #expect(rowsCovered(mask("\u{2594}")) == Array(0..<4))  // ▔ upper eighth
+    #expect(columnsCovered(mask("\u{2595}")) == Array(14..<16))  // ▕ right eighth
 }
 
 @Test func quadrantsLandInTheirOwnCorners() {
@@ -196,8 +197,9 @@ private func columnsCovered(_ mask: [[Bool]]) -> [Int] {
     #expect(mask("\u{2592}", threshold: 120).allSatisfy { $0.allSatisfy { $0 } })
     #expect(mask("\u{2593}", threshold: 180).allSatisfy { $0.allSatisfy { $0 } })
     // And they are ordered light to dark.
-    #expect(mask("\u{2591}", threshold: 100).isEmpty
-        || !mask("\u{2591}", threshold: 100)[0][0])
+    #expect(
+        mask("\u{2591}", threshold: 100).isEmpty
+            || !mask("\u{2591}", threshold: 100)[0][0])
     #expect(mask("\u{2593}", threshold: 100)[0][0])
 }
 
@@ -243,8 +245,9 @@ private let powerlineSizes = [(6, 10), (7, 15), (9, 19), (16, 31), (40, 80)]
         // what matters is that some ink reaches the far edge, leaving no gap
         // before the next segment.
         let rightTip = mask("\u{E0B0}", width: width, height: height, threshold: 8)
-        #expect(rightTip[height / 2][width - 1] || rightTip[height / 2 - 1][width - 1],
-                "▶ tip short of the edge at \(size)")
+        #expect(
+            rightTip[height / 2][width - 1] || rightTip[height / 2 - 1][width - 1],
+            "▶ tip short of the edge at \(size)")
 
         let left = mask("\u{E0B2}", width: width, height: height)
         #expect((1..<height - 1).allSatisfy { left[$0][width - 1] }, "◀ right edge at \(size)")
@@ -272,8 +275,9 @@ private let powerlineSizes = [(6, 10), (7, 15), (9, 19), (16, 31), (40, 80)]
         let size = "\(width)x\(height)"
         let right = mask("\u{E0B1}", width: width, height: height, threshold: 64)
         #expect(!right[height / 2][0], "\u{E0B1} is an outline, not a fill, at \(size)")
-        #expect(right[height / 2][width - 1] || right[height / 2 - 1][width - 1],
-                "\u{E0B1} tip at \(size)")
+        #expect(
+            right[height / 2][width - 1] || right[height / 2 - 1][width - 1],
+            "\u{E0B1} tip at \(size)")
         #expect(right[1][0] || right[1][1], "\u{E0B1} upper arm reaches the corner at \(size)")
         #expect(right[height - 2][0] || right[height - 2][1], "\u{E0B1} lower arm at \(size)")
 

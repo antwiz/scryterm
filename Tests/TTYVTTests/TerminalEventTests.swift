@@ -1,5 +1,5 @@
-import Testing
 import TTYVT
+import Testing
 
 /// Feeds `input` through a terminal and returns the events it raised.
 private func events(_ input: String) throws -> [TerminalEvent] {
@@ -15,10 +15,12 @@ private func events(_ input: String) throws -> [TerminalEvent] {
 }
 
 @Test func notificationsArriveFromBothProtocols() throws {
-    #expect(try events("\u{1b}]9;build finished\u{07}")
-        == [.notification(title: "", body: "build finished")])
-    #expect(try events("\u{1b}]777;notify;Tests;all green\u{07}")
-        == [.notification(title: "Tests", body: "all green")])
+    #expect(
+        try events("\u{1b}]9;build finished\u{07}")
+            == [.notification(title: "", body: "build finished")])
+    #expect(
+        try events("\u{1b}]777;notify;Tests;all green\u{07}")
+            == [.notification(title: "Tests", body: "all green")])
 }
 
 @Test func progressReportsCarryTheirPercentage() throws {
@@ -32,9 +34,13 @@ private func events(_ input: String) throws -> [TerminalEvent] {
     let raised = try events(
         "\u{1b}]7501;state=blocked:kind=permission:app=terraform:msg=QXBwbHk/\u{1b}\\"
     )
-    #expect(raised == [.programStatus(.init(
-        state: .blocked, need: .permission, app: "terraform", message: "Apply?"
-    ))])
+    #expect(
+        raised == [
+            .programStatus(
+                .init(
+                    state: .blocked, need: .permission, app: "terraform", message: "Apply?"
+                ))
+        ])
 }
 
 @Test func shellCommandsReportTheirStepsAndExitCode() throws {

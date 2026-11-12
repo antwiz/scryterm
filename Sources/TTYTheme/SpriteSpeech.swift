@@ -38,10 +38,14 @@ public enum SpriteSpeech {
     /// Lines for a sprite that has none of its own. Plain, and about the
     /// session, which is the least a sprite can say.
     public static let fallback: [String: [String]] = [
-        "idle": ["All quiet in {dir}.", "On {branch}, waiting for orders.", "Last ran {last}: exit {exit}.",
-                 "{agent} is ready when you are."],
-        "working": ["{command} has been going for {elapsed}.", "Running {command}.", "{progress} done.",
-                    "Working for {elapsed}.", "{agent} has been at it for {elapsed}."],
+        "idle": [
+            "All quiet in {dir}.", "On {branch}, waiting for orders.", "Last ran {last}: exit {exit}.",
+            "{agent} is ready when you are.",
+        ],
+        "working": [
+            "{command} has been going for {elapsed}.", "Running {command}.", "{progress} done.",
+            "Working for {elapsed}.", "{agent} has been at it for {elapsed}.",
+        ],
         "waiting": ["Something needs you: {status}.", "{command} is waiting on you.", "{agent} is asking for you."],
         "done": ["{last} finished cleanly.", "Done: {status}.", "{agent} replied. Your move."],
         "failed": ["{last} failed with exit {exit}.", "That did not go well: exit {exit}."],

@@ -219,8 +219,10 @@ public struct SpriteSheet: Sendable, Equatable {
             if words.first == "says" {
                 endFrame()
                 guard words.count == 2, Self.speechTopics.contains(String(words[1])) else {
-                    throw ParseError(line: number, message:
-                        "expected `says <topic>`, one of \(Self.speechTopics.sorted().joined(separator: ", "))")
+                    throw ParseError(
+                        line: number,
+                        message:
+                            "expected `says <topic>`, one of \(Self.speechTopics.sorted().joined(separator: ", "))")
                 }
                 topic = String(words[1])
                 section = .says
@@ -244,7 +246,7 @@ public struct SpriteSheet: Sendable, Equatable {
             case .colors:
                 if trimmed.isEmpty { continue }
                 guard words.count == 2, words[0].count == 1,
-                      let color = ThemeColor(hex: String(words[1]))
+                    let color = ThemeColor(hex: String(words[1]))
                 else { throw ParseError(line: number, message: "expected `<character> #rrggbb`") }
                 let key = words[0].first!
                 guard key != "." else {
@@ -252,7 +254,10 @@ public struct SpriteSheet: Sendable, Equatable {
                 }
                 colors[key] = color
             case .animation:
-                if trimmed.isEmpty { endFrame(); continue }
+                if trimmed.isEmpty {
+                    endFrame()
+                    continue
+                }
                 rows.append(trimmed)
             case .particles:
                 if trimmed.isEmpty { continue }
@@ -297,24 +302,26 @@ public struct SpriteSheet: Sendable, Equatable {
             guard width > 0, width <= 128, height <= 128 else {
                 throw ParseError(line: 1, message: "'\(name)': frames must be 1-128 pixels on a side")
             }
-            animations[name] = Animation(width: width, height: height, frames: try frames.map { rows in
-                var pixels: [ThemeColor?] = []
-                pixels.reserveCapacity(width * height)
-                for row in 0..<height {
-                    let characters = row < rows.count ? Array(rows[row]) : []
-                    for column in 0..<width {
-                        let character = column < characters.count ? characters[column] : "."
-                        if character == "." || character == " " {
-                            pixels.append(nil)
-                        } else if let color = colors[character] {
-                            pixels.append(color)
-                        } else {
-                            throw ParseError(line: 1, message: "'\(character)' in '\(name)' has no colour")
+            animations[name] = Animation(
+                width: width, height: height,
+                frames: try frames.map { rows in
+                    var pixels: [ThemeColor?] = []
+                    pixels.reserveCapacity(width * height)
+                    for row in 0..<height {
+                        let characters = row < rows.count ? Array(rows[row]) : []
+                        for column in 0..<width {
+                            let character = column < characters.count ? characters[column] : "."
+                            if character == "." || character == " " {
+                                pixels.append(nil)
+                            } else if let color = colors[character] {
+                                pixels.append(color)
+                            } else {
+                                throw ParseError(line: 1, message: "'\(character)' in '\(name)' has no colour")
+                            }
                         }
                     }
-                }
-                return pixels
-            }, fps: fps, emits: emits)
+                    return pixels
+                }, fps: fps, emits: emits)
         }
         self.width = animations[first]!.width
         self.height = animations[first]!.height
@@ -340,7 +347,7 @@ public struct SpriteSheet: Sendable, Equatable {
         // One number or two: a fixed value, or a range picked from per particle.
         func pair(_ range: ClosedRange<Double>) throws -> (Double, Double) {
             guard (1...2).contains(numbers.count), numbers.count == values.count,
-                  numbers.allSatisfy(range.contains)
+                numbers.allSatisfy(range.contains)
             else { throw fail("expected one or two numbers in \(range.lowerBound)...\(range.upperBound)") }
             return (numbers[0], numbers.last!)
         }

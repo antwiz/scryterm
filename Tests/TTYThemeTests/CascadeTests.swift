@@ -1,11 +1,13 @@
 import Foundation
 import Testing
+
 @testable import TTYTheme
 
 private func cascade(_ sources: String...) throws -> Cascade {
-    try Cascade(sources.enumerated().map { index, source in
-        try StyleSheetParser.parse(source, file: "sheet\(index).css")
-    })
+    try Cascade(
+        sources.enumerated().map { index, source in
+            try StyleSheetParser.parse(source, file: "sheet\(index).css")
+        })
 }
 
 private let white = ThemeColor(hex: "#ffffff")!
@@ -53,7 +55,8 @@ private let red = ThemeColor(hex: "#ff0000")!
 // MARK: - Precedence
 
 @Test func moreSpecificWins() throws {
-    let sheet = try cascade("""
+    let sheet = try cascade(
+        """
         tab:active { color: #fff; }
         tab { color: #000; }
         """)
@@ -63,7 +66,8 @@ private let red = ThemeColor(hex: "#ff0000")!
 }
 
 @Test func equalSpecificityFallsToSourceOrder() throws {
-    let sheet = try cascade("""
+    let sheet = try cascade(
+        """
         tab { color: #fff; }
         tab { color: #000; }
         """)
@@ -91,7 +95,8 @@ private let red = ThemeColor(hex: "#ff0000")!
 }
 
 @Test func propertiesCascadeIndependently() throws {
-    let sheet = try cascade("""
+    let sheet = try cascade(
+        """
         tab { color: #fff; padding: 12; }
         tab:active { color: #000; }
         """)
@@ -101,7 +106,8 @@ private let red = ThemeColor(hex: "#ff0000")!
 }
 
 @Test func aSelectorListUsesItsBestMatch() throws {
-    let sheet = try cascade("""
+    let sheet = try cascade(
+        """
         tab, tab:active { color: #fff; }
         tab:active { color: #000; }
         """)
@@ -113,7 +119,8 @@ private let red = ThemeColor(hex: "#ff0000")!
 // MARK: - Variables
 
 @Test func variablesSubstitute() throws {
-    let sheet = try cascade("""
+    let sheet = try cascade(
+        """
         :root { --accent: #ff0000; }
         tab { color: var(--accent); }
         """)
@@ -121,7 +128,8 @@ private let red = ThemeColor(hex: "#ff0000")!
 }
 
 @Test func variablesSubstituteInsideLists() throws {
-    let sheet = try cascade("""
+    let sheet = try cascade(
+        """
         :root { --hot: #ff0000; }
         terminal { palette: #000 var(--hot) #fff; }
         """)
@@ -129,7 +137,8 @@ private let red = ThemeColor(hex: "#ff0000")!
 }
 
 @Test func variablesMayReferToVariables() throws {
-    let sheet = try cascade("""
+    let sheet = try cascade(
+        """
         :root { --base: #ff0000; --accent: var(--base); }
         tab { color: var(--accent); }
         """)
@@ -157,7 +166,8 @@ private let red = ThemeColor(hex: "#ff0000")!
 }
 
 @Test func aVariableCycleLeavesThePropertyUnsetRatherThanHanging() throws {
-    let sheet = try cascade("""
+    let sheet = try cascade(
+        """
         :root { --a: var(--b); --b: var(--a); }
         tab { color: var(--a); }
         """)

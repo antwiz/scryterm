@@ -1,7 +1,8 @@
 import GhosttyVt
 import Metal
-import Testing
 import TTYVT
+import Testing
+
 @testable import TTYRender
 
 // The surface is what a theme paints *under* the grid: paper grain, an aged
@@ -78,13 +79,17 @@ private func paper(_ options: inout TerminalRenderer.Options) {
     // A function of position alone. Anything that varied by frame would need
     // frames to be drawn, and the loop is demand-driven.
     guard let first = try render(configure: paper),
-          let second = try render(configure: paper) else { return }
+        let second = try render(configure: paper)
+    else { return }
     #expect(first.pixels == second.pixels)
 }
 
 @Test func strengthScalesTheGrain() throws {
     guard let full = try render(configure: paper),
-          let faint = try render(configure: { paper(&$0); $0.surface.strength = 0.3 })
+        let faint = try render(configure: {
+            paper(&$0)
+            $0.surface.strength = 0.3
+        })
     else { return }
     #expect(roughness(blankCells(faint)) < roughness(blankCells(full)))
 }
@@ -110,8 +115,8 @@ private func paper(_ options: inout TerminalRenderer.Options) {
 @Test func aVignetteDarkensTheEdgesAndLeavesTheMiddle() throws {
     guard let frame = try render(configure: { $0.surface.vignette = 0.8 }) else { return }
     let middle = frame.pixels(
-        x: frame.width / 2 - 4 ..< frame.width / 2 + 4,
-        y: frame.height / 2 - 4 ..< frame.height / 2 + 4
+        x: frame.width / 2 - 4..<frame.width / 2 + 4,
+        y: frame.height / 2 - 4..<frame.height / 2 + 4
     )
     let corner = frame.pixels(x: 0..<6, y: 0..<6)
     #expect(brightness(corner) < brightness(middle) - 20)
@@ -121,10 +126,12 @@ private func paper(_ options: inout TerminalRenderer.Options) {
 @Test func aVignetteColourTintsTheEdges() throws {
     // Multiplied toward, so a warm umber edge reads as aged rather than as a
     // grey shadow.
-    guard let frame = try render(configure: {
-        $0.surface.vignette = 1
-        $0.surface.vignetteColor = SIMD4(150, 60, 20, 255)
-    }) else { return }
+    guard
+        let frame = try render(configure: {
+            $0.surface.vignette = 1
+            $0.surface.vignetteColor = SIMD4(150, 60, 20, 255)
+        })
+    else { return }
     let corner = frame.pixels(x: 0..<6, y: 0..<6)
     let red = corner.reduce(0) { $0 + Int($1.x) }
     let blue = corner.reduce(0) { $0 + Int($1.z) }
@@ -134,11 +141,13 @@ private func paper(_ options: inout TerminalRenderer.Options) {
 @Test func magnifiedPaperIsMadeOfMagnifiedPixels() throws {
     // At pixel scale 3 the grain is three device pixels to a grain pixel, the
     // same as the text, rather than finer than the grid it sits under.
-    guard let frame = try render(configure: {
-        paper(&$0)
-        $0.pixelScale = 3
-        $0.padding = 0
-    }) else { return }
+    guard
+        let frame = try render(configure: {
+            paper(&$0)
+            $0.pixelScale = 3
+            $0.padding = 0
+        })
+    else { return }
     var blocksAgree = true
     for blockY in 4..<14 {
         for blockX in 4..<30 {
@@ -155,6 +164,11 @@ private func paper(_ options: inout TerminalRenderer.Options) {
 }
 
 @Test func magnifiedPaperReachesThePaddingToo() throws {
-    guard let frame = try render(configure: { paper(&$0); $0.pixelScale = 2 }) else { return }
+    guard
+        let frame = try render(configure: {
+            paper(&$0)
+            $0.pixelScale = 2
+        })
+    else { return }
     #expect(roughness(frame.pixels(x: 0..<frame.width, y: 0..<12)) > 2)
 }

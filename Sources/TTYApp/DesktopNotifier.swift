@@ -77,7 +77,8 @@ public final class DesktopNotifier {
     /// What a notice for `pane` says, or nil when there is nothing to say.
     func notice(for pane: TerminalView, thread: ObjectIdentifier) -> DesktopNotice? {
         guard let summary = pane.attention.summary else { return nil }
-        let place = pane.currentDirectory.map(TabDetails.abbreviate)
+        let place =
+            pane.currentDirectory.map(TabDetails.abbreviate)
             ?? pane.session.withTerminal { $0.title }.map { Untrusted.text($0, limit: 80) }
         return DesktopNotice(
             id: UUID().uuidString,

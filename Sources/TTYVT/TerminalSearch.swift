@@ -56,7 +56,8 @@ public final class TerminalSearch {
         var status = GHOSTTY_SEARCH_STATUS_RUNNING
         for _ in 0..<ticks {
             guard ghostty_search_tick(handle, &status) == GHOSTTY_SUCCESS,
-                  status == GHOSTTY_SEARCH_STATUS_RUNNING else { break }
+                status == GHOSTTY_SEARCH_STATUS_RUNNING
+            else { break }
         }
         return status == GHOSTTY_SEARCH_STATUS_COMPLETE
     }
@@ -85,9 +86,10 @@ public final class TerminalSearch {
     public func visibleHighlights(rows: Int, columns: Int) -> [Highlight] {
         var selected = GhosttySelection()
         selected.size = MemoryLayout<GhosttySelection>.size
-        let hasSelected = (try? checkOptional(
-            ghostty_search_get(handle, GHOSTTY_SEARCH_DATA_SELECTED_MATCH, &selected)
-        )) == true
+        let hasSelected =
+            (try? checkOptional(
+                ghostty_search_get(handle, GHOSTTY_SEARCH_DATA_SELECTED_MATCH, &selected)
+            )) == true
         let selectedSpan = hasSelected ? span(of: selected, rows: rows, columns: columns) : nil
 
         return viewportMatches().flatMap { match -> [Highlight] in
@@ -152,9 +154,9 @@ public final class TerminalSearch {
         // An endpoint that does not convert is off screen; which edge it is
         // past follows from the other end, which did.
         switch (a, b) {
-        case let (a?, b?): return Span(start: min(a, b), end: max(a, b)).clipped(to: rows)
-        case let (a?, nil): return Span(start: a, end: last).clipped(to: rows)
-        case let (nil, b?): return Span(start: first, end: b).clipped(to: rows)
+        case (let a?, let b?): return Span(start: min(a, b), end: max(a, b)).clipped(to: rows)
+        case (let a?, nil): return Span(start: a, end: last).clipped(to: rows)
+        case (nil, let b?): return Span(start: first, end: b).clipped(to: rows)
         case (nil, nil): return nil
         }
     }

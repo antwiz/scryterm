@@ -187,7 +187,12 @@ public final class TabbedPaneHost: NSView {
         if let theme { panes.apply(theme) }
         panes.directoryBar = directoryBar
         adopt(panes)
-        if selecting { select(tabs.count - 1) } else { panes.isHidden = true; needsLayout = true }
+        if selecting {
+            select(tabs.count - 1)
+        } else {
+            panes.isHidden = true
+            needsLayout = true
+        }
     }
 
     /// Every tab's arrangement, and which tab is active: what a saved
@@ -355,22 +360,24 @@ public final class TabbedPaneHost: NSView {
         }
         let mood = PaneAttention.Mood.mostPressing(tabs.map(\.panes.mood))
         let views = panes.tree.leaves.compactMap { panes.view(for: $0) }
-        let pane: TerminalView? = if mood == .idle {
-            panes.focusedView
-        } else if panes.focusedView?.attention.mood == mood {
-            panes.focusedView
-        } else {
-            views.first { $0.attention.mood == mood }
-        }
+        let pane: TerminalView? =
+            if mood == .idle {
+                panes.focusedView
+            } else if panes.focusedView?.attention.mood == mood {
+                panes.focusedView
+            } else {
+                views.first { $0.attention.mood == mood }
+            }
         guard let pane else {
             windowSprite.home = nil
             return
         }
         let frame = windowSprite.convert(pane.bounds, from: pane)
-        windowSprite.home = switch windowSprite.style?.position {
-        case .left?, .right?: frame.minY...frame.maxY
-        default: frame.minX...frame.maxX
-        }
+        windowSprite.home =
+            switch windowSprite.style?.position {
+            case .left?, .right?: frame.minY...frame.maxY
+            default: frame.minX...frame.maxX
+            }
     }
 
     // MARK: - Attention
@@ -378,9 +385,10 @@ public final class TabbedPaneHost: NSView {
     /// Panes, in every tab, that need the user.
     public var alertCount: Int {
         tabs.reduce(0) { count, tab in
-            count + tab.panes.tree.leaves.filter {
-                tab.panes.view(for: $0)?.attention.level == .alert
-            }.count
+            count
+                + tab.panes.tree.leaves.filter {
+                    tab.panes.view(for: $0)?.attention.level == .alert
+                }.count
         }
     }
 
@@ -483,8 +491,9 @@ public final class TabbedPaneHost: NSView {
         let panelWidth = min(ChangesView.width, contentFrame.width - 320)
         if showsChanges, panelWidth >= 220 {
             panesFrame.size.width -= panelWidth
-            changesPanel.frame = CGRect(x: panesFrame.maxX, y: contentFrame.minY,
-                                        width: panelWidth, height: contentFrame.height)
+            changesPanel.frame = CGRect(
+                x: panesFrame.maxX, y: contentFrame.minY,
+                width: panelWidth, height: contentFrame.height)
             changesPanel.isHidden = false
             if changesPanel.superview == nil { addSubview(changesPanel) }
         } else {
@@ -547,8 +556,9 @@ public final class TabbedPaneHost: NSView {
         guard let palette else { return }
         let content = activePanes?.frame ?? bounds
         let width = min(CommandPaletteView.width, content.width - 32)
-        palette.frame = CGRect(x: content.midX - width / 2, y: content.minY + 24,
-                               width: width, height: min(palette.fittingHeight, content.height - 48))
+        palette.frame = CGRect(
+            x: content.midX - width / 2, y: content.minY + 24,
+            width: width, height: min(palette.fittingHeight, content.height - 48))
         if subviews.last !== palette { addSubview(palette, positioned: .above, relativeTo: nil) }
     }
 
@@ -635,8 +645,9 @@ public final class TabbedPaneHost: NSView {
         speechBubble.style = theme?.bubble ?? BubbleStyle()
         if subviews.last !== speechBubble { addSubview(speechBubble, positioned: .above, relativeTo: nil) }
         let inset = ornamentFrame.isHidden ? NSEdgeInsets() : ornamentFrame.insets
-        let room = CGRect(x: inset.left, y: inset.top, width: bounds.width - inset.left - inset.right,
-                          height: bounds.height - inset.top - inset.bottom)
+        let room = CGRect(
+            x: inset.left, y: inset.top, width: bounds.width - inset.left - inset.right,
+            height: bounds.height - inset.top - inset.bottom)
         speechBubble.show(line, from: sprite, within: room)
     }
 

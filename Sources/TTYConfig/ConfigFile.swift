@@ -34,9 +34,11 @@ public struct ConfigFile: Sendable, Equatable {
             guard let equals = trimmed.firstIndex(of: "=") else { return .malformed(line) }
             let key = trimmed[..<equals].trimmingCharacters(in: .whitespaces)
             guard !key.isEmpty else { return .malformed(line) }
-            return .entry(key: key, value: Self.unquote(
-                trimmed[trimmed.index(after: equals)...].trimmingCharacters(in: .whitespaces)
-            ))
+            return .entry(
+                key: key,
+                value: Self.unquote(
+                    trimmed[trimmed.index(after: equals)...].trimmingCharacters(in: .whitespaces)
+                ))
         }
         // A file ending in a newline splits into a final empty line; keep
         // it out of the model so writing back does not add another.
@@ -124,7 +126,8 @@ public struct ConfigFile: Sendable, Equatable {
     /// Quoted only when the value would not survive unquoted: surrounding
     /// spaces, or one that already looks quoted.
     private static func quote(_ value: String) -> String {
-        let needs = value != value.trimmingCharacters(in: .whitespaces)
+        let needs =
+            value != value.trimmingCharacters(in: .whitespaces)
             || (value.hasPrefix("\"") && value.hasSuffix("\""))
         return needs ? "\"\(value)\"" : value
     }

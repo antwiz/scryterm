@@ -115,41 +115,47 @@ public final class SelectionGesture {
         // it does not take is rejected outright: geometry belongs to drag
         // only, and a release carries neither a position nor geometry.
         var ref = try terminal.gridRef(column: column, row: row)
-        try check(ghostty_selection_gesture_event_set(
-            event, GHOSTTY_SELECTION_GESTURE_EVENT_OPT_REF, &ref
-        ))
+        try check(
+            ghostty_selection_gesture_event_set(
+                event, GHOSTTY_SELECTION_GESTURE_EVENT_OPT_REF, &ref
+            ))
 
         if phase != .release {
             var surfacePosition = GhosttySurfacePosition(x: position.x, y: position.y)
-            try check(ghostty_selection_gesture_event_set(
-                event, GHOSTTY_SELECTION_GESTURE_EVENT_OPT_POSITION, &surfacePosition
-            ))
+            try check(
+                ghostty_selection_gesture_event_set(
+                    event, GHOSTTY_SELECTION_GESTURE_EVENT_OPT_POSITION, &surfacePosition
+                ))
         }
 
         if phase == .drag {
             var cGeometry = geometry.cValue
-            try check(ghostty_selection_gesture_event_set(
-                event, GHOSTTY_SELECTION_GESTURE_EVENT_OPT_GEOMETRY, &cGeometry
-            ))
+            try check(
+                ghostty_selection_gesture_event_set(
+                    event, GHOSTTY_SELECTION_GESTURE_EVENT_OPT_GEOMETRY, &cGeometry
+                ))
         }
 
         if phase == .press {
             // Without a timestamp a press is untimed, and only single-click
             // behaviour is available -- no double click, no triple click.
             var timestamp = time
-            try check(ghostty_selection_gesture_event_set(
-                event, GHOSTTY_SELECTION_GESTURE_EVENT_OPT_TIME_NS, &timestamp
-            ))
+            try check(
+                ghostty_selection_gesture_event_set(
+                    event, GHOSTTY_SELECTION_GESTURE_EVENT_OPT_TIME_NS, &timestamp
+                ))
 
             var interval = repeatInterval
-            try check(ghostty_selection_gesture_event_set(
-                event, GHOSTTY_SELECTION_GESTURE_EVENT_OPT_REPEAT_INTERVAL_NS, &interval
-            ))
+            try check(
+                ghostty_selection_gesture_event_set(
+                    event, GHOSTTY_SELECTION_GESTURE_EVENT_OPT_REPEAT_INTERVAL_NS, &interval
+                ))
 
             var distance = repeatDistance
-            try check(ghostty_selection_gesture_event_set(
-                event, GHOSTTY_SELECTION_GESTURE_EVENT_OPT_REPEAT_DISTANCE, &distance
-            ))
+            try check(
+                ghostty_selection_gesture_event_set(
+                    event, GHOSTTY_SELECTION_GESTURE_EVENT_OPT_REPEAT_DISTANCE, &distance
+                ))
         }
 
         var selection = GhosttySelection()
@@ -165,10 +171,12 @@ public final class SelectionGesture {
     /// word selection, 3 for a line.
     public func clickCount(terminal: Terminal) -> Int {
         var value: UInt8 = 0
-        guard ghostty_selection_gesture_get(
-            gesture, terminal.handle,
-            GHOSTTY_SELECTION_GESTURE_DATA_CLICK_COUNT, &value
-        ) == GHOSTTY_SUCCESS else { return 0 }
+        guard
+            ghostty_selection_gesture_get(
+                gesture, terminal.handle,
+                GHOSTTY_SELECTION_GESTURE_DATA_CLICK_COUNT, &value
+            ) == GHOSTTY_SUCCESS
+        else { return 0 }
         return Int(value)
     }
 
@@ -176,10 +184,12 @@ public final class SelectionGesture {
     /// rather than a click.
     public func didDrag(terminal: Terminal) -> Bool {
         var value = false
-        guard ghostty_selection_gesture_get(
-            gesture, terminal.handle,
-            GHOSTTY_SELECTION_GESTURE_DATA_DRAGGED, &value
-        ) == GHOSTTY_SUCCESS else { return false }
+        guard
+            ghostty_selection_gesture_get(
+                gesture, terminal.handle,
+                GHOSTTY_SELECTION_GESTURE_DATA_DRAGGED, &value
+            ) == GHOSTTY_SUCCESS
+        else { return false }
         return value
     }
 

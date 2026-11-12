@@ -1,8 +1,9 @@
 import CoreText
 import Metal
-import Testing
 import TTYVT
+import Testing
 import simd
+
 @testable import TTYRender
 
 // MARK: - Font metrics
@@ -180,7 +181,8 @@ import simd
 
     for (index, a) in boxes.enumerated() {
         for b in boxes[(index + 1)...] {
-            let disjoint = Int(a.atlasX) + Int(a.width) <= Int(b.atlasX)
+            let disjoint =
+                Int(a.atlasX) + Int(a.width) <= Int(b.atlasX)
                 || Int(b.atlasX) + Int(b.width) <= Int(a.atlasX)
                 || Int(a.atlasY) + Int(a.height) <= Int(b.atlasY)
                 || Int(b.atlasY) + Int(b.height) <= Int(a.atlasY)

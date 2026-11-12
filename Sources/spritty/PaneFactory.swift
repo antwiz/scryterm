@@ -37,9 +37,11 @@ final class PaneFactory {
     }
 
     func update(_ theme: ResolvedTheme) {
-        guard let glyphs = try? SharedGlyphs.lookUp(
-            for: theme, displayScale: NSScreen.main?.backingScaleFactor ?? 2
-        ) else { return }
+        guard
+            let glyphs = try? SharedGlyphs.lookUp(
+                for: theme, displayScale: NSScreen.main?.backingScaleFactor ?? 2
+            )
+        else { return }
         self.theme = theme
         self.glyphs = glyphs
     }
@@ -57,7 +59,8 @@ final class PaneFactory {
     /// in a build folder alike.
     private let toolFolder: String? = {
         guard let folder = Bundle.main.executableURL?.deletingLastPathComponent().path,
-              FileManager.default.isExecutableFile(atPath: folder + "/spritty-ctl") else { return nil }
+            FileManager.default.isExecutableFile(atPath: folder + "/spritty-ctl")
+        else { return nil }
         return folder
     }()
 
@@ -76,7 +79,8 @@ final class PaneFactory {
         // On the end of PATH, which a login shell's path_helper keeps: the
         // tool is there to be found, never to shadow anything.
         if let toolFolder {
-            let path = configuration.environment["PATH"] ?? ProcessInfo.processInfo.environment["PATH"]
+            let path =
+                configuration.environment["PATH"] ?? ProcessInfo.processInfo.environment["PATH"]
                 ?? "/usr/bin:/bin:/usr/sbin:/sbin"
             if !path.split(separator: ":").contains(Substring(toolFolder)) {
                 configuration.environment["PATH"] = path + ":" + toolFolder

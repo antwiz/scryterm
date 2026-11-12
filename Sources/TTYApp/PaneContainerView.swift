@@ -182,9 +182,11 @@ public final class PaneContainerView: NSView {
             return false
         }
 
-        guard let updated = tree.splitting(
-            focused, with: id, axis: axis, before: before
-        ) else { return false }
+        guard
+            let updated = tree.splitting(
+                focused, with: id, axis: axis, before: before
+            )
+        else { return false }
 
         tree = updated
         adopt(view, as: id)
@@ -211,11 +213,14 @@ public final class PaneContainerView: NSView {
 
         // Pick the next focus before tearing anything down, while the old
         // layout still says what was next to it.
-        let successor = id == focused
-            ? (tree.neighbor(of: id, direction: .right, in: bounds,
-                             dividerThickness: dividerThickness)
-                ?? tree.neighbor(of: id, direction: .left, in: bounds,
-                                 dividerThickness: dividerThickness)
+        let successor =
+            id == focused
+            ? (tree.neighbor(
+                of: id, direction: .right, in: bounds,
+                dividerThickness: dividerThickness)
+                ?? tree.neighbor(
+                    of: id, direction: .left, in: bounds,
+                    dividerThickness: dividerThickness)
                 ?? remaining.leaves.first)
             : focused
 
@@ -258,10 +263,12 @@ public final class PaneContainerView: NSView {
     /// Moves focus to the pane in `direction`, if there is one.
     @discardableResult
     public func moveFocus(_ direction: SplitTree<PaneID>.Direction) -> Bool {
-        guard let next = tree.neighbor(
-            of: focused, direction: direction, in: bounds,
-            dividerThickness: dividerThickness
-        ) else { return false }
+        guard
+            let next = tree.neighbor(
+                of: focused, direction: direction, in: bounds,
+                dividerThickness: dividerThickness
+            )
+        else { return false }
         focus(next)
         return true
     }
@@ -302,8 +309,9 @@ public final class PaneContainerView: NSView {
             strip.colours = colours
             // Inside the focus border, so the two keep their own colours.
             let inset = tree.count > 1 ? CGFloat(theme?.focusBorderWidth ?? 0) : 0
-            let frame = CGRect(x: view.frame.minX + inset, y: view.frame.minY + inset,
-                               width: view.frame.width - 2 * inset, height: PaneStatusView.height)
+            let frame = CGRect(
+                x: view.frame.minX + inset, y: view.frame.minY + inset,
+                width: view.frame.width - 2 * inset, height: PaneStatusView.height)
             if strip.frame != frame { strip.frame = frame }
             // Under the focus ring, which stays the topmost overlay but for
             // sprites; the strip is inset inside it, so neither hides the other.
@@ -342,7 +350,7 @@ public final class PaneContainerView: NSView {
     /// be a frame around the window.
     private func placeFocusRing() {
         guard let color = theme?.focusBorderColor, let width = theme?.focusBorderWidth,
-              width > 0, tree.count > 1, let view = views[focused]
+            width > 0, tree.count > 1, let view = views[focused]
         else {
             focusRing.isHidden = true
             return
@@ -381,7 +389,8 @@ public final class PaneContainerView: NSView {
                 let barFrame: CGRect
                 if directoryBar == .top {
                     barFrame = CGRect(x: frame.minX, y: frame.minY, width: frame.width, height: height)
-                    frame = CGRect(x: frame.minX, y: frame.minY + height, width: frame.width, height: frame.height - height)
+                    frame = CGRect(
+                        x: frame.minX, y: frame.minY + height, width: frame.width, height: frame.height - height)
                 } else {
                     barFrame = CGRect(x: frame.minX, y: frame.maxY - height, width: frame.width, height: height)
                     frame.size.height -= height
@@ -438,10 +447,11 @@ public final class PaneContainerView: NSView {
         // A divider grows to fit its ornament rather than cutting it off.
         // Both directions are asked, since one tree has both.
         let backing = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
-        let ornamentThickness = dividerOrnament.map { ornament in
-            let pixel = ornament.pixel(backing: backing)
-            return max(ornament.thickness(.horizontal, pixel: pixel), ornament.thickness(.vertical, pixel: pixel))
-        } ?? 0
+        let ornamentThickness =
+            dividerOrnament.map { ornament in
+                let pixel = ornament.pixel(backing: backing)
+                return max(ornament.thickness(.horizontal, pixel: pixel), ornament.thickness(.vertical, pixel: pixel))
+            } ?? 0
         dividerThickness = max(CGFloat(theme.dividerThickness), ornamentThickness)
         for view in views.values { view.apply(theme) }
         applyFocusAppearance()
@@ -541,7 +551,8 @@ extension PaneContainerView {
     /// one they are already looking at, or will be the moment they return.
     func placeAttentionRings() {
         let look = theme ?? .defaults
-        let color = (look.attentionBorderColor ?? ResolvedTheme.defaults.attentionBorderColor)
+        let color =
+            (look.attentionBorderColor ?? ResolvedTheme.defaults.attentionBorderColor)
             .map(Self.nsColor) ?? .clear
         let width = CGFloat(look.attentionBorderWidth)
         var placed: [PaneID: FocusRingView] = [:]
@@ -628,8 +639,9 @@ private final class DividerView: NSView {
         guard let ornament else { return }
         let backing = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
         // A horizontal split puts panes side by side: its divider runs down.
-        ornament.drawRule(in: bounds, axis == .horizontal ? .vertical : .horizontal,
-                          pixel: ornament.pixel(backing: backing), context: context)
+        ornament.drawRule(
+            in: bounds, axis == .horizontal ? .vertical : .horizontal,
+            pixel: ornament.pixel(backing: backing), context: context)
     }
 
     @available(*, unavailable)
@@ -640,7 +652,8 @@ private final class DividerView: NSView {
     private var grabInset: CGFloat { -3 }
 
     override func resetCursorRects() {
-        let cursor: NSCursor = axis == .horizontal
+        let cursor: NSCursor =
+            axis == .horizontal
             ? .resizeLeftRight
             : .resizeUpDown
         addCursorRect(bounds.insetBy(dx: grabInset, dy: grabInset), cursor: cursor)

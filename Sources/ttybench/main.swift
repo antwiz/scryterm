@@ -38,10 +38,12 @@ while let argument = arguments.first {
 }
 
 #if DEBUG
-FileHandle.standardError.write(Data("""
-    warning: this is a debug build. Timings are not comparable to a release
-    baseline; use scripts/bench.sh.\n
-    """.utf8))
+    FileHandle.standardError.write(
+        Data(
+            """
+            warning: this is a debug build. Timings are not comparable to a release
+            baseline; use scripts/bench.sh.\n
+            """.utf8))
 #endif
 
 /// A prefix, not a substring: `--filter theme` must not also select
@@ -128,7 +130,9 @@ func run(_ name: String, _ make: () throws -> Measurement) rethrows {
     let measurement = try make()
     results.append(measurement)
     let figure = String(format: "%10.2f %-6@", measurement.median, measurement.unit)
-    print("  \(name.padding(toLength: 28, withPad: " ", startingAt: 0)) \(figure)  (p90 \(String(format: "%.2f", measurement.p90)))")
+    print(
+        "  \(name.padding(toLength: 28, withPad: " ", startingAt: 0)) \(figure)  (p90 \(String(format: "%.2f", measurement.p90)))"
+    )
 }
 
 print("ttybench — \(Harness.machine()), \(Harness.os())")
@@ -294,7 +298,7 @@ func particleRenderer() throws -> TerminalRenderer {
     var options = ThemeBridge.rendererOptions(for: theme)
     var emitter = TerminalRenderer.Options.ParticleEmitter()
     emitter.count = 16
-    emitter.lifetime = 5   // outlives the measurement
+    emitter.lifetime = 5  // outlives the measurement
     emitter.colors = [SIMD4(255, 46, 136, 255), SIMD4(125, 249, 255, 255)]
     emitter.shape = .dot
     options.particles[.typing] = emitter
@@ -443,8 +447,9 @@ if let recordPath {
     // change would also accept whatever drift the others picked up -- which
     // is how a baseline stops guarding anything.
     if filter != nil,
-       let data = FileManager.default.contents(atPath: recordPath),
-       var existing = try? JSONDecoder().decode(Report.self, from: data) {
+        let data = FileManager.default.contents(atPath: recordPath),
+        var existing = try? JSONDecoder().decode(Report.self, from: data)
+    {
         let updated = Dictionary(uniqueKeysWithValues: results.map { ($0.name, $0) })
         existing.measurements = existing.measurements.map { updated[$0.name] ?? $0 }
         let known = Set(existing.measurements.map(\.name))
@@ -461,7 +466,7 @@ if let recordPath {
 
 if let comparePath {
     guard let data = FileManager.default.contents(atPath: comparePath),
-          let baseline = try? JSONDecoder().decode(Report.self, from: data)
+        let baseline = try? JSONDecoder().decode(Report.self, from: data)
     else {
         FileHandle.standardError.write(Data("cannot read baseline \(comparePath)\n".utf8))
         exit(2)
@@ -486,7 +491,8 @@ if let comparePath {
 
     let unsettled = verdicts.filter { Harness.controls.contains($0.name) && $0.failed }
     if !unsettled.isEmpty {
-        print("""
+        print(
+            """
 
             control benchmark moved (\(unsettled.map(\.name).joined(separator: ", "))): the
             machine changed between runs, so these comparisons are not trustworthy.

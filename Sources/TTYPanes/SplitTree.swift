@@ -69,12 +69,13 @@ public indirect enum SplitTree<Leaf: Hashable>: Hashable {
         switch self {
         case .leaf(let existing):
             guard existing == target else { return nil }
-            return .split(Split(
-                axis: axis,
-                ratio: ratio,
-                first: before ? .leaf(newLeaf) : .leaf(existing),
-                second: before ? .leaf(existing) : .leaf(newLeaf)
-            ))
+            return .split(
+                Split(
+                    axis: axis,
+                    ratio: ratio,
+                    first: before ? .leaf(newLeaf) : .leaf(existing),
+                    second: before ? .leaf(existing) : .leaf(newLeaf)
+                ))
 
         case .split(let split):
             if let replaced = split.first.splitting(
@@ -167,10 +168,11 @@ public indirect enum SplitTree<Leaf: Hashable>: Hashable {
         case .split(let split):
             // Each tree has its own nested Axis type, generic or not.
             let axis: SplitTree<Other>.Axis = split.axis == .horizontal ? .horizontal : .vertical
-            return SplitTree<Other>.split(SplitTree<Other>.Split(
-                axis: axis, ratio: split.ratio,
-                first: try split.first.map(transform), second: try split.second.map(transform)
-            ))
+            return SplitTree<Other>.split(
+                SplitTree<Other>.Split(
+                    axis: axis, ratio: split.ratio,
+                    first: try split.first.map(transform), second: try split.second.map(transform)
+                ))
         }
     }
 

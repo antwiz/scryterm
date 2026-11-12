@@ -1,7 +1,7 @@
 import Foundation
 import GhosttyVt
-import Testing
 import TTYVT
+import Testing
 
 /// Reads a row's text out of the render state, for assertions.
 private func rowText(_ state: RenderState, at viewportY: Int) throws -> String {
@@ -56,10 +56,10 @@ private func rowText(_ state: RenderState, at viewportY: Int) throws -> String {
 
     // A pty read can land anywhere, including inside a CSI or a UTF-8
     // sequence. The parser must carry state across writes.
-    terminal.write([0x1b, 0x5b])       // ESC [
-    terminal.write([0x31, 0x6d])       // 1 m   -> SGR bold
-    terminal.write([0xe6, 0x97])       // first two bytes of U+65E5
-    terminal.write([0xa5])             // last byte
+    terminal.write([0x1b, 0x5b])  // ESC [
+    terminal.write([0x31, 0x6d])  // 1 m   -> SGR bold
+    terminal.write([0xe6, 0x97])  // first two bytes of U+65E5
+    terminal.write([0xa5])  // last byte
 
     try state.update(from: terminal)
     #expect(try rowText(state, at: 0).hasPrefix("\u{65E5}"))

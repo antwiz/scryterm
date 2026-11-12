@@ -34,7 +34,8 @@ while let argument = arguments.first {
     }
 }
 guard positional.count == 2 else {
-    FileHandle.standardError.write(Data("usage: ttysprite <file.sprite> <out.png|out.gif> [--scale n] [--background #rrggbb|none]\n".utf8))
+    FileHandle.standardError.write(
+        Data("usage: ttysprite <file.sprite> <out.png|out.gif> [--scale n] [--background #rrggbb|none]\n".utf8))
     exit(2)
 }
 
@@ -49,7 +50,8 @@ do {
 // Animations in file order would be nicer, but the sheet keeps a dictionary;
 // moods first, in the order they escalate, then anything else by name.
 let moods = ["idle", "working", "waiting", "done", "failed"]
-let names = moods.filter { sheet.animations[$0] != nil }
+let names =
+    moods.filter { sheet.animations[$0] != nil }
     + sheet.animations.keys.filter { !moods.contains($0) }.sorted()
 
 func colorRef(_ color: ThemeColor) -> (CGFloat, CGFloat, CGFloat) {
@@ -92,11 +94,13 @@ if positional[1].hasSuffix(".gif") {
                 }
             }
             particles.prune(at: t)
-            guard let context = CGContext(
-                data: nil, width: canvasWidth, height: canvasHeight, bitsPerComponent: 8, bytesPerRow: 0,
-                space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-            ) else { exit(1) }
+            guard
+                let context = CGContext(
+                    data: nil, width: canvasWidth, height: canvasHeight, bitsPerComponent: 8, bytesPerRow: 0,
+                    space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+                )
+            else { exit(1) }
             context.translateBy(x: 0, y: CGFloat(canvasHeight))
             context.scaleBy(x: 1, y: -1)
             if !clear {
@@ -126,15 +130,20 @@ if positional[1].hasSuffix(".gif") {
             if let image = context.makeImage() { frames.append(image) }
             t += tick
         }
-        print("\(name): \(animation.frames.count) frame(s) at \(animation.fps) fps, "
-              + "\(sheet.emitters.isEmpty ? "no" : "\(animation.emits.joined().count)") burst(s) a cycle")
+        print(
+            "\(name): \(animation.frames.count) frame(s) at \(animation.fps) fps, "
+                + "\(sheet.emitters.isEmpty ? "no" : "\(animation.emits.joined().count)") burst(s) a cycle")
     }
-    guard let destination = CGImageDestinationCreateWithURL(
-        URL(fileURLWithPath: path) as CFURL, UTType.gif.identifier as CFString, frames.count, nil
-    ) else { exit(1) }
-    CGImageDestinationSetProperties(destination, [
-        kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFLoopCount: 0],
-    ] as CFDictionary)
+    guard
+        let destination = CGImageDestinationCreateWithURL(
+            URL(fileURLWithPath: path) as CFURL, UTType.gif.identifier as CFString, frames.count, nil
+        )
+    else { exit(1) }
+    CGImageDestinationSetProperties(
+        destination,
+        [
+            kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFLoopCount: 0]
+        ] as CFDictionary)
     let delay = [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFDelayTime: tick]] as CFDictionary
     for frame in frames { CGImageDestinationAddImage(destination, frame, delay) }
     guard CGImageDestinationFinalize(destination) else { exit(1) }
@@ -148,18 +157,21 @@ let columns = sheet.animations.values.map(\.frames.count).max() ?? 1
 let width = columns * cellWidth + gap * scale
 let height = names.count * cellHeight + gap * scale
 
-guard let context = CGContext(
-    data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
-    space: CGColorSpace(name: CGColorSpace.sRGB)!,
-    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-) else { exit(1) }
+guard
+    let context = CGContext(
+        data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+        space: CGColorSpace(name: CGColorSpace.sRGB)!,
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+    )
+else { exit(1) }
 // Top-down, so row 0 of a frame is the top of the image.
 context.translateBy(x: 0, y: CGFloat(height))
 context.scaleBy(x: 1, y: -1)
 
 func fill(_ color: ThemeColor, _ rect: CGRect) {
-    context.setFillColor(red: CGFloat(color.red) / 255, green: CGFloat(color.green) / 255,
-                         blue: CGFloat(color.blue) / 255, alpha: 1)
+    context.setFillColor(
+        red: CGFloat(color.red) / 255, green: CGFloat(color.green) / 255,
+        blue: CGFloat(color.blue) / 255, alpha: 1)
     context.fill(rect)
 }
 
@@ -180,7 +192,9 @@ for (row, name) in names.enumerated() {
                     fill(background, rect)
                 } else {
                     let light = (x + y) % 2 == 0
-                    fill(light ? ThemeColor(red: 90, green: 90, blue: 100) : ThemeColor(red: 70, green: 70, blue: 80), rect)
+                    fill(
+                        light ? ThemeColor(red: 90, green: 90, blue: 100) : ThemeColor(red: 70, green: 70, blue: 80),
+                        rect)
                 }
             }
         }
@@ -189,9 +203,9 @@ for (row, name) in names.enumerated() {
 }
 
 guard let image = context.makeImage(),
-      let destination = CGImageDestinationCreateWithURL(
+    let destination = CGImageDestinationCreateWithURL(
         URL(fileURLWithPath: positional[1]) as CFURL, UTType.png.identifier as CFString, 1, nil
-      )
+    )
 else { exit(1) }
 CGImageDestinationAddImage(destination, image, nil)
 guard CGImageDestinationFinalize(destination) else { exit(1) }

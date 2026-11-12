@@ -28,68 +28,111 @@ public struct SettingKey: Sendable {
 /// is told.
 public enum SettingsSchema {
     public static let keys: [SettingKey] = [
-        SettingKey(name: "theme", kind: .text,
-                   summary: "A theme by name, from the themes folders, or a path to a .css file."),
-        SettingKey(name: "theme-watch", kind: .boolean,
-                   summary: "Reapply the theme when it, or anything it imports, is saved."),
-        SettingKey(name: "font-family", kind: .text,
-                   summary: "Overrides the theme's font."),
-        SettingKey(name: "font-size", kind: .number(4...100),
-                   summary: "Overrides the theme's font size, in points."),
-        SettingKey(name: "minimum-contrast", kind: .number(1...21),
-                   summary: "Overrides the theme's minimum contrast ratio between text and background."),
-        SettingKey(name: "recency-glow", kind: .number(0...4),
-                   summary: "Overrides how brightly just-changed cells glow; 0 turns it off."),
-        SettingKey(name: "recency-decay", kind: .number(0.1...100),
-                   summary: "Overrides how fast the glow settles."),
-        SettingKey(name: "pixel-mode", kind: .keyword(["off", "threshold"]),
-                   summary: "Overrides the theme's pixel-art rendering of the grid."),
-        SettingKey(name: "pixel-scale", kind: .integer(1...8),
-                   summary: "Overrides how many screen pixels make one art pixel."),
-        SettingKey(name: "sprites", kind: .boolean,
-                   summary: "Experimental: draw the theme's sprites, the creatures in panes, tabs and the window. Off by default."),
-        SettingKey(name: "sprite-scale", kind: .number(0.25...8),
-                   summary: "Experimental: multiplies the size of the theme's sprites; pixels stay whole screen pixels."),
-        SettingKey(name: "tab-font-family", kind: .text,
-                   summary: "Overrides the font of tab labels, and of the lines under them."),
-        SettingKey(name: "tab-font-size", kind: .number(4...100),
-                   summary: "Overrides the size of a tab's title, in points."),
-        SettingKey(name: "tab-detail-font-size", kind: .number(4...100),
-                   summary: "Overrides the size of the lines under a tab's title, in points."),
-        SettingKey(name: "tab-bar-width", kind: .integer(20...4000),
-                   summary: "The width of a tab bar down the side, in points, instead of the theme's. Dragging its edge sets this."),
-        SettingKey(name: "tab-bar-height", kind: .integer(20...4000),
-                   summary: "The height of a tab bar along the top or bottom, in points, instead of the theme's. Dragging its edge sets this."),
-        SettingKey(name: "bitmap-font", kind: .text,
-                   summary: "A BDF font to draw the grid with, as pixel art."),
-        SettingKey(name: "window-width", kind: .integer(10...1000),
-                   summary: "Columns in a new window."),
-        SettingKey(name: "window-height", kind: .integer(4...500),
-                   summary: "Rows in a new window."),
-        SettingKey(name: "shell-integration", kind: .boolean,
-                   summary: "Load Spritty's shell integration into zsh, without editing your own startup files."),
-        SettingKey(name: "confirm-close", kind: .boolean,
-                   summary: "Ask before closing a pane, tab or window, or quitting, while a program is running in it."),
-        SettingKey(name: "desktop-notifications", kind: .boolean,
-                   summary: "Post a notification when a pane you are not looking at needs you, or an agent there finishes."),
-        SettingKey(name: "restore-session", kind: .boolean,
-                   summary: "Reopen the windows, tabs and splits you quit with, each in its directory."),
-        SettingKey(name: "restore-scrollback", kind: .boolean,
-                   summary: "Keep each pane's scrollback across a restart. It is saved to disk, readable only by you."),
-        SettingKey(name: "quick-terminal-hotkey", kind: .text,
-                   summary: "A key that drops a terminal from the top of the screen from any app, like ctrl+grave."),
-        SettingKey(name: "theme-rule", kind: .themeRule,
-                   summary: "A theme for panes by host, directory or program: `host prod-* -> red-alert`. One per line; the first match wins."),
-        SettingKey(name: "control", kind: .keyword(["off", "all", "panes"]),
-                   summary: "Who may drive Spritty with spritty-ctl: programs in its panes (the default), any of your programs, or nothing. Applies at the next launch."),
-        SettingKey(name: "command", kind: .text,
-                   summary: "What a new pane runs, through /bin/sh; empty runs your login shell."),
-        SettingKey(name: "directory-bar", kind: .keyword(["off", "top", "bottom"]),
-                   summary: "A strip along each pane with its directory as a path you can click through to the Finder, and its git branch: above it (the default), below it, or off."),
-        SettingKey(name: "changes-panel", kind: .keyword(["agent", "manual"]),
-                   summary: "When the changes panel opens: by itself while a coding agent runs in the tab (the default), or only from View › Show Changes."),
-        SettingKey(name: "window-directory", kind: .boolean,
-                   summary: "Put the focused pane's folder in the title bar, to drag from or Command-click for its parents."),
+        SettingKey(
+            name: "theme", kind: .text,
+            summary: "A theme by name, from the themes folders, or a path to a .css file."),
+        SettingKey(
+            name: "theme-watch", kind: .boolean,
+            summary: "Reapply the theme when it, or anything it imports, is saved."),
+        SettingKey(
+            name: "font-family", kind: .text,
+            summary: "Overrides the theme's font."),
+        SettingKey(
+            name: "font-size", kind: .number(4...100),
+            summary: "Overrides the theme's font size, in points."),
+        SettingKey(
+            name: "minimum-contrast", kind: .number(1...21),
+            summary: "Overrides the theme's minimum contrast ratio between text and background."),
+        SettingKey(
+            name: "recency-glow", kind: .number(0...4),
+            summary: "Overrides how brightly just-changed cells glow; 0 turns it off."),
+        SettingKey(
+            name: "recency-decay", kind: .number(0.1...100),
+            summary: "Overrides how fast the glow settles."),
+        SettingKey(
+            name: "pixel-mode", kind: .keyword(["off", "threshold"]),
+            summary: "Overrides the theme's pixel-art rendering of the grid."),
+        SettingKey(
+            name: "pixel-scale", kind: .integer(1...8),
+            summary: "Overrides how many screen pixels make one art pixel."),
+        SettingKey(
+            name: "sprites", kind: .boolean,
+            summary:
+                "Experimental: draw the theme's sprites, the creatures in panes, tabs and the window. Off by default."),
+        SettingKey(
+            name: "sprite-scale", kind: .number(0.25...8),
+            summary: "Experimental: multiplies the size of the theme's sprites; pixels stay whole screen pixels."),
+        SettingKey(
+            name: "tab-font-family", kind: .text,
+            summary: "Overrides the font of tab labels, and of the lines under them."),
+        SettingKey(
+            name: "tab-font-size", kind: .number(4...100),
+            summary: "Overrides the size of a tab's title, in points."),
+        SettingKey(
+            name: "tab-detail-font-size", kind: .number(4...100),
+            summary: "Overrides the size of the lines under a tab's title, in points."),
+        SettingKey(
+            name: "tab-bar-width", kind: .integer(20...4000),
+            summary:
+                "The width of a tab bar down the side, in points, instead of the theme's. Dragging its edge sets this."),
+        SettingKey(
+            name: "tab-bar-height", kind: .integer(20...4000),
+            summary:
+                "The height of a tab bar along the top or bottom, in points, instead of the theme's. Dragging its edge sets this."
+        ),
+        SettingKey(
+            name: "bitmap-font", kind: .text,
+            summary: "A BDF font to draw the grid with, as pixel art."),
+        SettingKey(
+            name: "window-width", kind: .integer(10...1000),
+            summary: "Columns in a new window."),
+        SettingKey(
+            name: "window-height", kind: .integer(4...500),
+            summary: "Rows in a new window."),
+        SettingKey(
+            name: "shell-integration", kind: .boolean,
+            summary: "Load Spritty's shell integration into zsh, without editing your own startup files."),
+        SettingKey(
+            name: "confirm-close", kind: .boolean,
+            summary: "Ask before closing a pane, tab or window, or quitting, while a program is running in it."),
+        SettingKey(
+            name: "desktop-notifications", kind: .boolean,
+            summary: "Post a notification when a pane you are not looking at needs you, or an agent there finishes."),
+        SettingKey(
+            name: "restore-session", kind: .boolean,
+            summary: "Reopen the windows, tabs and splits you quit with, each in its directory."),
+        SettingKey(
+            name: "restore-scrollback", kind: .boolean,
+            summary: "Keep each pane's scrollback across a restart. It is saved to disk, readable only by you."),
+        SettingKey(
+            name: "quick-terminal-hotkey", kind: .text,
+            summary: "A key that drops a terminal from the top of the screen from any app, like ctrl+grave."),
+        SettingKey(
+            name: "theme-rule", kind: .themeRule,
+            summary:
+                "A theme for panes by host, directory or program: `host prod-* -> red-alert`. One per line; the first match wins."
+        ),
+        SettingKey(
+            name: "control", kind: .keyword(["off", "all", "panes"]),
+            summary:
+                "Who may drive Spritty with spritty-ctl: programs in its panes (the default), any of your programs, or nothing. Applies at the next launch."
+        ),
+        SettingKey(
+            name: "command", kind: .text,
+            summary: "What a new pane runs, through /bin/sh; empty runs your login shell."),
+        SettingKey(
+            name: "directory-bar", kind: .keyword(["off", "top", "bottom"]),
+            summary:
+                "A strip along each pane with its directory as a path you can click through to the Finder, and its git branch: above it (the default), below it, or off."
+        ),
+        SettingKey(
+            name: "changes-panel", kind: .keyword(["agent", "manual"]),
+            summary:
+                "When the changes panel opens: by itself while a coding agent runs in the tab (the default), or only from View › Show Changes."
+        ),
+        SettingKey(
+            name: "window-directory", kind: .boolean,
+            summary: "Put the focused pane's folder in the title bar, to drag from or Command-click for its parents."),
     ]
 
     public static func key(_ name: String) -> SettingKey? { keys.first { $0.name == name } }
@@ -97,7 +140,7 @@ public enum SettingsSchema {
     /// Keys that meant something once, with what to tell someone whose file
     /// still has one. Reported, but gently: the file was right when written.
     public static let retired: [String: String] = [
-        "experimental": "nothing is experimental any more, and tabs are on for everyone; this line can go",
+        "experimental": "nothing is experimental any more, and tabs are on for everyone; this line can go"
     ]
 }
 
@@ -217,7 +260,11 @@ public struct Settings: Sendable, Equatable {
     private struct Problem: Error { let message: String }
 
     private enum Value {
-        case text(String), number(Double), integer(Int), boolean(Bool), rule(ThemeRule)
+        case text(String)
+        case number(Double)
+        case integer(Int)
+        case boolean(Bool)
+        case rule(ThemeRule)
     }
 
     private static func validate(_ text: String, as kind: SettingKey.Kind) -> Result<Value, Problem> {

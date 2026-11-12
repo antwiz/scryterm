@@ -1,4 +1,5 @@
 import Testing
+
 @testable import TTYVT
 
 private func text(_ bytes: [UInt8]) -> String { String(decoding: bytes, as: UTF8.self) }

@@ -1,9 +1,9 @@
 import Dispatch
 import Foundation
-import Testing
 import TTYPty
 import TTYSession
 import TTYVT
+import Testing
 
 /// Reads the visible grid out of a session the way a renderer would.
 private func frame(_ session: TerminalSession) throws -> [String] {
@@ -127,11 +127,16 @@ private let size = PtySize(columns: 40, rows: 6, cellWidthPx: 8, cellHeightPx: 1
     // geometry, SIGWINCH wakes the program, and what it then prints lands in
     // a grid that is already the right shape.
     let session = try TerminalSession(
-        .init(executable: "/bin/sh", arguments: ["/bin/sh", "-c", """
-            trap 'printf "now:%sx%s" "$(tput cols)" "$(tput lines)"' WINCH
-            sleep 10 &
-            wait
-            """]),
+        .init(
+            executable: "/bin/sh",
+            arguments: [
+                "/bin/sh", "-c",
+                """
+                trap 'printf "now:%sx%s" "$(tput cols)" "$(tput lines)"' WINCH
+                sleep 10 &
+                wait
+                """,
+            ]),
         size: size
     )
     defer { session.terminate() }
@@ -151,8 +156,12 @@ private let size = PtySize(columns: 40, rows: 6, cellWidthPx: 8, cellHeightPx: 1
     // can. Any missing lock shows up here as a crash or malformed frame, not
     // as a wrong assertion.
     let session = try TerminalSession(
-        .init(executable: "/bin/sh", arguments: ["/bin/sh", "-c",
-            "i=0; while [ $i -lt 400 ]; do printf 'line %s\\r\\n' $i; i=$((i+1)); done"]),
+        .init(
+            executable: "/bin/sh",
+            arguments: [
+                "/bin/sh", "-c",
+                "i=0; while [ $i -lt 400 ]; do printf 'line %s\\r\\n' $i; i=$((i+1)); done",
+            ]),
         size: PtySize(columns: 40, rows: 10, cellWidthPx: 8, cellHeightPx: 17)
     )
     defer { session.terminate() }
@@ -174,8 +183,9 @@ private let size = PtySize(columns: 40, rows: 6, cellWidthPx: 8, cellHeightPx: 1
 
 @Test func eventsFromARealProgramReachTheHandler() async throws {
     let session = try TerminalSession(
-        .init(executable: "/bin/sh",
-              arguments: ["/bin/sh", "-c", "sleep 0.3; printf '\\a'; printf '\\033]9;hello\\007'; sleep 1"]),
+        .init(
+            executable: "/bin/sh",
+            arguments: ["/bin/sh", "-c", "sleep 0.3; printf '\\a'; printf '\\033]9;hello\\007'; sleep 1"]),
         size: PtySize(columns: 40, rows: 5, cellWidthPx: 8, cellHeightPx: 16)
     )
     defer { session.terminate() }
@@ -220,11 +230,13 @@ private final class EventLog: @unchecked Sendable {
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         .appendingPathComponent("scripts/agents/spritty-status").path
     let session = try TerminalSession(
-        .init(executable: "/bin/sh", arguments: [
-            "/bin/sh", "-c",
-            "sleep 0.2; '\(script)' blocked permission claude-code 'Run: ls -la?' >/dev/null; "
-                + "'\(script)' done '' claude-code </dev/null >/dev/null; '\(script)' bogus; sleep 1",
-        ]),
+        .init(
+            executable: "/bin/sh",
+            arguments: [
+                "/bin/sh", "-c",
+                "sleep 0.2; '\(script)' blocked permission claude-code 'Run: ls -la?' >/dev/null; "
+                    + "'\(script)' done '' claude-code </dev/null >/dev/null; '\(script)' bogus; sleep 1",
+            ]),
         size: PtySize(columns: 40, rows: 5, cellWidthPx: 8, cellHeightPx: 16)
     )
     defer { session.terminate() }
@@ -233,8 +245,9 @@ private final class EventLog: @unchecked Sendable {
     for _ in 0..<40 where received.events.count < 2 {
         try await Task.sleep(for: .milliseconds(50))
     }
-    #expect(received.events == [
-        .programStatus(.init(state: .blocked, need: .permission, app: "claude-code", message: "Run: ls -la?")),
-        .programStatus(.init(state: .done, app: "claude-code")),
-    ])
+    #expect(
+        received.events == [
+            .programStatus(.init(state: .blocked, need: .permission, app: "claude-code", message: "Run: ls -la?")),
+            .programStatus(.init(state: .done, app: "claude-code")),
+        ])
 }

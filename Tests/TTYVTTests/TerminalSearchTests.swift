@@ -1,4 +1,5 @@
 import Testing
+
 @testable import TTYVT
 
 private func searched(_ text: String, for needle: String, columns: Int = 20, rows: Int = 4) throws

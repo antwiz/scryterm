@@ -1,5 +1,6 @@
-import Testing
 import TTYTheme
+import Testing
+
 @testable import TTYApp
 
 private func theme(size: Double) -> ResolvedTheme {

@@ -37,14 +37,14 @@ struct Token {
     let column: Int
 }
 
-private extension UInt8 {
-    var isDigit: Bool { self >= 0x30 && self <= 0x39 }
-    var isLetter: Bool { (self >= 0x41 && self <= 0x5A) || (self >= 0x61 && self <= 0x7A) }
-    var isWhitespace: Bool { self == 0x20 || self == 0x09 || self == 0x0A || self == 0x0D || self == 0x0C }
+extension UInt8 {
+    fileprivate var isDigit: Bool { self >= 0x30 && self <= 0x39 }
+    fileprivate var isLetter: Bool { (self >= 0x41 && self <= 0x5A) || (self >= 0x61 && self <= 0x7A) }
+    fileprivate var isWhitespace: Bool { self == 0x20 || self == 0x09 || self == 0x0A || self == 0x0D || self == 0x0C }
     /// Non-ASCII bytes are allowed in identifiers, so a theme can name a
     /// variable in any script.
-    var isIdentStart: Bool { isLetter || self == UInt8(ascii: "_") || self >= 0x80 }
-    var isIdentBody: Bool { isIdentStart || isDigit || self == UInt8(ascii: "-") }
+    fileprivate var isIdentStart: Bool { isLetter || self == UInt8(ascii: "_") || self >= 0x80 }
+    fileprivate var isIdentBody: Bool { isIdentStart || isDigit || self == UInt8(ascii: "-") }
 }
 
 struct Tokenizer {

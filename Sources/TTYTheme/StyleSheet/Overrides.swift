@@ -54,23 +54,25 @@ public struct ThemeOverrides: Sendable, Equatable {
         var declarations: [Declaration] = []
 
         func add(_ property: String, _ value: StyleToken) {
-            declarations.append(Declaration(
-                property: property,
-                value: [value],
-                important: true,
-                location: SourceLocation(file: file, line: rules.count + 1, column: declarations.count + 1)
-            ))
+            declarations.append(
+                Declaration(
+                    property: property,
+                    value: [value],
+                    important: true,
+                    location: SourceLocation(file: file, line: rules.count + 1, column: declarations.count + 1)
+                ))
         }
         // Each element's declarations become one rule, on a line of its own
         // so diagnostics can tell them apart.
         func rule(_ element: String) {
             guard !declarations.isEmpty else { return }
             let selector = StyleSelector(element: element, classes: [], states: [], isRoot: false)
-            rules.append(Rule(
-                selectors: [selector],
-                declarations: declarations,
-                location: SourceLocation(file: file, line: rules.count + 1, column: 1)
-            ))
+            rules.append(
+                Rule(
+                    selectors: [selector],
+                    declarations: declarations,
+                    location: SourceLocation(file: file, line: rules.count + 1, column: 1)
+                ))
             declarations = []
         }
 
@@ -131,11 +133,12 @@ public enum ThemeLoading {
     /// Loads a theme file, or none, with command-line overrides on top.
     public static func load(path: String?, overrides: ThemeOverrides) throws -> Loaded {
         let layer = overrides.stylesheet
-        let cascade: Cascade = if let path {
-            try Cascade.load(contentsOf: path, overrides: [layer])
-        } else {
-            Cascade([layer])
-        }
+        let cascade: Cascade =
+            if let path {
+                try Cascade.load(contentsOf: path, overrides: [layer])
+            } else {
+                Cascade([layer])
+            }
         return Loaded(
             theme: ResolvedTheme(cascade),
             cascade: cascade,

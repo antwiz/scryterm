@@ -24,7 +24,8 @@ public enum ValueKind: Sendable {
                 return "expects a number"
             }
             guard range.contains(value) else {
-                return "expects a number from \(Self.format(range.lowerBound)) to \(Self.format(range.upperBound)), not \(Self.format(value))"
+                return
+                    "expects a number from \(Self.format(range.lowerBound)) to \(Self.format(range.upperBound)), not \(Self.format(value))"
             }
         case .text:
             guard tokens.count == 1 else { return "expects a single value" }
@@ -370,14 +371,16 @@ public enum ThemeVocabulary {
     ) {
         for state in selector.states.sorted() {
             guard let allowed = schema.stateProperties[state],
-                  schema.properties[declaration.property] != nil,
-                  !allowed.contains(declaration.property)
+                schema.properties[declaration.property] != nil,
+                !allowed.contains(declaration.property)
             else { continue }
-            var message = "'\(declaration.property)' has no effect on "
+            var message =
+                "'\(declaration.property)' has no effect on "
                 + "'\(schema.element):\(state)', which uses only "
                 + allowed.sorted().joined(separator: ", ")
             if schema.element == "tab", declaration.property.hasPrefix("indicator"),
-               schema.states.contains(state) {
+                schema.states.contains(state)
+            {
                 message += "; badges are styled with badge:\(state)"
             }
             found.append(Diagnostic(message: message, location: declaration.location))
@@ -399,11 +402,12 @@ public enum ThemeVocabulary {
         for selector in rule.selectors {
             if selector.isRoot {
                 for declaration in rule.declarations where !declaration.property.hasPrefix("--") {
-                    found.append(Diagnostic(
-                        message: ":root holds only custom properties such as --accent; "
-                            + "'\(declaration.property)' belongs on an element",
-                        location: declaration.location
-                    ))
+                    found.append(
+                        Diagnostic(
+                            message: ":root holds only custom properties such as --accent; "
+                                + "'\(declaration.property)' belongs on an element",
+                            location: declaration.location
+                        ))
                 }
                 continue
             }
@@ -413,11 +417,12 @@ public enum ThemeVocabulary {
             let schemas: [ElementSchema]
             if let name = selector.element {
                 guard let schema = schema(for: name) else {
-                    found.append(Diagnostic(
-                        message: "unknown element '\(name)'"
-                            + suggestion(for: name, among: elements.map(\.element)),
-                        location: rule.location
-                    ))
+                    found.append(
+                        Diagnostic(
+                            message: "unknown element '\(name)'"
+                                + suggestion(for: name, among: elements.map(\.element)),
+                            location: rule.location
+                        ))
                     continue
                 }
                 schemas = [schema]
@@ -428,20 +433,22 @@ public enum ThemeVocabulary {
             for name in selector.classes.sorted()
             where !schemas.contains(where: { $0.classes.contains(name) }) {
                 let known = schemas.flatMap(\.classes)
-                found.append(Diagnostic(
-                    message: "unknown class '.\(name)'\(onElement(selector))"
-                        + suggestion(for: name, among: known, prefix: "."),
-                    location: rule.location
-                ))
+                found.append(
+                    Diagnostic(
+                        message: "unknown class '.\(name)'\(onElement(selector))"
+                            + suggestion(for: name, among: known, prefix: "."),
+                        location: rule.location
+                    ))
             }
             for name in selector.states.sorted()
             where !schemas.contains(where: { $0.states.contains(name) }) {
                 let known = schemas.flatMap(\.states)
-                found.append(Diagnostic(
-                    message: "unknown state ':\(name)'\(onElement(selector))"
-                        + suggestion(for: name, among: known, prefix: ":"),
-                    location: rule.location
-                ))
+                found.append(
+                    Diagnostic(
+                        message: "unknown state ':\(name)'\(onElement(selector))"
+                            + suggestion(for: name, among: known, prefix: ":"),
+                        location: rule.location
+                    ))
             }
 
             for (declaration, tokens) in resolved.declarations
@@ -470,11 +477,13 @@ public enum ThemeVocabulary {
             let elsewhere = elements.filter { $0.properties[property] != nil }.map(\.element)
             let message: String
             if !elsewhere.isEmpty, let name = selector.element {
-                message = "'\(property)' is not a property of '\(name)'; it belongs to "
+                message =
+                    "'\(property)' is not a property of '\(name)'; it belongs to "
                     + elsewhere.joined(separator: ", ")
             } else {
                 let known = schemas.flatMap(\.properties.keys)
-                message = "unknown property '\(property)'\(onElement(selector))"
+                message =
+                    "unknown property '\(property)'\(onElement(selector))"
                     + suggestion(for: property, among: known)
             }
             found.append(Diagnostic(message: message, location: declaration.location))
@@ -485,17 +494,19 @@ public enum ThemeVocabulary {
         // variable has already been reported.
         if declaration.value.contains(where: { if case .variable = $0 { true } else { false } }) {
             for name in undefinedVariables(in: declaration.value, cascade: cascade) {
-                found.append(Diagnostic(
-                    message: "'\(property)' uses \(name), which is never defined in :root",
-                    location: declaration.location
-                ))
+                found.append(
+                    Diagnostic(
+                        message: "'\(property)' uses \(name), which is never defined in :root",
+                        location: declaration.location
+                    ))
             }
         }
         guard let resolved, let problem = kind.problem(with: resolved) else { return }
-        found.append(Diagnostic(
-            message: "'\(property)' \(problem)",
-            location: declaration.location
-        ))
+        found.append(
+            Diagnostic(
+                message: "'\(property)' \(problem)",
+                location: declaration.location
+            ))
     }
 
     private static func undefinedVariables(in tokens: [StyleToken], cascade: Cascade) -> [String] {
@@ -533,7 +544,8 @@ public enum ThemeVocabulary {
     }
 
     static func editDistance(_ a: String, _ b: String) -> Int {
-        let a = Array(a), b = Array(b)
+        let a = Array(a)
+        let b = Array(b)
         guard !a.isEmpty else { return b.count }
         guard !b.isEmpty else { return a.count }
         var previous = Array(0...b.count)

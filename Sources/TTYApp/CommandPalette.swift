@@ -78,7 +78,8 @@ public enum PaletteMatcher {
 /// running a command means and where focus goes afterwards.
 @MainActor
 public final class CommandPaletteView: NSVisualEffectView, NSTextFieldDelegate,
-    NSTableViewDataSource, NSTableViewDelegate {
+    NSTableViewDataSource, NSTableViewDelegate
+{
     /// Called with the chosen command, after the palette has closed.
     public var onRun: ((PaletteCommand) -> Void)?
     public var onDismiss: (() -> Void)?
@@ -149,8 +150,9 @@ public final class CommandPaletteView: NSVisualEffectView, NSTextFieldDelegate,
     public override func layout() {
         super.layout()
         field.frame = CGRect(x: 14, y: 10, width: bounds.width - 28, height: 22)
-        scroll.frame = CGRect(x: 0, y: Self.fieldHeight, width: bounds.width,
-                              height: bounds.height - Self.fieldHeight - 4)
+        scroll.frame = CGRect(
+            x: 0, y: Self.fieldHeight, width: bounds.width,
+            height: bounds.height - Self.fieldHeight - 4)
         table.tableColumns.first?.width = scroll.contentSize.width
     }
 
@@ -250,9 +252,11 @@ final class PaletteRow: NSTableCellView {
 
     func show(_ command: PaletteCommand, bolding positions: [Int]) {
         let size = NSFont.systemFontSize
-        let text = NSMutableAttributedString(string: command.title, attributes: [
-            .font: NSFont.systemFont(ofSize: size), .foregroundColor: NSColor.labelColor,
-        ])
+        let text = NSMutableAttributedString(
+            string: command.title,
+            attributes: [
+                .font: NSFont.systemFont(ofSize: size), .foregroundColor: NSColor.labelColor,
+            ])
         let characters = Array(command.title)
         var offset = 0
         var utf16: [Int] = []
@@ -262,8 +266,9 @@ final class PaletteRow: NSTableCellView {
         }
         for position in positions where utf16.indices.contains(position) {
             let length = String(characters[position]).utf16.count
-            text.addAttribute(.font, value: NSFont.boldSystemFont(ofSize: size),
-                              range: NSRange(location: utf16[position], length: length))
+            text.addAttribute(
+                .font, value: NSFont.boldSystemFont(ofSize: size),
+                range: NSRange(location: utf16[position], length: length))
         }
         title.attributedStringValue = text
         detail.stringValue = command.detail

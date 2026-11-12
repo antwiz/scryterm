@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+
 @testable import TTYTheme
 
 private func resolve(_ source: String) throws -> ResolvedTheme {
@@ -40,7 +41,8 @@ private func shipped(_ name: String) throws -> ResolvedTheme? {
 }
 
 @Test func resolutionCarriesEveryTerminalKnobAcross() throws {
-    let theme = try resolve("""
+    let theme = try resolve(
+        """
         @theme "Full";
         terminal {
           background: #0a0812;
@@ -78,7 +80,8 @@ private func shipped(_ name: String) throws -> ResolvedTheme? {
 }
 
 @Test func paneAndTabChromeResolveTogether() throws {
-    let theme = try resolve("""
+    let theme = try resolve(
+        """
         terminal { padding: 12; }
         divider { background: #333333; thickness: 2; }
         pane { opacity: 0.6; }
@@ -104,12 +107,14 @@ private func shipped(_ name: String) throws -> ResolvedTheme? {
 }
 
 @Test func theSurfaceResolves() throws {
-    let surface = try resolve("""
+    let surface = try resolve(
+        """
         terminal {
           texture: paper; texture-strength: 0.6;
           vignette: 0.4; vignette-color: #3b2412;
         }
-        """).surface
+        """
+    ).surface
     #expect(surface.texture == .paper)
     #expect(surface.strength == 0.6)
     #expect(surface.vignette == 0.4)
@@ -144,7 +149,8 @@ private func shipped(_ name: String) throws -> ResolvedTheme? {
 }
 
 @Test func theTabBarResolvesEveryKnob() throws {
-    let tabs = try resolve("""
+    let tabs = try resolve(
+        """
         tabbar {
           position: bottom; size: 34; tab-size: 40; gap: 6;
           background: #07060e; border-color: #2a1f3d; show-single: true;
@@ -157,7 +163,8 @@ private func shipped(_ name: String) throws -> ResolvedTheme? {
           background: #2a0d1f; color: #ffffff;
           indicator: glow; indicator-color: #ff2e88; indicator-thickness: 3;
         }
-        """).tabs
+        """
+    ).tabs
     #expect(tabs.position == .bottom)
     #expect(tabs.size == 34)
     #expect(tabs.tabSize == 40)
@@ -193,8 +200,10 @@ private func shipped(_ name: String) throws -> ResolvedTheme? {
 
 // MARK: - Shipped themes
 
-@Test(arguments: ["cyberpunk", "fantasy", "cozy", "cyberpunk-skull", "fantasy-mimic",
-              "cyberpunk-day", "cyberpunk-skull-day", "fantasy-night", "fantasy-mimic-night", "cozy-night"])
+@Test(arguments: [
+    "cyberpunk", "fantasy", "cozy", "cyberpunk-skull", "fantasy-mimic",
+    "cyberpunk-day", "cyberpunk-skull-day", "fantasy-night", "fantasy-mimic-night", "cozy-night",
+])
 func shippedThemesExplainThemselves(_ name: String) throws {
     // These are the documentation as much as the code.
     let path = FileManager.default.currentDirectoryPath + "/themes/\(name).css"
@@ -313,38 +322,46 @@ private func contrast(_ a: ThemeColor, _ b: ThemeColor) -> Double {
 }
 
 @Test func badgesResolvePerState() throws {
-    let badges = try resolve("""
+    let badges = try resolve(
+        """
         badge { position: leading; glow: 1; }
         badge:attention { shape: diamond; size: 10; color: #ff00ff; }
         badge:finished { shape: ring; border-width: 3; color: #00ff00; }
         badge:activity { shape: none; }
-        """).tabs.badges
-    #expect(badges.attention == BadgeStyle(
-        shape: .diamond, size: 10, color: ThemeColor(hex: "#ff00ff"),
-        borderWidth: 1.5, glow: 1, position: .leading
-    ))
+        """
+    ).tabs.badges
+    #expect(
+        badges.attention
+            == BadgeStyle(
+                shape: .diamond, size: 10, color: ThemeColor(hex: "#ff00ff"),
+                borderWidth: 1.5, glow: 1, position: .leading
+            ))
     #expect(badges.finished.borderWidth == 3)
     #expect(badges.finished.position == .leading, "a bare badge rule reaches every state")
     #expect(badges.activity.shape == .none)
 }
 
 @Test func progressResolvesPerState() throws {
-    let progress = try resolve("""
+    let progress = try resolve(
+        """
         progress { color: #00ffff; background: #102030; thickness: 4; }
         progress:failed { color: #ff0000; }
         progress:indeterminate { opacity: 0.5; }
-        """).tabs.progress
+        """
+    ).tabs.progress
     #expect(progress.normal.color == ThemeColor(hex: "#00ffff"))
     #expect(progress.normal.background == ThemeColor(hex: "#102030"))
     #expect(progress.failed.color == ThemeColor(hex: "#ff0000"))
     #expect(progress.failed.thickness == 4)
-    #expect(progress.paused.color == ThemeColor(hex: "#00ffff"),
-            "progress:paused matches progress, so it takes the bare rule's colour")
+    #expect(
+        progress.paused.color == ThemeColor(hex: "#00ffff"),
+        "progress:paused matches progress, so it takes the bare rule's colour")
     #expect(progress.indeterminate.opacity == 0.5)
 }
 
 @Test func ringsAndTabTextResolve() throws {
-    let theme = try resolve("""
+    let theme = try resolve(
+        """
         pane:focused { border-width: 3; }
         pane:attention { border-color: #ff8800; border-width: 4; }
         tabbar { border-width: 2; }
@@ -363,8 +380,9 @@ private func contrast(_ a: ThemeColor, _ b: ThemeColor) -> Double {
     #expect(!tabs.bold)
     #expect(tabs.activeBold)
     #expect(tabs.attention.foreground == ThemeColor(hex: "#ffffff"))
-    #expect(tabs.attention.background == ThemeColor(hex: "#111111"),
-            "inherited from tab, so the tab itself does not change")
+    #expect(
+        tabs.attention.background == ThemeColor(hex: "#111111"),
+        "inherited from tab, so the tab itself does not change")
     #expect(tabs.finished.foreground == ThemeColor(hex: "#aaaaaa"))
     #expect(tabs.activity.background == ThemeColor(hex: "#222222"))
 }
@@ -379,15 +397,23 @@ private func contrast(_ a: ThemeColor, _ b: ThemeColor) -> Double {
 @Test func aPropertyAStateIgnoresIsReported() throws {
     // The old way to colour a badge parses -- indicator-color is a tab
     // property -- and would silently do nothing.
-    let diagnostics = ThemeVocabulary.validate(Cascade([try StyleSheetParser.parse(
-        "tab:attention { indicator-color: #ff0000; color: #ffffff; }", file: "t.css"
-    )]))
+    let diagnostics = ThemeVocabulary.validate(
+        Cascade([
+            try StyleSheetParser.parse(
+                "tab:attention { indicator-color: #ff0000; color: #ffffff; }", file: "t.css"
+            )
+        ]))
     #expect(diagnostics.count == 1)
     #expect(diagnostics.first?.message.contains("badge:attention") == true)
-    #expect(try ThemeVocabulary.validate(Cascade([StyleSheetParser.parse(
-        "tab:active { indicator-color: #ff0000; } pane:attention { border-width: 3; }",
-        file: "t.css"
-    )])).isEmpty)
+    #expect(
+        try ThemeVocabulary.validate(
+            Cascade([
+                StyleSheetParser.parse(
+                    "tab:active { indicator-color: #ff0000; } pane:attention { border-width: 3; }",
+                    file: "t.css"
+                )
+            ])
+        ).isEmpty)
 }
 
 @Test func theIndicatorsInsetAndGlowResolve() throws {
@@ -396,12 +422,14 @@ private func contrast(_ a: ThemeColor, _ b: ThemeColor) -> Double {
     #expect(defaults.indicatorGlow == nil, "nil derives the halo from the thickness")
     #expect(defaults.indicatorGlowOpacity == 0.85)
 
-    let tabs = try resolve("""
+    let tabs = try resolve(
+        """
         tab:active {
           indicator: glow; indicator-inset: 6; indicator-glow: 18;
           indicator-glow-color: #00ffff; indicator-glow-opacity: 0.5;
         }
-        """).tabs
+        """
+    ).tabs
     #expect(tabs.indicatorInset == 6)
     #expect(tabs.indicatorGlow == 18)
     #expect(tabs.indicatorGlowColor == ThemeColor(hex: "#00ffff"))
@@ -415,12 +443,14 @@ private func contrast(_ a: ThemeColor, _ b: ThemeColor) -> Double {
 }
 
 @Test func particleEmittersResolvePerTrigger() throws {
-    let particles = try resolve("""
+    let particles = try resolve(
+        """
         particles { shape: dot; variation: 0.2; }
         particles.typing { count: 6; color: #ff2e88 #7df9ff; size: 0.2; lifetime: 0.4;
                            speed: 6; spread: 120; direction: 270; gravity: 20; }
         particles.bell { count: 24; lifetime: 1.2; gravity: -4; }
-        """).particles
+        """
+    ).particles
     let typing = try #require(particles[.typing])
     #expect(typing.count == 6)
     #expect(typing.colors == [ThemeColor(hex: "#ff2e88")!, ThemeColor(hex: "#7df9ff")!])
@@ -433,14 +463,16 @@ private func contrast(_ a: ThemeColor, _ b: ThemeColor) -> Double {
 }
 
 @Test func everyTriggerAndMotionResolves() throws {
-    let particles = try resolve("""
+    let particles = try resolve(
+        """
         particles.success { count: 10; shape: star; origin: line; drag: 3; growth: 2;
                             flicker: 0.5; wobble: 0.3; blend: add; pixel: 0.1; }
         particles.enter   { count: 4; shape: spark; }
         particles.erase   { count: 4; }
         particles.failure { count: 2; shape: glow; }
         particles.alert   { count: 1; shape: ring; }
-        """).particles
+        """
+    ).particles
     let success = try #require(particles[.success])
     #expect(success.shape == .star && success.origin == .line && success.blend == .add)
     #expect(success.drag == 3 && success.growth == 2)
@@ -453,13 +485,15 @@ private func contrast(_ a: ThemeColor, _ b: ThemeColor) -> Double {
 }
 
 @Test func bannersAndPixelArtChromeResolve() throws {
-    let tabs = try resolve("""
+    let tabs = try resolve(
+        """
         tabbar { pixel: 2; }
         tab { lines: title directory status; }
         tab-detail { banner: sign; glow: 4; background: #000000; border-color: #ff2e88; }
         tab-detail:active { background: #111111; border-color: #7df9ff; }
         tab-detail.status { banner: ribbon; }
-        """).tabs
+        """
+    ).tabs
     #expect(tabs.pixel == 2)
     let directory = try #require(tabs.details[.directory])
     #expect(directory.banner == .sign && directory.glow == 4)
@@ -472,16 +506,19 @@ private func contrast(_ a: ThemeColor, _ b: ThemeColor) -> Double {
 }
 
 @Test func pillsAndLineIconsResolve() throws {
-    let tabs = try resolve("""
+    let tabs = try resolve(
+        """
         tab { lines: title directory branch; }
         tab-detail { banner: pill; icon: true; }
         tab-detail.branch { icon: false; }
-        """).tabs
+        """
+    ).tabs
     #expect(tabs.details[.directory]?.banner == .pill)
     #expect(tabs.details[.directory]?.icon == true)
     #expect(tabs.details[.branch]?.icon == false, "a class can take its icon away")
-    #expect(try resolve("tab { lines: title directory; }").tabs.details[.directory] == nil,
-            "no icon unless a theme asks")
+    #expect(
+        try resolve("tab { lines: title directory; }").tabs.details[.directory] == nil,
+        "no icon unless a theme asks")
 }
 
 @Test func anEmitterWithNoCountIsNotKept() throws {
@@ -496,12 +533,14 @@ private func contrast(_ a: ThemeColor, _ b: ThemeColor) -> Double {
 }
 
 @Test func tabLinesAndDetailsResolve() throws {
-    let tabs = try resolve("""
+    let tabs = try resolve(
+        """
         tab { lines: title directory branch status; line-spacing: 4; }
         tab-detail { color: #888888; font-size: 10; }
         tab-detail.status { color: #ff4444; font-weight: bold; }
         tab-detail.status:active { color: #ffffff; }
-        """).tabs
+        """
+    ).tabs
     #expect(tabs.lines == [.title, .directory, .branch, .status])
     #expect(tabs.lineSpacing == 4)
     let status = try #require(tabs.details[.status])
@@ -510,14 +549,18 @@ private func contrast(_ a: ThemeColor, _ b: ThemeColor) -> Double {
     #expect(status.bold)
     #expect(status.fontSize == 10, "a bare tab-detail rule reaches every line")
     #expect(tabs.details[.directory]?.color == ThemeColor(hex: "#888888"))
-    #expect(tabs.details[.directory]?.activeColor == ThemeColor(hex: "#888888"),
-            "tab-detail:active matches tab-detail, so it inherits")
+    #expect(
+        tabs.details[.directory]?.activeColor == ThemeColor(hex: "#888888"),
+        "tab-detail:active matches tab-detail, so it inherits")
 }
 
 @Test func anUnknownTabLineIsReported() throws {
-    let diagnostics = ThemeVocabulary.validate(Cascade([try StyleSheetParser.parse(
-        "tab { lines: title weather; }", file: "t.css"
-    )]))
+    let diagnostics = ThemeVocabulary.validate(
+        Cascade([
+            try StyleSheetParser.parse(
+                "tab { lines: title weather; }", file: "t.css"
+            )
+        ]))
     #expect(diagnostics.contains { $0.message.contains("weather") })
 }
 

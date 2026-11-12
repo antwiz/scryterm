@@ -32,13 +32,15 @@ public struct ThemeColor: Hashable, Sendable {
         switch digits.count {
         case 3:
             guard let r = nibble(digits[0]), let g = nibble(digits[1]),
-                  let b = nibble(digits[2]) else { return nil }
+                let b = nibble(digits[2])
+            else { return nil }
             // #abc means #aabbcc, the CSS shorthand people expect.
             self.init(red: r << 4 | r, green: g << 4 | g, blue: b << 4 | b)
         case 6:
             guard let r0 = nibble(digits[0]), let r1 = nibble(digits[1]),
-                  let g0 = nibble(digits[2]), let g1 = nibble(digits[3]),
-                  let b0 = nibble(digits[4]), let b1 = nibble(digits[5]) else { return nil }
+                let g0 = nibble(digits[2]), let g1 = nibble(digits[3]),
+                let b0 = nibble(digits[4]), let b1 = nibble(digits[5])
+            else { return nil }
             self.init(red: r0 << 4 | r1, green: g0 << 4 | g1, blue: b0 << 4 | b1)
         default:
             return nil

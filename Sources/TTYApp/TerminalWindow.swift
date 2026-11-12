@@ -210,7 +210,8 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
         if let alert = host.latestAlertSummary {
             subtitle = alert
         } else if showsDirectory, let path = view.currentDirectory.map(TabDetails.abbreviate),
-                  path != window.title {
+            path != window.title
+        {
             subtitle = Untrusted.text(path, limit: 200)
         } else {
             subtitle = ""
@@ -255,7 +256,8 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
     /// takes a non-cell slice of the window besides.
     private func updateResizeIncrements() {
         let single = host.tabCount == 1 && panes.paneCount == 1 && !host.showsChanges
-        window.contentResizeIncrements = single
+        window.contentResizeIncrements =
+            single
             ? view.cellSizeInPoints
             : NSSize(width: 1, height: 1)
     }
@@ -341,7 +343,8 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
         let unsafe = { (text: String) in text.unicodeScalars.contains { $0.value < 0x20 || $0.value == 0x7f } }
         guard !unsafe(root), !unsafe(file.path) else { return }
         func quoted(_ text: String) -> String { "'" + text.replacingOccurrences(of: "'", with: "'\\''") + "'" }
-        let command = file.status == .untracked
+        let command =
+            file.status == .untracked
             ? "git -C \(quoted(root)) diff --no-index -- /dev/null \(quoted(file.path))"
             : "git -C \(quoted(root)) diff HEAD -- \(quoted(file.path))"
         guard panes.splitFocused(axis: .horizontal, directory: root), let view = panes.focusedView else { return }
@@ -380,14 +383,14 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
             width: host.bounds.width * scale, height: host.bounds.height * scale
         )
         guard size.width > 0, size.height > 0,
-              let context = CGContext(
+            let context = CGContext(
                 data: nil,
                 width: Int(size.width), height: Int(size.height),
                 bitsPerComponent: 8, bytesPerRow: 0,
                 space: CGColorSpaceCreateDeviceRGB(),
                 bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue
                     | CGBitmapInfo.byteOrder32Little.rawValue
-              )
+            )
         else { throw TerminalView.CaptureError.couldNotWrite(path) }
 
         context.setFillColor(NSColor.black.cgColor)
@@ -409,7 +412,8 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
         // renderer knows how to produce their pixels.
         let panes = self.panes
         if !host.tabBar.isHidden, host.tabBar.bounds.width > 0,
-           let rep = host.tabBar.bitmapImageRepForCachingDisplay(in: host.tabBar.bounds) {
+            let rep = host.tabBar.bitmapImageRepForCachingDisplay(in: host.tabBar.bounds)
+        {
             host.tabBar.cacheDisplay(in: host.tabBar.bounds, to: rep)
             if let image = rep.cgImage {
                 context.draw(image, in: flipped(host.tabBar.frame))
@@ -442,7 +446,8 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
         }
 
         if let ring = panes.visibleFocusRing,
-           let rep = ring.bitmapImageRepForCachingDisplay(in: ring.bounds) {
+            let rep = ring.bitmapImageRepForCachingDisplay(in: ring.bounds)
+        {
             ring.cacheDisplay(in: ring.bounds, to: rep)
             if let image = rep.cgImage {
                 let frame = ring.frame.offsetBy(dx: panes.frame.minX, dy: panes.frame.minY)
@@ -454,10 +459,11 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
         // live inside the bar and were cached with it. Dividers draw their
         // own colour and ornament, and the window's frame goes over all of
         // it but the window's sprite.
-        var overlays = (panes.visibleDividers + panes.visibleDirectoryBars + panes.visibleStatusStrips
-                        + panes.visibleSprites).map {
-            ($0, $0.frame.offsetBy(dx: panes.frame.minX, dy: panes.frame.minY))
-        }
+        var overlays =
+            (panes.visibleDividers + panes.visibleDirectoryBars + panes.visibleStatusStrips
+            + panes.visibleSprites).map {
+                ($0, $0.frame.offsetBy(dx: panes.frame.minX, dy: panes.frame.minY))
+            }
         // A find bar lives inside its pane, which the renderer drew without it.
         for leaf in panes.tree.leaves {
             guard let pane = panes.view(for: leaf), let bar = pane.findBar else { continue }
@@ -477,10 +483,10 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
         }
 
         guard let image = context.makeImage(),
-              let destination = CGImageDestinationCreateWithURL(
+            let destination = CGImageDestinationCreateWithURL(
                 URL(fileURLWithPath: path) as CFURL,
                 UTType.png.identifier as CFString, 1, nil
-              )
+            )
         else { throw TerminalView.CaptureError.couldNotWrite(path) }
         CGImageDestinationAddImage(destination, image, nil)
         guard CGImageDestinationFinalize(destination) else {

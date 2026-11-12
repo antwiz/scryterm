@@ -1,8 +1,9 @@
 import CoreGraphics
 import GhosttyVt
 import Metal
-import Testing
 import TTYVT
+import Testing
+
 @testable import TTYRender
 
 // Selection and cursor colours are decided per frame in the cell pass, so
@@ -42,10 +43,14 @@ private func terminalWithSelectedWord() throws -> Terminal {
 
 @Test func selectionUsesTheThemesColours() throws {
     let terminal = try terminalWithSelectedWord()
-    guard let frame = try render(terminal, options: {
-        $0.selectionBackground = red
-        $0.selectionForeground = green
-    }) else { return }
+    guard
+        let frame = try render(
+            terminal,
+            options: {
+                $0.selectionBackground = red
+                $0.selectionForeground = green
+            })
+    else { return }
 
     #expect(frame.background(column: 0, row: 0) == rgb(red))
     #expect(frame.contains(green, column: 0, row: 0))
@@ -84,11 +89,15 @@ private func terminalWithSelectedWord() throws -> Terminal {
     // A role tint applies where the program left the colour undecided, which
     // a selected cell's colour is not: the selection decided it.
     let terminal = try terminalWithSelectedWord()
-    guard let frame = try render(terminal, options: {
-        $0.selectionBackground = red
-        $0.selectionForeground = green
-        $0.roleStyles[.output] = .init(tint: blue)
-    }) else { return }
+    guard
+        let frame = try render(
+            terminal,
+            options: {
+                $0.selectionBackground = red
+                $0.selectionForeground = green
+                $0.roleStyles[.output] = .init(tint: blue)
+            })
+    else { return }
 
     #expect(frame.contains(green, column: 0, row: 0))
     #expect(!frame.contains(blue, column: 0, row: 0))
@@ -114,9 +123,11 @@ private func terminalWithCursorOnText(cursor: GhosttyColorRgb = yellow) throws -
 }
 
 @Test func theGlyphUnderABlockCursorIsDrawnInTheCursorTextColour() throws {
-    guard let frame = try render(
-        terminalWithCursorOnText(), options: { $0.cursorText = blue }
-    ) else { return }
+    guard
+        let frame = try render(
+            terminalWithCursorOnText(), options: { $0.cursorText = blue }
+        )
+    else { return }
 
     #expect(frame.background(column: 1, row: 0) == rgb(yellow))
     #expect(frame.contains(blue, column: 1, row: 0))

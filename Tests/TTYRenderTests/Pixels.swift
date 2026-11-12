@@ -1,4 +1,5 @@
 import CoreGraphics
+
 @testable import TTYRender
 
 /// A rendered frame, readable by pixel and by cell.
@@ -48,7 +49,7 @@ struct Frame {
     func colors(column: Int, row: Int) -> [SIMD3<UInt8>] {
         let left = padding + column * cellWidth
         let top = padding + row * cellHeight
-        return pixels(x: left ..< left + cellWidth, y: top ..< top + cellHeight)
+        return pixels(x: left..<left + cellWidth, y: top..<top + cellHeight)
     }
 
     /// The cell's most common colour, which is its background: a glyph
@@ -80,9 +81,10 @@ func brightness(_ pixels: [SIMD3<UInt8>]) -> Double {
 /// Standard deviation of brightness: zero for a flat fill, larger for texture.
 func roughness(_ pixels: [SIMD3<UInt8>]) -> Double {
     let mean = brightness(pixels)
-    let variance = pixels.reduce(0.0) {
-        let value = (Double($1.x) + Double($1.y) + Double($1.z)) / 3 - mean
-        return $0 + value * value
-    } / Double(max(1, pixels.count))
+    let variance =
+        pixels.reduce(0.0) {
+            let value = (Double($1.x) + Double($1.y) + Double($1.z)) / 3 - mean
+            return $0 + value * value
+        } / Double(max(1, pixels.count))
     return variance.squareRoot()
 }

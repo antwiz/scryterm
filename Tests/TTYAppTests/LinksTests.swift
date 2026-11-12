@@ -1,6 +1,7 @@
 import Foundation
-import Testing
 import TTYVT
+import Testing
+
 @testable import TTYApp
 
 /// A row as the terminal reports it, from plain text.
@@ -20,7 +21,9 @@ private func row(_ text: String) -> [Terminal.CellText] {
     #expect(Links.trim("https://example.com.") == "https://example.com")
     #expect(Links.trim("https://example.com/x),") == "https://example.com/x")
     // A pair the URL opened itself stays.
-    #expect(Links.trim("https://en.wikipedia.org/wiki/Swift_(language)") == "https://en.wikipedia.org/wiki/Swift_(language)")
+    #expect(
+        Links.trim("https://en.wikipedia.org/wiki/Swift_(language)") == "https://en.wikipedia.org/wiki/Swift_(language)"
+    )
 }
 
 @Test func aWideCharacterBeforeAURLKeepsTheColumnsRight() throws {
@@ -63,6 +66,7 @@ private func row(_ text: String) -> [Terminal.CellText] {
     #expect(Links.opening(folder.appendingPathComponent("install.command")) == .reveal)
     // A plain folder opens in the Finder, which runs nothing.
     #expect(Links.opening(folder) == .open)
-    #expect(Links.opening(try #require(URL(string: "https://example.com/a.command"))) == .open,
-            "a web page is not a local file")
+    #expect(
+        Links.opening(try #require(URL(string: "https://example.com/a.command"))) == .open,
+        "a web page is not a local file")
 }

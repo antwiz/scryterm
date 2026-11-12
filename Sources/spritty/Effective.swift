@@ -76,7 +76,8 @@ struct Effective: Equatable {
         quickTerminalHotKey = settings.quickTerminalHotKey
         themeRules = settings.themeRules
         control = settings.control.flatMap(Control.init(rawValue:)) ?? .panes
-        shellIntegration = settings.shellIntegration ?? true
+        shellIntegration =
+            settings.shellIntegration ?? true
             ? ShippedResources.directory("shell-integration") : nil
     }
 

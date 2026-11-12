@@ -105,7 +105,8 @@ public final class ChangesView: NSView {
     /// timer exists only while something is fading.
     private func startGlowIfNeeded() {
         guard glowTimer == nil, window != nil, !isHiddenOrHasHiddenAncestor,
-              let ends = controller.history.glowEnds(), ends > now() else { return }
+            let ends = controller.history.glowEnds(), ends > now()
+        else { return }
         let timer = Timer(timeInterval: 1.0 / 24, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
@@ -139,7 +140,8 @@ public final class ChangesView: NSView {
 
         init(_ theme: ResolvedTheme) {
             func colour(_ c: ThemeColor) -> NSColor {
-                NSColor(srgbRed: CGFloat(c.red) / 255, green: CGFloat(c.green) / 255, blue: CGFloat(c.blue) / 255, alpha: 1)
+                NSColor(
+                    srgbRed: CGFloat(c.red) / 255, green: CGFloat(c.green) / 255, blue: CGFloat(c.blue) / 255, alpha: 1)
             }
             func slot(_ i: Int, _ fallback: NSColor) -> NSColor {
                 theme.ansi.indices.contains(i) ? colour(theme.ansi[i]) : fallback
@@ -182,8 +184,9 @@ public final class ChangesView: NSView {
     }
 
     private func areas(fileCount: Int) -> Areas {
-        let body = CGRect(x: pad, y: headerHeight + 10, width: bounds.width - pad * 2,
-                          height: bounds.height - headerHeight - activityHeight - 16)
+        let body = CGRect(
+            x: pad, y: headerHeight + 10, width: bounds.width - pad * 2,
+            height: bounds.height - headerHeight - activityHeight - 16)
         // The map takes what it needs to read, up to a little under half;
         // the list gets the rest, and is the part that scrolls.
         let wanted = min(body.width * 0.85, body.height * 0.45)
@@ -191,8 +194,9 @@ public final class ChangesView: NSView {
         let map = CGRect(x: body.minX, y: body.minY, width: body.width, height: mapHeight)
         let listTop = map.maxY + (mapHeight > 0 ? 12 : 0)
         let list = CGRect(x: body.minX, y: listTop, width: body.width, height: max(0, body.maxY - listTop))
-        let activity = CGRect(x: pad, y: bounds.height - activityHeight, width: bounds.width - pad * 2,
-                              height: activityHeight)
+        let activity = CGRect(
+            x: pad, y: bounds.height - activityHeight, width: bounds.width - pad * 2,
+            height: activityHeight)
         return Areas(map: map, list: list, activity: activity)
     }
 
@@ -200,8 +204,10 @@ public final class ChangesView: NSView {
 
     private func font(_ size: CGFloat, _ weight: NSFont.Weight = .regular) -> NSFont {
         if let family = theme?.tabs.fontFamily,
-           let font = NSFontManager.shared.font(withFamily: family, traits: weight >= .semibold ? .boldFontMask : [],
-                                                weight: 5, size: size) {
+            let font = NSFontManager.shared.font(
+                withFamily: family, traits: weight >= .semibold ? .boldFontMask : [],
+                weight: 5, size: size)
+        {
             return font
         }
         return .systemFont(ofSize: size, weight: weight)
@@ -210,20 +216,25 @@ public final class ChangesView: NSView {
     private func mono(_ size: CGFloat) -> NSFont { .monospacedDigitSystemFont(ofSize: size, weight: .medium) }
 
     @discardableResult
-    private func text(_ string: String, _ font: NSFont, _ colour: NSColor, at point: CGPoint,
-                      width: CGFloat = .greatestFiniteMagnitude, right: Bool = false,
-                      truncation: NSLineBreakMode = .byTruncatingTail) -> CGFloat {
+    private func text(
+        _ string: String, _ font: NSFont, _ colour: NSColor, at point: CGPoint,
+        width: CGFloat = .greatestFiniteMagnitude, right: Bool = false,
+        truncation: NSLineBreakMode = .byTruncatingTail
+    ) -> CGFloat {
         let style = NSMutableParagraphStyle()
         style.lineBreakMode = truncation
         style.alignment = right ? .right : .left
-        let attributed = NSAttributedString(string: string, attributes: [
-            .font: font, .foregroundColor: colour, .paragraphStyle: style,
-        ])
+        let attributed = NSAttributedString(
+            string: string,
+            attributes: [
+                .font: font, .foregroundColor: colour, .paragraphStyle: style,
+            ])
         let size = attributed.size()
         let shown = min(ceil(size.width), width)
         let x = right ? point.x - shown : point.x
-        attributed.draw(with: CGRect(x: x, y: point.y, width: shown + 1, height: ceil(size.height)),
-                        options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+        attributed.draw(
+            with: CGRect(x: x, y: point.y, width: shown + 1, height: ceil(size.height)),
+            options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
         return shown
     }
 
@@ -260,9 +271,12 @@ public final class ChangesView: NSView {
         case .ready where !history.hasBaseline:
             break
         case .ready where mode == .tree && controller.tree.nodes.count > 1:
-            drawTree(files, in: CGRect(x: pad, y: headerHeight + 8, width: bounds.width - pad * 2,
-                                       height: bounds.height - headerHeight - activityHeight - 12),
-                     history: history, p)
+            drawTree(
+                files,
+                in: CGRect(
+                    x: pad, y: headerHeight + 8, width: bounds.width - pad * 2,
+                    height: bounds.height - headerHeight - activityHeight - 12),
+                history: history, p)
         case .ready where files.isEmpty:
             drawEmpty(symbol: .check, line: "No changes since the last commit", p)
         case .ready:
@@ -276,14 +290,16 @@ public final class ChangesView: NSView {
         let name = controller.root.map { ($0 as NSString).lastPathComponent } ?? "Changes"
         let title = font(12.5, .semibold)
         var x = pad
-        x += text(Untrusted.text(name, limit: 60), title, p.ink(0.92), at: CGPoint(x: x, y: 13),
-                  width: bounds.width * 0.5)
+        x += text(
+            Untrusted.text(name, limit: 60), title, p.ink(0.92), at: CGPoint(x: x, y: 13),
+            width: bounds.width * 0.5)
         if let branch {
             x += 10
             drawBranchGlyph(at: CGPoint(x: x + 3, y: 21), colour: p.ink(0.45))
             x += 11
-            text(Untrusted.text(branch, limit: 60), font(11), p.ink(0.5), at: CGPoint(x: x, y: 14.5),
-                 width: max(0, bounds.width - x - pad - 56))
+            text(
+                Untrusted.text(branch, limit: 60), font(11), p.ink(0.5), at: CGPoint(x: x, y: 14.5),
+                width: max(0, bounds.width - x - pad - 56))
         }
         guard !files.isEmpty else { return }
         let count = files.count == 1 ? "1 file" : "\(files.count) files"
@@ -291,9 +307,11 @@ public final class ChangesView: NSView {
 
         // Added against removed, as one bar: the shape of the whole change
         // before any file is read.
-        let added = files.added, removed = files.removed
+        let added = files.added
+        let removed = files.removed
         let numbers = mono(10)
-        let plus = "+\(added)", minus = "−\(removed)"
+        let plus = "+\(added)"
+        let minus = "−\(removed)"
         let numbersWidth = width(of: plus, numbers) + width(of: minus, numbers) + 8
         let countWidth = width(of: count, countFont)
         let bar = CGRect(x: pad, y: 39, width: bounds.width - pad * 2 - numbersWidth - countWidth - 20, height: 5)
@@ -332,7 +350,8 @@ public final class ChangesView: NSView {
             path.line(to: CGPoint(x: centre.x + 7.5, y: centre.y - 5))
         case .folder:
             path = NSBezierPath()
-            let left = centre.x - 15, top = centre.y - 11
+            let left = centre.x - 15
+            let top = centre.y - 11
             path.move(to: CGPoint(x: left, y: top + 2))
             path.line(to: CGPoint(x: left + 10, y: top + 2))
             path.line(to: CGPoint(x: left + 13, y: top + 5))
@@ -371,11 +390,13 @@ public final class ChangesView: NSView {
             NSBezierPath(roundedRect: group.rect.insetBy(dx: 1, dy: 1), xRadius: 5, yRadius: 5).fill()
             let inner = group.rect.insetBy(dx: 3, dy: 3)
             if inner.height > 14 * 2.5, inner.width > 48 {
-                let name = group.directory.isEmpty
+                let name =
+                    group.directory.isEmpty
                     ? (controller.root.map { ($0 as NSString).lastPathComponent } ?? "/")
                     : (group.directory as NSString).lastPathComponent
-                text(Untrusted.text(name, limit: 60), font(9.5, .medium), p.ink(0.45),
-                     at: CGPoint(x: inner.minX + 3, y: inner.minY), width: inner.width - 6)
+                text(
+                    Untrusted.text(name, limit: 60), font(9.5, .medium), p.ink(0.45),
+                    at: CGPoint(x: inner.minX + 3, y: inner.minY), width: inner.width - 6)
             }
         }
 
@@ -424,8 +445,9 @@ public final class ChangesView: NSView {
             }
 
             if glow > 0 {
-                let ring = NSBezierPath(roundedRect: tile.rect.insetBy(dx: -1.5, dy: -1.5),
-                                        xRadius: radius + 1.5, yRadius: radius + 1.5)
+                let ring = NSBezierPath(
+                    roundedRect: tile.rect.insetBy(dx: -1.5, dy: -1.5),
+                    xRadius: radius + 1.5, yRadius: radius + 1.5)
                 ring.lineWidth = 1.5
                 p.accent.withAlphaComponent(glow).setStroke()
                 ring.stroke()
@@ -435,7 +457,8 @@ public final class ChangesView: NSView {
             let name = Untrusted.text(file.name, limit: 80)
             let nameWidth = width(of: name, label)
             if tile.rect.width < min(nameWidth, 40) + 10, tile.rect.width >= 16,
-               tile.rect.height > tile.rect.width * 2, tile.rect.height >= min(nameWidth, 40) + 10 {
+                tile.rect.height > tile.rect.width * 2, tile.rect.height >= min(nameWidth, 40) + 10
+            {
                 // A tall, narrow tile is named down its length.
                 NSGraphicsContext.saveGraphicsState()
                 let transform = NSAffineTransform()
@@ -445,11 +468,13 @@ public final class ChangesView: NSView {
                 text(name, label, p.ink(0.88), at: .zero, width: tile.rect.height - 10, truncation: .byTruncatingMiddle)
                 NSGraphicsContext.restoreGraphicsState()
             } else if tile.rect.height >= 17, tile.rect.width >= min(nameWidth, 40) + 10 {
-                text(name, label, p.ink(0.88), at: CGPoint(x: tile.rect.minX + 5, y: tile.rect.minY + 3),
-                     width: tile.rect.width - 10, truncation: .byTruncatingMiddle)
+                text(
+                    name, label, p.ink(0.88), at: CGPoint(x: tile.rect.minX + 5, y: tile.rect.minY + 3),
+                    width: tile.rect.width - 10, truncation: .byTruncatingMiddle)
                 if tile.rect.height >= 32, !file.isBinary {
-                    text(Self.counts(file), mono(9), p.ink(0.55),
-                         at: CGPoint(x: tile.rect.minX + 5, y: tile.rect.minY + 16), width: tile.rect.width - 10)
+                    text(
+                        Self.counts(file), mono(9), p.ink(0.55),
+                        at: CGPoint(x: tile.rect.minX + 5, y: tile.rect.minY + 16), width: tile.rect.width - 10)
                 }
             }
         }
@@ -469,15 +494,18 @@ public final class ChangesView: NSView {
         firstRow = min(max(0, firstRow), max(0, files.count - fitting))
         let date = now()
         for (offset, file) in files.dropFirst(firstRow).prefix(fitting).enumerated() {
-            let rect = CGRect(x: area.minX, y: area.minY + CGFloat(offset) * rowHeight,
-                              width: area.width, height: rowHeight)
+            let rect = CGRect(
+                x: area.minX, y: area.minY + CGFloat(offset) * rowHeight,
+                width: area.width, height: rowHeight)
             rows.append((rect, file))
-            drawRow(file, in: rect, glow: CGFloat(history.recency(of: file.path, at: date)),
-                    fill: CGFloat(history.fill(of: file, at: date)),
-                    sweep: history.filling(file.path, at: date).map { CGFloat($0) },
-                    edits: history.edits[file.path] ?? 0, p)
+            drawRow(
+                file, in: rect, glow: CGFloat(history.recency(of: file.path, at: date)),
+                fill: CGFloat(history.fill(of: file, at: date)),
+                sweep: history.filling(file.path, at: date).map { CGFloat($0) },
+                edits: history.edits[file.path] ?? 0, p)
         }
-        let above = firstRow, below = files.count - firstRow - fitting
+        let above = firstRow
+        let below = files.count - firstRow - fitting
         guard above > 0 || below > 0 else { return }
         let note = [above > 0 ? "\(above) above" : nil, below > 0 ? "\(below) more" : nil]
             .compactMap { $0 }.joined(separator: " · ")
@@ -487,8 +515,10 @@ public final class ChangesView: NSView {
         text(note, small, p.ink(0.38), at: CGPoint(x: area.midX - noteWidth / 2, y: y))
     }
 
-    private func drawRow(_ file: FileChange, in rect: CGRect, glow: CGFloat, fill: CGFloat, sweep: CGFloat?,
-                         edits: Int, _ p: Palette) {
+    private func drawRow(
+        _ file: FileChange, in rect: CGRect, glow: CGFloat, fill: CGFloat, sweep: CGFloat?,
+        edits: Int, _ p: Palette
+    ) {
         let colour = p.colour(for: file)
         if hovered == file.path {
             p.ink(0.06).setFill()
@@ -496,8 +526,10 @@ public final class ChangesView: NSView {
         }
         if glow > 0 {
             p.accent.withAlphaComponent(glow).setFill()
-            NSBezierPath(roundedRect: CGRect(x: rect.minX - 9, y: rect.minY + 6, width: 2.5, height: rect.height - 12),
-                         xRadius: 1.25, yRadius: 1.25).fill()
+            NSBezierPath(
+                roundedRect: CGRect(x: rect.minX - 9, y: rect.minY + 6, width: 2.5, height: rect.height - 12),
+                xRadius: 1.25, yRadius: 1.25
+            ).fill()
         }
 
         // What happened to it, in its map colour: a dot for changed, a plus
@@ -518,7 +550,8 @@ public final class ChangesView: NSView {
             plus.line(to: CGPoint(x: mark.x, y: mark.y + 3.5))
             plus.stroke()
         case .deleted:
-            NSBezierPath(roundedRect: CGRect(x: mark.x - 4, y: mark.y - 1, width: 8, height: 2), xRadius: 1, yRadius: 1).fill()
+            NSBezierPath(roundedRect: CGRect(x: mark.x - 4, y: mark.y - 1, width: 8, height: 2), xRadius: 1, yRadius: 1)
+                .fill()
         }
 
         let left = rect.minX + 16
@@ -530,24 +563,28 @@ public final class ChangesView: NSView {
         let name = Untrusted.text(file.name, limit: 120)
         var x = left
         let nameOrigin = CGPoint(x: x, y: rect.minY + 3)
-        let nameWidth = text(name, nameFont, p.ink(file.status == .deleted ? 0.5 : 0.9), at: nameOrigin,
-                             width: available, truncation: .byTruncatingMiddle)
-        drawNameFill(name, nameFont, at: nameOrigin, width: nameWidth, colour: colour, fill: fill, sweep: sweep,
-                     glow: glow, p)
+        let nameWidth = text(
+            name, nameFont, p.ink(file.status == .deleted ? 0.5 : 0.9), at: nameOrigin,
+            width: available, truncation: .byTruncatingMiddle)
+        drawNameFill(
+            name, nameFont, at: nameOrigin, width: nameWidth, colour: colour, fill: fill, sweep: sweep,
+            glow: glow, p)
         x += nameWidth
         // Edited again and again while watched: one dot a time, up to five.
         if edits > 1, x + 8 < left + available {
             let dots = min(edits, 5)
             for i in 0..<dots {
                 p.mixed.withAlphaComponent(0.85).setFill()
-                NSBezierPath(ovalIn: CGRect(x: x + 6 + CGFloat(i) * 4.5, y: rect.minY + 9.5, width: 3, height: 3)).fill()
+                NSBezierPath(ovalIn: CGRect(x: x + 6 + CGFloat(i) * 4.5, y: rect.minY + 9.5, width: 3, height: 3))
+                    .fill()
             }
             x += 6 + CGFloat(dots) * 4.5
         }
         if !file.directory.isEmpty, x + 24 < left + available {
-            text(Untrusted.text(file.directory, limit: 120), font(10.5), p.ink(0.38),
-                 at: CGPoint(x: x + 7, y: rect.minY + 4), width: left + available - x - 7,
-                 truncation: .byTruncatingHead)
+            text(
+                Untrusted.text(file.directory, limit: 120), font(10.5), p.ink(0.38),
+                at: CGPoint(x: x + 7, y: rect.minY + 4), width: left + available - x - 7,
+                truncation: .byTruncatingHead)
         }
         if !counts.isEmpty {
             if file.isBinary {
@@ -555,8 +592,10 @@ public final class ChangesView: NSView {
             } else {
                 var right = rect.maxX
                 if file.removed > 0 {
-                    right -= text("−\(file.removed)", numbers, p.removed, at: CGPoint(x: right, y: rect.minY + 4),
-                                  right: true) + 5
+                    right -=
+                        text(
+                            "−\(file.removed)", numbers, p.removed, at: CGPoint(x: right, y: rect.minY + 4),
+                            right: true) + 5
                 }
                 if file.added > 0 {
                     text("+\(file.added)", numbers, p.added, at: CGPoint(x: right, y: rect.minY + 4), right: true)
@@ -578,9 +617,11 @@ public final class ChangesView: NSView {
     /// exactly where its row is lit; in the list the fill is the name's
     /// own. The extent is the square root of the coverage, as tile area is
     /// of the lines: linear, a three-line fix in a long file fills nothing.
-    private func drawNameFill(_ name: String, _ font: NSFont, at origin: CGPoint, width: CGFloat,
-                              colour: NSColor, fill: CGFloat, sweep: CGFloat?, glow: CGFloat, _ p: Palette,
-                              span: ClosedRange<CGFloat>? = nil) {
+    private func drawNameFill(
+        _ name: String, _ font: NSFont, at origin: CGPoint, width: CGFloat,
+        colour: NSColor, fill: CGFloat, sweep: CGFloat?, glow: CGFloat, _ p: Palette,
+        span: ClosedRange<CGFloat>? = nil
+    ) {
         guard glow > 0, fill > 0, width > 0, let context = NSGraphicsContext.current?.cgContext else { return }
         let height = ceil(font.ascender - font.descender + font.leading) + 2
         let lit = span ?? origin.x...(origin.x + max(2, (width * fill.squareRoot()).rounded()))
@@ -601,11 +642,14 @@ public final class ChangesView: NSView {
         // Only the glyphs just drawn take the colour.
         context.setBlendMode(.sourceIn)
         let colours = [base.cgColor, middle.cgColor, plain.cgColor] as CFArray
-        if let gradient = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB), colors: colours,
-                                     locations: [0, 0.6, 1]) {
-            context.drawLinearGradient(gradient, start: CGPoint(x: lit.lowerBound, y: 0),
-                                       end: CGPoint(x: lit.upperBound, y: 0),
-                                       options: [.drawsBeforeStartLocation])
+        if let gradient = CGGradient(
+            colorsSpace: CGColorSpace(name: CGColorSpace.sRGB), colors: colours,
+            locations: [0, 0.6, 1])
+        {
+            context.drawLinearGradient(
+                gradient, start: CGPoint(x: lit.lowerBound, y: 0),
+                end: CGPoint(x: lit.upperBound, y: 0),
+                options: [.drawsBeforeStartLocation])
         }
         if let sweep {
             // A sheen crossing the fill once per edit: the same lines
@@ -614,11 +658,14 @@ public final class ChangesView: NSView {
             let centre = band.minX + (band.width + 40) * sweep - 20
             let shine = p.ink.withAlphaComponent(0.9 * (1 - sweep * sweep))
             let clear = p.ink.withAlphaComponent(0)
-            if let gradient = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB),
-                                         colors: [clear.cgColor, shine.cgColor, clear.cgColor] as CFArray,
-                                         locations: [0, 0.5, 1]) {
-                context.drawLinearGradient(gradient, start: CGPoint(x: centre - 18, y: 0),
-                                           end: CGPoint(x: centre + 18, y: 0), options: [])
+            if let gradient = CGGradient(
+                colorsSpace: CGColorSpace(name: CGColorSpace.sRGB),
+                colors: [clear.cgColor, shine.cgColor, clear.cgColor] as CFArray,
+                locations: [0, 0.5, 1])
+            {
+                context.drawLinearGradient(
+                    gradient, start: CGPoint(x: centre - 18, y: 0),
+                    end: CGPoint(x: centre + 18, y: 0), options: [])
             }
         }
         context.endTransparencyLayer()
@@ -670,8 +717,9 @@ public final class ChangesView: NSView {
         if let newest = history.changedAt.max(by: { $0.value < $1.value }), newest.value != followed {
             followed = newest.value
             if date.timeIntervalSince(lastScroll) > 4,
-               let index = rows.firstIndex(where: { tree.nodes[$0.node].path == newest.key }),
-               index < firstTreeRow || index >= firstTreeRow + fitting {
+                let index = rows.firstIndex(where: { tree.nodes[$0.node].path == newest.key }),
+                index < firstTreeRow || index >= firstTreeRow + fitting
+            {
                 firstTreeRow = index - fitting / 3
             }
         }
@@ -679,26 +727,33 @@ public final class ChangesView: NSView {
 
         for (offset, row) in rows.dropFirst(firstTreeRow).prefix(fitting).enumerated() {
             let node = tree.nodes[row.node]
-            let rect = CGRect(x: area.minX, y: area.minY + CGFloat(offset) * treeRowHeight,
-                              width: area.width, height: treeRowHeight)
+            let rect = CGRect(
+                x: area.minX, y: area.minY + CGFloat(offset) * treeRowHeight,
+                width: area.width, height: treeRowHeight)
             treeRows.append((rect, node))
-            drawTreeRow(node, depth: row.depth, open: node.isDirectory && isOpen(node, held), in: rect,
-                        file: byPath[node.path], held: held[node.path], history: history, at: date, p)
+            drawTreeRow(
+                node, depth: row.depth, open: node.isDirectory && isOpen(node, held), in: rect,
+                file: byPath[node.path], held: held[node.path], history: history, at: date, p)
         }
 
         if rows.count > fitting {
             // Where the window onto the tree sits, as a thin bar at the edge.
             let track = CGRect(x: bounds.width - 5, y: area.minY, width: 2, height: CGFloat(fitting) * treeRowHeight)
             let thumbHeight = max(16, track.height * CGFloat(fitting) / CGFloat(rows.count))
-            let thumbY = track.minY + (track.height - thumbHeight) * CGFloat(firstTreeRow) / CGFloat(rows.count - fitting)
+            let thumbY =
+                track.minY + (track.height - thumbHeight) * CGFloat(firstTreeRow) / CGFloat(rows.count - fitting)
             p.ink(0.16).setFill()
-            NSBezierPath(roundedRect: CGRect(x: track.minX, y: thumbY, width: track.width, height: thumbHeight),
-                         xRadius: 1, yRadius: 1).fill()
+            NSBezierPath(
+                roundedRect: CGRect(x: track.minX, y: thumbY, width: track.width, height: thumbHeight),
+                xRadius: 1, yRadius: 1
+            ).fill()
         }
     }
 
-    private func drawTreeRow(_ node: FileTree.Node, depth: Int, open: Bool, in rect: CGRect, file: FileChange?,
-                             held: Held?, history: ChangeHistory, at date: Date, _ p: Palette) {
+    private func drawTreeRow(
+        _ node: FileTree.Node, depth: Int, open: Bool, in rect: CGRect, file: FileChange?,
+        held: Held?, history: ChangeHistory, at date: Date, _ p: Palette
+    ) {
         if hovered == node.path {
             p.ink(0.06).setFill()
             NSBezierPath(roundedRect: rect.insetBy(dx: -6, dy: 0.5), xRadius: 4, yRadius: 4).fill()
@@ -763,8 +818,10 @@ public final class ChangesView: NSView {
                 plus.line(to: CGPoint(x: mark.x, y: mark.y + 3))
                 plus.stroke()
             case .deleted:
-                NSBezierPath(roundedRect: CGRect(x: mark.x - 3.5, y: mark.y - 0.8, width: 7, height: 1.6),
-                             xRadius: 0.8, yRadius: 0.8).fill()
+                NSBezierPath(
+                    roundedRect: CGRect(x: mark.x - 3.5, y: mark.y - 0.8, width: 7, height: 1.6),
+                    xRadius: 0.8, yRadius: 0.8
+                ).fill()
             }
             nameFont = font(11.5, .medium)
             alpha = file.status == .deleted ? 0.45 : 0.92
@@ -793,13 +850,16 @@ public final class ChangesView: NSView {
             // and the numbers stay clear.
             let end = rect.maxX - trailingWidth - 2
             fillRect = CGRect(x: x0 - 3, y: rect.minY + 1, width: max(0, end - (x0 - 3)), height: rect.height - 2)
-            drawRowFill(fillRect!, colour: colour, fill: fill, sweep: sweep, glow: glow,
-                        seed: node.path, at: date, p)
+            drawRowFill(
+                fillRect!, colour: colour, fill: fill, sweep: sweep, glow: glow,
+                seed: node.path, at: date, p)
         }
         if glow > 0, !(node.isDirectory && open) {
             p.accent.withAlphaComponent(glow).setFill()
-            NSBezierPath(roundedRect: CGRect(x: rect.minX - 9, y: rect.minY + 4, width: 2.5, height: rect.height - 8),
-                         xRadius: 1.25, yRadius: 1.25).fill()
+            NSBezierPath(
+                roundedRect: CGRect(x: rect.minX - 9, y: rect.minY + 4, width: 2.5, height: rect.height - 8),
+                xRadius: 1.25, yRadius: 1.25
+            ).fill()
         }
 
         var right = rect.maxX
@@ -809,15 +869,17 @@ public final class ChangesView: NSView {
         let nameX = x0 + 14
         let origin = CGPoint(x: nameX, y: rect.minY + 3.5)
         let name = Untrusted.text(node.name, limit: 120)
-        let shown = text(name, nameFont, p.ink(alpha), at: origin, width: max(0, right - nameX - 4),
-                         truncation: .byTruncatingMiddle)
+        let shown = text(
+            name, nameFont, p.ink(alpha), at: origin, width: max(0, right - nameX - 4),
+            truncation: .byTruncatingMiddle)
         if file?.status == .deleted {
             p.ink(0.4).setFill()
             CGRect(x: nameX, y: mid, width: shown, height: 1).fill()
         }
-        drawNameFill(name, nameFont, at: origin, width: shown, colour: colour, fill: fill, sweep: sweep,
-                     glow: glow, p,
-                     span: fillRect.map { $0.minX...RowWave(rect: $0, fill: fill, time: 0).base })
+        drawNameFill(
+            name, nameFont, at: origin, width: shown, colour: colour, fill: fill, sweep: sweep,
+            glow: glow, p,
+            span: fillRect.map { $0.minX...RowWave(rect: $0, fill: fill, time: 0).base })
     }
 
     /// The row lit from the left, as far as the change reaches through the
@@ -830,8 +892,10 @@ public final class ChangesView: NSView {
     /// so it costs nothing between frames and a capture draws one frame.
     /// It moves only while the file glows, which is while the glow timer
     /// already runs.
-    private func drawRowFill(_ rect: CGRect, colour: NSColor, fill: CGFloat, sweep: CGFloat?, glow: CGFloat,
-                             seed: String, at date: Date, _ p: Palette) {
+    private func drawRowFill(
+        _ rect: CGRect, colour: NSColor, fill: CGFloat, sweep: CGFloat?, glow: CGFloat,
+        seed: String, at date: Date, _ p: Palette
+    ) {
         guard glow > 0, fill > 0, rect.width > 0, let context = NSGraphicsContext.current?.cgContext else { return }
         let strength = min(1, glow * 1.6)
         let wave = RowWave(rect: rect, fill: fill, time: date.timeIntervalSinceReferenceDate)
@@ -841,25 +905,36 @@ public final class ChangesView: NSView {
         context.saveGState()
         let body = CGRect(x: rect.minX, y: rect.minY, width: wave.base - rect.minX, height: rect.height)
         context.clip(to: body)
-        NSBezierPath(roundedRect: CGRect(x: body.minX, y: body.minY, width: body.width + 8, height: body.height),
-                     xRadius: 4, yRadius: 4).addClip()
-        let colours = [colour.withAlphaComponent(0.62 * strength), colour.withAlphaComponent(0.4 * strength),
-                       colour.withAlphaComponent(RowWave.tail * strength)].map(\.cgColor) as CFArray
+        NSBezierPath(
+            roundedRect: CGRect(x: body.minX, y: body.minY, width: body.width + 8, height: body.height),
+            xRadius: 4, yRadius: 4
+        ).addClip()
+        let colours =
+            [
+                colour.withAlphaComponent(0.62 * strength), colour.withAlphaComponent(0.4 * strength),
+                colour.withAlphaComponent(RowWave.tail * strength),
+            ].map(\.cgColor) as CFArray
         if let gradient = CGGradient(colorsSpace: space, colors: colours, locations: [0, 0.45, 1]) {
-            context.drawLinearGradient(gradient, start: CGPoint(x: rect.minX, y: 0), end: CGPoint(x: wave.base, y: 0),
-                                       options: [.drawsAfterEndLocation])
+            context.drawLinearGradient(
+                gradient, start: CGPoint(x: rect.minX, y: 0), end: CGPoint(x: wave.base, y: 0),
+                options: [.drawsAfterEndLocation])
         }
         if let sweep {
             // A sheen crossing the fill once per edit: the same lines
             // rewritten move no edge, and still happened.
             let centre = rect.minX + (wave.base - rect.minX + 60) * sweep - 30
             let shine = colour.withAlphaComponent(0.35 * (1 - sweep * sweep))
-            if let gradient = CGGradient(colorsSpace: space,
-                                         colors: [shine.withAlphaComponent(0).cgColor, shine.cgColor,
-                                                  shine.withAlphaComponent(0).cgColor] as CFArray,
-                                         locations: [0, 0.5, 1]) {
-                context.drawLinearGradient(gradient, start: CGPoint(x: centre - 30, y: 0),
-                                           end: CGPoint(x: centre + 30, y: 0), options: [])
+            if let gradient = CGGradient(
+                colorsSpace: space,
+                colors: [
+                    shine.withAlphaComponent(0).cgColor, shine.cgColor,
+                    shine.withAlphaComponent(0).cgColor,
+                ] as CFArray,
+                locations: [0, 0.5, 1])
+            {
+                context.drawLinearGradient(
+                    gradient, start: CGPoint(x: centre - 30, y: 0),
+                    end: CGPoint(x: centre + 30, y: 0), options: [])
             }
         }
         context.restoreGState()
@@ -913,12 +988,17 @@ public final class ChangesView: NSView {
             case .tree:
                 // Rows, indented as a tree's are.
                 for (i, inset) in [0, 3, 3, 0].enumerated() {
-                    CGRect(x: c.x - 5 + CGFloat(inset), y: c.y - 5 + CGFloat(i) * 3, width: 10 - CGFloat(inset), height: 1.6).fill()
+                    CGRect(
+                        x: c.x - 5 + CGFloat(inset), y: c.y - 5 + CGFloat(i) * 3, width: 10 - CGFloat(inset),
+                        height: 1.6
+                    ).fill()
                 }
             case .map:
-                for r in [CGRect(x: c.x - 5, y: c.y - 5, width: 5.5, height: 10),
-                          CGRect(x: c.x + 1.5, y: c.y - 5, width: 3.5, height: 4.5),
-                          CGRect(x: c.x + 1.5, y: c.y + 0.5, width: 3.5, height: 4.5)] {
+                for r in [
+                    CGRect(x: c.x - 5, y: c.y - 5, width: 5.5, height: 10),
+                    CGRect(x: c.x + 1.5, y: c.y - 5, width: 3.5, height: 4.5),
+                    CGRect(x: c.x + 1.5, y: c.y + 0.5, width: 3.5, height: 4.5),
+                ] {
                     NSBezierPath(roundedRect: r, xRadius: 1, yRadius: 1).fill()
                 }
             }
@@ -945,13 +1025,19 @@ public final class ChangesView: NSView {
                 let x = track.minX + CGFloat(max(0, hunk.newStart - 1)) * scale
                 let w = max(2, CGFloat(hunk.newCount) * scale)
                 (hunk.kind == .added ? p.added : p.mixed).setFill()
-                NSBezierPath(roundedRect: CGRect(x: min(x, track.maxX - 2), y: track.minY, width: min(w, track.maxX - x), height: track.height),
-                             xRadius: 1, yRadius: 1).fill()
+                NSBezierPath(
+                    roundedRect: CGRect(
+                        x: min(x, track.maxX - 2), y: track.minY, width: min(w, track.maxX - x), height: track.height),
+                    xRadius: 1, yRadius: 1
+                ).fill()
             case .removed:
                 let x = track.minX + CGFloat(hunk.newStart) * scale
                 p.removed.setFill()
-                NSBezierPath(roundedRect: CGRect(x: min(max(track.minX, x - 1), track.maxX - 2), y: track.minY - 2,
-                                                 width: 2, height: track.height + 4), xRadius: 1, yRadius: 1).fill()
+                NSBezierPath(
+                    roundedRect: CGRect(
+                        x: min(max(track.minX, x - 1), track.maxX - 2), y: track.minY - 2,
+                        width: 2, height: track.height + 4), xRadius: 1, yRadius: 1
+                ).fill()
             }
         }
     }
@@ -975,8 +1061,10 @@ public final class ChangesView: NSView {
             // the small ones into the baseline.
             let height = max(2, chart.height * CGFloat((Double(count).squareRoot() / peak.squareRoot())))
             p.accent.withAlphaComponent(i == slices - 1 ? 1 : 0.7).setFill()
-            NSBezierPath(roundedRect: CGRect(x: x, y: chart.maxY - height, width: max(1, slot - 1.5), height: height),
-                         xRadius: 1, yRadius: 1).fill()
+            NSBezierPath(
+                roundedRect: CGRect(x: x, y: chart.maxY - height, width: max(1, slot - 1.5), height: height),
+                xRadius: 1, yRadius: 1
+            ).fill()
         }
         let small = font(9)
         text("15 min", small, p.ink(0.35), at: CGPoint(x: chart.minX, y: chart.maxY + 3))
@@ -991,9 +1079,10 @@ public final class ChangesView: NSView {
         line.move(to: CGPoint(x: centre.x - 3, y: centre.y - 4))
         line.line(to: CGPoint(x: centre.x - 3, y: centre.y + 4))
         line.move(to: CGPoint(x: centre.x + 3, y: centre.y - 2.5))
-        line.curve(to: CGPoint(x: centre.x - 3, y: centre.y + 2.5),
-                   controlPoint1: CGPoint(x: centre.x + 3, y: centre.y + 1),
-                   controlPoint2: CGPoint(x: centre.x - 3, y: centre.y))
+        line.curve(
+            to: CGPoint(x: centre.x - 3, y: centre.y + 2.5),
+            controlPoint1: CGPoint(x: centre.x + 3, y: centre.y + 1),
+            controlPoint2: CGPoint(x: centre.x - 3, y: centre.y))
         line.stroke()
         colour.setFill()
         for point in [CGPoint(x: centre.x - 3, y: centre.y + 4.5), CGPoint(x: centre.x + 3, y: centre.y - 3.5)] {
@@ -1006,8 +1095,9 @@ public final class ChangesView: NSView {
     public override func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let tracking { removeTrackingArea(tracking) }
-        let area = NSTrackingArea(rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow],
-                                  owner: self, userInfo: nil)
+        let area = NSTrackingArea(
+            rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow],
+            owner: self, userInfo: nil)
         addTrackingArea(area)
         tracking = area
     }
@@ -1179,8 +1269,9 @@ struct Spark {
             var random = Random(key ^ UInt64(bitPattern: born) &* 0xBF58_476D_1CE4_E5B9)
             let row = Int(random.unit() * Double(wave.rows))
             let birth = Double(born) * interval
-            let start = CGPoint(x: wave.base + CGFloat(wave.blocks(row: row, at: birth)) * RowWave.pixel,
-                                y: wave.rect.minY + CGFloat(row) * RowWave.pixel)
+            let start = CGPoint(
+                x: wave.base + CGFloat(wave.blocks(row: row, at: birth)) * RowWave.pixel,
+                y: wave.rect.minY + CGFloat(row) * RowWave.pixel)
             let speed = 12 + random.unit() * 16
             let rise = (random.unit() - 0.65) * 14
             let t = CGFloat(age)

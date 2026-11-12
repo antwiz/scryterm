@@ -73,9 +73,10 @@ public final class FontStack: GlyphProvider {
         size: CGFloat
     ) -> (family: String, font: CTFont) {
         for family in families {
-            let descriptor = CTFontDescriptorCreateWithAttributes([
-                kCTFontFamilyNameAttribute: family,
-            ] as CFDictionary)
+            let descriptor = CTFontDescriptorCreateWithAttributes(
+                [
+                    kCTFontFamilyNameAttribute: family
+                ] as CFDictionary)
             let font = CTFontCreateWithFontDescriptor(descriptor, size, nil)
             // CoreText substitutes silently when a family is missing, so the
             // request only succeeded if the result still claims that family.
@@ -240,8 +241,8 @@ public final class FontStack: GlyphProvider {
         let primary = font(for: face)
         guard let line = Self.line(text, font: primary) else { return nil }
         guard let scalar = text.unicodeScalars.first,
-              Self.needsSymbolFont(line, scalar: scalar, primary: primary),
-              let symbol = symbolFont(for: scalar)
+            Self.needsSymbolFont(line, scalar: scalar, primary: primary),
+            let symbol = symbolFont(for: scalar)
         else { return line }
         return Self.line(text, font: symbol) ?? line
     }
@@ -282,9 +283,11 @@ public final class FontStack: GlyphProvider {
             // for color glyphs, which carry their own color.
             kCTForegroundColorAttributeName: CGColor(gray: 1, alpha: 1),
         ]
-        guard let attributed = CFAttributedStringCreate(
-            nil, text as CFString, attributes as CFDictionary
-        ) else { return nil }
+        guard
+            let attributed = CFAttributedStringCreate(
+                nil, text as CFString, attributes as CFDictionary
+            )
+        else { return nil }
         return CTLineCreateWithAttributedString(attributed)
     }
 
@@ -317,19 +320,23 @@ public final class FontStack: GlyphProvider {
     /// Every installed font that draws something for `scalar`.
     static func symbolCandidates(covering scalar: Unicode.Scalar, size: CGFloat) -> [CTFont] {
         let characters = CharacterSet(charactersIn: String(scalar))
-        let request = CTFontDescriptorCreateWithAttributes([
-            kCTFontCharacterSetAttribute: characters as CFCharacterSet,
-        ] as CFDictionary)
-        guard let matches = CTFontDescriptorCreateMatchingFontDescriptors(request, nil)
-            as? [CTFontDescriptor]
+        let request = CTFontDescriptorCreateWithAttributes(
+            [
+                kCTFontCharacterSetAttribute: characters as CFCharacterSet
+            ] as CFDictionary)
+        guard
+            let matches = CTFontDescriptorCreateMatchingFontDescriptors(request, nil)
+                as? [CTFontDescriptor]
         else { return [] }
-        return matches
+        return
+            matches
             .compactMap { match -> CTFont? in
                 // By name, not from the match: a font made from a matching
                 // result keeps the search's character set and maps nothing
                 // else, so it could not be measured or ranked.
-                guard let name = CTFontDescriptorCopyAttribute(match, kCTFontNameAttribute)
-                    as? String
+                guard
+                    let name = CTFontDescriptorCopyAttribute(match, kCTFontNameAttribute)
+                        as? String
                 else { return nil }
                 return CTFontCreateWithName(name as CFString, size, nil)
             }
@@ -345,7 +352,7 @@ public final class FontStack: GlyphProvider {
         var characters = Array(String(scalar).utf16)
         var glyphs = [CGGlyph](repeating: 0, count: characters.count)
         guard CTFontGetGlyphsForCharacters(font, &characters, &glyphs, characters.count),
-              glyphs[0] != 0
+            glyphs[0] != 0
         else { return false }
         let bounds = CTFontGetBoundingRectsForGlyphs(font, .horizontal, glyphs, nil, 1)
         return bounds.width > 0 && bounds.height > 0
@@ -359,10 +366,12 @@ public final class FontStack: GlyphProvider {
     /// fills the block around the codepoint rather than dotting it.
     static func preferredSymbolFont(among candidates: [CTFont], near scalar: Unicode.Scalar) -> CTFont? {
         let ranked = candidates.map { font in
-            (font: font,
-             fixed: isFixedPitch(font),
-             coverage: blockCoverage(font, around: scalar),
-             name: CTFontCopyPostScriptName(font) as String)
+            (
+                font: font,
+                fixed: isFixedPitch(font),
+                coverage: blockCoverage(font, around: scalar),
+                name: CTFontCopyPostScriptName(font) as String
+            )
         }
         return ranked.min { a, b in
             if a.fixed != b.fixed { return a.fixed }

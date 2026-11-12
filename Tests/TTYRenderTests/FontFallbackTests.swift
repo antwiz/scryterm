@@ -1,6 +1,7 @@
 import CoreText
 import Foundation
 import Testing
+
 @testable import TTYRender
 
 // Private-use codepoints have no script, so CoreText's cascade never looks
@@ -47,11 +48,12 @@ private func installedPrivateUseGlyph() -> Unicode.Scalar? {
     let fonts = FontStack(families: ["Menlo"], pointSize: 13, scale: 2)
     for value: UInt32 in [0xE0A0, 0xE12E, 0xE18D, 0xE26E, 0xF179, 0xF015] {
         guard let scalar = Unicode.Scalar(value),
-              let chosen = FontStack.discoverFont(covering: scalar, size: 26)
+            let chosen = FontStack.discoverFont(covering: scalar, size: 26)
         else { continue }
         let expected = CTFontCopyPostScriptName(chosen) as String
-        #expect(fonts.fontNames(rendering: String(scalar), face: GlyphFace()) == [expected],
-                "U+\(String(value, radix: 16))")
+        #expect(
+            fonts.fontNames(rendering: String(scalar), face: GlyphFace()) == [expected],
+            "U+\(String(value, radix: 16))")
     }
 }
 
@@ -63,8 +65,9 @@ private func installedPrivateUseGlyph() -> Unicode.Scalar? {
         guard let scalar = Unicode.Scalar(value) else { continue }
         for font in FontStack.symbolCandidates(covering: scalar, size: 26) {
             let set = CTFontCopyCharacterSet(font) as CharacterSet
-            #expect(set != CharacterSet(charactersIn: String(scalar)),
-                    "\(CTFontCopyPostScriptName(font)) is restricted to U+\(String(value, radix: 16))")
+            #expect(
+                set != CharacterSet(charactersIn: String(scalar)),
+                "\(CTFontCopyPostScriptName(font)) is restricted to U+\(String(value, radix: 16))")
         }
     }
 }
@@ -72,12 +75,13 @@ private func installedPrivateUseGlyph() -> Unicode.Scalar? {
 @Test func whenAFixedPitchFontCoversASymbolItIsTheOneChosen() {
     for value: UInt32 in [0xE0A0, 0xE12E, 0xE18D, 0xE26E, 0xF179, 0xF015] {
         guard let scalar = Unicode.Scalar(value),
-              let chosen = FontStack.discoverFont(covering: scalar, size: 26)
+            let chosen = FontStack.discoverFont(covering: scalar, size: 26)
         else { continue }
         let candidates = FontStack.symbolCandidates(covering: scalar, size: 26)
         if candidates.contains(where: FontStack.isFixedPitch) {
-            #expect(FontStack.isFixedPitch(chosen),
-                    "U+\(String(value, radix: 16)) went to \(CTFontCopyPostScriptName(chosen))")
+            #expect(
+                FontStack.isFixedPitch(chosen),
+                "U+\(String(value, radix: 16)) went to \(CTFontCopyPostScriptName(chosen))")
         }
     }
 }

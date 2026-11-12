@@ -122,8 +122,8 @@ public final class SettingsModel: ObservableObject {
         let manager = NSFontManager.shared
         return manager.availableFontFamilies.filter { family in
             guard let member = manager.availableMembers(ofFontFamily: family)?.first,
-                  let name = member.first as? String,
-                  let font = NSFont(name: name, size: 12)
+                let name = member.first as? String,
+                let font = NSFont(name: name, size: 12)
             else { return false }
             return font.isFixedPitch
         }

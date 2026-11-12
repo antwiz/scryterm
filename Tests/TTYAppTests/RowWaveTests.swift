@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+
 @testable import TTYApp
 
 struct RowWaveTests {
@@ -15,9 +16,10 @@ struct RowWaveTests {
         #expect(abs(wave.base + CGFloat(RowWave.reach) * RowWave.pixel - extent) <= 1)
         #expect(reach.allSatisfy { $0 >= 1 && $0 <= RowWave.reach + 1 })
         // It moves: the edge is not the same shape from moment to moment.
-        let shapes = Set((0..<20).map { step in
-            (0..<wave.rows).map { wave.blocks(row: $0, at: Double(step) * 0.1) }
-        })
+        let shapes = Set(
+            (0..<20).map { step in
+                (0..<wave.rows).map { wave.blocks(row: $0, at: Double(step) * 0.1) }
+            })
         #expect(shapes.count > 10)
     }
 

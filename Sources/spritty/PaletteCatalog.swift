@@ -24,16 +24,17 @@ enum PaletteCatalog {
             let group = submenu.title.isEmpty ? "Spritty" : submenu.title
             for item in submenu.items {
                 guard !item.isSeparatorItem, !item.isHidden, item.submenu == nil, item.isEnabled,
-                      let action = item.action, action != #selector(AppDelegate.toggleCommandPalette(_:))
+                    let action = item.action, action != #selector(AppDelegate.toggleCommandPalette(_:))
                 else { continue }
                 let shortcut = shortcut(of: item)
-                commands.append(PaletteCommand(
-                    title: item.title,
-                    detail: shortcut.isEmpty ? group : "\(group)  \(shortcut)"
-                ) { [weak item] in
-                    guard let item else { return }
-                    NSApp.sendAction(action, to: item.target, from: item)
-                })
+                commands.append(
+                    PaletteCommand(
+                        title: item.title,
+                        detail: shortcut.isEmpty ? group : "\(group)  \(shortcut)"
+                    ) { [weak item] in
+                        guard let item else { return }
+                        NSApp.sendAction(action, to: item.target, from: item)
+                    })
             }
         }
         return commands

@@ -49,7 +49,8 @@ extension AppDelegate {
             panes.focus(view)
             let axis: SplitTree<PaneContainerView.PaneID>.Axis = request.direction == "down" ? .vertical : .horizontal
             guard panes.splitFocused(axis: axis, directory: request.directory),
-                  let created = panes.focusedView, created !== view else { return .failure("could not split") }
+                let created = panes.focusedView, created !== view
+            else { return .failure("could not split") }
             if let previous { panes.focus(previous) }
             run(request.run, in: created)
             return ControlResponse(pane: created.controlID)
@@ -103,7 +104,9 @@ extension AppDelegate {
     }
 
     /// Every pane, with where it is: window, tab and container.
-    private var everyPane: [(window: TerminalWindow, windowIndex: Int, tab: Int, panes: PaneContainerView, view: TerminalView)] {
+    private var everyPane:
+        [(window: TerminalWindow, windowIndex: Int, tab: Int, panes: PaneContainerView, view: TerminalView)]
+    {
         var found: [(TerminalWindow, Int, Int, PaneContainerView, TerminalView)] = []
         for (windowIndex, window) in allWindows.enumerated() {
             for (tab, panes) in window.host.allPanes.enumerated() {

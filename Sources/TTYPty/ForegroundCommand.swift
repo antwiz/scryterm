@@ -44,7 +44,8 @@ public enum RemoteHost {
     /// they are not a remote shell anyone could name.
     public static func destination(of arguments: [String]) -> String? {
         guard let path = arguments.first,
-              let program = path.split(separator: "/").last.map(String.init) else { return nil }
+            let program = path.split(separator: "/").last.map(String.init)
+        else { return nil }
         let rest = Array(arguments.dropFirst())
         switch program {
         case "ssh", "autossh": return target(rest, optionsWithValues: sshOptionsWithValues)

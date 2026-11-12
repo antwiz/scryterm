@@ -71,7 +71,8 @@ public struct ChangeHistory: Sendable, Equatable {
     /// they changed: the top of the list is where the work is.
     public var ordered: [FileChange] {
         files.sorted { a, b in
-            let ta = changedAt[a.path], tb = changedAt[b.path]
+            let ta = changedAt[a.path]
+            let tb = changedAt[b.path]
             if ta != tb {
                 guard let ta else { return false }
                 guard let tb else { return true }

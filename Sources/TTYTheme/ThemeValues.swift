@@ -491,9 +491,13 @@ public enum SpriteMood: String, CaseIterable, Sendable {
 /// each mood plays.
 public struct SpriteStyle: Equatable, Sendable {
     public enum Position: String, CaseIterable, Sendable {
-        case topLeft = "top-left", top, topRight = "top-right"
+        case topLeft = "top-left"
+        case top
+        case topRight = "top-right"
         case left, right
-        case bottomLeft = "bottom-left", bottom, bottomRight = "bottom-right"
+        case bottomLeft = "bottom-left"
+        case bottom
+        case bottomRight = "bottom-right"
     }
 
     /// How a sprite moves along its edge.

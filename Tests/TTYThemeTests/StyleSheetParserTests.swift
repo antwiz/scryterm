@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+
 @testable import TTYTheme
 
 private func parse(_ source: String) throws -> StyleSheet {
@@ -28,7 +29,8 @@ private func parse(_ source: String) throws -> StyleSheet {
 }
 
 @Test func commentsAreIgnoredAnywhere() throws {
-    let sheet = try parse("""
+    let sheet = try parse(
+        """
         /* a theme */
         terminal /* inline */ {
           /* before */ background: #000; /* after */
@@ -73,7 +75,8 @@ private func parse(_ source: String) throws -> StyleSheet {
 // MARK: - Values
 
 @Test func valuesAreTyped() throws {
-    let declarations = try parse("""
+    let declarations = try parse(
+        """
         x {
           c: #ff2e88;
           short: #f28;
@@ -85,7 +88,8 @@ private func parse(_ source: String) throws -> StyleSheet {
           single: 'Berkeley Mono';
           k: bold;
         }
-        """).rules[0].declarations
+        """
+    ).rules[0].declarations
     let values = Dictionary(uniqueKeysWithValues: declarations.map { ($0.property, $0.value) })
 
     #expect(values["c"] == [.color(ThemeColor(hex: "#ff2e88")!)])
@@ -107,12 +111,14 @@ private func parse(_ source: String) throws -> StyleSheet {
 }
 
 @Test func declarationsMayContinueAcrossLines() throws {
-    let value = try parse("""
+    let value = try parse(
+        """
         terminal {
           palette: #000 #111
                    #222 #333;
         }
-        """).rules[0].declarations[0].value
+        """
+    ).rules[0].declarations[0].value
     #expect(value.count == 4)
 }
 
@@ -149,7 +155,8 @@ private func parse(_ source: String) throws -> StyleSheet {
 // MARK: - Locations and errors
 
 @Test func declarationsKnowWhereTheyAre() throws {
-    let sheet = try parse("""
+    let sheet = try parse(
+        """
         /* line 1 */
         terminal {
           background: #000;

@@ -79,7 +79,9 @@ extension TerminalView: @preconcurrency NSTextInputClient {
 
     public func validAttributesForMarkedText() -> [NSAttributedString.Key] { [] }
 
-    public func attributedSubstring(forProposedRange range: NSRange, actualRange: NSRangePointer?) -> NSAttributedString? {
+    public func attributedSubstring(forProposedRange range: NSRange, actualRange: NSRangePointer?)
+        -> NSAttributedString?
+    {
         nil
     }
 
@@ -148,10 +150,12 @@ final class PreeditView: NSTextField {
 
     func show(_ text: String, at cursor: NSRect, cellHeight: CGFloat) {
         let font = NSFont.monospacedSystemFont(ofSize: cellHeight * 0.72, weight: .regular)
-        attributedStringValue = NSAttributedString(string: text, attributes: [
-            .font: font,
-            .underlineStyle: NSUnderlineStyle.single.rawValue,
-        ])
+        attributedStringValue = NSAttributedString(
+            string: text,
+            attributes: [
+                .font: font,
+                .underlineStyle: NSUnderlineStyle.single.rawValue,
+            ])
         sizeToFit()
         frame = NSRect(x: cursor.minX, y: cursor.minY, width: max(frame.width, cursor.width), height: cursor.height)
     }

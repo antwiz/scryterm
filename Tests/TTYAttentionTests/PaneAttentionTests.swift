@@ -1,5 +1,6 @@
-import Testing
 import TTYVT
+import Testing
+
 @testable import TTYAttention
 
 private typealias Status = TerminalEvent.ProgramStatus
@@ -8,8 +9,10 @@ private func status(
     _ state: Status.State, id: String = "", app: String = "", message: String = "",
     need: Status.Need = .none, progress: Int? = nil
 ) -> TerminalEvent {
-    .programStatus(.init(state: state, need: need, progress: progress, id: id, app: app,
-                         message: message))
+    .programStatus(
+        .init(
+            state: state, need: need, progress: progress, id: id, app: app,
+            message: message))
 }
 
 // MARK: - Bells, notifications, visibility
@@ -146,8 +149,9 @@ private func status(
 
 @Test func doneAndErrorStayUntilSeen() {
     var attention = PaneAttention()
-    let raised5 = attention.apply(status(.error, app: "deploy", message: "eu-west timed out"),
-                            visible: false, now: 3)
+    let raised5 = attention.apply(
+        status(.error, app: "deploy", message: "eu-west timed out"),
+        visible: false, now: 3)
     #expect(raised5)
     #expect(attention.level == .alert)
     #expect(attention.summary == "deploy failed: eu-west timed out")
@@ -208,8 +212,9 @@ private func status(
 
 @Test func notificationTextIsCleanedOnTheWayIn() {
     var attention = PaneAttention()
-    attention.apply(.notification(title: "\u{202E}evil", body: String(repeating: "x", count: 5000)),
-                    visible: false, now: 0)
+    attention.apply(
+        .notification(title: "\u{202E}evil", body: String(repeating: "x", count: 5000)),
+        visible: false, now: 0)
     #expect(attention.notification?.title == "evil")
     #expect((attention.notification?.body.utf8.count ?? 0) <= 1024)
 }
@@ -268,8 +273,9 @@ private func status(
     #expect(attention.commandStarted == 10)
     attention.apply(.command(.finished(exitCode: 2)), visible: true, now: 15)
     #expect(attention.commandStarted == nil)
-    #expect(attention.lastCommand == "make" && attention.lastExitCode == 2,
-            "seen, so no alert, but still known")
+    #expect(
+        attention.lastCommand == "make" && attention.lastExitCode == 2,
+        "seen, so no alert, but still known")
     attention.apply(.command(.outputStarted(command: "ls")), visible: true, now: 20)
     #expect(attention.lastCommand == nil, "until the next one starts")
 }

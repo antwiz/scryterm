@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+
 @testable import TTYTheme
 
 private func cascade(_ theme: String, _ overrides: ThemeOverrides) throws -> Cascade {
@@ -16,9 +17,11 @@ private func cascade(_ theme: String, _ overrides: ThemeOverrides) throws -> Cas
     var overrides = ThemeOverrides()
     overrides.fontSize = 18
     overrides.recencyGlow = 0
-    let theme = try ResolvedTheme(cascade("""
-        terminal { font-size: 13; recency-glow: 0.9; }
-        """, overrides))
+    let theme = try ResolvedTheme(
+        cascade(
+            """
+            terminal { font-size: 13; recency-glow: 0.9; }
+            """, overrides))
     #expect(theme.fontSize == 18)
     #expect(theme.recencyStrength == 0)
     #expect(!theme.effectsEnabled, "a flag can switch effects off")
@@ -31,9 +34,11 @@ private func cascade(_ theme: String, _ overrides: ThemeOverrides) throws -> Cas
     var overrides = ThemeOverrides()
     overrides.recencyDecay = 12
     overrides.minimumContrast = 1
-    let theme = try ResolvedTheme(cascade("""
-        terminal { recency-decay: 9; min-contrast: 2; }
-        """, overrides))
+    let theme = try ResolvedTheme(
+        cascade(
+            """
+            terminal { recency-decay: 9; min-contrast: 2; }
+            """, overrides))
     #expect(theme.recencyDecay == 12)
     #expect(theme.minimumContrast == 1)
 }
@@ -113,11 +118,13 @@ private func cascade(_ theme: String, _ overrides: ThemeOverrides) throws -> Cas
     overrides.tabFontFamily = "Palatino"
     overrides.tabFontSize = 16
     overrides.tabDetailFontSize = 13
-    let theme = try ResolvedTheme(cascade("""
-        tab { font-family: "Menlo"; font-size: 11; lines: title directory branch; }
-        tab-detail { font-size: 10; }
-        tab-detail.branch { font-family: "Courier"; font-size: 9; }
-        """, overrides))
+    let theme = try ResolvedTheme(
+        cascade(
+            """
+            tab { font-family: "Menlo"; font-size: 11; lines: title directory branch; }
+            tab-detail { font-size: 10; }
+            tab-detail.branch { font-family: "Courier"; font-size: 9; }
+            """, overrides))
     #expect(theme.tabs.fontFamily == "Palatino")
     #expect(theme.tabs.fontSize == 16)
     for line in [TabLine.directory, .branch] {
@@ -129,10 +136,12 @@ private func cascade(_ theme: String, _ overrides: ThemeOverrides) throws -> Cas
 @Test func aTitleSizeAloneLeavesTheThemesDetailSizes() throws {
     var overrides = ThemeOverrides()
     overrides.tabFontSize = 16
-    let theme = try ResolvedTheme(cascade("""
-        tab { lines: title directory; }
-        tab-detail { font-size: 10; }
-        """, overrides))
+    let theme = try ResolvedTheme(
+        cascade(
+            """
+            tab { lines: title directory; }
+            tab-detail { font-size: 10; }
+            """, overrides))
     #expect(theme.tabs.fontSize == 16)
     #expect(theme.tabs.details[.directory]?.fontSize == 10)
 }

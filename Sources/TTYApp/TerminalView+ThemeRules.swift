@@ -8,7 +8,8 @@ import TTYPty
 extension TerminalView {
     public var themeContext: ThemeRule.Context {
         let commandLine = session.process.foregroundCommandLine
-        let command = commandLine?.first.flatMap { $0.split(separator: "/").last.map(String.init) }
+        let command =
+            commandLine?.first.flatMap { $0.split(separator: "/").last.map(String.init) }
             ?? session.process.foregroundProgram
         return ThemeRule.Context(
             host: remoteHost(foreground: commandLine),
@@ -23,7 +24,8 @@ extension TerminalView {
     /// nothing, but the command that reached them is right here.
     func remoteHost(foreground commandLine: [String]?) -> String? {
         if let reported = session.withTerminal({ $0.workingDirectory }),
-           let host = URL(string: reported)?.host, !host.isEmpty, !Self.isThisMachine(host) {
+            let host = URL(string: reported)?.host, !host.isEmpty, !Self.isThisMachine(host)
+        {
             return host
         }
         return commandLine.flatMap(RemoteHost.destination(of:))

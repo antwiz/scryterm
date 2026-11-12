@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+
 @testable import TTYTheme
 
 private let says: [String: [String]] = [
@@ -18,10 +19,13 @@ private let says: [String: [String]] = [
 
 @Test func theMoodsLinesComeFirstAndAnyCoversTheRest() {
     let first = { (count: Int) in 0 }
-    #expect(SpriteSpeech.line(from: says, mood: .working, facts: [.command: "make", .elapsed: "3s"],
-                              pick: first) == "make for 3s.")
-    #expect(SpriteSpeech.line(from: says, mood: .failed, facts: [:], pick: first) == "Hello.",
-            "a mood whose lines cannot be filled falls back to any")
+    #expect(
+        SpriteSpeech.line(
+            from: says, mood: .working, facts: [.command: "make", .elapsed: "3s"],
+            pick: first) == "make for 3s.")
+    #expect(
+        SpriteSpeech.line(from: says, mood: .failed, facts: [:], pick: first) == "Hello.",
+        "a mood whose lines cannot be filled falls back to any")
     #expect(SpriteSpeech.line(from: says, mood: .idle, facts: [.dir: "~"], pick: first) == "In ~.")
 }
 
@@ -35,10 +39,13 @@ private let says: [String: [String]] = [
 @Test func aSecondClickSaysSomethingElse() {
     let facts: SpriteSpeech.Facts = [.command: "make", .elapsed: "3s"]
     let first = { (count: Int) in 0 }
-    #expect(SpriteSpeech.line(from: says, mood: .working, facts: facts, avoiding: "make for 3s.",
-                              pick: first) == "Busy.")
-    #expect(SpriteSpeech.line(from: says, mood: .idle, facts: [:], avoiding: "Hello.", pick: first) == "Hello.",
-            "with only one line, it repeats rather than says nothing")
+    #expect(
+        SpriteSpeech.line(
+            from: says, mood: .working, facts: facts, avoiding: "make for 3s.",
+            pick: first) == "Busy.")
+    #expect(
+        SpriteSpeech.line(from: says, mood: .idle, facts: [:], avoiding: "Hello.", pick: first) == "Hello.",
+        "with only one line, it repeats rather than says nothing")
 }
 
 @Test func aSheetWithoutLinesSpeaksPlainly() {
@@ -53,18 +60,19 @@ private let says: [String: [String]] = [
 }
 
 @Test func aSheetsLinesAreParsedByTopic() throws {
-    let sheet = try SpriteSheet(parsing: """
-        colors
-          k #000000
-        says idle
-          Quiet in {dir}.
+    let sheet = try SpriteSheet(
+        parsing: """
+            colors
+              k #000000
+            says idle
+              Quiet in {dir}.
 
-          Nothing to do.
-        says any
-          Hi.
-        animation idle
-          k
-        """)
+              Nothing to do.
+            says any
+              Hi.
+            animation idle
+              k
+            """)
     #expect(sheet.says["idle"] == ["Quiet in {dir}.", "Nothing to do."])
     #expect(sheet.says["any"] == ["Hi."])
     #expect(throws: SpriteSheet.ParseError.self) {
@@ -73,10 +81,14 @@ private let says: [String: [String]] = [
 }
 
 @Test func aBubbleTakesTheThemesLook() throws {
-    let theme = ResolvedTheme(Cascade([try StyleSheetParser.parse("""
-        bubble { background: #102030; color: #ffffff; border-color: #ff0000; font-family: "Menlo";
-                 font-size: 14; pixel: 3; duration: 6; max-width: 300; }
-        """, file: "t.css")]))
+    let theme = ResolvedTheme(
+        Cascade([
+            try StyleSheetParser.parse(
+                """
+                bubble { background: #102030; color: #ffffff; border-color: #ff0000; font-family: "Menlo";
+                         font-size: 14; pixel: 3; duration: 6; max-width: 300; }
+                """, file: "t.css")
+        ]))
     #expect(theme.bubble.background == ThemeColor(hex: "#102030"))
     #expect(theme.bubble.borderColor == ThemeColor(hex: "#ff0000"))
     #expect(theme.bubble.fontFamily == "Menlo" && theme.bubble.fontSize == 14)

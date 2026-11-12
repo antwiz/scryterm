@@ -65,16 +65,18 @@ public final class SpeechBubbleView: NSView {
         dismissal?.invalidate()
         dismissal = nil
         guard !isHidden else { return }
-        NSAnimationContext.runAnimationGroup({ context in
-            context.duration = 0.25
-            animator().alphaValue = 0
-        }, completionHandler: { [weak self] in
-            MainActor.assumeIsolated {
-                guard let self, self.alphaValue == 0 else { return }
-                self.isHidden = true
-                self.text = nil
-            }
-        })
+        NSAnimationContext.runAnimationGroup(
+            { context in
+                context.duration = 0.25
+                animator().alphaValue = 0
+            },
+            completionHandler: { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self, self.alphaValue == 0 else { return }
+                    self.isHidden = true
+                    self.text = nil
+                }
+            })
     }
 
     /// Grows the cloud out of its tail with a little overshoot, the way a
@@ -131,8 +133,9 @@ public final class SpeechBubbleView: NSView {
         let measured = text.boundingRect(
             with: CGSize(width: maxText, height: 1000), options: [.usesLineFragmentOrigin, .usesFontLeading]
         )
-        let size = CGSize(width: ceil(measured.width) + 2 * padding.width,
-                          height: ceil(measured.height) + 2 * padding.height)
+        let size = CGSize(
+            width: ceil(measured.width) + 2 * padding.width,
+            height: ceil(measured.height) + 2 * padding.height)
 
         let above = sprite.minY - gap - size.height >= room.minY
         var cloud = CGRect(
@@ -145,10 +148,12 @@ public final class SpeechBubbleView: NSView {
 
         // Three puffs, smallest by the sprite, stepping toward the cloud.
         let start = CGPoint(x: sprite.midX, y: above ? sprite.minY - 2 : sprite.maxY + 2)
-        let end = CGPoint(x: min(max(sprite.midX, cloud.minX + 10), cloud.maxX - 10),
-                          y: above ? cloud.maxY : cloud.minY)
+        let end = CGPoint(
+            x: min(max(sprite.midX, cloud.minX + 10), cloud.maxX - 10),
+            y: above ? cloud.maxY : cloud.minY)
         let puffs: [CGRect] = [(0.1, 2), (0.45, 2.5), (0.8, 3.5)].map { t, radius in
-            let x = start.x + (end.x - start.x) * t, y = start.y + (end.y - start.y) * t
+            let x = start.x + (end.x - start.x) * t
+            let y = start.y + (end.y - start.y) * t
             return CGRect(x: x - radius, y: y - radius, width: 2 * radius, height: 2 * radius)
         }
 
@@ -164,11 +169,13 @@ public final class SpeechBubbleView: NSView {
     private func attributed(_ line: String) -> NSAttributedString {
         let paragraph = NSMutableParagraphStyle()
         paragraph.alignment = .center
-        return NSAttributedString(string: line, attributes: [
-            .font: TabBarView.font(family: style.fontFamily, size: CGFloat(style.fontSize), bold: false),
-            .foregroundColor: Self.color(style.color),
-            .paragraphStyle: paragraph,
-        ])
+        return NSAttributedString(
+            string: line,
+            attributes: [
+                .font: TabBarView.font(family: style.fontFamily, size: CGFloat(style.fontSize), bold: false),
+                .foregroundColor: Self.color(style.color),
+                .paragraphStyle: paragraph,
+            ])
     }
 
     // MARK: - Drawing
@@ -192,10 +199,12 @@ public final class SpeechBubbleView: NSView {
     /// Sampled here rather than left to an aliased CoreGraphics fill, which
     /// swells small curves until the puffs merge and the bumps flatten.
     private func drawPixelCloud(in context: CGContext, pixel: CGFloat) {
-        let width = Int(ceil(bounds.width / pixel)), height = Int(ceil(bounds.height / pixel))
+        let width = Int(ceil(bounds.width / pixel))
+        let height = Int(ceil(bounds.height / pixel))
         guard width > 0, height > 0 else { return }
         let shapes = Self.cloudShapes(body) + puffs.map { (rect: $0, radius: $0.width / 2) }
-        let fill = Self.bytes(style.background), edge = Self.bytes(style.borderColor)
+        let fill = Self.bytes(style.background)
+        let edge = Self.bytes(style.borderColor)
         var buffer = [UInt8](repeating: 0, count: width * height * 4)
         for row in 0..<height {
             for column in 0..<width {
@@ -214,13 +223,13 @@ public final class SpeechBubbleView: NSView {
             }
         }
         guard let provider = CGDataProvider(data: Data(buffer) as CFData),
-              let space = CGColorSpace(name: CGColorSpace.sRGB),
-              let image = CGImage(
-                  width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32,
-                  bytesPerRow: width * 4, space: space,
-                  bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
-                  provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent
-              )
+            let space = CGColorSpace(name: CGColorSpace.sRGB),
+            let image = CGImage(
+                width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32,
+                bytesPerRow: width * 4, space: space,
+                bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+                provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent
+            )
         else { return }
         context.saveGState()
         context.interpolationQuality = .none
@@ -288,7 +297,8 @@ public final class SpeechBubbleView: NSView {
     }
 
     private static func color(_ color: ThemeColor) -> NSColor {
-        NSColor(srgbRed: CGFloat(color.red) / 255, green: CGFloat(color.green) / 255,
-                blue: CGFloat(color.blue) / 255, alpha: 1)
+        NSColor(
+            srgbRed: CGFloat(color.red) / 255, green: CGFloat(color.green) / 255,
+            blue: CGFloat(color.blue) / 255, alpha: 1)
     }
 }

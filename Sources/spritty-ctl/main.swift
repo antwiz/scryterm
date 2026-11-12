@@ -11,26 +11,26 @@ import Foundation
 import TTYControl
 
 let usage = """
-usage: spritty-ctl <command> [options]
+    usage: spritty-ctl <command> [options]
 
-  list [--json]                       every pane: id, window, tab, directory, program, mood
-  split [right|down] [--pane ID] [--cwd DIR] [-- COMMAND…]
-                                      open a pane beside ID (default: this one) and
-                                      run COMMAND in its shell; prints the new pane's id.
-                                      One quoted argument is a whole command line:
-                                      -- 'npm i && npm run dev'
-  tab [--pane ID] [--cwd DIR] [-- COMMAND…]
-                                      the same, in a new tab of ID's window
-  send --pane ID [--enter] TEXT…      type TEXT into pane ID; --enter presses Return after
-  read [--pane ID] [--lines N | --all]
-                                      what pane ID shows: its last N lines (default: a
-                                      screenful), or all of its scrollback
-  focus --pane ID                     bring pane ID forward
-  close --pane ID                     close pane ID, without asking
-  id                                  this pane's id
+      list [--json]                       every pane: id, window, tab, directory, program, mood
+      split [right|down] [--pane ID] [--cwd DIR] [-- COMMAND…]
+                                          open a pane beside ID (default: this one) and
+                                          run COMMAND in its shell; prints the new pane's id.
+                                          One quoted argument is a whole command line:
+                                          -- 'npm i && npm run dev'
+      tab [--pane ID] [--cwd DIR] [-- COMMAND…]
+                                          the same, in a new tab of ID's window
+      send --pane ID [--enter] TEXT…      type TEXT into pane ID; --enter presses Return after
+      read [--pane ID] [--lines N | --all]
+                                          what pane ID shows: its last N lines (default: a
+                                          screenful), or all of its scrollback
+      focus --pane ID                     bring pane ID forward
+      close --pane ID                     close pane ID, without asking
+      id                                  this pane's id
 
-Inside a Spritty pane, ID defaults to the pane the command runs in.
-"""
+    Inside a Spritty pane, ID defaults to the pane the command runs in.
+    """
 
 func fail(_ message: String, code: Int32 = 1) -> Never {
     FileHandle.standardError.write(Data("spritty-ctl: \(message)\n".utf8))
@@ -52,7 +52,9 @@ if word == "id" {
     print(here)
     exit(0)
 }
-guard let command = ControlRequest.Command(rawValue: word) else { fail("unknown command '\(word)'\n\n\(usage)", code: 2) }
+guard let command = ControlRequest.Command(rawValue: word) else {
+    fail("unknown command '\(word)'\n\n\(usage)", code: 2)
+}
 
 var request = ControlRequest(command, pane: here)
 var json = false
@@ -69,8 +71,12 @@ while let argument = arguments.first {
         return next
     }
     switch argument {
-    case "--": trailing = arguments; arguments = []
-    case "--pane": request.pane = value(); paneGiven = true
+    case "--":
+        trailing = arguments
+        arguments = []
+    case "--pane":
+        request.pane = value()
+        paneGiven = true
     case "--cwd": request.directory = value()
     case "--lines":
         guard let lines = Int(value()), lines > 0 else { fail("--lines needs a positive number", code: 2) }
@@ -135,7 +141,9 @@ case .list:
         print("ID\tWINDOW\tTAB\tMOOD\tPROGRAM\tDIRECTORY")
         for pane in panes {
             let marker = pane.focused && pane.visible ? "*" : ""
-            print("\(pane.id)\(marker)\t\(pane.window)\t\(pane.tab)\t\(pane.mood)\t\(pane.program ?? "-")\t\(pane.directory ?? "-")")
+            print(
+                "\(pane.id)\(marker)\t\(pane.window)\t\(pane.tab)\t\(pane.mood)\t\(pane.program ?? "-")\t\(pane.directory ?? "-")"
+            )
         }
     }
 case .split, .tab:

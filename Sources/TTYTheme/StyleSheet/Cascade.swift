@@ -55,14 +55,18 @@ public struct Cascade: Sendable {
         var wildcard: [Int] = []
         for rule in sheets.flatMap(\.rules) {
             let index = rules.count
-            rules.append(ResolvedRule(
-                source: rule,
-                declarations: rule.declarations.map { declaration in
-                    (declaration, declaration.property.hasPrefix("--")
-                        ? nil : Self.resolve(declaration.value, variables: variables))
-                },
-                order: order
-            ))
+            rules.append(
+                ResolvedRule(
+                    source: rule,
+                    declarations: rule.declarations.map { declaration in
+                        (
+                            declaration,
+                            declaration.property.hasPrefix("--")
+                                ? nil : Self.resolve(declaration.value, variables: variables)
+                        )
+                    },
+                    order: order
+                ))
             order += rule.declarations.count
             let named = Set(rule.selectors.filter { !$0.isRoot }.compactMap(\.element))
             for name in named { byElement[name, default: []].append(index) }
@@ -111,7 +115,8 @@ public struct Cascade: Sendable {
         // NSString path handling rather than URL: `URL(fileURLWithPath:)`
         // stats the file to decide whether it is a directory, which was a
         // measurable part of loading a theme and tells us nothing we need.
-        let absolute = path.hasPrefix("/")
+        let absolute =
+            path.hasPrefix("/")
             ? path
             : (FileManager.default.currentDirectoryPath as NSString).appendingPathComponent(path)
         let canonical = (absolute as NSString).standardizingPath
@@ -132,7 +137,8 @@ public struct Cascade: Sendable {
         )
         let directory = (canonical as NSString).deletingLastPathComponent
         for name in sheet.imports {
-            let resolved = name.hasPrefix("/")
+            let resolved =
+                name.hasPrefix("/")
                 ? name
                 : (directory as NSString).appendingPathComponent(name)
             try collect(resolved, visiting: &visiting, sheets: &sheets, files: &files)
@@ -210,7 +216,8 @@ public struct Cascade: Sendable {
                     // Later wins, unless an earlier one was important and
                     // this one is not.
                     if let existing = winners[declaration.property],
-                       existing.important, !declaration.important {
+                        existing.important, !declaration.important
+                    {
                         continue
                     }
                     winners[declaration.property] = (declaration.important, declaration.value)
@@ -260,7 +267,7 @@ public struct Cascade: Sendable {
             }
 
             guard let fallback,
-                  let resolved = resolve(fallback, variables: variables, expanding: &expanding)
+                let resolved = resolve(fallback, variables: variables, expanding: &expanding)
             else {
                 return nil
             }
@@ -298,13 +305,15 @@ public struct ComputedStyle: Sendable {
 
     public func color(_ property: String) -> ThemeColor? {
         guard let tokens = tokens(property), tokens.count == 1,
-              case .color(let color) = tokens[0] else { return nil }
+            case .color(let color) = tokens[0]
+        else { return nil }
         return color
     }
 
     public func number(_ property: String) -> Double? {
         guard let tokens = tokens(property), tokens.count == 1,
-              case .number(let number) = tokens[0] else { return nil }
+            case .number(let number) = tokens[0]
+        else { return nil }
         return number
     }
 
@@ -320,7 +329,8 @@ public struct ComputedStyle: Sendable {
     /// A bare keyword only; a quoted string is not one.
     public func keyword(_ property: String) -> String? {
         guard let tokens = tokens(property), tokens.count == 1,
-              case .keyword(let word) = tokens[0] else { return nil }
+            case .keyword(let word) = tokens[0]
+        else { return nil }
         return word
     }
 

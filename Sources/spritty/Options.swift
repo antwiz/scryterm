@@ -73,32 +73,57 @@ func parseOptions() -> Options {
             return parsed
         }
         switch first {
-        case "--columns": options.columns = Int(number()); options.pinned.insert("window-width")
-        case "--rows": options.rows = Int(number()); options.pinned.insert("window-height")
-        case "--theme": options.theme = value(); options.pinned.insert("theme")
-        case "--no-watch": options.watchTheme = false; options.pinned.insert("theme-watch")
+        case "--columns":
+            options.columns = Int(number())
+            options.pinned.insert("window-width")
+        case "--rows":
+            options.rows = Int(number())
+            options.pinned.insert("window-height")
+        case "--theme":
+            options.theme = value()
+            options.pinned.insert("theme")
+        case "--no-watch":
+            options.watchTheme = false
+            options.pinned.insert("theme-watch")
         case "--config": options.config = value()
         case "--capture-settings": options.captureSettings = value()
         case "--capture-settings-pane": options.captureSettingsPane = Int(number())
-        case "--font": options.overrides.fontFamily = value(); options.pinned.insert("font-family")
-        case "--size": options.overrides.fontSize = number(); options.pinned.insert("font-size")
-        case "--glow": options.overrides.recencyGlow = number(); options.pinned.insert("recency-glow")
+        case "--font":
+            options.overrides.fontFamily = value()
+            options.pinned.insert("font-family")
+        case "--size":
+            options.overrides.fontSize = number()
+            options.pinned.insert("font-size")
+        case "--glow":
+            options.overrides.recencyGlow = number()
+            options.pinned.insert("recency-glow")
         case "--glow-decay":
-            options.overrides.recencyDecay = number(); options.pinned.insert("recency-decay")
+            options.overrides.recencyDecay = number()
+            options.pinned.insert("recency-decay")
         case "--min-contrast":
-            options.overrides.minimumContrast = number(); options.pinned.insert("minimum-contrast")
-        case "--pixelize": options.overrides.pixelMode = "threshold"; options.pinned.insert("pixel-mode")
+            options.overrides.minimumContrast = number()
+            options.pinned.insert("minimum-contrast")
+        case "--pixelize":
+            options.overrides.pixelMode = "threshold"
+            options.pinned.insert("pixel-mode")
         case "--pixel-scale":
-            options.overrides.pixelScale = Int(number()); options.pinned.insert("pixel-scale")
+            options.overrides.pixelScale = Int(number())
+            options.pinned.insert("pixel-scale")
         case "--sprite-scale":
-            options.overrides.spriteScale = number(); options.pinned.insert("sprite-scale")
+            options.overrides.spriteScale = number()
+            options.pinned.insert("sprite-scale")
         case "--tab-font":
-            options.overrides.tabFontFamily = value(); options.pinned.insert("tab-font-family")
+            options.overrides.tabFontFamily = value()
+            options.pinned.insert("tab-font-family")
         case "--tab-font-size":
-            options.overrides.tabFontSize = number(); options.pinned.insert("tab-font-size")
+            options.overrides.tabFontSize = number()
+            options.pinned.insert("tab-font-size")
         case "--tab-detail-font-size":
-            options.overrides.tabDetailFontSize = number(); options.pinned.insert("tab-detail-font-size")
-        case "--bdf": options.overrides.bitmapFont = value(); options.pinned.insert("bitmap-font")
+            options.overrides.tabDetailFontSize = number()
+            options.pinned.insert("tab-detail-font-size")
+        case "--bdf":
+            options.overrides.bitmapFont = value()
+            options.pinned.insert("bitmap-font")
         case "--capture": options.capture = value()
         case "--capture-after": options.captureAfter = number()
         case "--capture-speech":

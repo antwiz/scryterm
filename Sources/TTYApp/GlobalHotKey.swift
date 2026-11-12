@@ -119,17 +119,19 @@ public final class GlobalHotKey {
     private static func installHandler() {
         guard handler == nil else { return }
         var pressed = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-        InstallEventHandler(GetApplicationEventTarget(), { _, event, _ in
-            var hotKeyID = EventHotKeyID()
-            let status = GetEventParameter(
-                event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
-                nil, MemoryLayout<EventHotKeyID>.size, nil, &hotKeyID
-            )
-            guard status == noErr else { return status }
-            let id = hotKeyID.id
-            // Carbon delivers hotkeys on the main thread's event loop.
-            MainActor.assumeIsolated { GlobalHotKey.actions[id]?() }
-            return noErr
-        }, 1, &pressed, nil, &handler)
+        InstallEventHandler(
+            GetApplicationEventTarget(),
+            { _, event, _ in
+                var hotKeyID = EventHotKeyID()
+                let status = GetEventParameter(
+                    event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
+                    nil, MemoryLayout<EventHotKeyID>.size, nil, &hotKeyID
+                )
+                guard status == noErr else { return status }
+                let id = hotKeyID.id
+                // Carbon delivers hotkeys on the main thread's event loop.
+                MainActor.assumeIsolated { GlobalHotKey.actions[id]?() }
+                return noErr
+            }, 1, &pressed, nil, &handler)
     }
 }

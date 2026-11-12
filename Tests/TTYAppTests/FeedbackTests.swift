@@ -1,6 +1,5 @@
 import AppKit
 import Foundation
-import Testing
 import TTYAttention
 import TTYPanes
 import TTYPty
@@ -8,6 +7,8 @@ import TTYRender
 import TTYSession
 import TTYTheme
 import TTYVT
+import Testing
+
 @testable import TTYApp
 
 // What the UI shows about what is happening: a pane's status strip and a
@@ -115,7 +116,9 @@ private func lit(_ view: TabBarView) -> Int {
     var total = 0
     for y in 0..<rep.pixelsHigh {
         for x in 0..<rep.pixelsWide {
-            if let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB), c.redComponent + c.greenComponent + c.blueComponent > 0.15 {
+            if let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
+                c.redComponent + c.greenComponent + c.blueComponent > 0.15
+            {
                 total += 1
             }
         }
@@ -126,8 +129,10 @@ private func lit(_ view: TabBarView) -> Int {
 @MainActor
 @Test func aWorkingTabShowsASpinner() {
     let quiet = bar([TabBarView.Tab(title: "a", isActive: true), TabBarView.Tab(title: "b", isActive: false)])
-    let busy = bar([TabBarView.Tab(title: "a", isActive: true),
-                    TabBarView.Tab(title: "b", isActive: false, mood: .working)])
+    let busy = bar([
+        TabBarView.Tab(title: "a", isActive: true),
+        TabBarView.Tab(title: "b", isActive: false, mood: .working),
+    ])
     #expect(lit(busy) > lit(quiet) + 10, "the spinner's dots are drawn")
 }
 
@@ -161,6 +166,7 @@ private func click(at point: CGPoint, in view: TabBarView) -> NSEvent {
     let window = NSWindow(contentRect: view.frame, styleMask: [], backing: .buffered, defer: true)
     window.contentView = view
     let inWindow = view.convert(point, to: nil)
-    return NSEvent.mouseEvent(with: .leftMouseDown, location: inWindow, modifierFlags: [], timestamp: 0,
-                              windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+    return NSEvent.mouseEvent(
+        with: .leftMouseDown, location: inWindow, modifierFlags: [], timestamp: 0,
+        windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
 }

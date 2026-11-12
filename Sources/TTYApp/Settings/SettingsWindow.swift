@@ -63,7 +63,7 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
     /// terminal window: through the views, needing no screen recording.
     public func capturePNG(to path: String) throws {
         guard let view = window?.contentView,
-              let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds)
+            let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds)
         else { throw CocoaError(.fileWriteUnknown) }
         view.cacheDisplay(in: view.bounds, to: rep)
         guard let data = rep.representation(using: .png, properties: [:])
@@ -91,7 +91,9 @@ private struct AppearancePane: View {
                     Label(problem, systemImage: "exclamationmark.triangle")
                         .font(.caption).foregroundStyle(.orange)
                 }
-            } header: { Text("Theme") }
+            } header: {
+                Text("Theme")
+            }
 
             Section {
                 Picker("Font", selection: $model.settings.fontFamily) {
@@ -101,13 +103,17 @@ private struct AppearancePane: View {
                         Text(family).tag(String?.some(family))
                     }
                 }
-                OverrideRow(model: model, key: "font-size", label: "Size",
-                            value: $model.settings.fontSize, fallback: 13) { value in
+                OverrideRow(
+                    model: model, key: "font-size", label: "Size",
+                    value: $model.settings.fontSize, fallback: 13
+                ) { value in
                     Stepper(value: value, in: 6...72, step: 1) {
                         Text("\(Int(value.wrappedValue)) pt").monospacedDigit()
                     }
                 }
-            } header: { Text("Text") }
+            } header: {
+                Text("Text")
+            }
 
             Section {
                 Picker("Font", selection: $model.settings.tabFontFamily) {
@@ -117,37 +123,49 @@ private struct AppearancePane: View {
                         Text(family).tag(String?.some(family))
                     }
                 }
-                OverrideRow(model: model, key: "tab-font-size", label: "Title size",
-                            value: $model.settings.tabFontSize, fallback: 12) { value in
+                OverrideRow(
+                    model: model, key: "tab-font-size", label: "Title size",
+                    value: $model.settings.tabFontSize, fallback: 12
+                ) { value in
                     Stepper(value: value, in: 6...36, step: 1) {
                         Text("\(Int(value.wrappedValue)) pt").monospacedDigit()
                     }
                 }
-                OverrideRow(model: model, key: "tab-detail-font-size", label: "Detail size",
-                            value: $model.settings.tabDetailFontSize, fallback: 11) { value in
+                OverrideRow(
+                    model: model, key: "tab-detail-font-size", label: "Detail size",
+                    value: $model.settings.tabDetailFontSize, fallback: 11
+                ) { value in
                     Stepper(value: value, in: 6...36, step: 1) {
                         Text("\(Int(value.wrappedValue)) pt").monospacedDigit()
                     }
                 }
-            } header: { Text("Tabs") } footer: {
+            } header: {
+                Text("Tabs")
+            } footer: {
                 Text("Details are the lines under a tab's title: its directory, branch and status.")
                     .font(.caption).foregroundStyle(.secondary)
             }
 
             Section {
-                OverrideRow(model: model, key: "minimum-contrast", label: "Minimum contrast",
-                            value: $model.settings.minimumContrast, fallback: 1) { value in
+                OverrideRow(
+                    model: model, key: "minimum-contrast", label: "Minimum contrast",
+                    value: $model.settings.minimumContrast, fallback: 1
+                ) { value in
                     Slider(value: value, in: 1...21) {
                         Text(String(format: "%.1f : 1", value.wrappedValue)).monospacedDigit()
                     }
                 }
-                OverrideRow(model: model, key: "recency-glow", label: "Recency glow",
-                            value: $model.settings.recencyGlow, fallback: 0) { value in
+                OverrideRow(
+                    model: model, key: "recency-glow", label: "Recency glow",
+                    value: $model.settings.recencyGlow, fallback: 0
+                ) { value in
                     Slider(value: value, in: 0...2) {
                         Text(String(format: "%.2f", value.wrappedValue)).monospacedDigit()
                     }
                 }
-            } header: { Text("Effects") } footer: {
+            } header: {
+                Text("Effects")
+            } footer: {
                 Text("Unticked, the theme decides.").font(.caption).foregroundStyle(.secondary)
             }
 
@@ -157,11 +175,13 @@ private struct AppearancePane: View {
                     Text("Smooth").tag(String?.some("off"))
                     Text("Pixelized").tag(String?.some("threshold"))
                 }
-                OverrideRow(model: model, key: "pixel-scale", label: "Art pixel size",
-                            value: Binding(
-                                get: { model.settings.pixelScale.map(Double.init) },
-                                set: { model.settings.pixelScale = $0.map { Int($0.rounded()) } }
-                            ), fallback: 2) { value in
+                OverrideRow(
+                    model: model, key: "pixel-scale", label: "Art pixel size",
+                    value: Binding(
+                        get: { model.settings.pixelScale.map(Double.init) },
+                        set: { model.settings.pixelScale = $0.map { Int($0.rounded()) } }
+                    ), fallback: 2
+                ) { value in
                     Stepper(value: value, in: 1...8, step: 1) {
                         Text("\(Int(value.wrappedValue)) px").monospacedDigit()
                     }
@@ -176,24 +196,34 @@ private struct AppearancePane: View {
                         Button("Clear") { model.settings.bitmapFont = nil }
                     }
                 }
-            } header: { Text("Pixel Art") }
+            } header: {
+                Text("Pixel Art")
+            }
 
             Section {
-                Toggle("Draw the theme's sprites", isOn: Binding(
-                    get: { model.settings.sprites ?? false },
-                    set: { model.settings.sprites = $0 ? true : nil }
-                ))
-                OverrideRow(model: model, key: "sprite-scale", label: "Sprite size",
-                            value: $model.settings.spriteScale, fallback: 1) { value in
+                Toggle(
+                    "Draw the theme's sprites",
+                    isOn: Binding(
+                        get: { model.settings.sprites ?? false },
+                        set: { model.settings.sprites = $0 ? true : nil }
+                    ))
+                OverrideRow(
+                    model: model, key: "sprite-scale", label: "Sprite size",
+                    value: $model.settings.spriteScale, fallback: 1
+                ) { value in
                     Stepper(value: value, in: 0.5...4, step: 0.5) {
                         Text(String(format: "%g×", value.wrappedValue)).monospacedDigit()
                     }
                 }
                 .disabled(model.settings.sprites != true)
-            } header: { Text("Experimental") } footer: {
-                Text("The creatures that act out what each pane and tab is doing. Set aside for now, "
-                     + "and off unless turned on here.")
-                    .font(.caption).foregroundStyle(.secondary)
+            } header: {
+                Text("Experimental")
+            } footer: {
+                Text(
+                    "The creatures that act out what each pane and tab is doing. Set aside for now, "
+                        + "and off unless turned on here."
+                )
+                .font(.caption).foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)
@@ -226,38 +256,50 @@ private struct TerminalPane: View {
         Form {
             Section {
                 HStack {
-                    TextField("Command", text: Binding(
-                        get: { model.settings.command ?? "" },
-                        set: { model.settings.command = $0.isEmpty ? nil : $0 }
-                    ), prompt: Text("Your login shell"))
+                    TextField(
+                        "Command",
+                        text: Binding(
+                            get: { model.settings.command ?? "" },
+                            set: { model.settings.command = $0.isEmpty ? nil : $0 }
+                        ), prompt: Text("Your login shell"))
                     Pinned(model: model, key: "command")
                 }
-            } header: { Text("New Panes") } footer: {
+            } header: {
+                Text("New Panes")
+            } footer: {
                 Text("Run through /bin/sh. Applies to panes opened from now on.")
                     .font(.caption).foregroundStyle(.secondary)
             }
 
             Section {
-                OverrideRow(model: model, key: "window-width", label: "Columns",
-                            value: integer(\.windowWidth), fallback: 96) { value in
+                OverrideRow(
+                    model: model, key: "window-width", label: "Columns",
+                    value: integer(\.windowWidth), fallback: 96
+                ) { value in
                     Stepper(value: value, in: 20...400, step: 1) {
                         Text("\(Int(value.wrappedValue))").monospacedDigit()
                     }
                 }
-                OverrideRow(model: model, key: "window-height", label: "Rows",
-                            value: integer(\.windowHeight), fallback: 28) { value in
+                OverrideRow(
+                    model: model, key: "window-height", label: "Rows",
+                    value: integer(\.windowHeight), fallback: 28
+                ) { value in
                     Stepper(value: value, in: 5...200, step: 1) {
                         Text("\(Int(value.wrappedValue))").monospacedDigit()
                     }
                 }
-            } header: { Text("New Windows") } footer: {
+            } header: {
+                Text("New Windows")
+            } footer: {
                 Text("The size a window opens at. Applies the next time Spritty starts.")
                     .font(.caption).foregroundStyle(.secondary)
             }
 
             Section {
                 Toggle("Reload the theme when it is saved", isOn: onByDefault(\.themeWatch))
-            } header: { Text("Themes") }
+            } header: {
+                Text("Themes")
+            }
 
             Section {
                 Toggle("Load shell integration into zsh", isOn: onByDefault(\.shellIntegration))
@@ -266,40 +308,55 @@ private struct TerminalPane: View {
                 Toggle("Reopen windows, tabs and splits after quitting", isOn: onByDefault(\.restoreSession))
                 Toggle("Keep each pane's scrollback too", isOn: onByDefault(\.restoreScrollback))
                     .disabled(model.settings.restoreSession == false)
-                TextField("Quick terminal hotkey", text: Binding(
-                    get: { model.settings.quickTerminalHotKey ?? "" },
-                    set: { model.settings.quickTerminalHotKey = $0.isEmpty ? nil : $0 }
-                ), prompt: Text("none, or e.g. ctrl+grave"))
+                TextField(
+                    "Quick terminal hotkey",
+                    text: Binding(
+                        get: { model.settings.quickTerminalHotKey ?? "" },
+                        set: { model.settings.quickTerminalHotKey = $0.isEmpty ? nil : $0 }
+                    ), prompt: Text("none, or e.g. ctrl+grave"))
                 if let problem = model.hotKeyProblem {
                     Label(problem, systemImage: "exclamationmark.triangle")
                         .font(.caption).foregroundStyle(.orange)
                 }
-                Toggle("Show changes while an agent runs", isOn: Binding(
-                    get: { model.settings.changesPanel != "manual" },
-                    set: { model.settings.changesPanel = $0 ? nil : "manual" }
-                ))
-            } header: { Text("Behaviour") }
+                Toggle(
+                    "Show changes while an agent runs",
+                    isOn: Binding(
+                        get: { model.settings.changesPanel != "manual" },
+                        set: { model.settings.changesPanel = $0 ? nil : "manual" }
+                    ))
+            } header: {
+                Text("Behaviour")
+            }
 
             Section {
                 // Written only when it differs from the default, like the
                 // toggles, so a later change of default reaches a file that
                 // never chose.
-                Picker("Directory bar", selection: Binding(
-                    get: { model.settings.directoryBar ?? "top" },
-                    set: { model.settings.directoryBar = $0 == "top" ? nil : $0 }
-                )) {
+                Picker(
+                    "Directory bar",
+                    selection: Binding(
+                        get: { model.settings.directoryBar ?? "top" },
+                        set: { model.settings.directoryBar = $0 == "top" ? nil : $0 }
+                    )
+                ) {
                     Text("Above each pane").tag("top")
                     Text("Below each pane").tag("bottom")
                     Text("Off").tag("off")
                 }
-                Toggle("Show the folder in the title bar", isOn: Binding(
-                    get: { model.settings.windowDirectory ?? false },
-                    set: { model.settings.windowDirectory = $0 ? true : nil }
-                ))
-            } header: { Text("Where a Pane Is") } footer: {
-                Text("Where each pane is: its folders, which open in the Finder, and its git branch; "
-                     + "and the focused pane's folder as a title-bar icon you can drag or Command-click.")
-                    .font(.caption).foregroundStyle(.secondary)
+                Toggle(
+                    "Show the folder in the title bar",
+                    isOn: Binding(
+                        get: { model.settings.windowDirectory ?? false },
+                        set: { model.settings.windowDirectory = $0 ? true : nil }
+                    ))
+            } header: {
+                Text("Where a Pane Is")
+            } footer: {
+                Text(
+                    "Where each pane is: its folders, which open in the Finder, and its git branch; "
+                        + "and the focused pane's folder as a title-bar icon you can drag or Command-click."
+                )
+                .font(.caption).foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)
@@ -336,10 +393,14 @@ private struct ConfigPane: View {
                         NSWorkspace.shared.activateFileViewerSelecting([model.file])
                     }
                 }
-            } header: { Text("File") } footer: {
-                Text("Settings live in this file, as `key = value` lines. Edits made "
-                     + "here or in an editor apply as soon as they are saved, and comments are kept.")
-                    .font(.caption).foregroundStyle(.secondary)
+            } header: {
+                Text("File")
+            } footer: {
+                Text(
+                    "Settings live in this file, as `key = value` lines. Edits made "
+                        + "here or in an editor apply as soon as they are saved, and comments are kept."
+                )
+                .font(.caption).foregroundStyle(.secondary)
             }
 
             Section {
@@ -350,13 +411,17 @@ private struct ConfigPane: View {
                     Label(diagnostic.description, systemImage: "exclamationmark.triangle")
                         .foregroundStyle(.orange)
                 }
-            } header: { Text("Problems") }
+            } header: {
+                Text("Problems")
+            }
 
             if !model.pinned.isEmpty {
                 Section {
                     Text(model.pinned.sorted().joined(separator: ", "))
                         .font(.system(.body, design: .monospaced))
-                } header: { Text("Set on the Command Line") } footer: {
+                } header: {
+                    Text("Set on the Command Line")
+                } footer: {
                     Text("These win over the file until Spritty restarts.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
@@ -371,7 +436,8 @@ private struct ConfigPane: View {
         if !FileManager.default.fileExists(atPath: model.file.path) { model.saveNow() }
         let probe = URL(fileURLWithPath: "/tmp/spritty.txt")
         if let editor = NSWorkspace.shared.urlForApplication(toOpen: probe) {
-            NSWorkspace.shared.open([model.file], withApplicationAt: editor, configuration: NSWorkspace.OpenConfiguration())
+            NSWorkspace.shared.open(
+                [model.file], withApplicationAt: editor, configuration: NSWorkspace.OpenConfiguration())
         } else {
             NSWorkspace.shared.open(model.file)
         }
@@ -398,7 +464,9 @@ private struct ThemeGallery: View {
 
     private func card(title: String, summary: String?, entry: ThemeCatalog.Entry?) -> some View {
         let selected = model.selectedTheme == entry?.path
-        return Button { model.choose(themeAt: entry?.path) } label: {
+        return Button {
+            model.choose(themeAt: entry?.path)
+        } label: {
             HStack(spacing: 10) {
                 Swatch(entry: entry).frame(width: 120, height: 44)
                 VStack(alignment: .leading, spacing: 2) {
@@ -412,8 +480,9 @@ private struct ThemeGallery: View {
             }
             .padding(6)
             .contentShape(Rectangle())
-            .background(RoundedRectangle(cornerRadius: 6)
-                .fill(selected ? Color.accentColor.opacity(0.12) : Color.clear))
+            .background(
+                RoundedRectangle(cornerRadius: 6)
+                    .fill(selected ? Color.accentColor.opacity(0.12) : Color.clear))
         }
         .buttonStyle(.plain)
     }
@@ -434,8 +503,10 @@ private struct Swatch: View {
                 HStack(spacing: 2) {
                     ForEach(0..<8, id: \.self) { index in
                         Rectangle()
-                            .fill(entry.map { color($0.palette[safe: index] ?? $0.foreground) }
-                                  ?? Color(white: Double(index) / 8))
+                            .fill(
+                                entry.map { color($0.palette[safe: index] ?? $0.foreground) }
+                                    ?? Color(white: Double(index) / 8)
+                            )
                             .frame(width: 11, height: 9)
                     }
                 }
@@ -446,8 +517,9 @@ private struct Swatch: View {
     }
 
     private func color(_ color: ThemeColor) -> Color {
-        Color(.sRGB, red: Double(color.red) / 255, green: Double(color.green) / 255,
-              blue: Double(color.blue) / 255)
+        Color(
+            .sRGB, red: Double(color.red) / 255, green: Double(color.green) / 255,
+            blue: Double(color.blue) / 255)
     }
 }
 
@@ -462,10 +534,12 @@ private struct OverrideRow<Control: View>: View {
 
     var body: some View {
         HStack {
-            Toggle(label, isOn: Binding(
-                get: { value != nil },
-                set: { value = $0 ? (value ?? fallback) : nil }
-            ))
+            Toggle(
+                label,
+                isOn: Binding(
+                    get: { value != nil },
+                    set: { value = $0 ? (value ?? fallback) : nil }
+                ))
             Spacer()
             if value != nil {
                 control(Binding(get: { value ?? fallback }, set: { value = $0 }))
@@ -490,6 +564,6 @@ private struct Pinned: View {
     }
 }
 
-private extension Array {
-    subscript(safe index: Int) -> Element? { indices.contains(index) ? self[index] : nil }
+extension Array {
+    fileprivate subscript(safe index: Int) -> Element? { indices.contains(index) ? self[index] : nil }
 }

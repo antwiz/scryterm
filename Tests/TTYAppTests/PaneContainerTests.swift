@@ -1,6 +1,5 @@
 import AppKit
 import Foundation
-import Testing
 import TTYAttention
 import TTYPanes
 import TTYPty
@@ -8,6 +7,8 @@ import TTYRender
 import TTYSession
 import TTYTheme
 import TTYVT
+import Testing
+
 @testable import TTYApp
 
 @MainActor
@@ -123,9 +124,10 @@ private func teardown(_ container: PaneContainerView) {
 
     // The new pane runs a command that ends on its own.
     let glyphs = try SharedGlyphs.lookUp(.init(family: "Menlo", size: 13), displayScale: 2)
-    let size = PtySize(columns: 30, rows: 6,
-                       cellWidthPx: glyphs.glyphs.metrics.cellWidth,
-                       cellHeightPx: glyphs.glyphs.metrics.cellHeight)
+    let size = PtySize(
+        columns: 30, rows: 6,
+        cellWidthPx: glyphs.glyphs.metrics.cellWidth,
+        cellHeightPx: glyphs.glyphs.metrics.cellHeight)
     let shortLived = try TerminalSession(
         .init(executable: "/bin/sh", arguments: ["/bin/sh", "-c", "exit 0"]),
         size: size
@@ -240,10 +242,12 @@ private func teardown(_ container: PaneContainerView) {
 @Test func theFocusedPaneTakesItsOwnOpacity() throws {
     let container = try makeContainer()
     defer { teardown(container) }
-    container.apply(try stylesheet("""
-        pane { opacity: 0.5; }
-        pane:focused { opacity: 0.9; }
-        """))
+    container.apply(
+        try stylesheet(
+            """
+            pane { opacity: 0.5; }
+            pane:focused { opacity: 0.9; }
+            """))
 
     let first = container.focused
     container.splitFocused(axis: .horizontal)
@@ -326,9 +330,11 @@ private func atlases(_ container: PaneContainerView) -> [GlyphAtlas] {
     let before = try #require(container.focusedView?.renderer.atlas)
 
     // Colours, padding and effects decide nothing about a glyph's pixels.
-    container.apply(try stylesheet(#"""
-        terminal { font-family: "Menlo"; font-size: 15; background: #102030; padding: 20; }
-        """#))
+    container.apply(
+        try stylesheet(
+            #"""
+            terminal { font-family: "Menlo"; font-size: 15; background: #102030; padding: 20; }
+            """#))
     #expect(container.focusedView?.renderer.atlas === before)
 }
 
@@ -438,10 +444,12 @@ private func atlases(_ container: PaneContainerView) -> [GlyphAtlas] {
 @Test func ringWidthsComeFromTheTheme() throws {
     let container = try makeContainer()
     defer { teardown(container) }
-    container.apply(try stylesheet("""
-        pane:focused { border-color: #ffffff; border-width: 3; }
-        pane:attention { border-width: 5; }
-        """))
+    container.apply(
+        try stylesheet(
+            """
+            pane:focused { border-color: #ffffff; border-width: 3; }
+            pane:attention { border-width: 5; }
+            """))
     let first = container.focused
     container.splitFocused(axis: .horizontal)
     try #require(container.view(for: first)).receive([.bell], visible: false)

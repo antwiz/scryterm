@@ -46,8 +46,10 @@ public struct ControlResponse: Codable, Sendable, Equatable {
     public var panes: [PaneInfo]?
     public var text: String?
 
-    public init(ok: Bool = true, error: String? = nil, pane: String? = nil,
-                panes: [PaneInfo]? = nil, text: String? = nil) {
+    public init(
+        ok: Bool = true, error: String? = nil, pane: String? = nil,
+        panes: [PaneInfo]? = nil, text: String? = nil
+    ) {
         self.ok = ok
         self.error = error
         self.pane = pane
@@ -75,8 +77,10 @@ public struct PaneInfo: Codable, Sendable, Equatable {
     /// it is doing, as the sprites act it out.
     public var mood: String
 
-    public init(id: String, window: Int, tab: Int, title: String?, directory: String?, program: String?,
-                focused: Bool, visible: Bool, mood: String) {
+    public init(
+        id: String, window: Int, tab: Int, title: String?, directory: String?, program: String?,
+        focused: Bool, visible: Bool, mood: String
+    ) {
         self.id = id
         self.window = window
         self.tab = tab

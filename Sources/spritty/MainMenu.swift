@@ -136,8 +136,10 @@ enum MainMenu {
 
     private static func tabMenu(_ commands: PaneCommands) -> NSMenu {
         let menu = NSMenu(title: "Tabs")
-        func add(_ title: String, _ action: Selector, _ key: String,
-                 _ modifiers: NSEvent.ModifierFlags = .command, tag: Int = 0) {
+        func add(
+            _ title: String, _ action: Selector, _ key: String,
+            _ modifiers: NSEvent.ModifierFlags = .command, tag: Int = 0
+        ) {
             menu.addItem(item(title, action, key, modifiers, target: commands, tag: tag))
         }
         add("New Tab", #selector(PaneCommands.newTab(_:)), "t")

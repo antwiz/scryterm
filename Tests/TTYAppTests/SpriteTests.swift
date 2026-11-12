@@ -1,25 +1,28 @@
 import AppKit
-import Testing
 import TTYTheme
+import Testing
+
 @testable import TTYApp
 
-private let blinker = try! SpriteSheet(parsing: """
-    colors
-      k #ff0000
-    animation idle 4
-      k.
-      ..
+private let blinker = try! SpriteSheet(
+    parsing: """
+        colors
+          k #ff0000
+        animation idle 4
+          k.
+          ..
 
-      .k
-      ..
-    animation still
-      kk
-      kk
-    """)
+          .k
+          ..
+        animation still
+          kk
+          kk
+        """)
 
 private func player(loop: Bool = false, rest: Double = 0) -> SpritePlayer {
-    SpritePlayer(animation: blinker.animations["idle"]!,
-                 act: .init(animation: "idle", loop: loop, rest: rest), start: 10)
+    SpritePlayer(
+        animation: blinker.animations["idle"]!,
+        act: .init(animation: "idle", loop: loop, rest: rest), start: 10)
 }
 
 @Test func aLoopCyclesAndAlwaysHasANextFrame() {
@@ -39,15 +42,16 @@ private func player(loop: Bool = false, rest: Double = 0) -> SpritePlayer {
 }
 
 @Test func aRestingAnimationSleepsUntilItsNextPlay() {
-    let blinking = player(rest: 5)   // plays for 0.5s, rests 5s
+    let blinking = player(rest: 5)  // plays for 0.5s, rests 5s
     #expect(blinking.frame(at: 11) == 0, "resting, it holds its first frame")
     #expect(blinking.nextChange(after: 11) == 15.5, "one wake-up, at the next play")
     #expect(blinking.frame(at: 15.8) == 1)
 }
 
 @Test func aSingleFrameNeverAsksForAFrame() {
-    let still = SpritePlayer(animation: blinker.animations["still"]!,
-                             act: .init(animation: "still", loop: true), start: 0)
+    let still = SpritePlayer(
+        animation: blinker.animations["still"]!,
+        act: .init(animation: "still", loop: true), start: 0)
     #expect(still.nextChange(after: 0) == nil)
 }
 
@@ -100,10 +104,10 @@ private func player(loop: Bool = false, rest: Double = 0) -> SpritePlayer {
     defer { try? FileManager.default.removeItem(at: folder) }
     let theme = folder.appendingPathComponent("t.css")
     try """
-        sprite.window { source: "art/owl.sprite"; scale: 3; track: pace; animation: idle; rest: 4; }
-        sprite.window:working { animation: run; loop: true; }
-        sprite.window:failed { animation: none; }
-        """.write(to: theme, atomically: true, encoding: .utf8)
+    sprite.window { source: "art/owl.sprite"; scale: 3; track: pace; animation: idle; rest: 4; }
+    sprite.window:working { animation: run; loop: true; }
+    sprite.window:failed { animation: none; }
+    """.write(to: theme, atomically: true, encoding: .utf8)
     let resolved = ResolvedTheme(try Cascade.load(contentsOf: theme.path))
     let sprite = try #require(resolved.sprites[.window])
     #expect(sprite.source == folder.appendingPathComponent("art/owl.sprite").path)
@@ -147,28 +151,29 @@ private func player(loop: Bool = false, rest: Double = 0) -> SpritePlayer {
     }
 }
 
-private let thrower = try! SpriteSheet(parsing: """
-    colors
-      k #ff0000
-      y #ffff00
-      o #ff8000
-    particles spark
-      color y o
-      count 3
-      life 1
-      speed 10
-      direction 0
-      spread 0
-      size 3 1
-      shape plus
-    animation idle 2
-      emit spark 1 0
-      k.
-      ..
+private let thrower = try! SpriteSheet(
+    parsing: """
+        colors
+          k #ff0000
+          y #ffff00
+          o #ff8000
+        particles spark
+          color y o
+          count 3
+          life 1
+          speed 10
+          direction 0
+          spread 0
+          size 3 1
+          shape plus
+        animation idle 2
+          emit spark 1 0
+          k.
+          ..
 
-      .k
-      ..
-    """)
+          .k
+          ..
+        """)
 
 @Test func particlesAreParsedAndAttachedToTheirFrame() throws {
     let emitter = try #require(thrower.emitters["spark"])
@@ -200,8 +205,9 @@ private let thrower = try! SpriteSheet(parsing: """
     let later = particles.particles(at: 10.5)
     #expect(later.allSatisfy { $0.particle.x == 6 }, "ten pixels a second, to the right")
     #expect(later.allSatisfy { $0.particle.color == ThemeColor(hex: "#ff8000") }, "colour follows its life")
-    #expect(particles.particles(at: 10.5).map(\.particle) == later.map(\.particle),
-            "asking twice gives the same particles")
+    #expect(
+        particles.particles(at: 10.5).map(\.particle) == later.map(\.particle),
+        "asking twice gives the same particles")
 
     var mirrored = SpriteParticles()
     mirrored.emit(try #require(thrower.emitters["spark"]), x: 1, y: 0, at: 0, mirrored: true)
@@ -212,7 +218,8 @@ private let thrower = try! SpriteSheet(parsing: """
 }
 
 private func particle(_ properties: String) throws -> SpriteSheet.Emitter {
-    let sheet = try SpriteSheet(parsing: "colors\n  k #ffffff\nparticles p\n  color k\n  count 1\n\(properties)animation a\n  k\n")
+    let sheet = try SpriteSheet(
+        parsing: "colors\n  k #ffffff\nparticles p\n  color k\n  count 1\n\(properties)animation a\n  k\n")
     return try #require(sheet.emitters["p"])
 }
 
@@ -227,13 +234,15 @@ private func particle(_ properties: String) throws -> SpriteSheet.Emitter {
     #expect(heart.allSatisfy { heart.contains([-$0[0], $0[1]]) }, "a heart is symmetric")
     #expect(!heart.contains([0, -3]) && heart.contains([-2, -2]), "two lobes with a notch between")
     #expect(heart.contains([0, 3]), "and a point at the bottom")
-    #expect(try pixels("heart", size: 3) == [[-1, -1], [1, -1], [-1, 0], [0, 0], [1, 0], [0, 1]],
-            "a small heart is a template, not a sampled curve")
+    #expect(
+        try pixels("heart", size: 3) == [[-1, -1], [1, -1], [-1, 0], [0, 0], [1, 0], [0, 1]],
+        "a small heart is a template, not a sampled curve")
     let ring = try pixels("ring", size: 7)
     #expect(!ring.contains([0, 0]) && ring.contains([3, 0]), "a ring is hollow")
     let star = try pixels("star", size: 5)
-    #expect(star.contains([1, 1]) && star.contains([0, -2]) && !star.contains([2, 2]),
-            "a twinkle: a plus with only the centre's diagonals")
+    #expect(
+        star.contains([1, 1]) && star.contains([0, -2]) && !star.contains([2, 2]),
+        "a twinkle: a plus with only the centre's diagonals")
     let dot = try pixels("dot", size: 5)
     #expect(!dot.contains([2, 2]) && dot.contains([2, 0]), "a dot is round, where a square has corners")
 }
@@ -288,7 +297,8 @@ private func spriteFile(_ text: String) throws -> (String, () -> Void) {
 
 @MainActor
 @Test func aSpriteThrowsAFramesBurstEachTimeItIsShown() throws {
-    let (path, cleanUp) = try spriteFile("""
+    let (path, cleanUp) = try spriteFile(
+        """
         colors
           k #ff0000
         particles p
@@ -327,10 +337,10 @@ private func spriteFile(_ text: String) throws -> (String, () -> Void) {
     defer { try? FileManager.default.removeItem(at: folder) }
     let theme = folder.appendingPathComponent("t.css")
     try """
-        terminal { sprite-scale: 2; }
-        sprite.window { source: "a.sprite"; scale: 1.5; }
-        sprite.tab { source: "b.sprite"; scale: 0.5; particles: false; }
-        """.write(to: theme, atomically: true, encoding: .utf8)
+    terminal { sprite-scale: 2; }
+    sprite.window { source: "a.sprite"; scale: 1.5; }
+    sprite.tab { source: "b.sprite"; scale: 0.5; particles: false; }
+    """.write(to: theme, atomically: true, encoding: .utf8)
     let resolved = ResolvedTheme(try Cascade.load(contentsOf: theme.path))
     #expect(resolved.sprites[.window]?.scale == 3)
     #expect(resolved.sprites[.tab]?.scale == 1)
@@ -365,7 +375,8 @@ private func spriteFile(_ text: String) throws -> (String, () -> Void) {
 
 @MainActor
 @Test func onlyAVisibleSpriteTakesAClickAndItSpeaks() throws {
-    let (path, cleanUp) = try spriteFile("""
+    let (path, cleanUp) = try spriteFile(
+        """
         colors
           k #ff0000
         says idle
@@ -390,7 +401,7 @@ private func spriteFile(_ text: String) throws -> (String, () -> Void) {
     #expect(parent.hitTest(CGPoint(x: 50, y: 50)) !== view, "the rest of its region lets clicks through")
     #expect(view.speak() == "Quiet in ~/src.")
 
-    view.mood = .working   // no animation for it: nothing drawn, nothing to click
+    view.mood = .working  // no animation for it: nothing drawn, nothing to click
     #expect(parent.hitTest(CGPoint(x: 4, y: 96)) !== view)
     #expect(view.speak() == nil)
 }
@@ -399,13 +410,15 @@ private func spriteFile(_ text: String) throws -> (String, () -> Void) {
 @Test func aCloudSitsAboveItsSpriteWhenItCanAndStaysInside() {
     let text = NSAttributedString(string: "Hello there", attributes: [.font: NSFont.systemFont(ofSize: 12)])
     let room = CGRect(x: 0, y: 0, width: 400, height: 300)
-    let low = SpeechBubbleView.layout(text: text, style: BubbleStyle(),
-                                      sprite: CGRect(x: 380, y: 260, width: 20, height: 20), room: room)
+    let low = SpeechBubbleView.layout(
+        text: text, style: BubbleStyle(),
+        sprite: CGRect(x: 380, y: 260, width: 20, height: 20), room: room)
     #expect(low.frame.maxY <= 264, "above a sprite at the bottom")
     #expect(room.contains(low.frame.insetBy(dx: 3, dy: 3)), "kept inside, though the sprite is in a corner")
 
-    let high = SpeechBubbleView.layout(text: text, style: BubbleStyle(),
-                                       sprite: CGRect(x: 10, y: 2, width: 20, height: 20), room: room)
+    let high = SpeechBubbleView.layout(
+        text: text, style: BubbleStyle(),
+        sprite: CGRect(x: 10, y: 2, width: 20, height: 20), room: room)
     #expect(high.frame.minY >= 20, "below a sprite with no room above it")
     #expect(high.puffs.count == 3)
 }
@@ -419,18 +432,25 @@ private func spriteFile(_ text: String) throws -> (String, () -> Void) {
     style.color = ThemeColor(hex: "#0000ff")!
     style.pixel = 2
     bubble.style = style
-    bubble.show("Hi", from: CGRect(x: 100, y: 150, width: 20, height: 20),
-                within: CGRect(x: 0, y: 0, width: 300, height: 200))
+    bubble.show(
+        "Hi", from: CGRect(x: 100, y: 150, width: 20, height: 20),
+        within: CGRect(x: 0, y: 0, width: 300, height: 200))
     #expect(bubble.text == "Hi" && !bubble.isHidden)
     let rep = try #require(bubble.bitmapImageRepForCachingDisplay(in: bubble.bounds))
     bubble.cacheDisplay(in: bubble.bounds, to: rep)
-    var red = 0, white = 0, blended = 0
+    var red = 0
+    var white = 0
+    var blended = 0
     for y in 0..<rep.pixelsHigh {
         for x in 0..<rep.pixelsWide {
             guard let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB), c.alphaComponent > 0.99 else { continue }
-            if c.redComponent > 0.9 && c.greenComponent < 0.2 && c.blueComponent < 0.2 { red += 1 }
-            else if c.redComponent > 0.95 && c.greenComponent > 0.95 && c.blueComponent > 0.95 { white += 1 }
-            else { blended += 1 }
+            if c.redComponent > 0.9 && c.greenComponent < 0.2 && c.blueComponent < 0.2 {
+                red += 1
+            } else if c.redComponent > 0.95 && c.greenComponent > 0.95 && c.blueComponent > 0.95 {
+                white += 1
+            } else {
+                blended += 1
+            }
         }
     }
     #expect(red > 50 && white > 500, "an edge and a fill")
@@ -440,7 +460,8 @@ private func spriteFile(_ text: String) throws -> (String, () -> Void) {
 
 @MainActor
 @Test func aWalkerRunsToItsHomeThenPacesThereOnlyWhileThereIsWork() throws {
-    let (path, cleanUp) = try spriteFile("""
+    let (path, cleanUp) = try spriteFile(
+        """
         colors
           k #ff0000
         animation sit

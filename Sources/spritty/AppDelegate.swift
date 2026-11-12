@@ -36,7 +36,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     init(options: Options) {
         self.options = options
-        configFile = options.config.map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath) }
+        configFile =
+            options.config.map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath) }
             ?? ConfigLocation.file()
         let text = try? String(contentsOf: configFile, encoding: .utf8)
         settings = SettingsModel(file: configFile, text: text, catalog: catalog, pinned: options.pinned)
@@ -244,7 +245,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// be wrong.
     private lazy var sessions: SessionStore? = {
         let isApp = Bundle.main.bundleURL.pathExtension == "app"
-        let isOwnSession = options.command.isEmpty && options.captureSettings == nil
+        let isOwnSession =
+            options.command.isEmpty && options.captureSettings == nil
             && options.splits.isEmpty && options.extraTabs == 0
         return isApp && isOwnSession ? SessionStore.standard() : nil
     }()
@@ -421,7 +423,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     guard let view = panes.view(for: leaf) else { continue }
                     let key = ObjectIdentifier(view)
                     seen.insert(key)
-                    let path = rules.isEmpty
+                    let path =
+                        rules.isEmpty
                         ? nil : ThemeRule.theme(for: view.themeContext, in: rules).flatMap(catalog.resolve)
                     if let previous = chosen[key], previous == path { continue }
                     chosen[key] = path
@@ -457,8 +460,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if !FileManager.default.fileExists(atPath: configFile.path) { settings.saveNow() }
         let probe = URL(fileURLWithPath: "/tmp/spritty.txt")
         if let editor = NSWorkspace.shared.urlForApplication(toOpen: probe) {
-            NSWorkspace.shared.open([configFile], withApplicationAt: editor,
-                                    configuration: NSWorkspace.OpenConfiguration())
+            NSWorkspace.shared.open(
+                [configFile], withApplicationAt: editor,
+                configuration: NSWorkspace.OpenConfiguration())
         }
     }
 
@@ -481,7 +485,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             present(loadedTheme)
         }
         if effective.themePath != previous.themePath || effective.watchTheme != previous.watchTheme
-            || effective.overrides != previous.overrides {
+            || effective.overrides != previous.overrides
+        {
             themeWatcher?.stop()
             themeWatcher = nil
             if let path = effective.themePath, effective.watchTheme { startWatching(path) }

@@ -1,8 +1,9 @@
 import AppKit
 import Carbon.HIToolbox
 import GhosttyVt
-import Testing
 import TTYVT
+import Testing
+
 @testable import TTYApp
 
 /// Builds a synthetic key event the way AppKit would deliver one.

@@ -1,48 +1,49 @@
 import CoreGraphics
 import Foundation
 import Testing
+
 @testable import TTYChanges
 
 // MARK: - Parsing
 
 private let sample = """
-diff --git a/Sources/App/View.swift b/Sources/App/View.swift
-index 1111111..2222222 100644
---- a/Sources/App/View.swift
-+++ b/Sources/App/View.swift
-@@ -10,2 +10,3 @@ struct View {
--    let a = 1
---- this removed line looks like a header
-+    let a = 2
-+    let b = 3
-+++ and this added one too
-@@ -40 +41,0 @@ func draw() {
--        old()
-diff --git a/new file.md b/new file.md
-new file mode 100644
-index 0000000..3333333
---- /dev/null
-+++ b/new file.md
-@@ -0,0 +1,2 @@
-+# Title
-+text
-\\ No newline at end of file
-diff --git a/gone.txt b/gone.txt
-deleted file mode 100644
-index 4444444..0000000
---- a/gone.txt
-+++ /dev/null
-@@ -1,3 +0,0 @@
--a
--b
--c
-diff --git a/logo.png b/logo.png
-index 5555555..6666666 100644
-Binary files a/logo.png and b/logo.png differ
-diff --git a/empty b/empty
-new file mode 100644
-index 0000000..e69de29
-"""
+    diff --git a/Sources/App/View.swift b/Sources/App/View.swift
+    index 1111111..2222222 100644
+    --- a/Sources/App/View.swift
+    +++ b/Sources/App/View.swift
+    @@ -10,2 +10,3 @@ struct View {
+    -    let a = 1
+    --- this removed line looks like a header
+    +    let a = 2
+    +    let b = 3
+    +++ and this added one too
+    @@ -40 +41,0 @@ func draw() {
+    -        old()
+    diff --git a/new file.md b/new file.md
+    new file mode 100644
+    index 0000000..3333333
+    --- /dev/null
+    +++ b/new file.md
+    @@ -0,0 +1,2 @@
+    +# Title
+    +text
+    \\ No newline at end of file
+    diff --git a/gone.txt b/gone.txt
+    deleted file mode 100644
+    index 4444444..0000000
+    --- a/gone.txt
+    +++ /dev/null
+    @@ -1,3 +0,0 @@
+    -a
+    -b
+    -c
+    diff --git a/logo.png b/logo.png
+    index 5555555..6666666 100644
+    Binary files a/logo.png and b/logo.png differ
+    diff --git a/empty b/empty
+    new file mode 100644
+    index 0000000..e69de29
+    """
 
 @Test func aDiffIsReadIntoFilesAndHunks() {
     let files = DiffParser.parse(sample)
@@ -52,8 +53,11 @@ index 0000000..e69de29
     #expect(view.status == .modified)
     // The body is counted by the headers, so lines that look like file
     // headers neither end the hunk nor rename the file.
-    #expect(view.hunks == [Hunk(oldStart: 10, oldCount: 2, newStart: 10, newCount: 3),
-                           Hunk(oldStart: 40, oldCount: 1, newStart: 41, newCount: 0)])
+    #expect(
+        view.hunks == [
+            Hunk(oldStart: 10, oldCount: 2, newStart: 10, newCount: 3),
+            Hunk(oldStart: 40, oldCount: 1, newStart: 41, newCount: 0),
+        ])
     #expect(view.added == 3 && view.removed == 3)
     #expect(view.hunks.map(\.kind) == [.modified, .removed])
 
@@ -65,17 +69,17 @@ index 0000000..e69de29
 
 @Test func quotedPathsAreUnquoted() {
     let diff = """
-    diff --git "a/tab\\there" "b/tab\\there"
-    index 1..2 100644
-    --- "a/tab\\there"
-    +++ "b/tab\\there"
-    @@ -1 +1 @@
-    -x
-    +y
-    diff --git "a/caf\\303\\251.txt" "b/caf\\303\\251.txt"
-    new file mode 100644
-    index 0000000..e69de29
-    """
+        diff --git "a/tab\\there" "b/tab\\there"
+        index 1..2 100644
+        --- "a/tab\\there"
+        +++ "b/tab\\there"
+        @@ -1 +1 @@
+        -x
+        +y
+        diff --git "a/caf\\303\\251.txt" "b/caf\\303\\251.txt"
+        new file mode 100644
+        index 0000000..e69de29
+        """
     #expect(DiffParser.parse(diff).map(\.path) == ["tab\there", "café.txt"])
 }
 
@@ -89,8 +93,9 @@ index 0000000..e69de29
 // MARK: - History
 
 private func change(_ path: String, _ added: Int, _ removed: Int = 0) -> FileChange {
-    FileChange(path: path, status: .modified, hunks: [Hunk(oldStart: 1, oldCount: removed, newStart: 1, newCount: added)],
-               added: added, removed: removed)
+    FileChange(
+        path: path, status: .modified, hunks: [Hunk(oldStart: 1, oldCount: removed, newStart: 1, newCount: added)],
+        added: added, removed: removed)
 }
 
 @Test func theFirstSnapshotIsSettledNotChanged() {
@@ -142,10 +147,13 @@ private func change(_ path: String, _ added: Int, _ removed: Int = 0) -> FileCha
 }
 
 @Test func coverageIsTheShareOfTheFileTouched() {
-    var file = FileChange(path: "a", status: .modified,
-                          hunks: [Hunk(oldStart: 1, oldCount: 1, newStart: 1, newCount: 3),
-                                  Hunk(oldStart: 20, oldCount: 4, newStart: 22, newCount: 0)],
-                          added: 3, removed: 5, lineCount: 96)
+    var file = FileChange(
+        path: "a", status: .modified,
+        hunks: [
+            Hunk(oldStart: 1, oldCount: 1, newStart: 1, newCount: 3),
+            Hunk(oldStart: 20, oldCount: 4, newStart: 22, newCount: 0),
+        ],
+        added: 3, removed: 5, lineCount: 96)
     // Three lines rewritten and four gone, out of 96 now plus those four.
     #expect(file.coverage == 7.0 / 100)
     file.status = .untracked
@@ -155,8 +163,9 @@ private func change(_ path: String, _ added: Int, _ removed: Int = 0) -> FileCha
 
 @Test func aFillGrowsFromWhereItWasAfterAChange() {
     func file(_ lines: Int) -> FileChange {
-        FileChange(path: "a", status: .modified, hunks: [Hunk(oldStart: 1, oldCount: 0, newStart: 1, newCount: lines)],
-                   added: lines, lineCount: 100)
+        FileChange(
+            path: "a", status: .modified, hunks: [Hunk(oldStart: 1, oldCount: 0, newStart: 1, newCount: lines)],
+            added: lines, lineCount: 100)
     }
     var history = ChangeHistory()
     let start = Date()
@@ -210,13 +219,16 @@ private func change(_ path: String, _ added: Int, _ removed: Int = 0) -> FileCha
 // MARK: - File tree
 
 @Test func aTreeListsFoldersFirstAndOpensOnlyWhatIsAsked() {
-    let tree = FileTree(paths: ["README.md", "Sources/App/View.swift", "Sources/App/Model.swift",
-                                "Sources/Lib/a.swift", "docs/guide.md", "Package.swift"])
+    let tree = FileTree(paths: [
+        "README.md", "Sources/App/View.swift", "Sources/App/Model.swift",
+        "Sources/Lib/a.swift", "docs/guide.md", "Package.swift",
+    ])
     func names(_ rows: [FileTree.Row]) -> [String] {
         rows.map { String(repeating: " ", count: $0.depth) + tree.nodes[$0.node].name }
     }
     #expect(names(tree.rows { _ in false }) == ["docs", "Sources", "Package.swift", "README.md"])
-    #expect(names(tree.rows { $0.path == "Sources" || $0.path == "Sources/App" })
+    #expect(
+        names(tree.rows { $0.path == "Sources" || $0.path == "Sources/App" })
             == ["docs", "Sources", " App", "  Model.swift", "  View.swift", " Lib", "Package.swift", "README.md"])
     #expect(FileTree.ancestors(of: "Sources/App/View.swift") == ["Sources", "Sources/App"])
     #expect(FileTree.ancestors(of: "README.md").isEmpty)
@@ -247,13 +259,15 @@ private func change(_ path: String, _ added: Int, _ removed: Int = 0) -> FileCha
 
 @Test func aRealRepositoryIsReadAgainstItsLastCommit() throws {
     guard let git = GitChanges.locate() else { return }
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent("spritty-changes-\(UUID().uuidString)").path
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("spritty-changes-\(UUID().uuidString)")
+        .path
     try FileManager.default.createDirectory(atPath: root, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(atPath: root) }
     func sh(_ arguments: [String]) throws {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: git.git)
-        process.arguments = ["-C", root, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"] + arguments
+        process.arguments =
+            ["-C", root, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"] + arguments
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
         try process.run()

@@ -1,8 +1,9 @@
 import AppKit
-import Testing
 import TTYPty
 import TTYRender
 import TTYSession
+import Testing
+
 @testable import TTYApp
 
 @MainActor
@@ -10,9 +11,10 @@ private func pane(printing text: String) async throws -> TerminalView {
     let glyphs = try SharedGlyphs.lookUp(.init(family: "Menlo", size: 13), displayScale: 2)
     let session = try TerminalSession(
         .init(executable: "/bin/sh", arguments: ["/bin/sh", "-c", "printf '\(text)'; sleep 5"]),
-        size: PtySize(columns: 30, rows: 6,
-                      cellWidthPx: glyphs.glyphs.metrics.cellWidth,
-                      cellHeightPx: glyphs.glyphs.metrics.cellHeight)
+        size: PtySize(
+            columns: 30, rows: 6,
+            cellWidthPx: glyphs.glyphs.metrics.cellWidth,
+            cellHeightPx: glyphs.glyphs.metrics.cellHeight)
     )
     let view = try TerminalView(session: session, glyphs: glyphs, options: TerminalRenderer.Options())
     view.frame = NSRect(x: 0, y: 0, width: 400, height: 200)

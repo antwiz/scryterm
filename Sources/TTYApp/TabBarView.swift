@@ -67,7 +67,10 @@ public final class TabBarView: NSView {
 
     /// Pixel art between neighbouring tabs; the gap grows to fit it.
     var separator: Ornament? {
-        didSet { needsDisplay = true; placeSprites() }
+        didSet {
+            needsDisplay = true
+            placeSprites()
+        }
     }
     /// Pixel art along the edge the bar meets the panes.
     var seam: Ornament? {
@@ -219,14 +222,15 @@ public final class TabBarView: NSView {
         // and drawn over the result at full resolution, unless the theme
         // asks for `pixel-text`: aliased at 1x it has the look of a pixel
         // font, and at label sizes it is barely legible.
-        let width = Int(ceil(bounds.width)), height = Int(ceil(bounds.height))
+        let width = Int(ceil(bounds.width))
+        let height = Int(ceil(bounds.height))
         guard width > 0, height > 0,
-              let space = CGColorSpace(name: CGColorSpace.sRGB),
-              let bitmap = CGContext(
-                  data: nil, width: width, height: height, bitsPerComponent: 8,
-                  bytesPerRow: 0, space: space,
-                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-              )
+            let space = CGColorSpace(name: CGColorSpace.sRGB),
+            let bitmap = CGContext(
+                data: nil, width: width, height: height, bitsPerComponent: 8,
+                bytesPerRow: 0, space: space,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            )
         else { return }
         // Flipped to match the view, so one drawing path serves both.
         bitmap.translateBy(x: 0, y: CGFloat(height))
@@ -262,7 +266,8 @@ public final class TabBarView: NSView {
         let activeBackground = style.activeBackground.map(Self.color)
         let inactiveBackground = style.inactiveBackground.map(Self.color)
         let activeForeground = style.activeForeground.map(Self.color) ?? fallbackForeground
-        let inactiveForeground = style.inactiveForeground.map(Self.color)
+        let inactiveForeground =
+            style.inactiveForeground.map(Self.color)
             ?? fallbackForeground.withAlphaComponent(0.55)
         let radius = CGFloat(style.cornerRadius)
 
@@ -274,13 +279,15 @@ public final class TabBarView: NSView {
                     in: frame, radius: radius, fill: activeBackground, accent: accent, painter: painter
                 )
             } else if let fill = stateColors(tab.attention)?.background.map(Self.color)
-                        ?? inactiveBackground {
+                ?? inactiveBackground
+            {
                 // Unset means the bar shows through, which is how a theme
                 // gets tabs that are only labels.
                 painter.fill(.rect(frame, radius: radius), fill)
             }
 
-            let color = tab.isActive
+            let color =
+                tab.isActive
                 ? activeForeground
                 : stateColors(tab.attention)?.foreground.map(Self.color) ?? inactiveForeground
             if index == hovered, !tab.isActive {
@@ -292,9 +299,12 @@ public final class TabBarView: NSView {
             let showsClose = index == hovered && tabs.count > 1
             // A working tab shows a spinner where its badge would go: the
             // badge's quieter states say less than "this is running".
-            let leading: CGFloat = working ? Self.spinnerSize + 9
+            let leading: CGFloat =
+                working
+                ? Self.spinnerSize + 9
                 : badge?.position == .leading ? badge.map { CGFloat($0.size + $0.glow * 4) + 7 } ?? 0 : 0
-            var trailing: CGFloat = !working && badge?.position == .trailing
+            var trailing: CGFloat =
+                !working && badge?.position == .trailing
                 ? badge.map { CGFloat($0.size + $0.glow * 4) + 7 } ?? 0 : 0
             if showsClose { trailing = max(trailing, Self.closeSize + 10) }
             drawLabel(
@@ -307,8 +317,9 @@ public final class TabBarView: NSView {
             if working {
                 drawSpinner(in: frame, color: style.indicatorColor.map(Self.color) ?? color, painter: painter)
             } else if let badge {
-                drawBadge(badge, in: frame, fade: tab.mood == .failed ? failureColour : color, painter: painter,
-                          failed: tab.mood == .failed)
+                drawBadge(
+                    badge, in: frame, fade: tab.mood == .failed ? failureColour : color, painter: painter,
+                    failed: tab.mood == .failed)
             }
             if showsClose {
                 drawClose(in: frame, color: color, lit: hoveringClose, painter: painter)
@@ -322,12 +333,13 @@ public final class TabBarView: NSView {
             let width = CGFloat(style.borderWidth)
             // Along the edge the bar meets the terminal, so it reads as a
             // seam between the two rather than an outline around the bar.
-            let seam: CGRect? = switch style.position {
-            case .top: CGRect(x: 0, y: bounds.maxY - width, width: bounds.width, height: width)
-            case .bottom: CGRect(x: 0, y: 0, width: bounds.width, height: width)
-            case .left: CGRect(x: bounds.maxX - width, y: 0, width: width, height: bounds.height)
-            case .hidden: nil
-            }
+            let seam: CGRect? =
+                switch style.position {
+                case .top: CGRect(x: 0, y: bounds.maxY - width, width: bounds.width, height: width)
+                case .bottom: CGRect(x: 0, y: 0, width: bounds.width, height: width)
+                case .left: CGRect(x: bounds.maxX - width, y: 0, width: width, height: bounds.height)
+                case .hidden: nil
+                }
             if let seam { painter.fill(.rect(seam), border) }
         }
         paintOrnaments(painter)
@@ -341,7 +353,8 @@ public final class TabBarView: NSView {
             for (index, frame) in tabFrames.enumerated() {
                 let last = index == tabFrames.count - 1
                 if last && !style.isVertical { continue }
-                let band = style.isVertical
+                let band =
+                    style.isVertical
                     ? CGRect(x: frame.minX, y: frame.maxY, width: frame.width, height: gap)
                     : CGRect(x: frame.maxX, y: frame.minY, width: gap, height: frame.height)
                 painter.ornament(separator) { context in
@@ -353,12 +366,13 @@ public final class TabBarView: NSView {
             let pixel = ornamentPixel(seam)
             let direction: Ornament.Direction = style.position == .left ? .vertical : .horizontal
             let thickness = seam.thickness(direction, pixel: pixel)
-            let band: CGRect? = switch style.position {
-            case .top: CGRect(x: 0, y: bounds.maxY - thickness, width: bounds.width, height: thickness)
-            case .bottom: CGRect(x: 0, y: 0, width: bounds.width, height: thickness)
-            case .left: CGRect(x: bounds.maxX - thickness, y: 0, width: thickness, height: bounds.height)
-            case .hidden: nil
-            }
+            let band: CGRect? =
+                switch style.position {
+                case .top: CGRect(x: 0, y: bounds.maxY - thickness, width: bounds.width, height: thickness)
+                case .bottom: CGRect(x: 0, y: 0, width: bounds.width, height: thickness)
+                case .left: CGRect(x: bounds.maxX - thickness, y: 0, width: thickness, height: bounds.height)
+                case .hidden: nil
+                }
             if let band {
                 painter.ornament(seam) { context in
                     seam.drawRule(in: band, direction, pixel: pixel, context: context)
@@ -384,11 +398,12 @@ public final class TabBarView: NSView {
             if let fill { painter.fill(.rect(frame), fill) }
             // The line sits on the edge nearest the terminal, so it reads as
             // the tab reaching into the content it owns.
-            let line: CGRect = switch style.position {
-            case .bottom: CGRect(x: frame.minX, y: frame.minY, width: frame.width, height: thickness)
-            case .left: CGRect(x: frame.maxX - thickness, y: frame.minY, width: thickness, height: frame.height)
-            default: CGRect(x: frame.minX, y: frame.maxY - thickness, width: frame.width, height: thickness)
-            }
+            let line: CGRect =
+                switch style.position {
+                case .bottom: CGRect(x: frame.minX, y: frame.minY, width: frame.width, height: thickness)
+                case .left: CGRect(x: frame.maxX - thickness, y: frame.minY, width: thickness, height: frame.height)
+                default: CGRect(x: frame.minX, y: frame.maxY - thickness, width: frame.width, height: thickness)
+                }
             painter.fill(.rect(line), accent)
 
         case .pill, .glow:
@@ -447,12 +462,13 @@ public final class TabBarView: NSView {
         let x = badge.position == .leading ? frame.minX + inset : frame.maxX - inset - size
         let rect = CGRect(x: x, y: frame.midY - size / 2, width: size, height: size)
 
-        let shape: ChromeShape? = switch badge.shape {
-        case .dot, .ring: .ellipse(rect)
-        case .square: .rect(rect)
-        case .diamond: .diamond(rect)
-        case .none: nil
-        }
+        let shape: ChromeShape? =
+            switch badge.shape {
+            case .dot, .ring: .ellipse(rect)
+            case .square: .rect(rect)
+            case .diamond: .diamond(rect)
+            case .none: nil
+            }
         guard let shape else { return }
         if badge.glow > 0 { painter.glow(shape, radius: CGFloat(badge.glow) * 4, color) }
         if badge.shape == .ring {
@@ -480,9 +496,11 @@ public final class TabBarView: NSView {
             let angle = CGFloat(i) / 8 * 2 * .pi - .pi / 2
             let behind = (spinnerPhase - i + 8) % 8
             let alpha = max(0.15, 1 - CGFloat(behind) * 0.14)
-            let p = CGPoint(x: centre.x + cos(angle) * (size / 2 - dot / 2), y: centre.y + sin(angle) * (size / 2 - dot / 2))
-            painter.fill(.ellipse(CGRect(x: p.x - dot / 2, y: p.y - dot / 2, width: dot, height: dot)),
-                         color.withAlphaComponent(alpha))
+            let p = CGPoint(
+                x: centre.x + cos(angle) * (size / 2 - dot / 2), y: centre.y + sin(angle) * (size / 2 - dot / 2))
+            painter.fill(
+                .ellipse(CGRect(x: p.x - dot / 2, y: p.y - dot / 2, width: dot, height: dot)),
+                color.withAlphaComponent(alpha))
         }
     }
 
@@ -496,13 +514,18 @@ public final class TabBarView: NSView {
     private func drawClose(in frame: CGRect, color: NSColor, lit: Bool, painter: ChromePainter) {
         let rect = closeRect(in: frame)
         if lit { painter.fill(.ellipse(rect), color.withAlphaComponent(0.16)) }
-        let mark = NSAttributedString(string: "✕", attributes: [
-            .font: NSFont.systemFont(ofSize: 9, weight: .bold),
-            .foregroundColor: color.withAlphaComponent(lit ? 0.95 : 0.6),
-        ])
+        let mark = NSAttributedString(
+            string: "✕",
+            attributes: [
+                .font: NSFont.systemFont(ofSize: 9, weight: .bold),
+                .foregroundColor: color.withAlphaComponent(lit ? 0.95 : 0.6),
+            ])
         let size = mark.size()
-        painter.draw(mark, in: CGRect(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2,
-                                      width: ceil(size.width), height: ceil(size.height)))
+        painter.draw(
+            mark,
+            in: CGRect(
+                x: rect.midX - size.width / 2, y: rect.midY - size.height / 2,
+                width: ceil(size.width), height: ceil(size.height)))
     }
 
     private func updateSpinner() {
@@ -538,26 +561,30 @@ public final class TabBarView: NSView {
     private func drawProgress(
         _ progress: PaneAttention.Progress, in frame: CGRect, accent: NSColor, painter: ChromePainter
     ) {
-        let (look, fraction): (ProgressStyle, Double) = switch progress {
-        case .fraction(let value): (style.progress.normal, value)
-        case .indeterminate: (style.progress.indeterminate, 1)
-        case .failed(let value): (style.progress.failed, value ?? 1)
-        case .paused(let value): (style.progress.paused, value ?? 1)
-        }
+        let (look, fraction): (ProgressStyle, Double) =
+            switch progress {
+            case .fraction(let value): (style.progress.normal, value)
+            case .indeterminate: (style.progress.indeterminate, 1)
+            case .failed(let value): (style.progress.failed, value ?? 1)
+            case .paused(let value): (style.progress.paused, value ?? 1)
+            }
         let thickness = CGFloat(look.thickness)
         guard thickness > 0 else { return }
-        let track: CGRect = switch style.position {
-        case .bottom: CGRect(x: frame.minX, y: frame.minY, width: frame.width, height: thickness)
-        default: CGRect(x: frame.minX, y: frame.maxY - thickness, width: frame.width, height: thickness)
-        }
+        let track: CGRect =
+            switch style.position {
+            case .bottom: CGRect(x: frame.minX, y: frame.minY, width: frame.width, height: thickness)
+            default: CGRect(x: frame.minX, y: frame.maxY - thickness, width: frame.width, height: thickness)
+            }
         if let background = look.background.map(Self.color) {
             painter.fill(.rect(track), background)
         }
         let color = (look.color.map(Self.color) ?? accent).withAlphaComponent(look.opacity)
-        painter.fill(.rect(CGRect(
-            x: track.minX, y: track.minY,
-            width: track.width * min(max(fraction, 0), 1), height: track.height
-        )), color)
+        painter.fill(
+            .rect(
+                CGRect(
+                    x: track.minX, y: track.minY,
+                    width: track.width * min(max(fraction, 0), 1), height: track.height
+                )), color)
     }
 
     /// The title and the lines under it, as one block centred in the tab.
@@ -588,11 +615,16 @@ public final class TabBarView: NSView {
             // A path's distinguishing part is its end; everything else reads
             // from the front.
             paragraph.lineBreakMode = line == .directory ? .byTruncatingHead : .byTruncatingTail
-            return (line, NSAttributedString(string: text, attributes: [
-                .font: Self.font(for: line, style: style, bold: line == .title && bold),
-                .foregroundColor: lineColour(line, tab: tab, title: color),
-                .paragraphStyle: paragraph,
-            ]))
+            return (
+                line,
+                NSAttributedString(
+                    string: text,
+                    attributes: [
+                        .font: Self.font(for: line, style: style, bold: line == .title && bold),
+                        .foregroundColor: lineColour(line, tab: tab, title: color),
+                        .paragraphStyle: paragraph,
+                    ])
+            )
         }
         guard !lines.isEmpty else { return }
 
@@ -635,13 +667,15 @@ public final class TabBarView: NSView {
         let padding = bannerPadding(line)
         let banner = detail?.banner ?? .none
         // An empty title has no attributes to read, and asking throws.
-        let textColour = (text.length > 0 ? text.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor : nil)
+        let textColour =
+            (text.length > 0 ? text.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor : nil)
             ?? fallbackForeground
         let textHeight = slot.height - 2 * padding.height
         // An icon is about as tall as a capital, in whole art pixels -- or
         // whole points, on a smooth bar -- and sits a few points before the text.
         let glyph = detail?.icon == true ? Self.icon(for: line) : []
-        let cell = painter.isPixelArt
+        let cell =
+            painter.isPixelArt
             ? painter.pixel : max(1, (textHeight * 0.62 / CGFloat(max(1, glyph.count))).rounded())
         let iconWidth = CGFloat(glyph.map(\.count).max() ?? 0) * cell
         let iconRoom = iconWidth > 0 ? iconWidth + 4 : 0
@@ -701,8 +735,11 @@ public final class TabBarView: NSView {
             let colour = textColour.withAlphaComponent(0.85)
             for (row, pixels) in glyph.enumerated() {
                 for (column, pixel) in pixels.enumerated() where pixel == "x" {
-                    painter.fill(.rect(CGRect(x: origin.x + CGFloat(column) * cell, y: origin.y + CGFloat(row) * cell,
-                                              width: cell, height: cell)), colour)
+                    painter.fill(
+                        .rect(
+                            CGRect(
+                                x: origin.x + CGFloat(column) * cell, y: origin.y + CGFloat(row) * cell,
+                                width: cell, height: cell)), colour)
                 }
             }
         }
@@ -753,9 +790,11 @@ public final class TabBarView: NSView {
     /// The theme's family for tab labels, or the system font when it names
     /// none or one that is not installed.
     static func font(family: String?, size: CGFloat, bold: Bool) -> NSFont {
-        if let family, let font = NSFontManager.shared.font(
-            withFamily: family, traits: bold ? .boldFontMask : [], weight: 5, size: size
-        ) {
+        if let family,
+            let font = NSFontManager.shared.font(
+                withFamily: family, traits: bold ? .boldFontMask : [], weight: 5, size: size
+            )
+        {
             return font
         }
         return bold ? .boldSystemFont(ofSize: size) : .systemFont(ofSize: size)
@@ -805,8 +844,9 @@ public final class TabBarView: NSView {
     public override func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let tracking { removeTrackingArea(tracking) }
-        let area = NSTrackingArea(rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways],
-                                  owner: self, userInfo: nil)
+        let area = NSTrackingArea(
+            rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways],
+            owner: self, userInfo: nil)
         addTrackingArea(area)
         tracking = area
     }
@@ -823,7 +863,9 @@ public final class TabBarView: NSView {
     /// on it. Redraws only for a change.
     func hover(at point: CGPoint?) {
         let index = point.flatMap { p in tabFrames.firstIndex { $0.contains(p) } }
-        let onClose = index.map { tabs.count > 1 && closeRect(in: tabFrames[$0]).insetBy(dx: -2, dy: -2).contains(point!) } ?? false
+        let onClose =
+            index.map { tabs.count > 1 && closeRect(in: tabFrames[$0]).insetBy(dx: -2, dy: -2).contains(point!) }
+            ?? false
         guard index != hovered || onClose != hoveringClose else { return }
         hovered = index
         hoveringClose = onClose

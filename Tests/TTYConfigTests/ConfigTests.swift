@@ -1,16 +1,17 @@
 import Foundation
-import Testing
 import TTYTheme
+import Testing
+
 @testable import TTYConfig
 
 private let sample = """
-# My terminal
-theme = fantasy
+    # My terminal
+    theme = fantasy
 
-font-size = 15
-# a comment between
-font-size = 16
-"""
+    font-size = 15
+    # a comment between
+    font-size = 16
+    """
 
 @Test func theLastValueGivenCounts() {
     let file = ConfigFile(parsing: sample)
@@ -22,14 +23,15 @@ font-size = 16
 @Test func writingBackKeepsCommentsAndOrder() {
     var file = ConfigFile(parsing: sample)
     file.set("font-size", "18")
-    #expect(file.text == """
-        # My terminal
-        theme = fantasy
+    #expect(
+        file.text == """
+            # My terminal
+            theme = fantasy
 
-        # a comment between
-        font-size = 18
+            # a comment between
+            font-size = 18
 
-        """, "edited where it counted, the overridden line dropped")
+            """, "edited where it counted, the overridden line dropped")
     file.set("command", "htop")
     #expect(file.text.hasSuffix("font-size = 18\ncommand = htop\n"), "a new key goes at the end")
     file.set("theme", nil)
@@ -45,13 +47,15 @@ font-size = 16
 
 @Test func problemsAreReportedByLineAndTheRestStillApplies() {
     var diagnostics: [ConfigDiagnostic] = []
-    let settings = Settings(ConfigFile(parsing: """
-        font-size = huge
-        colour = red
-        theme cyberpunk
-        minimum-contrast = 40
-        window-width = 120
-        """), diagnostics: &diagnostics)
+    let settings = Settings(
+        ConfigFile(
+            parsing: """
+                font-size = huge
+                colour = red
+                theme cyberpunk
+                minimum-contrast = 40
+                window-width = 120
+                """), diagnostics: &diagnostics)
     #expect(diagnostics.map(\.line) == [3, 1, 2, 4])
     #expect(diagnostics[1].message.contains("not a number"))
     #expect(settings.windowWidth == 120, "one bad line costs only itself")
@@ -59,10 +63,12 @@ font-size = 16
 }
 
 @Test func anEmptyValueResets() {
-    let settings = Settings(ConfigFile(parsing: """
-        font-family = Menlo
-        font-family =
-        """))
+    let settings = Settings(
+        ConfigFile(
+            parsing: """
+                font-family = Menlo
+                font-family =
+                """))
     #expect(settings.fontFamily == nil)
 }
 
@@ -78,14 +84,15 @@ font-size = 16
     // A key that parses and then does nothing would be silently ignored;
     // writing a value and reading it back proves each one lands somewhere.
     for key in SettingsSchema.keys {
-        let value: String = switch key.kind {
-        case .text: "x"
-        case .number(let range): String(Int(range.lowerBound + 1))
-        case .integer(let range): String(range.lowerBound + 1)
-        case .boolean: "true"
-        case .keyword(let words): words.last!
-        case .themeRule: "host prod-* -> red-alert"
-        }
+        let value: String =
+            switch key.kind {
+            case .text: "x"
+            case .number(let range): String(Int(range.lowerBound + 1))
+            case .integer(let range): String(range.lowerBound + 1)
+            case .boolean: "true"
+            case .keyword(let words): words.last!
+            case .themeRule: "host prod-* -> red-alert"
+            }
         let settings = Settings(ConfigFile(parsing: "\(key.name) = \(value)"))
         #expect(settings.value(for: key.name) == value, "\(key.name) is read into Settings")
     }
@@ -104,7 +111,8 @@ font-size = 16
 
 @Test func themesAreFoundByNameAndListedWithTheirColours() throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    let mine = root.appendingPathComponent("mine"), shipped = root.appendingPathComponent("shipped")
+    let mine = root.appendingPathComponent("mine")
+    let shipped = root.appendingPathComponent("shipped")
     try FileManager.default.createDirectory(at: mine, withIntermediateDirectories: true)
     try FileManager.default.createDirectory(at: shipped, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: root) }
@@ -123,8 +131,9 @@ font-size = 16
     #expect(catalog.resolve("night") == shipped.appendingPathComponent("night.css").path)
     #expect(catalog.resolve("nope") == nil)
     #expect(catalog.settingValue(for: shipped.appendingPathComponent("night.css").path) == "night")
-    #expect(catalog.settingValue(for: shipped.appendingPathComponent("dusk.css").path)
-        == shipped.appendingPathComponent("dusk.css").path, "shadowed by name, so kept as a path")
+    #expect(
+        catalog.settingValue(for: shipped.appendingPathComponent("dusk.css").path)
+            == shipped.appendingPathComponent("dusk.css").path, "shadowed by name, so kept as a path")
 }
 
 @Test func theWatcherReportsAnAtomicSaveButNotItsOwnWrite() async throws {
@@ -144,7 +153,7 @@ font-size = 16
     try await Task.sleep(for: .milliseconds(300))
     #expect(seen.value.isEmpty, "the app's own save is not an edit")
 
-    try "theme = c\n".write(to: file, atomically: true, encoding: .utf8)   // rename over
+    try "theme = c\n".write(to: file, atomically: true, encoding: .utf8)  // rename over
     for _ in 0..<40 where seen.value.isEmpty { try await Task.sleep(for: .milliseconds(50)) }
     #expect(seen.value == ["theme = c\n"])
     watcher.stop()
@@ -219,8 +228,9 @@ private final class Locked<Value>: @unchecked Sendable {
 
     settings.themeRules.append(ThemeRule(subject: .command, pattern: "psql", theme: "cozy"))
     settings.write(into: &file)
-    #expect(file.text.hasSuffix("theme-rule = directory ~/work -> fantasy\ntheme-rule = command psql -> cozy\n"),
-            "a new rule goes after the last")
+    #expect(
+        file.text.hasSuffix("theme-rule = directory ~/work -> fantasy\ntheme-rule = command psql -> cozy\n"),
+        "a new rule goes after the last")
     settings.themeRules.removeFirst()
     settings.write(into: &file)
     #expect(Settings(file).themeRules.map(\.theme) == ["fantasy", "cozy"])
@@ -229,8 +239,9 @@ private final class Locked<Value>: @unchecked Sendable {
 
 @Test func aMalformedRuleIsReportedOnItsLine() {
     var diagnostics: [ConfigDiagnostic] = []
-    let settings = Settings(ConfigFile(parsing: "theme-rule = host prod-*\ntheme-rule = planet mars -> x\n"),
-                            diagnostics: &diagnostics)
+    let settings = Settings(
+        ConfigFile(parsing: "theme-rule = host prod-*\ntheme-rule = planet mars -> x\n"),
+        diagnostics: &diagnostics)
     #expect(settings.themeRules.isEmpty)
     #expect(diagnostics.map(\.line) == [1, 2])
     #expect(diagnostics[1].message.contains("unknown subject 'planet'"))
@@ -245,8 +256,9 @@ private final class Locked<Value>: @unchecked Sendable {
 
     let directory = rule("directory ~/work/payments/ -> red")
     #expect(directory.matches(.init(directory: "/Users/me/work/payments"), home: "/Users/me"))
-    #expect(directory.matches(.init(directory: "/Users/me/work/payments/api/src"), home: "/Users/me"),
-            "and everything inside it")
+    #expect(
+        directory.matches(.init(directory: "/Users/me/work/payments/api/src"), home: "/Users/me"),
+        "and everything inside it")
     #expect(!directory.matches(.init(directory: "/Users/me/work/payments-old"), home: "/Users/me"))
 
     #expect(rule("command ps* -> x").matches(.init(command: "psql")))

@@ -1,7 +1,7 @@
 import Foundation
 import GhosttyVt
-import Testing
 import TTYVT
+import Testing
 
 /// Collects each cell's semantic role across the first row.
 private func roles(_ state: RenderState, row targetRow: Int) throws -> [RenderState.Cell.SemanticRole] {
@@ -67,7 +67,6 @@ private func roles(_ state: RenderState, row targetRow: Int) throws -> [RenderSt
     #expect(linked.prefix(5).allSatisfy { $0 }, "the linked run should be marked")
     #expect(linked[6] == false, "text outside the link should not be")
 }
-
 
 @Test func titlesComeFromOSC0And2() throws {
     let terminal = try Terminal(columns: 20, rows: 3)

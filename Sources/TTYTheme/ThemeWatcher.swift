@@ -162,7 +162,8 @@ public final class ThemeWatcher: @unchecked Sendable {
     }
 
     private static func canonical(_ path: String) -> String {
-        let absolute = path.hasPrefix("/")
+        let absolute =
+            path.hasPrefix("/")
             ? path
             : (FileManager.default.currentDirectoryPath as NSString).appendingPathComponent(path)
         return (absolute as NSString).standardizingPath

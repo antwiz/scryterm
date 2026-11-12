@@ -114,13 +114,14 @@ extension SplitTree {
             )
             let own = counter
             counter += 1
-            result.dividers.append(SplitLayout.Divider(
-                frame: dividerFrame,
-                axis: split.axis,
-                splitIndex: own,
-                ratio: split.ratio,
-                bounds: bounds
-            ))
+            result.dividers.append(
+                SplitLayout.Divider(
+                    frame: dividerFrame,
+                    axis: split.axis,
+                    splitIndex: own,
+                    ratio: split.ratio,
+                    bounds: bounds
+                ))
             split.second.accumulate(
                 into: &result,
                 bounds: secondBounds,

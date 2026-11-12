@@ -78,13 +78,15 @@ public enum ThemeBridge {
             background: simd(theme.search.selectedBackground), foreground: simd(theme.search.selectedForeground)
         )
 
-        options.surface.texture = switch theme.surface.texture {
-        case .none: .none
-        case .paper: .paper
-        }
+        options.surface.texture =
+            switch theme.surface.texture {
+            case .none: .none
+            case .paper: .paper
+            }
         options.surface.strength = Float(theme.surface.strength)
         options.surface.vignette = Float(theme.surface.vignette)
-        options.surface.vignetteColor = theme.surface.vignetteColor.map(simd)
+        options.surface.vignetteColor =
+            theme.surface.vignetteColor.map(simd)
             ?? SIMD4(0, 0, 0, 255)
 
         for (trigger, style) in theme.particles {
@@ -98,14 +100,15 @@ public enum ThemeBridge {
             emitter.direction = Float(style.direction)
             emitter.gravity = Float(style.gravity)
             emitter.variation = Float(style.variation)
-            emitter.shape = switch style.shape {
-            case .square: .square
-            case .dot: .dot
-            case .spark: .spark
-            case .star: .star
-            case .ring: .ring
-            case .glow: .glow
-            }
+            emitter.shape =
+                switch style.shape {
+                case .square: .square
+                case .dot: .dot
+                case .spark: .spark
+                case .star: .star
+                case .ring: .ring
+                case .glow: .glow
+                }
             emitter.origin = style.origin == .line ? .line : .cursor
             emitter.drag = Float(style.drag)
             emitter.growth = Float(style.growth)
@@ -113,15 +116,16 @@ public enum ThemeBridge {
             emitter.wobble = Float(style.wobble)
             emitter.additive = style.blend == .add
             emitter.pixel = Float(style.pixel)
-            let key: TerminalRenderer.Options.ParticleTrigger = switch trigger {
-            case .typing: .typing
-            case .enter: .enter
-            case .erase: .erase
-            case .bell: .bell
-            case .success: .success
-            case .failure: .failure
-            case .alert: .alert
-            }
+            let key: TerminalRenderer.Options.ParticleTrigger =
+                switch trigger {
+                case .typing: .typing
+                case .enter: .enter
+                case .erase: .erase
+                case .bell: .bell
+                case .success: .success
+                case .failure: .failure
+                case .alert: .alert
+                }
             options.particles[key] = emitter
         }
         return options
@@ -132,12 +136,13 @@ public enum ThemeBridge {
     ) -> [CellEffects.Role: TerminalRenderer.Options.RoleStyle] {
         var styles: [CellEffects.Role: TerminalRenderer.Options.RoleStyle] = [:]
         for (role, style) in theme.roles {
-            let target: CellEffects.Role = switch role {
-            case .prompt: .prompt
-            case .input: .input
-            case .output: .output
-            case .hyperlink: .hyperlink
-            }
+            let target: CellEffects.Role =
+                switch role {
+                case .prompt: .prompt
+                case .input: .input
+                case .output: .output
+                case .hyperlink: .hyperlink
+                }
             styles[target] = TerminalRenderer.Options.RoleStyle(
                 tint: style.tint.map(simd),
                 background: style.background.map(simd),

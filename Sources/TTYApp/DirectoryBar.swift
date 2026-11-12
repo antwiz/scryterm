@@ -108,8 +108,9 @@ final class DirectoryBarView: NSView {
     private var look: ResolvedTheme { theme ?? .defaults }
 
     private static func color(_ color: ThemeColor, alpha: CGFloat = 1) -> NSColor {
-        NSColor(srgbRed: CGFloat(color.red) / 255, green: CGFloat(color.green) / 255,
-                blue: CGFloat(color.blue) / 255, alpha: alpha)
+        NSColor(
+            srgbRed: CGFloat(color.red) / 255, green: CGFloat(color.green) / 255,
+            blue: CGFloat(color.blue) / 255, alpha: alpha)
     }
 
     private var ink: NSColor { Self.color(look.foreground) }
@@ -121,7 +122,9 @@ final class DirectoryBarView: NSView {
     private func font(bold: Bool = false) -> NSFont {
         let size: CGFloat = 11
         if let family = look.tabs.fontFamily,
-           let font = NSFontManager.shared.font(withFamily: family, traits: bold ? .boldFontMask : [], weight: 5, size: size) {
+            let font = NSFontManager.shared.font(
+                withFamily: family, traits: bold ? .boldFontMask : [], weight: 5, size: size)
+        {
             return font
         }
         return .systemFont(ofSize: size, weight: bold ? .semibold : .regular)
@@ -144,9 +147,11 @@ final class DirectoryBarView: NSView {
 
         // The branch, right-aligned, with a glyph rather than a word.
         if let branch, !branch.isEmpty {
-            let text = NSAttributedString(string: Untrusted.text(branch, limit: 60), attributes: [
-                .font: font(), .foregroundColor: ink.withAlphaComponent(0.6 * alpha),
-            ])
+            let text = NSAttributedString(
+                string: Untrusted.text(branch, limit: 60),
+                attributes: [
+                    .font: font(), .foregroundColor: ink.withAlphaComponent(0.6 * alpha),
+                ])
             let width = min(ceil(text.size().width), bounds.width * 0.4)
             let textRect = CGRect(x: right - width, y: textY(text), width: width, height: ceil(text.size().height))
             text.draw(with: textRect, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
@@ -163,17 +168,23 @@ final class DirectoryBarView: NSView {
         let segments = DirectoryPath.segments(of: path)
         let texts = segments.enumerated().map { index, segment in
             let last = index == segments.count - 1
-            return NSAttributedString(string: segment.title, attributes: [
-                .font: font(bold: last),
-                .foregroundColor: ink.withAlphaComponent((last ? 0.95 : 0.6) * alpha),
-            ])
+            return NSAttributedString(
+                string: segment.title,
+                attributes: [
+                    .font: font(bold: last),
+                    .foregroundColor: ink.withAlphaComponent((last ? 0.95 : 0.6) * alpha),
+                ])
         }
-        let separator = NSAttributedString(string: "›", attributes: [
-            .font: font(), .foregroundColor: ink.withAlphaComponent(0.35 * alpha),
-        ])
-        let ellipsis = NSAttributedString(string: "…", attributes: [
-            .font: font(), .foregroundColor: ink.withAlphaComponent(0.5 * alpha),
-        ])
+        let separator = NSAttributedString(
+            string: "›",
+            attributes: [
+                .font: font(), .foregroundColor: ink.withAlphaComponent(0.35 * alpha),
+            ])
+        let ellipsis = NSAttributedString(
+            string: "…",
+            attributes: [
+                .font: font(), .foregroundColor: ink.withAlphaComponent(0.5 * alpha),
+            ])
         let gap: CGFloat = 5
         let separatorWidth = ceil(separator.size().width) + 2 * gap
         let start = DirectoryPath.folded(
@@ -240,9 +251,10 @@ final class DirectoryBarView: NSView {
         line.move(to: CGPoint(x: centre.x - 3, y: centre.y - 4))
         line.line(to: CGPoint(x: centre.x - 3, y: centre.y + 4))
         line.move(to: CGPoint(x: centre.x + 3, y: centre.y - 2.5))
-        line.curve(to: CGPoint(x: centre.x - 3, y: centre.y + 2.5),
-                   controlPoint1: CGPoint(x: centre.x + 3, y: centre.y + 1),
-                   controlPoint2: CGPoint(x: centre.x - 3, y: centre.y))
+        line.curve(
+            to: CGPoint(x: centre.x - 3, y: centre.y + 2.5),
+            controlPoint1: CGPoint(x: centre.x + 3, y: centre.y + 1),
+            controlPoint2: CGPoint(x: centre.x - 3, y: centre.y))
         line.stroke()
         color.setFill()
         for point in [CGPoint(x: centre.x - 3, y: centre.y + 4.5), CGPoint(x: centre.x + 3, y: centre.y - 3.5)] {
@@ -255,8 +267,9 @@ final class DirectoryBarView: NSView {
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let tracking { removeTrackingArea(tracking) }
-        let area = NSTrackingArea(rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow],
-                                  owner: self, userInfo: nil)
+        let area = NSTrackingArea(
+            rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow],
+            owner: self, userInfo: nil)
         addTrackingArea(area)
         tracking = area
     }

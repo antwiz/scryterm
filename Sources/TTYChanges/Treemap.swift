@@ -46,8 +46,9 @@ public enum Treemap {
             // Room for the folder's name, where the folder is big enough to
             // spare it; a small one is named by its tooltip instead.
             if labelHeight > 0, inner.height > labelHeight * 2.5, inner.width > 48 {
-                inner = CGRect(x: inner.minX, y: inner.minY + labelHeight,
-                               width: inner.width, height: inner.height - labelHeight)
+                inner = CGRect(
+                    x: inner.minX, y: inner.minY + labelHeight,
+                    width: inner.width, height: inner.height - labelHeight)
             }
             for (file, tile) in zip(members, squarify(members.map(area(of:)), in: inner)) {
                 let inset = tile.insetBy(dx: min(gap / 2, tile.width / 4), dy: min(gap / 2, tile.height / 4))
@@ -72,7 +73,8 @@ public enum Treemap {
         func worst(_ row: ArraySlice<Double>, side: Double) -> Double {
             let sum = row.reduce(0, +)
             guard sum > 0, let largest = row.max(), let smallest = row.min(), smallest > 0 else { return .infinity }
-            let s2 = sum * sum, side2 = side * side
+            let s2 = sum * sum
+            let side2 = side * side
             return max(side2 * largest / s2, s2 / (side2 * smallest))
         }
 
@@ -80,7 +82,8 @@ public enum Treemap {
             let side = Double(min(free.width, free.height))
             var count = 1
             while count < areas.count,
-                  worst(areas[0..<(count + 1)], side: side) <= worst(areas[0..<count], side: side) {
+                worst(areas[0..<(count + 1)], side: side) <= worst(areas[0..<count], side: side)
+            {
                 count += 1
             }
             let row = areas[0..<count]
@@ -94,7 +97,8 @@ public enum Treemap {
                     result[indices[offset]] = CGRect(x: free.minX, y: y, width: width, height: height)
                     y += height
                 }
-                free = CGRect(x: free.minX + width, y: free.minY, width: max(0, free.width - width), height: free.height)
+                free = CGRect(
+                    x: free.minX + width, y: free.minY, width: max(0, free.width - width), height: free.height)
             } else {
                 // A row across the top.
                 let height = free.width > 0 ? CGFloat(sum / Double(free.width)) : 0
@@ -104,7 +108,8 @@ public enum Treemap {
                     result[indices[offset]] = CGRect(x: x, y: free.minY, width: width, height: height)
                     x += width
                 }
-                free = CGRect(x: free.minX, y: free.minY + height, width: free.width, height: max(0, free.height - height))
+                free = CGRect(
+                    x: free.minX, y: free.minY + height, width: free.width, height: max(0, free.height - height))
             }
             areas.removeFirst(count)
             indices.removeFirst(count)

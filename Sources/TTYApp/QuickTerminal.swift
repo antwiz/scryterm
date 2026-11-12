@@ -70,19 +70,21 @@ public final class QuickTerminal {
         let previous = returningFocus ? self.previous : nil
         self.previous = nil
         let away = window.frame.offsetBy(dx: 0, dy: window.frame.height)
-        NSAnimationContext.runAnimationGroup({ context in
-            context.duration = Self.duration
-            context.timingFunction = CAMediaTimingFunction(name: .easeIn)
-            window.animator().setFrame(away, display: true)
-            window.animator().alphaValue = 0
-        }, completionHandler: {
-            MainActor.assumeIsolated {
-                // Shown again while sliding away: leave it be.
-                guard !self.isShown else { return }
-                window.orderOut(nil)
-                previous?.activate()
-            }
-        })
+        NSAnimationContext.runAnimationGroup(
+            { context in
+                context.duration = Self.duration
+                context.timingFunction = CAMediaTimingFunction(name: .easeIn)
+                window.animator().setFrame(away, display: true)
+                window.animator().alphaValue = 0
+            },
+            completionHandler: {
+                MainActor.assumeIsolated {
+                    // Shown again while sliding away: leave it be.
+                    guard !self.isShown else { return }
+                    window.orderOut(nil)
+                    previous?.activate()
+                }
+            })
     }
 
     private static let duration: TimeInterval = 0.18

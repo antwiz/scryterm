@@ -12,8 +12,8 @@ import CoreGraphics
 import Foundation
 import ImageIO
 import Metal
-import TTYPty
 import TTYApp
+import TTYPty
 import TTYRender
 import TTYSession
 import TTYTheme
@@ -111,22 +111,22 @@ let state = try RenderState()
 /// A canned stream covering the cases that break renderers, so the reference
 /// image is stable and does not depend on any installed program.
 let sampleStream = """
-\u{1b}[1;38;2;255;92;170mSpritty\u{1b}[0m \u{1b}[2m-- CoreText atlas + Metal cell pass\u{1b}[0m\r
-\r
-\u{1b}[1mbold\u{1b}[0m \u{1b}[3mitalic\u{1b}[0m \u{1b}[1;3mbold italic\u{1b}[0m \u{1b}[4munderline\u{1b}[0m \u{1b}[9mstrike\u{1b}[0m \u{1b}[53moverline\u{1b}[0m\r
-\u{1b}[7minverse\u{1b}[0m \u{1b}[2mfaint\u{1b}[0m \u{1b}[4:3;58;2;255;80;80mcolored underline\u{1b}[0m\r
-\r
-\u{1b}[38;5;196m196 \u{1b}[38;5;46m46 \u{1b}[38;5;33m33 \u{1b}[38;5;226m226 \u{1b}[38;5;201m201\u{1b}[0m  \u{1b}[48;2;30;20;50m 24-bit bg \u{1b}[0m\r
-\u{1b}[2mlow contrast on dark: \u{1b}[38;2;40;40;44mrgb(40,40,44)\u{1b}[0m\r
-\r
-wide  \u{1b}[38;2;120;220;232m日本語テキスト\u{1b}[0m  emoji \u{1b}[0m🜁 🔥 🌒 ✨\r
-marks  e\u{301} a\u{308} o\u{303} u\u{30a}   ligature-ish  != >= -> =>\r
-\r
-box   \u{250c}\u{2500}\u{2500}\u{2500}\u{252c}\u{2500}\u{2500}\u{2500}\u{2510}  \u{2502} hud \u{2502}  \u{2514}\u{2500}\u{2500}\u{2500}\u{2534}\u{2500}\u{2500}\u{2500}\u{2518}\r
-block \u{2588}\u{2593}\u{2592}\u{2591}  shade \u{2596}\u{2597}\u{2598}\u{259d}  arrows \u{2190}\u{2191}\u{2192}\u{2193}  math \u{2211}\u{221a}\u{222b}\u{2260}\r
-\r
-\u{1b}[38;2;130;170;255m~/projects/spritty\u{1b}[0m \u{1b}[38;2;120;200;140mmain\u{1b}[0m $ 
-"""
+    \u{1b}[1;38;2;255;92;170mSpritty\u{1b}[0m \u{1b}[2m-- CoreText atlas + Metal cell pass\u{1b}[0m\r
+    \r
+    \u{1b}[1mbold\u{1b}[0m \u{1b}[3mitalic\u{1b}[0m \u{1b}[1;3mbold italic\u{1b}[0m \u{1b}[4munderline\u{1b}[0m \u{1b}[9mstrike\u{1b}[0m \u{1b}[53moverline\u{1b}[0m\r
+    \u{1b}[7minverse\u{1b}[0m \u{1b}[2mfaint\u{1b}[0m \u{1b}[4:3;58;2;255;80;80mcolored underline\u{1b}[0m\r
+    \r
+    \u{1b}[38;5;196m196 \u{1b}[38;5;46m46 \u{1b}[38;5;33m33 \u{1b}[38;5;226m226 \u{1b}[38;5;201m201\u{1b}[0m  \u{1b}[48;2;30;20;50m 24-bit bg \u{1b}[0m\r
+    \u{1b}[2mlow contrast on dark: \u{1b}[38;2;40;40;44mrgb(40,40,44)\u{1b}[0m\r
+    \r
+    wide  \u{1b}[38;2;120;220;232m日本語テキスト\u{1b}[0m  emoji \u{1b}[0m🜁 🔥 🌒 ✨\r
+    marks  e\u{301} a\u{308} o\u{303} u\u{30a}   ligature-ish  != >= -> =>\r
+    \r
+    box   \u{250c}\u{2500}\u{2500}\u{2500}\u{252c}\u{2500}\u{2500}\u{2500}\u{2510}  \u{2502} hud \u{2502}  \u{2514}\u{2500}\u{2500}\u{2500}\u{2534}\u{2500}\u{2500}\u{2500}\u{2518}\r
+    block \u{2588}\u{2593}\u{2592}\u{2591}  shade \u{2596}\u{2597}\u{2598}\u{259d}  arrows \u{2190}\u{2191}\u{2192}\u{2193}  math \u{2211}\u{221a}\u{222b}\u{2260}\r
+    \r
+    \u{1b}[38;2;130;170;255m~/projects/spritty\u{1b}[0m \u{1b}[38;2;120;200;140mmain\u{1b}[0m $ 
+    """
 
 var session: TerminalSession?
 
@@ -191,9 +191,11 @@ do {
 }
 
 let url = URL(fileURLWithPath: options.output)
-guard let destination = CGImageDestinationCreateWithURL(
-    url as CFURL, UTType.png.identifier as CFString, 1, nil
-) else {
+guard
+    let destination = CGImageDestinationCreateWithURL(
+        url as CFURL, UTType.png.identifier as CFString, 1, nil
+    )
+else {
     FileHandle.standardError.write(Data("could not create \(options.output)\n".utf8))
     exit(1)
 }
@@ -206,11 +208,12 @@ guard CGImageDestinationFinalize(destination) else {
 session?.terminate()
 
 let metrics = glyphs.metrics
-print("""
-font        \(glyphs.displayName) \(theme.fontSize)pt @\(options.scale)x
-cell        \(metrics.cellWidth)x\(metrics.cellHeight)px  baseline \(metrics.baseline)  scale \(theme.pixel.scale)x
-grid        \(options.columns)x\(options.rows)
-surface     \(surface.width)x\(surface.height)px
-glyphs      \(renderer.atlas.count) cached
-wrote       \(options.output)
-""")
+print(
+    """
+    font        \(glyphs.displayName) \(theme.fontSize)pt @\(options.scale)x
+    cell        \(metrics.cellWidth)x\(metrics.cellHeight)px  baseline \(metrics.baseline)  scale \(theme.pixel.scale)x
+    grid        \(options.columns)x\(options.rows)
+    surface     \(surface.width)x\(surface.height)px
+    glyphs      \(renderer.atlas.count) cached
+    wrote       \(options.output)
+    """)

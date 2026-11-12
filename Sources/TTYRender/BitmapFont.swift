@@ -183,10 +183,10 @@ public final class BitmapFont: GlyphProvider {
         // need composition we cannot do without outlines, so the base
         // codepoint is what gets drawn.
         guard let scalar = text.unicodeScalars.first,
-              let glyph = glyphs[scalar.value] ?? glyphs[UInt32(0xFFFD)]
+            let glyph = glyphs[scalar.value] ?? glyphs[UInt32(0xFFFD)]
         else { return nil }
         guard glyph.width > 0, glyph.height > 0,
-              glyph.pixels.contains(where: { $0 != 0 })
+            glyph.pixels.contains(where: { $0 != 0 })
         else { return nil }
 
         var pixels = glyph.pixels

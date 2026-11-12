@@ -1,9 +1,10 @@
 import AppKit
-import Testing
 import TTYPty
 import TTYRender
 import TTYSession
 import TTYVT
+import Testing
+
 @testable import TTYApp
 
 /// A pane whose tty echoes what it is sent, so what the program received
@@ -13,9 +14,10 @@ private func echoingPane() throws -> TerminalView {
     let glyphs = try SharedGlyphs.lookUp(.init(family: "Menlo", size: 13), displayScale: 2)
     let session = try TerminalSession(
         .init(executable: "/bin/sh", arguments: ["/bin/sh", "-c", "sleep 5"]),
-        size: PtySize(columns: 30, rows: 4,
-                      cellWidthPx: glyphs.glyphs.metrics.cellWidth,
-                      cellHeightPx: glyphs.glyphs.metrics.cellHeight)
+        size: PtySize(
+            columns: 30, rows: 4,
+            cellWidthPx: glyphs.glyphs.metrics.cellWidth,
+            cellHeightPx: glyphs.glyphs.metrics.cellHeight)
     )
     let view = try TerminalView(session: session, glyphs: glyphs, options: TerminalRenderer.Options())
     view.frame = NSRect(x: 0, y: 0, width: 400, height: 120)
@@ -52,8 +54,9 @@ private func waitFor(_ view: TerminalView, toShow text: String) async throws -> 
 @Test func textStillBeingComposedIsShownButNeverSent() async throws {
     let view = try echoingPane()
     defer { view.session.terminate() }
-    view.setMarkedText("にほ", selectedRange: NSRange(location: 2, length: 0),
-                       replacementRange: NSRange(location: NSNotFound, length: 0))
+    view.setMarkedText(
+        "にほ", selectedRange: NSRange(location: 2, length: 0),
+        replacementRange: NSRange(location: NSNotFound, length: 0))
     #expect(view.hasMarkedText())
     #expect(view.preedit?.stringValue == "にほ")
 
@@ -70,8 +73,9 @@ private func waitFor(_ view: TerminalView, toShow text: String) async throws -> 
     let view = try echoingPane()
     defer { view.session.terminate() }
     view.committedDuringKey = []
-    view.setMarkedText("´", selectedRange: NSRange(location: 1, length: 0),
-                       replacementRange: NSRange(location: NSNotFound, length: 0))
+    view.setMarkedText(
+        "´", selectedRange: NSRange(location: 1, length: 0),
+        replacementRange: NSRange(location: NSNotFound, length: 0))
     #expect(view.committedDuringKey == [], "marking commits nothing")
     view.insertText("é", replacementRange: NSRange(location: NSNotFound, length: 0))
     #expect(view.committedDuringKey == ["é"])
@@ -83,10 +87,11 @@ private func waitFor(_ view: TerminalView, toShow text: String) async throws -> 
 @Test func anOrdinaryKeyStillReachesTheProgramThroughTheInputMethod() async throws {
     let view = try echoingPane()
     defer { view.session.terminate() }
-    let event = try #require(NSEvent.keyEvent(
-        with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
-        context: nil, characters: "q", charactersIgnoringModifiers: "q", isARepeat: false, keyCode: 12
-    ))
+    let event = try #require(
+        NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+            context: nil, characters: "q", charactersIgnoringModifiers: "q", isARepeat: false, keyCode: 12
+        ))
     view.keyDown(with: event)
     #expect(try await waitFor(view, toShow: "q"))
 }

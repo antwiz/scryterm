@@ -1,6 +1,7 @@
 import AppKit
 import Carbon.HIToolbox
 import Testing
+
 @testable import TTYApp
 
 @Test func aHotKeyIsModifiersAndAKey() {

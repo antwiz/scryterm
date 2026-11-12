@@ -25,14 +25,15 @@ if CommandLine.arguments.dropFirst().first == "-" {
         chunk.withUnsafeBytes { terminal.write($0) }
     }
 } else {
-    terminal.write("""
-    \u{1b}[1;38;2;255;92;170mSpritty\u{1b}[0m \u{1b}[2mrender-state smoke test\u{1b}[0m\r
-    \r
-    \u{1b}[1;32mbold green\u{1b}[0m  \u{1b}[4munderline\u{1b}[0m  \u{1b}[3mitalic\u{1b}[0m  \u{1b}[7minverse\u{1b}[0m  \u{1b}[9mstrike\u{1b}[0m\r
-    \u{1b}[38;5;33mpalette 33\u{1b}[0m  \u{1b}[48;2;40;20;60m  24-bit bg  \u{1b}[0m\r
-    wide: \u{1b}[38;2;120;220;232m日本語\u{1b}[0m  emoji: 🜁🜂🜃🜄  combining: e\u{301}a\u{308}\r
-    box: \u{250c}\u{2500}\u{2500}\u{2510} \u{2502}hud\u{2502} \u{2514}\u{2500}\u{2500}\u{2518}  blocks: \u{2588}\u{2593}\u{2592}\u{2591}\r
-    """)
+    terminal.write(
+        """
+        \u{1b}[1;38;2;255;92;170mSpritty\u{1b}[0m \u{1b}[2mrender-state smoke test\u{1b}[0m\r
+        \r
+        \u{1b}[1;32mbold green\u{1b}[0m  \u{1b}[4munderline\u{1b}[0m  \u{1b}[3mitalic\u{1b}[0m  \u{1b}[7minverse\u{1b}[0m  \u{1b}[9mstrike\u{1b}[0m\r
+        \u{1b}[38;5;33mpalette 33\u{1b}[0m  \u{1b}[48;2;40;20;60m  24-bit bg  \u{1b}[0m\r
+        wide: \u{1b}[38;2;120;220;232m日本語\u{1b}[0m  emoji: 🜁🜂🜃🜄  combining: e\u{301}a\u{308}\r
+        box: \u{250c}\u{2500}\u{2500}\u{2510} \u{2502}hud\u{2502} \u{2514}\u{2500}\u{2500}\u{2518}  blocks: \u{2588}\u{2593}\u{2592}\u{2591}\r
+        """)
 }
 
 try state.update(from: terminal)

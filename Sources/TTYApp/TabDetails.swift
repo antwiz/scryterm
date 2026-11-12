@@ -16,7 +16,8 @@ enum TabDetails {
         guard lines.contains(where: { $0 != .title }) else { return [:] }
         let view = panes.focusedView
         var details: [TabLine: String] = [:]
-        let directory = lines.contains(.directory) || lines.contains(.branch)
+        let directory =
+            lines.contains(.directory) || lines.contains(.branch)
             ? view.flatMap(workingDirectory) : nil
 
         for line in lines {
@@ -118,17 +119,21 @@ struct BranchCache {
                 var gitDirectory = dotGit
                 // A worktree or submodule has a file pointing at its git dir.
                 if !isDirectory.boolValue,
-                   let pointer = try? String(contentsOf: dotGit, encoding: .utf8),
-                   let line = pointer.split(separator: "\n").first,
-                   line.hasPrefix("gitdir: ") {
+                    let pointer = try? String(contentsOf: dotGit, encoding: .utf8),
+                    let line = pointer.split(separator: "\n").first,
+                    line.hasPrefix("gitdir: ")
+                {
                     let target = String(line.dropFirst("gitdir: ".count))
-                    gitDirectory = target.hasPrefix("/")
+                    gitDirectory =
+                        target.hasPrefix("/")
                         ? URL(fileURLWithPath: target)
                         : current.appendingPathComponent(target)
                 }
-                guard let head = try? String(
-                    contentsOf: gitDirectory.appendingPathComponent("HEAD"), encoding: .utf8
-                ) else { return nil }
+                guard
+                    let head = try? String(
+                        contentsOf: gitDirectory.appendingPathComponent("HEAD"), encoding: .utf8
+                    )
+                else { return nil }
                 let trimmed = head.trimmingCharacters(in: .whitespacesAndNewlines)
                 if trimmed.hasPrefix("ref: refs/heads/") {
                     return String(trimmed.dropFirst("ref: refs/heads/".count))

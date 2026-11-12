@@ -1,6 +1,7 @@
 import Foundation
-import Testing
 import TTYConfig
+import Testing
+
 @testable import TTYApp
 
 @MainActor
@@ -16,8 +17,9 @@ private func temporaryConfig(_ text: String) throws -> URL {
 @Test func aChangeIsSavedIntoTheFileKeepingItsComments() throws {
     let file = try temporaryConfig("# mine\ntheme = fantasy\n")
     defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
-    let model = SettingsModel(file: file, text: try String(contentsOf: file, encoding: .utf8),
-                              catalog: ThemeCatalog(directories: []))
+    let model = SettingsModel(
+        file: file, text: try String(contentsOf: file, encoding: .utf8),
+        catalog: ThemeCatalog(directories: []))
     var saved: [Settings] = []
     model.onSave = { settings, _ in saved.append(settings) }
 
@@ -39,6 +41,7 @@ private func temporaryConfig(_ text: String) throws -> URL {
     #expect(model.settings.theme == "cyberpunk")
     #expect(model.diagnostics.map(\.line) == [2])
     #expect(saves == 0)
-    #expect(try String(contentsOf: file, encoding: .utf8) == "theme = fantasy\n",
-            "the file is the editor's; reading it does not rewrite it")
+    #expect(
+        try String(contentsOf: file, encoding: .utf8) == "theme = fantasy\n",
+        "the file is the editor's; reading it does not rewrite it")
 }

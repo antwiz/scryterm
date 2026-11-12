@@ -1,5 +1,6 @@
 import GhosttyVt
 import Testing
+
 @testable import TTYRender
 
 private func key(_ low: UInt64, _ high: UInt64 = 0) -> RecencyTracker.RowKey {

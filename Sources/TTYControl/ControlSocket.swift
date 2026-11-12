@@ -14,7 +14,8 @@ public enum ControlSocket {
     public static func folder() -> String {
         var buffer = [CChar](repeating: 0, count: Int(PATH_MAX))
         let length = confstr(_CS_DARWIN_USER_TEMP_DIR, &buffer, buffer.count)
-        let temporary = length > 0
+        let temporary =
+            length > 0
             ? String(decoding: buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
             : NSTemporaryDirectory()
         return (temporary as NSString).appendingPathComponent("spritty")
@@ -30,10 +31,12 @@ public enum ControlSocket {
         if let given = environment[socketVariable], !given.isEmpty { return given }
         let folder = folder()
         let names = (try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? []
-        return names
+        return
+            names
             .compactMap { name -> (pid_t, String)? in
                 guard name.hasPrefix("control-"), name.hasSuffix(".sock"),
-                      let pid = pid_t(name.dropFirst(8).dropLast(5)), kill(pid, 0) == 0 else { return nil }
+                    let pid = pid_t(name.dropFirst(8).dropLast(5)), kill(pid, 0) == 0
+                else { return nil }
                 return (pid, (folder as NSString).appendingPathComponent(name))
             }
             .max { $0.0 < $1.0 }?.1
@@ -46,7 +49,7 @@ public enum ControlSocket {
         let folder = folder()
         for name in (try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? [] {
             guard name.hasPrefix("control-"), name.hasSuffix(".sock"),
-                  let pid = pid_t(name.dropFirst(8).dropLast(5)), kill(pid, 0) != 0, errno == ESRCH
+                let pid = pid_t(name.dropFirst(8).dropLast(5)), kill(pid, 0) != 0, errno == ESRCH
             else { continue }
             unlink((folder as NSString).appendingPathComponent(name))
         }
@@ -60,7 +63,8 @@ public enum ControlSocket {
 
     /// Sends one request and waits for its answer.
     public static func send(_ request: ControlRequest, to path: String, timeout: TimeInterval = 10) throws
-        -> ControlResponse {
+        -> ControlResponse
+    {
         let descriptor = socket(AF_UNIX, SOCK_STREAM, 0)
         guard descriptor >= 0 else { throw Failure(description: "socket: \(String(cString: strerror(errno)))") }
         defer { close(descriptor) }

@@ -59,8 +59,10 @@ public struct GitChanges: Sendable {
 
     /// The working tree against `HEAD`, untracked files included.
     public func snapshot(root: String) throws -> [FileChange] {
-        let diffArguments = ["diff", "-U0", "--no-color", "--no-ext-diff", "--no-textconv",
-                             "--no-renames", "--ignore-submodules=all"]
+        let diffArguments = [
+            "diff", "-U0", "--no-color", "--no-ext-diff", "--no-textconv",
+            "--no-renames", "--ignore-submodules=all",
+        ]
         var output: Data
         do {
             output = try run(diffArguments + ["HEAD", "--"], in: root)
@@ -100,16 +102,20 @@ public struct GitChanges: Sendable {
     /// The well-known hash of a tree with nothing in it.
     static let emptyTree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 
-    enum GitError: Error { case failed(Int32), timedOut }
+    enum GitError: Error {
+        case failed(Int32)
+        case timedOut
+    }
 
     private func run(_ arguments: [String], in root: String) throws -> Data {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: git)
-        process.arguments = [
-            "-C", root, "--no-optional-locks",
-            "-c", "core.fsmonitor=false", "-c", "core.quotepath=off",
-            "-c", "diff.external=", "-c", "core.hooksPath=/dev/null",
-        ] + arguments
+        process.arguments =
+            [
+                "-C", root, "--no-optional-locks",
+                "-c", "core.fsmonitor=false", "-c", "core.quotepath=off",
+                "-c", "diff.external=", "-c", "core.hooksPath=/dev/null",
+            ] + arguments
         var environment = ProcessInfo.processInfo.environment
         environment["GIT_TERMINAL_PROMPT"] = "0"
         // An index refresh takes a lock the agent's own `git add` would
@@ -155,8 +161,8 @@ public struct GitChanges: Sendable {
 
     private func read(_ path: String) -> Data? {
         guard let attributes = try? FileManager.default.attributesOfItem(atPath: path),
-              attributes[.type] as? FileAttributeType == .typeRegular,
-              let size = attributes[.size] as? Int, size <= largestCounted
+            attributes[.type] as? FileAttributeType == .typeRegular,
+            let size = attributes[.size] as? Int, size <= largestCounted
         else { return nil }
         return FileManager.default.contents(atPath: path)
     }

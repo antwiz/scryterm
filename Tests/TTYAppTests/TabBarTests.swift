@@ -1,7 +1,8 @@
 import AppKit
 import Foundation
-import Testing
 import TTYTheme
+import Testing
+
 @testable import TTYApp
 
 @MainActor
@@ -40,7 +41,8 @@ func everyPositionDrawsWithoutCrashing(_ position: TabBarStyle.Position) {
     var style = TabBarStyle()
     style.position = position
     style.size = position == .left ? 170 : 30
-    let size = position == .left
+    let size =
+        position == .left
         ? CGSize(width: 170, height: 500)
         : CGSize(width: 600, height: 30)
 
@@ -143,7 +145,8 @@ func everyIndicatorDrawsWithoutCrashing(_ indicator: TabBarStyle.Indicator) {
 
 @MainActor
 @Test func inactiveTabsFillWithTheirOwnBackground() throws {
-    let theme = try stylesheet("""
+    let theme = try stylesheet(
+        """
         tabbar { background: #000000; }
         tab { background: #ff0000; }
         tab:active { background: #00ff00; }
@@ -172,7 +175,8 @@ func everyIndicatorDrawsWithoutCrashing(_ indicator: TabBarStyle.Indicator) {
 
 @MainActor
 @Test func withoutAnInactiveBackgroundTheBarShowsThrough() throws {
-    let theme = try stylesheet("""
+    let theme = try stylesheet(
+        """
         tabbar { background: #0000ff; }
         tab:active { background: #00ff00; }
         """)
@@ -320,8 +324,10 @@ private func isRed(_ color: NSColor?) -> Bool {
     style.size = 28
     let view = TabBarView()
     view.style = style
-    view.tabs = [TabBarView.Tab(title: "one", isActive: true),
-                 TabBarView.Tab(title: "two", isActive: false)]
+    view.tabs = [
+        TabBarView.Tab(title: "one", isActive: true),
+        TabBarView.Tab(title: "two", isActive: false),
+    ]
     let single = view.thickness
     #expect(single == 28, "one line fits the theme's size")
 
@@ -344,8 +350,10 @@ private func isRed(_ color: NSColor?) -> Bool {
     let view = TabBarView()
     view.style = style
     view.frame = CGRect(x: 0, y: 0, width: 170, height: 500)
-    view.tabs = [TabBarView.Tab(title: "one", isActive: true),
-                 TabBarView.Tab(title: "two", isActive: false)]
+    view.tabs = [
+        TabBarView.Tab(title: "one", isActive: true),
+        TabBarView.Tab(title: "two", isActive: false),
+    ]
     #expect(view.thickness == 170, "a sidebar keeps its width")
     #expect(view.contentHeight > 40)
     #expect(view.tabIndex(at: CGPoint(x: 50, y: view.contentHeight - 2)) == 0)
@@ -369,7 +377,10 @@ private func isRed(_ color: NSColor?) -> Bool {
     for y in 0..<rep.pixelsHigh {
         for x in stride(from: 0, to: rep.pixelsWide, by: 2) {
             if let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
-               c.redComponent > 0.6, c.greenComponent < 0.3 { red += 1 }
+                c.redComponent > 0.6, c.greenComponent < 0.3
+            {
+                red += 1
+            }
         }
     }
     #expect(red > Int(20 * scale), "the directory line is drawn in its theme colour")
@@ -437,7 +448,8 @@ private func bannerBar(
         (0..<pill.pixelsHigh).filter { y in pill.colorAt(x: x, y: y)?.usingColorSpace(.sRGB).map(blue) ?? false }.count
     }
     let filled = columns.indices.filter { columns[$0] > 0 }
-    let first = try #require(filled.first), last = try #require(filled.last)
+    let first = try #require(filled.first)
+    let last = try #require(filled.last)
     #expect(columns[first] < columns[(first + last) / 2])
 }
 
@@ -480,8 +492,9 @@ private func bannerBar(
         for y in 0..<rep.pixelsHigh {
             for x in 0..<rep.pixelsWide {
                 guard let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
-                seen.insert(UInt32(c.redComponent * 255) << 16 | UInt32(c.greenComponent * 255) << 8
-                            | UInt32(c.blueComponent * 255))
+                seen.insert(
+                    UInt32(c.redComponent * 255) << 16 | UInt32(c.greenComponent * 255) << 8
+                        | UInt32(c.blueComponent * 255))
             }
         }
         return seen.count
@@ -501,8 +514,9 @@ private func bannerBar(
         for y in 0..<rep.pixelsHigh {
             for x in 0..<rep.pixelsWide {
                 guard let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
-                seen.insert(UInt32(c.redComponent * 255) << 16 | UInt32(c.greenComponent * 255) << 8
-                            | UInt32(c.blueComponent * 255))
+                seen.insert(
+                    UInt32(c.redComponent * 255) << 16 | UInt32(c.greenComponent * 255) << 8
+                        | UInt32(c.blueComponent * 255))
             }
         }
         return seen.count

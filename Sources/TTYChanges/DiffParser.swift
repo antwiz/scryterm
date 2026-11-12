@@ -11,7 +11,8 @@ public enum DiffParser {
     public static func parse(_ text: String) -> [FileChange] {
         var files: [FileChange] = []
         var current: FileChange?
-        var oldLeft = 0, newLeft = 0
+        var oldLeft = 0
+        var newLeft = 0
 
         func finish() {
             if let file = current { files.append(file) }
@@ -99,8 +100,13 @@ public enum DiffParser {
         var escaped = false
         for index in text.indices.dropFirst() {
             let character = text[index]
-            if escaped { escaped = false; continue }
-            if character == "\\" { escaped = true } else if character == "\"" {
+            if escaped {
+                escaped = false
+                continue
+            }
+            if character == "\\" {
+                escaped = true
+            } else if character == "\"" {
                 return String(text[...index])
             }
         }
@@ -115,7 +121,10 @@ public enum DiffParser {
         var bytes: [UInt8] = []
         var iterator = Array(text.utf8.dropFirst().dropLast()).makeIterator()
         while let byte = iterator.next() {
-            guard byte == UInt8(ascii: "\\") else { bytes.append(byte); continue }
+            guard byte == UInt8(ascii: "\\") else {
+                bytes.append(byte)
+                continue
+            }
             guard let next = iterator.next() else { return nil }
             switch next {
             case UInt8(ascii: "t"): bytes.append(9)

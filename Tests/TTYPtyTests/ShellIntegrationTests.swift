@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+
 @testable import TTYPty
 
 private let shipped = URL(fileURLWithPath: #filePath)
@@ -43,7 +44,8 @@ private final class Output: @unchecked Sendable {
     try "export MINE=yes\n".write(to: home.appendingPathComponent(".zshenv"), atomically: true, encoding: .utf8)
     try "PS1='$ '\n".write(to: home.appendingPathComponent(".zshrc"), atomically: true, encoding: .utf8)
 
-    var configuration = PtyProcess.Configuration(executable: "/bin/zsh", arguments: ["-zsh"], environment: ["HOME": home.path])
+    var configuration = PtyProcess.Configuration(
+        executable: "/bin/zsh", arguments: ["-zsh"], environment: ["HOME": home.path])
     configuration = ShellIntegration.apply(to: configuration, resources: shipped, environment: [:])
     let output = Output()
     let process = try PtyProcess(

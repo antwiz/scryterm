@@ -52,7 +52,8 @@ public final class PtyProcess: @unchecked Sendable {
         ) -> Configuration {
             // An app launched from Finder is not promised SHELL; the account
             // says what this user's shell is.
-            let shell = ProcessInfo.processInfo.environment["SHELL"]
+            let shell =
+                ProcessInfo.processInfo.environment["SHELL"]
                 ?? getpwuid(getuid()).flatMap { $0.pointee.pw_shell }.map { String(cString: $0) }
                 ?? "/bin/zsh"
             // A leading '-' in argv[0] is the convention that marks a login

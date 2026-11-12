@@ -18,8 +18,9 @@ enum ChromeShape {
         case .rect(let rect, let radius):
             // A square corner stays square as it grows, so a pixel-art
             // halo around a plate is a stepped rectangle, not a blob.
-            .rect(rect.insetBy(dx: -distance, dy: -distance),
-                  radius: radius > 0 ? max(0, radius + distance) : 0)
+            .rect(
+                rect.insetBy(dx: -distance, dy: -distance),
+                radius: radius > 0 ? max(0, radius + distance) : 0)
         case .ellipse(let rect): .ellipse(rect.insetBy(dx: -distance, dy: -distance))
         case .diamond(let rect): .diamond(rect.insetBy(dx: -distance, dy: -distance))
         case .ribbon(let rect, let notch): .ribbon(rect.insetBy(dx: -distance, dy: -distance), notch: notch)
@@ -54,16 +55,19 @@ enum ChromeShape {
                 let start = CGFloat(corner - 1) * .pi / 2
                 for step in 0...steps {
                     let angle = start + CGFloat(step) / CGFloat(steps) * .pi / 2
-                    points.append(CGPoint(x: centre.x + cos(angle) * radius,
-                                          y: centre.y + sin(angle) * radius))
+                    points.append(
+                        CGPoint(
+                            x: centre.x + cos(angle) * radius,
+                            y: centre.y + sin(angle) * radius))
                 }
             }
             return points
         case .ellipse(let rect):
             return (0..<48).map { step in
                 let angle = CGFloat(step) / 48 * 2 * .pi
-                return CGPoint(x: rect.midX + cos(angle) * rect.width / 2,
-                               y: rect.midY + sin(angle) * rect.height / 2)
+                return CGPoint(
+                    x: rect.midX + cos(angle) * rect.width / 2,
+                    y: rect.midY + sin(angle) * rect.height / 2)
             }
         case .diamond(let rect):
             return [
@@ -142,8 +146,10 @@ struct ChromePainter {
         for band in 1...bands {
             let fade = 1 - CGFloat(band - 1) / CGFloat(bands)
             fill(
-                [shape.outset(CGFloat(band) * pixel).polygon,
-                 shape.outset(CGFloat(band - 1) * pixel).polygon],
+                [
+                    shape.outset(CGFloat(band) * pixel).polygon,
+                    shape.outset(CGFloat(band - 1) * pixel).polygon,
+                ],
                 color.withAlphaComponent(color.alphaComponent * fade * fade)
             )
         }
@@ -222,7 +228,10 @@ struct ChromePainter {
         context.setFillColor(color.cgColor)
         guard isPixelArt else {
             let path = CGMutablePath()
-            for polygon in polygons where polygon.count > 2 { path.addLines(between: polygon); path.closeSubpath() }
+            for polygon in polygons where polygon.count > 2 {
+                path.addLines(between: polygon)
+                path.closeSubpath()
+            }
             context.addPath(path)
             context.fillPath(using: .evenOdd)
             return
@@ -237,7 +246,8 @@ struct ChromePainter {
             var crossings: [CGFloat] = []
             for polygon in polygons where polygon.count > 2 {
                 for index in polygon.indices {
-                    let a = polygon[index], b = polygon[(index + 1) % polygon.count]
+                    let a = polygon[index]
+                    let b = polygon[(index + 1) % polygon.count]
                     if (a.y <= y) != (b.y <= y) {
                         crossings.append(a.x + (y - a.y) / (b.y - a.y) * (b.x - a.x))
                     }
@@ -248,8 +258,10 @@ struct ChromePainter {
                 let first = ceil(crossings[pair] / pixel - 0.5)
                 let last = floor(crossings[pair + 1] / pixel - 0.5)
                 guard last >= first else { continue }
-                rects.append(CGRect(x: first * pixel, y: CGFloat(row) * pixel,
-                                    width: (last - first + 1) * pixel, height: pixel))
+                rects.append(
+                    CGRect(
+                        x: first * pixel, y: CGFloat(row) * pixel,
+                        width: (last - first + 1) * pixel, height: pixel))
             }
         }
         context.fill(rects)

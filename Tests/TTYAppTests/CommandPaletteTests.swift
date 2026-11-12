@@ -1,5 +1,6 @@
 import AppKit
 import Testing
+
 @testable import TTYApp
 
 private func titles(_ ranked: [(PaletteCommand, PaletteMatcher.Match)]) -> [String] {

@@ -1,6 +1,7 @@
 import Foundation
-import Testing
 import TTYTheme
+import Testing
+
 @testable import TTYApp
 
 private func repository(head: String, at path: String = "") throws -> URL {

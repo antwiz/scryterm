@@ -36,7 +36,7 @@ private struct Reader {
         guard let value = string(style, property) else { return nil }
         let expanded = (value as NSString).expandingTildeInPath
         guard !expanded.hasPrefix("/"), let file = style.location(of: property)?.file,
-              file.hasPrefix("/")
+            file.hasPrefix("/")
         else { return expanded }
         return ((file as NSString).deletingLastPathComponent as NSString)
             .appendingPathComponent(expanded)
@@ -125,12 +125,15 @@ extension ResolvedTheme {
 
         // The surface under the grid.
         if let texture = reader.keyword(terminal, "texture"),
-           let value = SurfaceStyle.Texture(rawValue: texture) {
+            let value = SurfaceStyle.Texture(rawValue: texture)
+        {
             surface.texture = value
         }
-        surface.strength = reader.number(terminal, "texture-strength")
+        surface.strength =
+            reader.number(terminal, "texture-strength")
             .map { min(max($0, 0), 1) } ?? surface.strength
-        surface.vignette = reader.number(terminal, "vignette")
+        surface.vignette =
+            reader.number(terminal, "vignette")
             .map { min(max($0, 0), 1) } ?? surface.vignette
         surface.vignetteColor = reader.color(terminal, "vignette-color")
 
@@ -247,8 +250,10 @@ extension ResolvedTheme {
 
             // An unstyled role is absent rather than empty, so the renderer
             // can skip looking it up.
-            guard tint != nil || fill != nil || weight != nil || decoration != nil
-                || glow != nil || emphasis != nil else { continue }
+            guard
+                tint != nil || fill != nil || weight != nil || decoration != nil
+                    || glow != nil || emphasis != nil
+            else { continue }
 
             roles[role] = RoleStyle(
                 tint: tint,
@@ -272,15 +277,18 @@ extension ResolvedTheme {
         // a bare `pane { border-color }` reaches it through the cascade.
         focusBorderColor = reader.color(focused, "border-color")
         let attentionPane = reader.style("pane", states: ["attention"])
-        attentionBorderColor = reader.color(attentionPane, "border-color")
+        attentionBorderColor =
+            reader.color(attentionPane, "border-color")
             ?? defaults.attentionBorderColor
-        attentionBorderWidth = reader.number(attentionPane, "border-width")
+        attentionBorderWidth =
+            reader.number(attentionPane, "border-width")
             ?? defaults.attentionBorderWidth
         focusBorderWidth = reader.number(focused, "border-width") ?? defaults.focusBorderWidth
 
         let divider = reader.style("divider")
         dividerColor = reader.color(divider, "background")
-        dividerThickness = reader.number(divider, "thickness")
+        dividerThickness =
+            reader.number(divider, "thickness")
             .map { max(0, Int($0.rounded())) } ?? defaults.dividerThickness
 
         // Tabs. `tab:active` matches `tab` too, so an active tab inherits
@@ -291,7 +299,8 @@ extension ResolvedTheme {
         var tabs = defaults.tabs
 
         if let position = reader.keyword(bar, "position"),
-           let value = TabBarStyle.Position(rawValue: position) {
+            let value = TabBarStyle.Position(rawValue: position)
+        {
             tabs.position = value
         }
         tabs.size = reader.number(bar, "size").map { Int($0.rounded()) } ?? tabs.size
@@ -306,24 +315,28 @@ extension ResolvedTheme {
         tabs.padding = reader.number(tab, "padding").map { Int($0.rounded()) } ?? tabs.padding
         tabs.fontSize = reader.number(tab, "font-size") ?? tabs.fontSize
         tabs.cornerRadius = reader.number(tab, "radius").map { Int($0.rounded()) } ?? tabs.cornerRadius
-        tabs.maxTitleLength = reader.number(tab, "max-title-length")
+        tabs.maxTitleLength =
+            reader.number(tab, "max-title-length")
             .map { Int($0.rounded()) } ?? tabs.maxTitleLength
 
         tabs.activeBackground = reader.color(active, "background")
         tabs.activeForeground = reader.color(active, "color")
         // The indicator only ever marks the active tab.
         if let indicator = reader.keyword(active, "indicator"),
-           let value = TabBarStyle.Indicator(rawValue: indicator) {
+            let value = TabBarStyle.Indicator(rawValue: indicator)
+        {
             tabs.indicator = value
         }
         tabs.indicatorColor = reader.color(active, "indicator-color")
-        tabs.indicatorThickness = reader.number(active, "indicator-thickness")
+        tabs.indicatorThickness =
+            reader.number(active, "indicator-thickness")
             .map { Int($0.rounded()) } ?? tabs.indicatorThickness
 
         tabs.indicatorInset = reader.number(active, "indicator-inset") ?? tabs.indicatorInset
         tabs.indicatorGlow = reader.number(active, "indicator-glow")
         tabs.indicatorGlowColor = reader.color(active, "indicator-glow-color")
-        tabs.indicatorGlowOpacity = reader.number(active, "indicator-glow-opacity")
+        tabs.indicatorGlowOpacity =
+            reader.number(active, "indicator-glow-opacity")
             ?? tabs.indicatorGlowOpacity
         tabs.borderWidth = reader.number(bar, "border-width") ?? tabs.borderWidth
         tabs.pixel = reader.number(bar, "pixel").map { Int($0.rounded()) } ?? tabs.pixel
@@ -361,9 +374,11 @@ extension ResolvedTheme {
         // `tab:attention` matches `tab` too, so a state that says nothing
         // about its colours keeps the plain tab's: the badge alone carries
         // the news.
-        for (state, path) in [("attention", \TabBarStyle.attention),
-                              ("finished", \TabBarStyle.finished),
-                              ("activity", \TabBarStyle.activity)] {
+        for (state, path) in [
+            ("attention", \TabBarStyle.attention),
+            ("finished", \TabBarStyle.finished),
+            ("activity", \TabBarStyle.activity),
+        ] {
             let style = reader.style("tab", states: [state])
             tabs[keyPath: path] = TabColors(
                 background: reader.color(style, "background"),
@@ -373,9 +388,11 @@ extension ResolvedTheme {
 
         // Each state starts from its own default and takes what the theme
         // says; a bare `badge` or `progress` rule reaches every state.
-        for (state, path) in [("attention", \BadgeStyles.attention),
-                              ("finished", \BadgeStyles.finished),
-                              ("activity", \BadgeStyles.activity)] {
+        for (state, path) in [
+            ("attention", \BadgeStyles.attention),
+            ("finished", \BadgeStyles.finished),
+            ("activity", \BadgeStyles.activity),
+        ] {
             let style = reader.style("badge", states: [state])
             var badge = tabs.badges[keyPath: path]
             if let shape = reader.keyword(style, "shape").flatMap(BadgeStyle.Shape.init) {
@@ -386,16 +403,19 @@ extension ResolvedTheme {
             badge.borderWidth = reader.number(style, "border-width") ?? badge.borderWidth
             badge.glow = reader.number(style, "glow") ?? badge.glow
             if let position = reader.keyword(style, "position")
-                .flatMap(BadgeStyle.Position.init) {
+                .flatMap(BadgeStyle.Position.init)
+            {
                 badge.position = position
             }
             tabs.badges[keyPath: path] = badge
         }
 
-        for (states, path) in [([String](), \ProgressStyles.normal),
-                               (["failed"], \ProgressStyles.failed),
-                               (["paused"], \ProgressStyles.paused),
-                               (["indeterminate"], \ProgressStyles.indeterminate)] {
+        for (states, path) in [
+            ([String](), \ProgressStyles.normal),
+            (["failed"], \ProgressStyles.failed),
+            (["paused"], \ProgressStyles.paused),
+            (["indeterminate"], \ProgressStyles.indeterminate),
+        ] {
             let style = reader.style("progress", states: Set(states))
             var progress = tabs.progress[keyPath: path]
             progress.color = reader.color(style, "color") ?? progress.color

@@ -29,8 +29,9 @@ public final class ControlServer: @unchecked Sendable {
 
     public func start() throws {
         let folder = (path as NSString).deletingLastPathComponent
-        try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true,
-                                                attributes: [.posixPermissions: 0o700])
+        try FileManager.default.createDirectory(
+            atPath: folder, withIntermediateDirectories: true,
+            attributes: [.posixPermissions: 0o700])
         // A socket left by a crashed run with this pid would refuse the bind.
         unlink(path)
         let descriptor = socket(AF_UNIX, SOCK_STREAM, 0)
@@ -90,9 +91,10 @@ public final class ControlServer: @unchecked Sendable {
                 return
             }
             Task {
-                let answer = if let request { await handler(request, sender) } else {
-                    ControlResponse.failure("not a request Spritty understands")
-                }
+                let answer =
+                    if let request { await handler(request, sender) } else {
+                        ControlResponse.failure("not a request Spritty understands")
+                    }
                 if var data = try? JSONEncoder().encode(answer) {
                     data.append(UInt8(ascii: "\n"))
                     try? ControlSocket.writeAll(data, to: connection)

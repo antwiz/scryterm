@@ -1,6 +1,7 @@
 import Metal
-import Testing
 import TTYVT
+import Testing
+
 @testable import TTYRender
 
 // Panes drawing the same glyphs share one atlas and one set of pipelines.

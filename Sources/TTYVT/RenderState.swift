@@ -108,8 +108,9 @@ public final class RenderState {
 
     public var dirty: Dirty {
         var value = GhosttyRenderStateDirty(rawValue: 0)
-        guard ghostty_render_state_get(handle, GHOSTTY_RENDER_STATE_DATA_DIRTY, &value)
-            == GHOSTTY_SUCCESS
+        guard
+            ghostty_render_state_get(handle, GHOSTTY_RENDER_STATE_DATA_DIRTY, &value)
+                == GHOSTTY_SUCCESS
         else { return .full }
         switch value {
         case GHOSTTY_RENDER_STATE_DIRTY_FALSE: return .clean
@@ -170,9 +171,10 @@ public final class RenderState {
             above: UInt16(overscan.above),
             below: UInt16(overscan.below)
         )
-        try check(ghostty_render_state_set(
-            handle, GHOSTTY_RENDER_STATE_OPTION_OVERSCAN, &value
-        ))
+        try check(
+            ghostty_render_state_set(
+                handle, GHOSTTY_RENDER_STATE_OPTION_OVERSCAN, &value
+            ))
     }
 
     /// How many extra rows the last update *actually* captured, which is less
@@ -180,9 +182,10 @@ public final class RenderState {
     /// toward a side that captured nothing.
     public func overscan() throws -> Overscan {
         var value = GhosttyRenderStateOverscan()
-        try check(ghostty_render_state_get(
-            handle, GHOSTTY_RENDER_STATE_DATA_OVERSCAN, &value
-        ))
+        try check(
+            ghostty_render_state_get(
+                handle, GHOSTTY_RENDER_STATE_DATA_OVERSCAN, &value
+            ))
         return Overscan(above: Int(value.above), below: Int(value.below))
     }
 
@@ -202,9 +205,10 @@ public final class RenderState {
         _ body: (Row) throws -> Void
     ) throws {
         var iterator: GhosttyRenderStateRowIterator? = rowIterator
-        try check(ghostty_render_state_get(
-            handle, GHOSTTY_RENDER_STATE_DATA_ROW_ITERATOR, &iterator
-        ))
+        try check(
+            ghostty_render_state_get(
+                handle, GHOSTTY_RENDER_STATE_DATA_ROW_ITERATOR, &iterator
+            ))
 
         let row = Row(iterator: rowIterator, cells: rowCells)
         if dirtyOnly {
@@ -276,9 +280,10 @@ extension RenderState {
         /// Visits the row's cells left to right, including empty ones.
         public func forEachCell(_ body: (Cell) throws -> Void) throws {
             var handle: GhosttyRenderStateRowCells? = cells
-            try check(ghostty_render_state_row_get(
-                iterator, GHOSTTY_RENDER_STATE_ROW_DATA_CELLS, &handle
-            ))
+            try check(
+                ghostty_render_state_row_get(
+                    iterator, GHOSTTY_RENDER_STATE_ROW_DATA_CELLS, &handle
+                ))
 
             var column = 0
             let cell = Cell(cells: cells)
@@ -331,9 +336,10 @@ extension RenderState {
         /// The cell's style, or the default style when it has none.
         public func style() throws -> GhosttyStyle {
             var value = GhosttyStyle.zeroed
-            try check(ghostty_render_state_row_cells_get(
-                cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_STYLE, &value
-            ))
+            try check(
+                ghostty_render_state_row_cells_get(
+                    cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_STYLE, &value
+                ))
             return value
         }
 
@@ -380,9 +386,11 @@ extension RenderState {
             // value written into this storage, so an optional would never be
             // populated and every cell would read as plain output.
             var raw: GhosttyCell = 0
-            guard ghostty_render_state_row_cells_get(
-                cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_RAW, &raw
-            ) == GHOSTTY_SUCCESS else { return (.output, false) }
+            guard
+                ghostty_render_state_row_cells_get(
+                    cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_RAW, &raw
+                ) == GHOSTTY_SUCCESS
+            else { return (.output, false) }
 
             var semantic = GhosttyCellSemanticContent(rawValue: 0)
             _ = ghostty_cell_get(raw, GHOSTTY_CELL_DATA_SEMANTIC_CONTENT, &semantic)
@@ -390,11 +398,12 @@ extension RenderState {
             var hyperlink = false
             _ = ghostty_cell_get(raw, GHOSTTY_CELL_DATA_HAS_HYPERLINK, &hyperlink)
 
-            let role: SemanticRole = switch semantic {
-            case GHOSTTY_CELL_SEMANTIC_INPUT: .input
-            case GHOSTTY_CELL_SEMANTIC_PROMPT: .prompt
-            default: .output
-            }
+            let role: SemanticRole =
+                switch semantic {
+                case GHOSTTY_CELL_SEMANTIC_INPUT: .input
+                case GHOSTTY_CELL_SEMANTIC_PROMPT: .prompt
+                default: .output
+                }
             return (role, hyperlink)
         }
 
@@ -403,9 +412,11 @@ extension RenderState {
         /// answer matters -- the renderer asks once, for the cursor's cell.
         public var isWide: Bool {
             var raw: GhosttyCell = 0
-            guard ghostty_render_state_row_cells_get(
-                cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_RAW, &raw
-            ) == GHOSTTY_SUCCESS else { return false }
+            guard
+                ghostty_render_state_row_cells_get(
+                    cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_RAW, &raw
+                ) == GHOSTTY_SUCCESS
+            else { return false }
             var wide = GHOSTTY_CELL_WIDE_NARROW
             _ = ghostty_cell_get(raw, GHOSTTY_CELL_DATA_WIDE, &wide)
             return wide == GHOSTTY_CELL_WIDE_WIDE

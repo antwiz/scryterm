@@ -25,8 +25,9 @@ struct RecencyTracker {
             guard column >= hashes.count else { return }
             let additional = column + 1 - hashes.count
             hashes.append(contentsOf: repeatElement(nil, count: additional))
-            changedAt.append(contentsOf:
-                repeatElement(-Double.greatestFiniteMagnitude, count: additional))
+            changedAt.append(
+                contentsOf:
+                    repeatElement(-Double.greatestFiniteMagnitude, count: additional))
         }
     }
 

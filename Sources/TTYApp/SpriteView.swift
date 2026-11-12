@@ -101,7 +101,7 @@ enum SpriteSheets {
             bytes[index * 4 + 3] = 255
         }
         guard let provider = CGDataProvider(data: Data(bytes) as CFData),
-              let space = CGColorSpace(name: CGColorSpace.sRGB)
+            let space = CGColorSpace(name: CGColorSpace.sRGB)
         else { return nil }
         return CGImage(
             width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32,
@@ -223,9 +223,11 @@ public final class SpriteView: NSView {
             .compactMap { $0 as? TabbedPaneHost }.first
         var facts = self.facts?() ?? [:]
         if let host, host.tabCount > 1 { facts[.tabs] = "\(host.tabCount)" }
-        guard let line = SpriteSpeech.line(
-            from: sheet.says, mood: mood, facts: facts, factual: factual, avoiding: lastLine
-        ) else { return nil }
+        guard
+            let line = SpriteSpeech.line(
+                from: sheet.says, mood: mood, facts: facts, factual: factual, avoiding: lastLine
+            )
+        else { return nil }
         lastLine = line
         host?.say(line, from: convert(rect, to: host))
         return line
@@ -276,7 +278,7 @@ public final class SpriteView: NSView {
         let now = clock()
         particles.prune(at: now)
         guard let style, style.particles, let player, let name = act?.animation,
-              let sheet = loaded?.sheet, let rect = spriteFrame()
+            let sheet = loaded?.sheet, let rect = spriteFrame()
         else { return }
         let frame = player.frame(at: now)
         // A loop comes back to the same frame; the cycle tells the visits apart.
@@ -287,8 +289,9 @@ public final class SpriteView: NSView {
         for emit in player.animation.emits(at: frame) {
             guard let emitter = sheet.emitters[emit.emitter] else { continue }
             let x = facingBack ? Double(sheet.width - 1 - emit.x) : Double(emit.x)
-            particles.emit(emitter, x: x, y: Double(emit.y),
-                           anchor: (Double(rect.minX), Double(rect.minY)), at: now, mirrored: facingBack)
+            particles.emit(
+                emitter, x: x, y: Double(emit.y),
+                anchor: (Double(rect.minX), Double(rect.minY)), at: now, mirrored: facingBack)
         }
     }
 
@@ -323,14 +326,15 @@ public final class SpriteView: NSView {
     /// every looping mood made a waiting kitten glide about sitting down.
     private func pacing(at now: Double) -> Bool {
         guard mood == .working, let act = style?.acts[.working], let name = act.animation,
-              let animation = loaded?.sheet.animations[name]
+            let animation = loaded?.sheet.animations[name]
         else { return false }
         return SpritePlayer(animation: animation, act: act, start: started).isPlaying(at: now)
     }
 
     /// Where a walker is headed and how fast, or nil for staying put.
     private func destination(from at: CGFloat, within span: ClosedRange<CGFloat>, now: Double)
-        -> (target: CGFloat, run: Bool)? {
+        -> (target: CGFloat, run: Bool)?
+    {
         if pacing(at: now) {
             if span.contains(at) {
                 return (facingBack ? span.lowerBound : span.upperBound, false)
@@ -347,7 +351,7 @@ public final class SpriteView: NSView {
     /// off.
     private func updateTravel() {
         guard let style, style.track == .pace, let walked, let size = spriteSize,
-              let room = reach(of: size)
+            let room = reach(of: size)
         else {
             travelling = false
             return
@@ -486,25 +490,27 @@ public final class SpriteView: NSView {
         guard let style, let size = spriteSize else { return nil }
         let inset = CGFloat(style.inset)
         let room = bounds.insetBy(dx: inset, dy: inset)
-        var origin: CGPoint = switch style.position {
-        case .topLeft: CGPoint(x: room.minX, y: room.minY)
-        case .top: CGPoint(x: room.midX - size.width / 2, y: room.minY)
-        case .topRight: CGPoint(x: room.maxX - size.width, y: room.minY)
-        case .left: CGPoint(x: room.minX, y: room.midY - size.height / 2)
-        case .right: CGPoint(x: room.maxX - size.width, y: room.midY - size.height / 2)
-        case .bottomLeft: CGPoint(x: room.minX, y: room.maxY - size.height)
-        case .bottom: CGPoint(x: room.midX - size.width / 2, y: room.maxY - size.height)
-        case .bottomRight: CGPoint(x: room.maxX - size.width, y: room.maxY - size.height)
-        }
+        var origin: CGPoint =
+            switch style.position {
+            case .topLeft: CGPoint(x: room.minX, y: room.minY)
+            case .top: CGPoint(x: room.midX - size.width / 2, y: room.minY)
+            case .topRight: CGPoint(x: room.maxX - size.width, y: room.minY)
+            case .left: CGPoint(x: room.minX, y: room.midY - size.height / 2)
+            case .right: CGPoint(x: room.maxX - size.width, y: room.midY - size.height / 2)
+            case .bottomLeft: CGPoint(x: room.minX, y: room.maxY - size.height)
+            case .bottom: CGPoint(x: room.midX - size.width / 2, y: room.maxY - size.height)
+            case .bottomRight: CGPoint(x: room.maxX - size.width, y: room.maxY - size.height)
+            }
 
         // Tracking moves it along its edge, from the start of the room.
         let reach = max(0, along(room.size) - along(size))
         let homed = home.map { _ in restingOffset(in: span(reach: reach, size: size)) }
-        let offset: CGFloat? = switch style.track {
-        case .none: homed
-        case .pace: walked ?? homed
-        case .progress: progress.map { CGFloat(min(max($0, 0), 1)) * reach }
-        }
+        let offset: CGFloat? =
+            switch style.track {
+            case .none: homed
+            case .pace: walked ?? homed
+            case .progress: progress.map { CGFloat(min(max($0, 0), 1)) * reach }
+            }
         if let offset {
             switch style.position {
             case .left, .right: origin.y = room.minY + min(offset, reach)
@@ -514,8 +520,10 @@ public final class SpriteView: NSView {
         // On the device-pixel grid, so every sprite pixel lands on whole
         // device pixels however the origin falls.
         let device = backingScale
-        return CGRect(origin: CGPoint(x: (origin.x * device).rounded() / device,
-                                      y: (origin.y * device).rounded() / device), size: size)
+        return CGRect(
+            origin: CGPoint(
+                x: (origin.x * device).rounded() / device,
+                y: (origin.y * device).rounded() / device), size: size)
     }
 
     public override func draw(_ dirtyRect: NSRect) {
@@ -529,7 +537,8 @@ public final class SpriteView: NSView {
 
         drawParticles(flying.filter { $0.particle.behind }, in: context)
         if let player, let name = act?.animation, let frames = loaded?.frames[name], !frames.isEmpty,
-           let rect = spriteFrame() {
+            let rect = spriteFrame()
+        {
             let image = frames[min(player.frame(at: now), frames.count - 1)]
             context.saveGState()
             // The view is flipped and an image draws top-up; a sprite walking
@@ -537,9 +546,12 @@ public final class SpriteView: NSView {
             context.translateBy(x: facingBack ? rect.maxX : rect.minX, y: rect.maxY)
             context.scaleBy(x: facingBack ? -1 : 1, y: -1)
             let pixel = pixelSize
-            context.draw(image, in: CGRect(x: 0, y: rect.height - CGFloat(player.animation.height) * pixel,
-                                           width: CGFloat(player.animation.width) * pixel,
-                                           height: CGFloat(player.animation.height) * pixel))
+            context.draw(
+                image,
+                in: CGRect(
+                    x: 0, y: rect.height - CGFloat(player.animation.height) * pixel,
+                    width: CGFloat(player.animation.width) * pixel,
+                    height: CGFloat(player.animation.height) * pixel))
             context.restoreGState()
         }
         drawParticles(flying.filter { !$0.particle.behind }, in: context)
@@ -547,18 +559,23 @@ public final class SpriteView: NSView {
 
     /// Particles as squares on the sprite's lattice, anchored where the
     /// sprite stood when it threw them.
-    private func drawParticles(_ flying: [(burst: SpriteParticles.Burst, particle: SpriteParticles.Particle)],
-                               in context: CGContext) {
+    private func drawParticles(
+        _ flying: [(burst: SpriteParticles.Burst, particle: SpriteParticles.Particle)],
+        in context: CGContext
+    ) {
         guard !flying.isEmpty else { return }
         let pixel = pixelSize
         for (burst, particle) in flying {
             let color = particle.color
-            context.setFillColor(red: CGFloat(color.red) / 255, green: CGFloat(color.green) / 255,
-                                 blue: CGFloat(color.blue) / 255, alpha: 1)
+            context.setFillColor(
+                red: CGFloat(color.red) / 255, green: CGFloat(color.green) / 255,
+                blue: CGFloat(color.blue) / 255, alpha: 1)
             for (x, y) in particle.pixels {
-                context.fill(CGRect(x: CGFloat(burst.anchor.x) + CGFloat(x) * pixel,
-                                    y: CGFloat(burst.anchor.y) + CGFloat(y) * pixel,
-                                    width: pixel, height: pixel))
+                context.fill(
+                    CGRect(
+                        x: CGFloat(burst.anchor.x) + CGFloat(x) * pixel,
+                        y: CGFloat(burst.anchor.y) + CGFloat(y) * pixel,
+                        width: pixel, height: pixel))
             }
         }
     }

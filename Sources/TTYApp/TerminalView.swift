@@ -1,16 +1,16 @@
 import AppKit
-import Foundation
 import CoreGraphics
+import Foundation
 import ImageIO
 import Metal
 import QuartzCore
-import UniformTypeIdentifiers
 import TTYAttention
 import TTYPty
 import TTYRender
 import TTYSession
 import TTYTheme
 import TTYVT
+import UniformTypeIdentifiers
 
 /// A live terminal surface: a Metal layer, a display link, and keyboard input.
 ///
@@ -120,11 +120,12 @@ public final class TerminalView: NSView {
             columns: session.size.columns, rows: session.size.rows
         )
         let scale = NSScreen.main?.backingScaleFactor ?? 2
-        super.init(frame: NSRect(
-            x: 0, y: 0,
-            width: Double(surface.width) / scale,
-            height: Double(surface.height) / scale
-        ))
+        super.init(
+            frame: NSRect(
+                x: 0, y: 0,
+                width: Double(surface.width) / scale,
+                height: Double(surface.height) / scale
+            ))
 
         wantsLayer = true
         layerContentsRedrawPolicy = .duringViewResize
@@ -159,7 +160,8 @@ public final class TerminalView: NSView {
     /// kernel says the foreground process's directory is.
     public var currentDirectory: String? {
         if let reported = session.withTerminal({ $0.workingDirectory }),
-           let path = TabDetails.path(fromReported: reported) {
+            let path = TabDetails.path(fromReported: reported)
+        {
             return path
         }
         return session.process.workingDirectory
@@ -182,13 +184,14 @@ public final class TerminalView: NSView {
         for event in events {
             if attention.apply(event, visible: looking, now: now) { raised = true }
             // Bursts fire seen or not: the user may be looking right at it.
-            let trigger: TerminalRenderer.Options.ParticleTrigger? = switch event {
-            case .bell: .bell
-            // An unknown status is neither: a shell that reports none would
-            // otherwise celebrate every command.
-            case .command(.finished(exitCode: let code?)): code == 0 ? .success : .failure
-            default: nil
-            }
+            let trigger: TerminalRenderer.Options.ParticleTrigger? =
+                switch event {
+                case .bell: .bell
+                // An unknown status is neither: a shell that reports none would
+                // otherwise celebrate every command.
+                case .command(.finished(exitCode: let code?)): code == 0 ? .success : .failure
+                default: nil
+                }
             if let trigger, renderer.emitParticles(trigger, atCell: cursorCell) {
                 needsRedraw = true
             }
@@ -212,8 +215,9 @@ public final class TerminalView: NSView {
     func pollTitle(visible: Bool? = nil) {
         let title = session.withTerminal { $0.title }
         let before = attention
-        let raised = attention.noteTitle(title, visible: visible ?? isVisibleToUser,
-                                         now: ProcessInfo.processInfo.systemUptime)
+        let raised = attention.noteTitle(
+            title, visible: visible ?? isVisibleToUser,
+            now: ProcessInfo.processInfo.systemUptime)
         if attention != before { onAttentionChanged?(self, raised) }
     }
 
@@ -396,7 +400,8 @@ public final class TerminalView: NSView {
 
         // Particles keep the loop drawing only while one is alive; with none
         // this is a comparison, and the loop rests as before.
-        let animating = Date().timeIntervalSince(lastChange) < effectTail
+        let animating =
+            Date().timeIntervalSince(lastChange) < effectTail
             || renderer.particlesAnimating
         guard hadOutput || needsRedraw || animating else { return }
         needsRedraw = false
@@ -470,11 +475,12 @@ public final class TerminalView: NSView {
     /// them one; every other key, and those two without, get typing's.
     private func emitKeyParticles(for event: NSEvent) -> Bool {
         let cell = cursorCell
-        let own: TerminalRenderer.Options.ParticleTrigger? = switch event.keyCode {
-        case 36, 76: .enter      // Return, keypad Enter
-        case 51, 117: .erase     // Delete (backspace), forward delete
-        default: nil
-        }
+        let own: TerminalRenderer.Options.ParticleTrigger? =
+            switch event.keyCode {
+            case 36, 76: .enter  // Return, keypad Enter
+            case 51, 117: .erase  // Delete (backspace), forward delete
+            default: nil
+            }
         if let own, renderer.emitParticles(own, atCell: cell) { return true }
         return renderer.emitParticles(.typing, atCell: cell)
     }
@@ -510,9 +516,11 @@ public final class TerminalView: NSView {
     public func capturePNG(to path: String) throws {
         let image = try captureImage()
         let url = URL(fileURLWithPath: path)
-        guard let destination = CGImageDestinationCreateWithURL(
-            url as CFURL, UTType.png.identifier as CFString, 1, nil
-        ) else { throw CaptureError.couldNotWrite(path) }
+        guard
+            let destination = CGImageDestinationCreateWithURL(
+                url as CFURL, UTType.png.identifier as CFString, 1, nil
+            )
+        else { throw CaptureError.couldNotWrite(path) }
         CGImageDestinationAddImage(destination, image, nil)
         guard CGImageDestinationFinalize(destination) else {
             throw CaptureError.couldNotWrite(path)
@@ -706,7 +714,7 @@ public final class TerminalView: NSView {
     /// command gets hidden inside something that looks like one copied line.
     public func paste() {
         guard let text = NSPasteboard.general.string(forType: .string),
-              !text.isEmpty
+            !text.isEmpty
         else { return }
 
         do {
@@ -767,7 +775,8 @@ public final class TerminalView: NSView {
         // A trackpad reports pixels; a wheel reports lines. Accumulate either
         // way and act on whole lines, so a slow trackpad drag still scrolls
         // smoothly rather than not at all.
-        let delta: CGFloat = event.hasPreciseScrollingDeltas
+        let delta: CGFloat =
+            event.hasPreciseScrollingDeltas
             ? event.scrollingDeltaY / max(1, CGFloat(renderer.scaledCellSize.height) / backingScale)
             : event.scrollingDeltaY
         scrollAccumulator += delta
@@ -785,12 +794,14 @@ public final class TerminalView: NSView {
                 let button: MouseEncoder.Button = lines > 0 ? .scrollUp : .scrollDown
                 var bytes: [UInt8] = []
                 for _ in 0..<abs(lines) {
-                    guard let encoded = mouseEncoder.encode(
-                        action: .press,
-                        button: button,
-                        position: surfacePosition(of: event),
-                        modifiers: event.modifierFlags
-                    ) else { break }
+                    guard
+                        let encoded = mouseEncoder.encode(
+                            action: .press,
+                            button: button,
+                            position: surfacePosition(of: event),
+                            modifiers: event.modifierFlags
+                        )
+                    else { break }
                     bytes += encoded
                 }
                 guard !bytes.isEmpty else { return true }

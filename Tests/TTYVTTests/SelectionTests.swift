@@ -1,7 +1,7 @@
 import Foundation
 import GhosttyVt
-import Testing
 import TTYVT
+import Testing
 
 @Test func selectingAWordReturnsItsText() throws {
     let terminal = try Terminal(columns: 30, rows: 4)

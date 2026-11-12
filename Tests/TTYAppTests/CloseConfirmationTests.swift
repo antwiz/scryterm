@@ -1,8 +1,9 @@
 import AppKit
-import Testing
 import TTYPty
 import TTYRender
 import TTYSession
+import Testing
+
 @testable import TTYApp
 
 @Test func nothingRunningMeansNothingToAsk() {
@@ -30,9 +31,10 @@ private func pane(_ script: String) throws -> TerminalView {
     let glyphs = try SharedGlyphs.lookUp(.init(family: "Menlo", size: 13), displayScale: 2)
     let session = try TerminalSession(
         .init(executable: "/bin/sh", arguments: ["/bin/sh", "-c", script]),
-        size: PtySize(columns: 30, rows: 6,
-                      cellWidthPx: glyphs.glyphs.metrics.cellWidth,
-                      cellHeightPx: glyphs.glyphs.metrics.cellHeight)
+        size: PtySize(
+            columns: 30, rows: 6,
+            cellWidthPx: glyphs.glyphs.metrics.cellWidth,
+            cellHeightPx: glyphs.glyphs.metrics.cellHeight)
     )
     return try TerminalView(session: session, glyphs: glyphs, options: TerminalRenderer.Options())
 }

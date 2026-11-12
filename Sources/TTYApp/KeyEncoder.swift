@@ -31,7 +31,7 @@ public final class KeyEncoder {
     public init() throws {
         var encoder: GhosttyKeyEncoder?
         guard ghostty_key_encoder_new(nil, &encoder) == GHOSTTY_SUCCESS,
-              let encoder
+            let encoder
         else { throw KeyEncoderError.allocationFailed }
         self.encoder = encoder
 

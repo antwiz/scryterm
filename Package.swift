@@ -7,7 +7,7 @@ import PackageDescription
 let package = Package(
     name: "spritty",
     platforms: [
-        .macOS(.v14),
+        .macOS(.v14)
     ],
     products: [
         .library(name: "TTYVT", targets: ["TTYVT"]),
@@ -140,7 +140,9 @@ let package = Package(
         // renderer stays a pure drawing library.
         .target(
             name: "TTYApp",
-            dependencies: ["TTYRender", "TTYSession", "TTYTheme", "TTYPanes", "TTYAttention", "TTYConfig", "TTYChanges"],
+            dependencies: [
+                "TTYRender", "TTYSession", "TTYTheme", "TTYPanes", "TTYAttention", "TTYConfig", "TTYChanges",
+            ],
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),
 

@@ -1,6 +1,7 @@
 import AppKit
-import Testing
 import TTYTheme
+import Testing
+
 @testable import TTYApp
 
 @MainActor
@@ -46,9 +47,9 @@ private let rule = """
     defer { try? FileManager.default.removeItem(at: folder) }
     let theme = folder.appendingPathComponent("t.css")
     try """
-        ornament.window { source: "art/frame.sprite"; scale: 2; inset: 3; }
-        ornament.divider { source: "art/rod.sprite"; opacity: 0.5; }
-        """.write(to: theme, atomically: true, encoding: .utf8)
+    ornament.window { source: "art/frame.sprite"; scale: 2; inset: 3; }
+    ornament.divider { source: "art/rod.sprite"; opacity: 0.5; }
+    """.write(to: theme, atomically: true, encoding: .utf8)
     let resolved = ResolvedTheme(try Cascade.load(contentsOf: theme.path))
     let frame = try #require(resolved.ornaments[.window])
     #expect(frame.source == folder.appendingPathComponent("art/frame.sprite").path)
@@ -66,15 +67,18 @@ private let rule = """
     #expect(ornament.thickness(.vertical, pixel: 2) == 0, "a direction the sheet lacks draws nothing")
 
     // Drawn at 2 points a pixel into a 21x6 bitmap, one point per pixel.
-    let width = 21, height = 6
-    let context = try #require(CGContext(
-        data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
-        space: CGColorSpace(name: CGColorSpace.sRGB)!,
-        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+    let width = 21
+    let height = 6
+    let context = try #require(
+        CGContext(
+            data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpace(name: CGColorSpace.sRGB)!,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
     context.translateBy(x: 0, y: CGFloat(height))
     context.scaleBy(x: 1, y: -1)
-    ornament.drawRule(in: CGRect(x: 0, y: 0, width: width, height: height), .horizontal, pixel: 2,
-                      context: context)
+    ornament.drawRule(
+        in: CGRect(x: 0, y: 0, width: width, height: height), .horizontal, pixel: 2,
+        context: context)
     let data = try #require(context.data).assumingMemoryBound(to: UInt8.self)
     let row = context.bytesPerRow
     // Memory is top-down: the first row of bytes is the top of the image.
@@ -87,13 +91,15 @@ private let rule = """
     #expect(color(4, 0).3 == 0, "its clear pixel, whole: two points wide")
     #expect(color(4, 2) == (0, 255, 0, 255), "the tile's middle row is solid")
     // The middle is 10.5; two points wide, on the art-pixel grid, it lands at 8.
-    #expect(color(8, 0) == (0, 0, 255, 255) && color(9, 0) == (0, 0, 255, 255),
-            "the centrepiece in the middle, on the pixel grid")
+    #expect(
+        color(8, 0) == (0, 0, 255, 255) && color(9, 0) == (0, 0, 255, 255),
+        "the centrepiece in the middle, on the pixel grid")
 }
 
 @MainActor
 @Test func aFrameReservesItsEdgesAndTheWindowKeepsInsideThem() throws {
-    let (path, cleanUp) = try ornamentFile("""
+    let (path, cleanUp) = try ornamentFile(
+        """
         colors
           k #000000
         animation top

@@ -1,10 +1,11 @@
 import AppKit
 import Foundation
-import Testing
 import TTYPanes
 import TTYPty
 import TTYRender
 import TTYSession
+import Testing
+
 @testable import TTYApp
 
 @Test func aPathUnderHomeStartsAtTilde() {
@@ -35,8 +36,9 @@ import TTYSession
     // From the third: 50 + 30 + a separator, plus the ellipsis and its own.
     #expect(DirectoryPath.folded(widths: widths, separator: 10, ellipsis: 8, fitting: 108) == 2)
     #expect(DirectoryPath.folded(widths: widths, separator: 10, ellipsis: 8, fitting: 100) == 3)
-    #expect(DirectoryPath.folded(widths: widths, separator: 10, ellipsis: 8, fitting: 5) == 3,
-            "the last folder always stays")
+    #expect(
+        DirectoryPath.folded(widths: widths, separator: 10, ellipsis: 8, fitting: 5) == 3,
+        "the last folder always stays")
 }
 
 @MainActor

@@ -145,8 +145,9 @@ public final class GlyphAtlas {
         // cell size. See BoxDrawing for why a font is the wrong source.
         let raster: RasterGlyph?
         if key.text.unicodeScalars.count == 1,
-           let scalar = key.text.unicodeScalars.first,
-           BoxDrawing.handles(scalar) {
+            let scalar = key.text.unicodeScalars.first,
+            BoxDrawing.handles(scalar)
+        {
             raster = rasterizeBoxDrawing(scalar)
         } else {
             raster = provider.rasterize(key.text, face: key.face)
@@ -177,7 +178,7 @@ public final class GlyphAtlas {
         var drew = false
         pixels.withUnsafeMutableBytes { buffer in
             guard let base = buffer.baseAddress,
-                  let context = CGContext(
+                let context = CGContext(
                     data: base,
                     width: width,
                     height: height,
@@ -185,7 +186,7 @@ public final class GlyphAtlas {
                     bytesPerRow: width,
                     space: CGColorSpaceCreateDeviceGray(),
                     bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue
-                  )
+                )
             else { return }
             // Axis-aligned rectangles on whole pixels: antialiasing would only
             // soften edges that are already exact.

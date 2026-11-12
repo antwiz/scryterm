@@ -1,6 +1,7 @@
 import Foundation
 import Metal
 import Testing
+
 @testable import TTYRender
 
 /// A 5x7 BDF with three glyphs, written to a temp file.
@@ -172,10 +173,12 @@ private final class RampProvider: GlyphProvider {
 
 @Test func pixelizingRespectsTheThreshold() {
     let source = RampProvider()
-    #expect(PixelizedFont(source: source, threshold: 50).rasterize("x", face: .regular)?
-        .pixels == [0, 255, 255, 255])
-    #expect(PixelizedFont(source: source, threshold: 210).rasterize("x", face: .regular) == nil,
-            "a glyph thresholded away entirely should not occupy the atlas")
+    #expect(
+        PixelizedFont(source: source, threshold: 50).rasterize("x", face: .regular)?
+            .pixels == [0, 255, 255, 255])
+    #expect(
+        PixelizedFont(source: source, threshold: 210).rasterize("x", face: .regular) == nil,
+        "a glyph thresholded away entirely should not occupy the atlas")
 }
 
 @Test func pixelizingPassesColorGlyphsThrough() {

@@ -64,10 +64,11 @@ public struct ThemeCatalog: Sendable {
                 let path = directory.appendingPathComponent(file).path
                 guard let cascade = try? Cascade.load(contentsOf: path) else { continue }
                 let theme = ResolvedTheme(cascade)
-                found.append(Entry(
-                    path: path, name: name, title: cascade.name ?? name, summary: cascade.description,
-                    background: theme.background, foreground: theme.foreground, palette: theme.ansi
-                ))
+                found.append(
+                    Entry(
+                        path: path, name: name, title: cascade.name ?? name, summary: cascade.description,
+                        background: theme.background, foreground: theme.foreground, palette: theme.ansi
+                    ))
             }
         }
         return found

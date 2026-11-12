@@ -122,11 +122,13 @@ public struct SessionStore: Sendable {
     public func save(_ archive: SessionArchive, histories: [String: [UInt8]]) throws {
         let manager = FileManager.default
         let parent = folder.deletingLastPathComponent()
-        try manager.createDirectory(at: parent, withIntermediateDirectories: true,
-                                    attributes: [.posixPermissions: 0o700])
+        try manager.createDirectory(
+            at: parent, withIntermediateDirectories: true,
+            attributes: [.posixPermissions: 0o700])
         let staging = parent.appendingPathComponent(".session-\(UUID().uuidString)", isDirectory: true)
-        try manager.createDirectory(at: staging, withIntermediateDirectories: false,
-                                    attributes: [.posixPermissions: 0o700])
+        try manager.createDirectory(
+            at: staging, withIntermediateDirectories: false,
+            attributes: [.posixPermissions: 0o700])
         do {
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -146,8 +148,10 @@ public struct SessionStore: Sendable {
     }
 
     private func write(_ data: Data, to url: URL) throws {
-        guard FileManager.default.createFile(atPath: url.path, contents: data,
-                                             attributes: [.posixPermissions: 0o600])
+        guard
+            FileManager.default.createFile(
+                atPath: url.path, contents: data,
+                attributes: [.posixPermissions: 0o600])
         else { throw CocoaError(.fileWriteUnknown) }
     }
 
@@ -155,8 +159,8 @@ public struct SessionStore: Sendable {
     /// cannot read.
     public func load() -> SessionArchive? {
         guard let data = try? Data(contentsOf: archiveFile),
-              let archive = try? JSONDecoder().decode(SessionArchive.self, from: data),
-              archive.version == SessionArchive.currentVersion
+            let archive = try? JSONDecoder().decode(SessionArchive.self, from: data),
+            archive.version == SessionArchive.currentVersion
         else { return nil }
         return archive
     }

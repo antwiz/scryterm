@@ -80,11 +80,13 @@ public struct SpriteParticles: Sendable {
                     // ####
                     // .##.
                     let rows = [".#.#", "####", ".##.", "...."]
-                    let row = rows[min(3, dy + reach)], index = row.index(row.startIndex, offsetBy: min(3, dx + reach))
+                    let row = rows[min(3, dy + reach)]
+                    let index = row.index(row.startIndex, offsetBy: min(3, dx + reach))
                     return row[index] == "#"
                 default:
                     // The classic implicit heart, y up.
-                    let u = Double(dx) / r * 1.25, v = -Double(dy) / r * 1.25 + 0.25
+                    let u = Double(dx) / r * 1.25
+                    let v = -Double(dy) / r * 1.25 + 0.25
                     let a = u * u + v * v - 1
                     return a * a * a - u * u * v * v * v <= 0
                 }
@@ -104,8 +106,10 @@ public struct SpriteParticles: Sendable {
         anchor: (x: Double, y: Double) = (0, 0), at time: Double, mirrored: Bool = false
     ) {
         thrown &+= 1
-        bursts.append(Burst(emitter: emitter, x: x, y: y, anchor: anchor, born: time,
-                            mirrored: mirrored, seed: thrown &* 0x9E37_79B9_7F4A_7C15))
+        bursts.append(
+            Burst(
+                emitter: emitter, x: x, y: y, anchor: anchor, born: time,
+                mirrored: mirrored, seed: thrown &* 0x9E37_79B9_7F4A_7C15))
     }
 
     /// Drops every burst whose last particle has died by `time`.
@@ -155,8 +159,10 @@ public struct SpriteParticles: Sendable {
             let size = Int((e.startSize + (e.endSize - e.startSize) * progress).rounded())
             guard size >= 1 else { continue }
             let step = min(Int(progress * Double(e.colors.count)), e.colors.count - 1)
-            out.append(Particle(x: Int(x.rounded()), y: Int(y.rounded()), size: size,
-                                color: e.colors[step], shape: e.shape, behind: e.behind))
+            out.append(
+                Particle(
+                    x: Int(x.rounded()), y: Int(y.rounded()), size: size,
+                    color: e.colors[step], shape: e.shape, behind: e.behind))
         }
         return out
     }

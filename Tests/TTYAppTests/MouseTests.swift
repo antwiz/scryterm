@@ -1,7 +1,8 @@
 import AppKit
 import Foundation
-import Testing
 import TTYVT
+import Testing
+
 @testable import TTYApp
 
 private func encode(
@@ -66,21 +67,24 @@ private func encode(
     try terminal.resize(columns: 40, rows: 10, cellWidthPx: 10, cellHeightPx: 20)
     terminal.write("\u{1b}[?1000h\u{1b}[?1006h")
 
-    let origin = try #require(try encode(
-        terminal: terminal, action: .press, button: .left,
-        position: CGPoint(x: 5, y: 5)
-    ))
-    let elsewhere = try #require(try encode(
-        terminal: terminal, action: .press, button: .left,
-        position: CGPoint(x: 35, y: 45)
-    ))
+    let origin = try #require(
+        try encode(
+            terminal: terminal, action: .press, button: .left,
+            position: CGPoint(x: 5, y: 5)
+        ))
+    let elsewhere = try #require(
+        try encode(
+            terminal: terminal, action: .press, button: .left,
+            position: CGPoint(x: 35, y: 45)
+        ))
     #expect(origin != elsewhere, "different cells should encode differently")
 
     // Within one cell, the report is the same: the encoder reports cells.
-    let sameCell = try #require(try encode(
-        terminal: terminal, action: .press, button: .left,
-        position: CGPoint(x: 9, y: 19)
-    ))
+    let sameCell = try #require(
+        try encode(
+            terminal: terminal, action: .press, button: .left,
+            position: CGPoint(x: 9, y: 19)
+        ))
     #expect(sameCell == origin)
 }
 

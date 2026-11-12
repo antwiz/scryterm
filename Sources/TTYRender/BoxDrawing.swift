@@ -226,14 +226,14 @@ enum BoxDrawing {
             let blockWidth = (width * eighths / 8).rounded()
             fill(x: 0, y: 0, w: blockWidth, h: height)
 
-        case 0x2580: // upper half
+        case 0x2580:  // upper half
             fill(x: 0, y: 0, w: width, h: (height / 2).rounded())
-        case 0x2590: // right half
+        case 0x2590:  // right half
             let half = (width / 2).rounded()
             fill(x: half, y: 0, w: width - half, h: height)
-        case 0x2594: // upper one eighth
+        case 0x2594:  // upper one eighth
             fill(x: 0, y: 0, w: width, h: (height / 8).rounded())
-        case 0x2595: // right one eighth
+        case 0x2595:  // right one eighth
             let eighth = (width / 8).rounded()
             fill(x: width - eighth, y: 0, w: eighth, h: height)
 
@@ -264,16 +264,16 @@ enum BoxDrawing {
     }
 
     private static let quadrants: [UInt32: UInt8] = [
-        0x2596: 0b0100, // ▖ lower left
-        0x2597: 0b1000, // ▗ lower right
-        0x2598: 0b0001, // ▘ upper left
-        0x2599: 0b1101, // ▙
-        0x259A: 0b1001, // ▚
-        0x259B: 0b0111, // ▛
-        0x259C: 0b1011, // ▜
-        0x259D: 0b0010, // ▝ upper right
-        0x259E: 0b0110, // ▞
-        0x259F: 0b1110, // ▟
+        0x2596: 0b0100,  // ▖ lower left
+        0x2597: 0b1000,  // ▗ lower right
+        0x2598: 0b0001,  // ▘ upper left
+        0x2599: 0b1101,  // ▙
+        0x259A: 0b1001,  // ▚
+        0x259B: 0b0111,  // ▛
+        0x259C: 0b1011,  // ▜
+        0x259D: 0b0010,  // ▝ upper right
+        0x259E: 0b0110,  // ▞
+        0x259F: 0b1110,  // ▟
     ]
 
     /// Arm weights per codepoint, as (up, right, down, left).

@@ -1,10 +1,12 @@
-import Testing
 import TTYRender
 import TTYTheme
+import Testing
+
 @testable import TTYApp
 
 @Test func theSurfaceReachesTheRenderer() throws {
-    let theme = try stylesheet("""
+    let theme = try stylesheet(
+        """
         terminal { texture: paper; texture-strength: 0.5; vignette: 0.25; vignette-color: #402010; }
         """)
     let surface = ThemeBridge.rendererOptions(for: theme).surface

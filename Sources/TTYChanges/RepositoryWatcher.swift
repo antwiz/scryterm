@@ -28,8 +28,10 @@ public final class RepositoryWatcher: @unchecked Sendable {
 
     /// Starts watching; `handler` runs on `queue` after a batch of events
     /// that matter. Nil if FSEvents would not watch the folder.
-    public static func watch(root: String, queue: DispatchQueue, latency: TimeInterval = 0.25,
-                             handler: @escaping @Sendable () -> Void) -> RepositoryWatcher? {
+    public static func watch(
+        root: String, queue: DispatchQueue, latency: TimeInterval = 0.25,
+        handler: @escaping @Sendable () -> Void
+    ) -> RepositoryWatcher? {
         let watcher = RepositoryWatcher(root: root, handler: handler)
         return watcher.start(queue: queue, latency: latency) ? watcher : nil
     }
@@ -39,12 +41,15 @@ public final class RepositoryWatcher: @unchecked Sendable {
             version: 0, info: Unmanaged.passUnretained(self).toOpaque(),
             retain: nil, release: nil, copyDescription: nil
         )
-        let flags = UInt32(kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagUseCFTypes
-            | kFSEventStreamCreateFlagNoDefer)
-        guard let created = FSEventStreamCreate(
-            nil, repositoryWatcherCallback, &context, [root] as CFArray,
-            FSEventStreamEventId(kFSEventStreamEventIdSinceNow), latency, flags
-        ) else { return false }
+        let flags = UInt32(
+            kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagUseCFTypes
+                | kFSEventStreamCreateFlagNoDefer)
+        guard
+            let created = FSEventStreamCreate(
+                nil, repositoryWatcherCallback, &context, [root] as CFArray,
+                FSEventStreamEventId(kFSEventStreamEventIdSinceNow), latency, flags
+            )
+        else { return false }
         stream = created
         FSEventStreamSetDispatchQueue(created, queue)
         guard FSEventStreamStart(created) else {

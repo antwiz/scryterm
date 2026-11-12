@@ -1,6 +1,7 @@
 import Dispatch
 import Foundation
 import Testing
+
 @testable import TTYPty
 
 /// Runs a shell command on a pty and returns everything it wrote plus how it

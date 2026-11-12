@@ -300,8 +300,9 @@ public struct PaneAttention: Equatable, Sendable {
             agent = current
             return false
         }
-        agent = Agent(phase: phase, app: app, since: now, reported: reported || agent?.reported == true,
-                      title: title, notified: notified)
+        agent = Agent(
+            phase: phase, app: app, since: now, reported: reported || agent?.reported == true,
+            title: title, notified: notified)
         switch phase {
         case .working, .ready:
             agentUnseen = false
@@ -332,9 +333,12 @@ public struct PaneAttention: Equatable, Sendable {
         guard report.state != .clear else {
             // An empty id clears everything; otherwise the record and every
             // record beneath it.
-            records = id.isEmpty ? [:] : records.filter {
-                $0.key != id && !$0.key.hasPrefix(id + "/")
-            }
+            records =
+                id.isEmpty
+                ? [:]
+                : records.filter {
+                    $0.key != id && !$0.key.hasPrefix(id + "/")
+                }
             return false
         }
 
@@ -351,7 +355,8 @@ public struct PaneAttention: Equatable, Sendable {
         )
         nextStamp += 1
         if records.count > Self.recordLimit,
-           let oldest = records.min(by: { $0.value.stamp < $1.value.stamp })?.key {
+            let oldest = records.min(by: { $0.value.stamp < $1.value.stamp })?.key
+        {
             records.removeValue(forKey: oldest)
         }
 
@@ -467,14 +472,16 @@ public struct PaneAttention: Equatable, Sendable {
             }
         }
         if failure != nil || records.values.contains(where: { $0.state == .error })
-            || (lastExitCode.map { $0 != 0 } ?? false) {
+            || (lastExitCode.map { $0 != 0 } ?? false)
+        {
             return .failed
         }
         if commandRunning || records.values.contains(where: { $0.state == .working }) || progress != nil {
             return .working
         }
         if lastExitCode == 0 || finishedCommand != nil
-            || records.values.contains(where: { $0.state == .done }) {
+            || records.values.contains(where: { $0.state == .done })
+        {
             return .done
         }
         return .idle
@@ -492,11 +499,13 @@ public struct PaneAttention: Equatable, Sendable {
     public var level: Level {
         if bell || notification != nil || failure != nil || isBlocked
             || records.values.contains(where: { $0.state == .error })
-            || (agentUnseen && agent?.phase == .failed) {
+            || (agentUnseen && agent?.phase == .failed)
+        {
             return .alert
         }
         if finishedCommand != nil || records.values.contains(where: { $0.state == .done })
-            || (agentUnseen && agent?.phase == .replied) {
+            || (agentUnseen && agent?.phase == .replied)
+        {
             return .finished
         }
         return activity ? .activity : .none
@@ -506,12 +515,13 @@ public struct PaneAttention: Equatable, Sendable {
     public var summary: String? {
         if let (id, record) = latest(.blocked) {
             let who = name(of: id, record)
-            let need: String = switch record.need {
-            case .permission: "needs permission"
-            case .question: "has a question"
-            case .auth: "needs you to sign in"
-            case .none: "is waiting for you"
-            }
+            let need: String =
+                switch record.need {
+                case .permission: "needs permission"
+                case .question: "has a question"
+                case .auth: "needs you to sign in"
+                case .none: "is waiting for you"
+                }
             return line("\(who) \(need)", record.message)
         }
         if let agent, agent.phase == .waiting {
@@ -546,7 +556,8 @@ public struct PaneAttention: Equatable, Sendable {
             ($0.value.state == .working || $0.value.state == .blocked) && $0.value.progress != nil
         }
         if let value = reporting[""]?.progress
-            ?? reporting.max(by: { $0.value.stamp < $1.value.stamp })?.value.progress {
+            ?? reporting.max(by: { $0.value.stamp < $1.value.stamp })?.value.progress
+        {
             return .fraction(Double(value) / 100)
         }
         switch terminalProgress {

@@ -1,11 +1,12 @@
 import AppKit
 import Foundation
-import Testing
 import TTYPanes
 import TTYPty
 import TTYRender
 import TTYSession
 import TTYTheme
+import Testing
+
 @testable import TTYApp
 
 @MainActor
@@ -13,9 +14,10 @@ private func pane(in directory: String = "/private/tmp", script: String = "sleep
     let glyphs = try SharedGlyphs.lookUp(.init(family: "Menlo", size: 13), displayScale: 2)
     let session = try TerminalSession(
         .init(executable: "/bin/sh", arguments: ["/bin/sh", "-c", script], workingDirectory: directory),
-        size: PtySize(columns: 30, rows: 6,
-                      cellWidthPx: glyphs.glyphs.metrics.cellWidth,
-                      cellHeightPx: glyphs.glyphs.metrics.cellHeight)
+        size: PtySize(
+            columns: 30, rows: 6,
+            cellWidthPx: glyphs.glyphs.metrics.cellWidth,
+            cellHeightPx: glyphs.glyphs.metrics.cellHeight)
     )
     return try TerminalView(session: session, glyphs: glyphs, options: TerminalRenderer.Options())
 }
@@ -49,7 +51,9 @@ private func temporaryFolder() -> URL {
 
 @MainActor
 @Test func aContainerBuiltFromATreeGivesTheSameArrangementBack() throws {
-    let a = try pane(), b = try pane(), c = try pane()
+    let a = try pane()
+    let b = try pane()
+    let c = try pane()
     let tree = SplitTree<TerminalView>.leaf(a)
         .splitting(a, with: b, axis: .horizontal, ratio: 0.4)!
         .splitting(b, with: c, axis: .vertical)!
@@ -76,8 +80,9 @@ private func temporaryFolder() -> URL {
     let saved = try #require(archive.windows.first)
     #expect(saved.tabs.count == 2)
     #expect(saved.activeTab == 0)
-    #expect(saved.tabs[0].panes.leaves.map(\.directory) == ["/private/tmp", "/private/tmp"],
-            "the split started where its pane was")
+    #expect(
+        saved.tabs[0].panes.leaves.map(\.directory) == ["/private/tmp", "/private/tmp"],
+        "the split started where its pane was")
     #expect(saved.tabs[0].focused == 1, "the new split took focus")
     #expect(saved.tabs[1].panes.leaves.map(\.directory) == ["/usr"])
     #expect(saved.tabs[0].panes.leaves.allSatisfy { $0.history == "kept" })
@@ -98,9 +103,10 @@ private func temporaryFolder() -> URL {
     let glyphs = try SharedGlyphs.lookUp(.init(family: "Menlo", size: 13), displayScale: 2)
     let session = try TerminalSession(
         .init(executable: "/bin/sh", arguments: ["/bin/sh", "-c", "printf 'new prompt'; sleep 30"]),
-        size: PtySize(columns: 30, rows: 6,
-                      cellWidthPx: glyphs.glyphs.metrics.cellWidth,
-                      cellHeightPx: glyphs.glyphs.metrics.cellHeight),
+        size: PtySize(
+            columns: 30, rows: 6,
+            cellWidthPx: glyphs.glyphs.metrics.cellWidth,
+            cellHeightPx: glyphs.glyphs.metrics.cellHeight),
         history: saved + SessionArchive.restoredMarker()
     )
     defer { session.terminate() }
@@ -129,8 +135,11 @@ private func temporaryFolder() -> URL {
 
     let pane = SessionArchive.Pane(directory: "/tmp", history: "0.vt")
     let tab = SessionArchive.Tab(panes: .leaf(pane), focused: 0)
-    let archive = SessionArchive(windows: [.init(frame: CGRect(x: 10, y: 20, width: 300, height: 200),
-                                                 tabs: [tab], activeTab: 0)])
+    let archive = SessionArchive(windows: [
+        .init(
+            frame: CGRect(x: 10, y: 20, width: 300, height: 200),
+            tabs: [tab], activeTab: 0)
+    ])
     try store.save(archive, histories: ["0.vt": Array("hello".utf8)])
     #expect(store.load() == archive)
     #expect(store.history(named: "0.vt") == Array("hello".utf8))

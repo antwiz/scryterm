@@ -1,12 +1,13 @@
 import AppKit
 import Foundation
-import Testing
 import TTYAttention
 import TTYPanes
 import TTYPty
 import TTYRender
 import TTYSession
 import TTYTheme
+import Testing
+
 @testable import TTYApp
 
 @MainActor
@@ -230,10 +231,11 @@ private func barHost(_ position: String) throws -> TabbedPaneHost {
 
 @MainActor
 private func mouse(_ type: NSEvent.EventType, at point: CGPoint, clicks: Int = 1) throws -> NSEvent {
-    try #require(NSEvent.mouseEvent(
-        with: type, location: point, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
-        eventNumber: 0, clickCount: clicks, pressure: 1
-    ))
+    try #require(
+        NSEvent.mouseEvent(
+            with: type, location: point, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
+            eventNumber: 0, clickCount: clicks, pressure: 1
+        ))
 }
 
 @MainActor
@@ -520,8 +522,9 @@ private func mouse(_ type: NSEvent.EventType, at point: CGPoint, clicks: Int = 1
     #expect(span(of: second) != span(of: other), "side by side")
     #expect(host.windowSprite.home == span(of: second), "all quiet: it keeps to the focused pane")
 
-    other.receive([.programStatus(.init(state: .blocked, need: .permission, app: "claude-code"))],
-                  visible: false)
+    other.receive(
+        [.programStatus(.init(state: .blocked, need: .permission, app: "claude-code"))],
+        visible: false)
     #expect(host.windowSprite.mood == .waiting)
     #expect(host.windowSprite.home == span(of: other), "it goes to the pane that wants you")
 }

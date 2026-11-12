@@ -52,12 +52,13 @@ final class FindBar: NSVisualEffectView, NSSearchFieldDelegate {
 
     /// "3 of 12", "12" while none is selected, "No matches", or nothing.
     func show(matches: Int, selected: Int?, needle: String) {
-        count.stringValue = switch (needle.isEmpty, matches, selected) {
-        case (true, _, _): ""
-        case (false, 0, _): "No matches"
-        case (false, _, let index?): "\(index + 1) of \(matches)"
-        case (false, _, nil): "\(matches)"
-        }
+        count.stringValue =
+            switch (needle.isEmpty, matches, selected) {
+            case (true, _, _): ""
+            case (false, 0, _): "No matches"
+            case (false, _, let index?): "\(index + 1) of \(matches)"
+            case (false, _, nil): "\(matches)"
+            }
     }
 
     private func button(_ symbol: String, _ tip: String, _ action: Selector) -> NSButton {

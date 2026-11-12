@@ -115,10 +115,11 @@ public final class Terminal {
         }
         let notification: GhosttyTerminalDesktopNotificationFn = { _, userdata, value in
             guard let value else { return }
-            Callbacks.from(userdata)?.event?(.notification(
-                title: String(copying: value.pointee.title),
-                body: String(copying: value.pointee.body)
-            ))
+            Callbacks.from(userdata)?.event?(
+                .notification(
+                    title: String(copying: value.pointee.title),
+                    body: String(copying: value.pointee.body)
+                ))
         }
         let progress: GhosttyTerminalProgressReportFn = { _, userdata, value in
             guard let value else { return }
@@ -141,13 +142,17 @@ public final class Terminal {
         }
 
         set(GHOSTTY_TERMINAL_OPT_BELL, unsafeBitCast(bell, to: UnsafeRawPointer.self))
-        set(GHOSTTY_TERMINAL_OPT_DESKTOP_NOTIFICATION,
+        set(
+            GHOSTTY_TERMINAL_OPT_DESKTOP_NOTIFICATION,
             unsafeBitCast(notification, to: UnsafeRawPointer.self))
-        set(GHOSTTY_TERMINAL_OPT_PROGRESS_REPORT,
+        set(
+            GHOSTTY_TERMINAL_OPT_PROGRESS_REPORT,
             unsafeBitCast(progress, to: UnsafeRawPointer.self))
-        set(GHOSTTY_TERMINAL_OPT_PROGRAM_STATUS,
+        set(
+            GHOSTTY_TERMINAL_OPT_PROGRAM_STATUS,
             unsafeBitCast(status, to: UnsafeRawPointer.self))
-        set(GHOSTTY_TERMINAL_OPT_SEMANTIC_PROMPT,
+        set(
+            GHOSTTY_TERMINAL_OPT_SEMANTIC_PROMPT,
             unsafeBitCast(prompt, to: UnsafeRawPointer.self))
         set(GHOSTTY_TERMINAL_OPT_PWD_CHANGED, unsafeBitCast(pwd, to: UnsafeRawPointer.self))
     }
@@ -194,13 +199,14 @@ public final class Terminal {
         cellHeightPx: Int
     ) throws {
         precondition(columns > 0 && rows > 0, "terminal must have a non-empty grid")
-        try check(ghostty_terminal_resize(
-            handle,
-            UInt16(columns),
-            UInt16(rows),
-            UInt32(cellWidthPx),
-            UInt32(cellHeightPx)
-        ))
+        try check(
+            ghostty_terminal_resize(
+                handle,
+                UInt16(columns),
+                UInt16(rows),
+                UInt32(cellWidthPx),
+                UInt32(cellHeightPx)
+            ))
         self.columns = columns
         self.rows = rows
     }
@@ -213,9 +219,10 @@ public final class Terminal {
     /// copied out immediately.
     public var title: String? {
         var value = GhosttyString()
-        guard ghostty_terminal_get(
-            handle, GHOSTTY_TERMINAL_DATA_TITLE, &value
-        ) == GHOSTTY_SUCCESS, let pointer = value.ptr, value.len > 0
+        guard
+            ghostty_terminal_get(
+                handle, GHOSTTY_TERMINAL_DATA_TITLE, &value
+            ) == GHOSTTY_SUCCESS, let pointer = value.ptr, value.len > 0
         else { return nil }
         return String(
             decoding: UnsafeRawBufferPointer(start: pointer, count: value.len),
@@ -235,9 +242,10 @@ public final class Terminal {
     /// The working directory a program reported with OSC 7, or nil.
     public var workingDirectory: String? {
         var value = GhosttyString()
-        guard ghostty_terminal_get(
-            handle, GHOSTTY_TERMINAL_DATA_PWD, &value
-        ) == GHOSTTY_SUCCESS, let pointer = value.ptr, value.len > 0
+        guard
+            ghostty_terminal_get(
+                handle, GHOSTTY_TERMINAL_DATA_PWD, &value
+            ) == GHOSTTY_SUCCESS, let pointer = value.ptr, value.len > 0
         else { return nil }
         return String(
             decoding: UnsafeRawBufferPointer(start: pointer, count: value.len),
@@ -252,9 +260,11 @@ public final class Terminal {
     /// must not interpret them as scrollback or selection.
     public var isMouseTrackingEnabled: Bool {
         var value = false
-        guard ghostty_terminal_get(
-            handle, GHOSTTY_TERMINAL_DATA_MOUSE_TRACKING, &value
-        ) == GHOSTTY_SUCCESS else { return false }
+        guard
+            ghostty_terminal_get(
+                handle, GHOSTTY_TERMINAL_DATA_MOUSE_TRACKING, &value
+            ) == GHOSTTY_SUCCESS
+        else { return false }
         return value
     }
 
@@ -265,9 +275,11 @@ public final class Terminal {
     /// for mouse events.
     public var isAlternateScreen: Bool {
         var value = GhosttyTerminalScreen(rawValue: 0)
-        guard ghostty_terminal_get(
-            handle, GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN, &value
-        ) == GHOSTTY_SUCCESS else { return false }
+        guard
+            ghostty_terminal_get(
+                handle, GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN, &value
+            ) == GHOSTTY_SUCCESS
+        else { return false }
         return value == GHOSTTY_TERMINAL_SCREEN_ALTERNATE
     }
 
@@ -334,8 +346,10 @@ public final class Terminal {
         guard isModeEnabled(ghostty_mode_new(2031, false)), let write = box.write else { return }
         var bytes = [CChar](repeating: 0, count: 16)
         var written = 0
-        guard ghostty_color_scheme_report_encode(scheme, &bytes, bytes.count, &written)
-                == GHOSTTY_SUCCESS else { return }
+        guard
+            ghostty_color_scheme_report_encode(scheme, &bytes, bytes.count, &written)
+                == GHOSTTY_SUCCESS
+        else { return }
         write(bytes.prefix(written).map { UInt8(bitPattern: $0) })
     }
 

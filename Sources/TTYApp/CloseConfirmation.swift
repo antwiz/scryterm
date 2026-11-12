@@ -20,13 +20,15 @@ public enum CloseConfirmation {
         /// Nil when nothing would be interrupted.
         public init?(closing target: Target, programs: [String]) {
             guard let first = programs.first else { return nil }
-            title = switch target {
-            case .pane: "Close this pane?"
-            case .tab: "Close this tab?"
-            case .window: "Close this window?"
-            case .app: "Quit Spritty?"
-            }
-            let what = programs.count == 1
+            title =
+                switch target {
+                case .pane: "Close this pane?"
+                case .tab: "Close this tab?"
+                case .window: "Close this window?"
+                case .app: "Quit Spritty?"
+                }
+            let what =
+                programs.count == 1
                 ? "\(first) is still running"
                 : "\(first) and \(programs.count - 1) other\(programs.count == 2 ? "" : "s") are still running"
             let place = target == .app ? "" : " in it"

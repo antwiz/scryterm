@@ -1,6 +1,6 @@
 import GhosttyVt
-import Testing
 import TTYVT
+import Testing
 
 // What a program running in the terminal learns about its colours, asked the
 // way programs ask: escape sequences, answered through the write handler.
@@ -38,8 +38,9 @@ private func reply(
 
 @Test func aLightThemeSaysItIsLight() throws {
     #expect(try reply(to: "\u{1b}[?996n").contains("\u{1b}[?997;2n"))
-    #expect(try reply(to: "\u{1b}[?996n", background: night, foreground: paper)
-        .contains("\u{1b}[?997;1n"))
+    #expect(
+        try reply(to: "\u{1b}[?996n", background: night, foreground: paper)
+            .contains("\u{1b}[?997;1n"))
 }
 
 @Test func aProgramThatAskedIsToldWhenTheSchemeChanges() throws {

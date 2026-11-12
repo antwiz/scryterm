@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+
 @testable import TTYTheme
 
 private func sheet(_ source: String, file: String = "test.css") throws -> Cascade {
@@ -51,10 +52,12 @@ private func close(_ a: Double, _ b: Double) -> Bool { abs(a - b) < 1e-9 }
 // MARK: - Roles
 
 @Test func roleStylesComeFromCellClasses() throws {
-    let theme = try ResolvedTheme(sheet("""
-        cell.prompt { color: #ff0000; font-weight: bold; glow: 0.5; emphasis: 200; }
-        cell.hyperlink { text-decoration: underline; }
-        """))
+    let theme = try ResolvedTheme(
+        sheet(
+            """
+            cell.prompt { color: #ff0000; font-weight: bold; glow: 0.5; emphasis: 200; }
+            cell.hyperlink { text-decoration: underline; }
+            """))
     let prompt = try #require(theme.roles[.prompt])
     #expect(prompt.tint == ThemeColor(hex: "#ff0000"))
     #expect(prompt.bold == true)
@@ -67,9 +70,11 @@ private func close(_ a: Double, _ b: Double) -> Bool { abs(a - b) < 1e-9 }
 @Test func weightAndDecorationAreTriState() throws {
     // `normal` and `none` are explicit, and must be distinguishable from "the
     // theme said nothing" so a later sheet can turn bold off.
-    let theme = try ResolvedTheme(sheet("""
-        cell.prompt { font-weight: normal; text-decoration: none; }
-        """))
+    let theme = try ResolvedTheme(
+        sheet(
+            """
+            cell.prompt { font-weight: normal; text-decoration: none; }
+            """))
     let prompt = try #require(theme.roles[.prompt])
     #expect(prompt.bold == false)
     #expect(prompt.underline == false)
@@ -98,10 +103,12 @@ private func close(_ a: Double, _ b: Double) -> Bool { abs(a - b) < 1e-9 }
 }
 
 @Test func activeTabsInheritFromTabs() throws {
-    let theme = try ResolvedTheme(sheet("""
-        tab { color: #888888; background: #111111; }
-        tab:active { color: #ffffff; }
-        """))
+    let theme = try ResolvedTheme(
+        sheet(
+            """
+            tab { color: #888888; background: #111111; }
+            tab:active { color: #ffffff; }
+            """))
     #expect(theme.tabs.inactiveForeground == ThemeColor(hex: "#888888"))
     #expect(theme.tabs.inactiveBackground == ThemeColor(hex: "#111111"))
     #expect(theme.tabs.activeForeground == ThemeColor(hex: "#ffffff"))
@@ -111,17 +118,21 @@ private func close(_ a: Double, _ b: Double) -> Bool { abs(a - b) < 1e-9 }
 // MARK: - Paths
 
 @Test func aBitmapFontResolvesRelativeToTheThemeThatNamedIt() throws {
-    let theme = try ResolvedTheme(sheet(#"""
-        terminal { pixel-mode: bitmap; bitmap-font: "fonts/cozette.bdf"; pixel-scale: 3; }
-        """#, file: "/themes/retro/retro.css"))
+    let theme = try ResolvedTheme(
+        sheet(
+            #"""
+            terminal { pixel-mode: bitmap; bitmap-font: "fonts/cozette.bdf"; pixel-scale: 3; }
+            """#, file: "/themes/retro/retro.css"))
     #expect(theme.pixel == .bitmap(path: "/themes/retro/fonts/cozette.bdf", scale: 3))
 }
 
 @Test func pixelModesResolve() throws {
-    #expect(try ResolvedTheme(sheet("terminal { pixel-mode: threshold; }")).pixel
-        == .threshold(value: 110, scale: 2))
-    #expect(try ResolvedTheme(sheet("terminal { pixel-mode: threshold; pixel-threshold: 90; pixel-scale: 4; }")).pixel
-        == .threshold(value: 90, scale: 4))
+    #expect(
+        try ResolvedTheme(sheet("terminal { pixel-mode: threshold; }")).pixel
+            == .threshold(value: 110, scale: 2))
+    #expect(
+        try ResolvedTheme(sheet("terminal { pixel-mode: threshold; pixel-threshold: 90; pixel-scale: 4; }")).pixel
+            == .threshold(value: 90, scale: 4))
     #expect(try ResolvedTheme(sheet("terminal { }")).pixel == .off)
 }
 
@@ -185,16 +196,21 @@ private func diagnostics(_ source: String) throws -> [Diagnostic] {
 }
 
 @Test func aCleanSheetHasNoDiagnostics() throws {
-    #expect(try diagnostics("""
-        :root { --a: #ff2e88; }
-        terminal { background: #000; font-size: 13; palette: #000 var(--a); }
-        tab:active { indicator: glow; indicator-color: var(--a); }
-        pane:focused { opacity: 1; }
-        """).isEmpty)
+    #expect(
+        try diagnostics(
+            """
+            :root { --a: #ff2e88; }
+            terminal { background: #000; font-size: 13; palette: #000 var(--a); }
+            tab:active { indicator: glow; indicator-color: var(--a); }
+            pane:focused { opacity: 1; }
+            """
+        ).isEmpty)
 }
 
-@Test(arguments: ["cyberpunk", "fantasy", "cozy", "cyberpunk-skull", "fantasy-mimic",
-              "cyberpunk-day", "cyberpunk-skull-day", "fantasy-night", "fantasy-mimic-night", "cozy-night"])
+@Test(arguments: [
+    "cyberpunk", "fantasy", "cozy", "cyberpunk-skull", "fantasy-mimic",
+    "cyberpunk-day", "cyberpunk-skull-day", "fantasy-night", "fantasy-mimic-night", "cozy-night",
+])
 func theShippedThemesAreClean(_ name: String) throws {
     // The examples are the documentation; a warning in one is a bug in one.
     guard let directory = themesDirectory() else { return }

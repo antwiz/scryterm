@@ -1,11 +1,12 @@
 import AppKit
 import Carbon.HIToolbox
 import Foundation
-import Testing
 import TTYPty
 import TTYRender
 import TTYSession
 import TTYVT
+import Testing
+
 @testable import TTYApp
 
 private func keyEvent(
@@ -193,7 +194,6 @@ private func waitForScreen(
     #expect(flag.takeIfSet(), "repeated sets coalesce into one frame")
     #expect(!flag.takeIfSet())
 }
-
 
 @MainActor
 @Test func pointConversionUsesTheDisplayScaleNotTheFontScale() throws {

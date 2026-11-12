@@ -15,7 +15,9 @@ import TTYTheme
 @MainActor
 final class PaneStatusView: NSView {
     enum State: Equatable {
-        case idle, working, progress(Double), waiting, done, failed
+        case idle, working
+        case progress(Double)
+        case waiting, done, failed
     }
 
     struct Colours {
@@ -85,7 +87,8 @@ final class PaneStatusView: NSView {
     }
 
     private func apply(_ state: State, previous: State, animated: Bool) {
-        let width = bounds.width, height = bounds.height
+        let width = bounds.width
+        let height = bounds.height
         bar.removeAllAnimations()
         switch state {
         case .idle:
@@ -156,8 +159,8 @@ final class PaneStatusView: NSView {
     }
 }
 
-private extension PaneStatusView.State {
-    var isProgress: Bool { if case .progress = self { true } else { false } }
+extension PaneStatusView.State {
+    fileprivate var isProgress: Bool { if case .progress = self { true } else { false } }
 }
 
 extension PaneStatusView.State {

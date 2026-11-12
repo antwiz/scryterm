@@ -523,7 +523,7 @@ public final class TerminalRenderer {
         // BGRA8 premultiplied is exactly what CoreGraphics wants alongside
         // byteOrder32Little, so nothing needs shuffling.
         guard let provider = CGDataProvider(data: Data(pixels) as CFData),
-              let image = CGImage(
+            let image = CGImage(
                 width: surface.width,
                 height: surface.height,
                 bitsPerComponent: 8,
@@ -538,7 +538,7 @@ public final class TerminalRenderer {
                 decode: nil,
                 shouldInterpolate: false,
                 intent: .defaultIntent
-              )
+            )
         else { throw RendererError.bufferAllocationFailed(bytes: pixels.count) }
         return image
     }
@@ -635,9 +635,10 @@ public final class TerminalRenderer {
         pixelFormat: MTLPixelFormat
     ) throws -> MTLTexture {
         if let existing = offscreen,
-           existing.width == width,
-           existing.height == height,
-           existing.pixelFormat == pixelFormat {
+            existing.width == width,
+            existing.height == height,
+            existing.pixelFormat == pixelFormat
+        {
             return existing
         }
 
@@ -743,12 +744,14 @@ public final class TerminalRenderer {
                 let isSelected = selection?.contains(column) ?? false
                 let style = cell.hasStyling ? try cell.style() : nil
 
-                var foreground = cell.foregroundColor.map {
-                    SIMD4<UInt8>($0.r, $0.g, $0.b, 255)
-                } ?? defaultForeground
-                var background = cell.backgroundColor.map {
-                    SIMD4<UInt8>($0.r, $0.g, $0.b, 255)
-                } ?? defaultBackground
+                var foreground =
+                    cell.foregroundColor.map {
+                        SIMD4<UInt8>($0.r, $0.g, $0.b, 255)
+                    } ?? defaultForeground
+                var background =
+                    cell.backgroundColor.map {
+                        SIMD4<UInt8>($0.r, $0.g, $0.b, 255)
+                    } ?? defaultBackground
 
                 var effects = CellEffects()
                 var roleGlow: Float = 0
@@ -782,7 +785,8 @@ public final class TerminalRenderer {
                             foreground = tint
                         }
                         if let roleBackground = style.background,
-                           cell.backgroundColor == nil {
+                            cell.backgroundColor == nil
+                        {
                             background = roleBackground
                         }
                     }
@@ -803,7 +807,8 @@ public final class TerminalRenderer {
                 }
                 if isSelected {
                     if options.selectionBackground == nil,
-                       options.selectionForeground == nil {
+                        options.selectionForeground == nil
+                    {
                         swap(&foreground, &background)
                     } else {
                         background = options.selectionBackground ?? background
@@ -822,12 +827,15 @@ public final class TerminalRenderer {
                 // Read the cell's text before the effect diff, since the
                 // fingerprint must cover content and styling together.
                 let length = try cell.graphemeUTF8(into: graphemeScratch)
-                let text: String = length == 0 ? "" : String(
-                    decoding: UnsafeRawBufferPointer(
-                        rebasing: graphemeScratch[0..<length]
-                    ),
-                    as: UTF8.self
-                )
+                let text: String =
+                    length == 0
+                    ? ""
+                    : String(
+                        decoding: UnsafeRawBufferPointer(
+                            rebasing: graphemeScratch[0..<length]
+                        ),
+                        as: UTF8.self
+                    )
 
                 if options.effectsEnabled, rowKey.isValid {
                     var hasher = Hasher()
@@ -892,55 +900,60 @@ public final class TerminalRenderer {
                 // A role can add an underline the program never asked for --
                 // how a theme marks hyperlinks without the program's help.
                 if forceUnderline, style?.underline == nil || style?.underline == 0 {
-                    textCells.append(Self.rule(
-                        at: gridPosition,
-                        top: metrics.underlinePosition,
-                        thickness: metrics.underlineThickness,
-                        width: metrics.cellWidth,
-                        color: foreground,
-                        effects: effects
-                    ))
+                    textCells.append(
+                        Self.rule(
+                            at: gridPosition,
+                            top: metrics.underlinePosition,
+                            thickness: metrics.underlineThickness,
+                            width: metrics.cellWidth,
+                            color: foreground,
+                            effects: effects
+                        ))
                 }
 
                 // Decorations are solid rectangles; no glyph needed.
                 if let style {
                     if style.underline != 0 {
-                        let color = style.underline_color.tag == GHOSTTY_STYLE_COLOR_RGB
+                        let color =
+                            style.underline_color.tag == GHOSTTY_STYLE_COLOR_RGB
                             ? SIMD4<UInt8>(
                                 style.underline_color.value.rgb.r,
                                 style.underline_color.value.rgb.g,
                                 style.underline_color.value.rgb.b,
                                 255
-                              )
+                            )
                             : foreground
-                        textCells.append(Self.rule(
-                            at: gridPosition,
-                            top: metrics.underlinePosition,
-                            thickness: metrics.underlineThickness,
-                            width: metrics.cellWidth,
-                            color: color,
-                            effects: effects
-                        ))
+                        textCells.append(
+                            Self.rule(
+                                at: gridPosition,
+                                top: metrics.underlinePosition,
+                                thickness: metrics.underlineThickness,
+                                width: metrics.cellWidth,
+                                color: color,
+                                effects: effects
+                            ))
                     }
                     if style.strikethrough {
-                        textCells.append(Self.rule(
-                            at: gridPosition,
-                            top: metrics.strikethroughPosition,
-                            thickness: metrics.underlineThickness,
-                            width: metrics.cellWidth,
-                            color: foreground,
-                            effects: effects
-                        ))
+                        textCells.append(
+                            Self.rule(
+                                at: gridPosition,
+                                top: metrics.strikethroughPosition,
+                                thickness: metrics.underlineThickness,
+                                width: metrics.cellWidth,
+                                color: foreground,
+                                effects: effects
+                            ))
                     }
                     if style.overline {
-                        textCells.append(Self.rule(
-                            at: gridPosition,
-                            top: 0,
-                            thickness: metrics.underlineThickness,
-                            width: metrics.cellWidth,
-                            color: foreground,
-                            effects: effects
-                        ))
+                        textCells.append(
+                            Self.rule(
+                                at: gridPosition,
+                                top: 0,
+                                thickness: metrics.underlineThickness,
+                                width: metrics.cellWidth,
+                                color: foreground,
+                                effects: effects
+                            ))
                     }
                 }
             }
@@ -971,56 +984,62 @@ public final class TerminalRenderer {
         colors: GhosttyRenderStateColors
     ) {
         let metrics = glyphs.metrics
-        let color = colors.cursor_has_value
+        let color =
+            colors.cursor_has_value
             ? SIMD4<UInt8>(colors.cursor.r, colors.cursor.g, colors.cursor.b, 255)
             : SIMD4<UInt8>(colors.foreground.r, colors.foreground.g, colors.foreground.b, 255)
         cursorColour = color
 
         switch cursor.visual_style {
         case GHOSTTY_RENDER_STATE_CURSOR_VISUAL_STYLE_BAR:
-            textCells.append(Self.solid(
-                at: position,
-                offset: SIMD2(0, 0),
-                size: SIMD2(max(1, metrics.cellWidth / 8), metrics.cellHeight),
-                color: color
-            ))
+            textCells.append(
+                Self.solid(
+                    at: position,
+                    offset: SIMD2(0, 0),
+                    size: SIMD2(max(1, metrics.cellWidth / 8), metrics.cellHeight),
+                    color: color
+                ))
         case GHOSTTY_RENDER_STATE_CURSOR_VISUAL_STYLE_UNDERLINE:
-            textCells.append(Self.rule(
-                at: position,
-                top: metrics.cellHeight - metrics.underlineThickness,
-                thickness: metrics.underlineThickness,
-                width: metrics.cellWidth,
-                color: color,
-                effects: .none
-            ))
+            textCells.append(
+                Self.rule(
+                    at: position,
+                    top: metrics.cellHeight - metrics.underlineThickness,
+                    thickness: metrics.underlineThickness,
+                    width: metrics.cellWidth,
+                    color: color,
+                    effects: .none
+                ))
         case GHOSTTY_RENDER_STATE_CURSOR_VISUAL_STYLE_BLOCK_HOLLOW:
             // Four rules rather than a rectangle-with-hole, which the solid
             // path cannot express.
             let thickness = max(1, metrics.underlineThickness)
             for top in [0, metrics.cellHeight - thickness] {
-                textCells.append(Self.rule(
-                    at: position, top: top, thickness: thickness,
-                    width: metrics.cellWidth, color: color, effects: .none
-                ))
+                textCells.append(
+                    Self.rule(
+                        at: position, top: top, thickness: thickness,
+                        width: metrics.cellWidth, color: color, effects: .none
+                    ))
             }
             for left in [0, metrics.cellWidth - thickness] {
-                textCells.append(Self.solid(
-                    at: position,
-                    offset: SIMD2(left, 0),
-                    size: SIMD2(thickness, metrics.cellHeight),
-                    color: color
-                ))
+                textCells.append(
+                    Self.solid(
+                        at: position,
+                        offset: SIMD2(left, 0),
+                        size: SIMD2(thickness, metrics.cellHeight),
+                        color: color
+                    ))
             }
         default:
             // Block: opaque, with the glyph it covers drawn again on top. The
             // text pass draws in buffer order, so the copy lands over the
             // block without the cursor having to precede the text.
-            textCells.append(Self.solid(
-                at: position,
-                offset: SIMD2(0, 0),
-                size: SIMD2(metrics.cellWidth * (under.wide ? 2 : 1), metrics.cellHeight),
-                color: color
-            ))
+            textCells.append(
+                Self.solid(
+                    at: position,
+                    offset: SIMD2(0, 0),
+                    size: SIMD2(metrics.cellWidth * (under.wide ? 2 : 1), metrics.cellHeight),
+                    color: color
+                ))
             if var glyph = under.glyph {
                 // A colour glyph ignores its tint, so an emoji survives. The
                 // effects go: the block beneath carries none, and a glow or
@@ -1126,7 +1145,8 @@ public final class TerminalRenderer {
         ratio: Double
     ) -> SIMD4<UInt8> {
         guard contrast(foreground, background) < ratio else { return foreground }
-        let target: SIMD4<UInt8> = luminance(background) > 0.18
+        let target: SIMD4<UInt8> =
+            luminance(background) > 0.18
             ? SIMD4(0, 0, 0, foreground.w)
             : SIMD4(255, 255, 255, foreground.w)
 
@@ -1160,7 +1180,7 @@ public final class TerminalRenderer {
         _ trigger: Options.ParticleTrigger, atCell cell: (column: Int, row: Int)? = nil
     ) -> Bool {
         guard let emitter = options.particles[trigger], emitter.isActive,
-              let cell = cell ?? lastCursor
+            let cell = cell ?? lastCursor
         else { return false }
 
         let metrics = glyphs.metrics
@@ -1168,7 +1188,8 @@ public final class TerminalRenderer {
         let cellWidth = Float(metrics.cellWidth)
         let origin = SIMD2<Float>((Float(cell.column) + 0.5) * cellWidth, (Float(cell.row) + 0.5) * unit)
         // A row spans the whole grid; without a frame yet there is no row.
-        let rowWidth = emitter.origin == .line && lastColumns > 0
+        let rowWidth =
+            emitter.origin == .line && lastColumns > 0
             ? Float(lastColumns) * cellWidth : 0
         // Whole device pixels, or the blocks would straddle them and blur.
         let artPixel = emitter.pixel > 0 ? max(1, (emitter.pixel * unit).rounded()) : 0
@@ -1183,22 +1204,23 @@ public final class TerminalRenderer {
             let lifetime = emitter.lifetime * (1 - vary * 0.5 * random.unit())
             var birthplace = origin
             if rowWidth > 0 { birthplace.x = random.unit() * rowWidth }
-            particles.append(ParticleVertex(
-                origin: birthplace,
-                velocity: SIMD2(cos(angle), sin(angle)) * speed,
-                born: Float(now),
-                lifetime: lifetime,
-                size: emitter.size * unit * (1 - vary * 0.5 * random.unit()),
-                gravity: emitter.gravity * unit,
-                color: colors[(index + Int(random.unit() * Float(colors.count))) % colors.count],
-                style: emitter.shape.rawValue | (emitter.additive ? 0x100 : 0),
-                drag: max(emitter.drag, 0),
-                growth: emitter.growth,
-                flicker: min(max(emitter.flicker, 0), 1),
-                wobble: emitter.wobble * unit,
-                seed: random.unit(),
-                pixel: artPixel
-            ))
+            particles.append(
+                ParticleVertex(
+                    origin: birthplace,
+                    velocity: SIMD2(cos(angle), sin(angle)) * speed,
+                    born: Float(now),
+                    lifetime: lifetime,
+                    size: emitter.size * unit * (1 - vary * 0.5 * random.unit()),
+                    gravity: emitter.gravity * unit,
+                    color: colors[(index + Int(random.unit() * Float(colors.count))) % colors.count],
+                    style: emitter.shape.rawValue | (emitter.additive ? 0x100 : 0),
+                    drag: max(emitter.drag, 0),
+                    growth: emitter.growth,
+                    flicker: min(max(emitter.flicker, 0), 1),
+                    wobble: emitter.wobble * unit,
+                    seed: random.unit(),
+                    pixel: artPixel
+                ))
             particlesEnd = max(particlesEnd, now + Double(lifetime))
         }
         if particles.count > Self.particleLimit {
@@ -1247,9 +1269,11 @@ public final class TerminalRenderer {
         var target = buffer
         if target == nil || target!.length < needed {
             let capacity = max(needed * 2, 64 * 1024)
-            guard let fresh = device.makeBuffer(
-                length: capacity, options: .storageModeShared
-            ) else {
+            guard
+                let fresh = device.makeBuffer(
+                    length: capacity, options: .storageModeShared
+                )
+            else {
                 throw RendererError.bufferAllocationFailed(bytes: capacity)
             }
             fresh.label = label

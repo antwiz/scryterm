@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+
 @testable import TTYPty
 
 @Test func sshConnectsToItsFirstArgumentThatIsNotAnOption() {
@@ -7,7 +8,9 @@ import Testing
     #expect(RemoteHost.destination(of: ["/usr/bin/ssh", "deploy@prod-1.example.com"]) == "prod-1.example.com")
     #expect(RemoteHost.destination(of: ["ssh", "-p", "2222", "-i", "~/.ssh/k", "db"]) == "db")
     #expect(RemoteHost.destination(of: ["ssh", "-p2222", "-tt", "db", "uptime"]) == "db")
-    #expect(RemoteHost.destination(of: ["ssh", "-vJ", "bastion", "inner"]) == "inner", "a cluster's last letter takes a value")
+    #expect(
+        RemoteHost.destination(of: ["ssh", "-vJ", "bastion", "inner"]) == "inner",
+        "a cluster's last letter takes a value")
     #expect(RemoteHost.destination(of: ["ssh", "-o", "ProxyJump=b", "ssh://me@[::1]:22"]) == "::1")
     #expect(RemoteHost.destination(of: ["mosh", "--ssh", "ssh -p 2", "box"]) == "box")
     #expect(RemoteHost.destination(of: ["vim", "prod-1"]) == nil, "only remote shells")

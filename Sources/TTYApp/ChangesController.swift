@@ -29,7 +29,12 @@ final class ChangesController {
     var isActive = false {
         didSet {
             guard isActive != oldValue else { return }
-            if isActive { watch() } else { watcher?.stop(); watcher = nil }
+            if isActive {
+                watch()
+            } else {
+                watcher?.stop()
+                watcher = nil
+            }
         }
     }
 
@@ -51,7 +56,9 @@ final class ChangesController {
     func follow(directory: String?) {
         let found: String?
         if let directory {
-            if let cached = roots[directory] { found = cached } else {
+            if let cached = roots[directory] {
+                found = cached
+            } else {
                 found = Repository.root(containing: directory)
                 if roots.count > 64 { roots.removeAll() }
                 roots[directory] = found

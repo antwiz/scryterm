@@ -102,7 +102,8 @@ public enum Links {
             if ".,;:!?".contains(last) {
                 url.removeLast()
             } else if let open = ["]": "[", ")": "(", "}": "{"][String(last)],
-                      url.filter({ String($0) == open }).count < url.filter({ $0 == last }).count {
+                url.filter({ String($0) == open }).count < url.filter({ $0 == last }).count
+            {
                 url.removeLast()
             } else {
                 break

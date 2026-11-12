@@ -58,8 +58,9 @@ struct Ornament {
         func across(_ name: String, _ vertical: Bool) -> CGFloat {
             parts[name].map { CGFloat(vertical ? $0.width : $0.height) * pixel + inset } ?? 0
         }
-        return NSEdgeInsets(top: across("top", false), left: across("left", true),
-                            bottom: across("bottom", false), right: across("right", true))
+        return NSEdgeInsets(
+            top: across("top", false), left: across("left", true),
+            bottom: across("bottom", false), right: across("right", true))
     }
 
     // MARK: - Drawing
@@ -77,7 +78,8 @@ struct Ornament {
 
         // Centred across, on the device-pixel grid.
         let snap = { (value: CGFloat) in (value / pixel).rounded(.down) * pixel }
-        let band: CGRect = direction == .horizontal
+        let band: CGRect =
+            direction == .horizontal
             ? CGRect(x: rect.minX, y: snap(rect.midY - thickness / 2), width: rect.width, height: thickness)
             : CGRect(x: snap(rect.midX - thickness / 2), y: rect.minY, width: thickness, height: rect.height)
         let start = parts["\(prefix)-start"]
@@ -86,23 +88,28 @@ struct Ornament {
         let endLength = end.map { CGFloat(direction == .horizontal ? $0.width : $0.height) * pixel } ?? 0
 
         if let tile = parts[prefix] {
-            let span: CGRect = direction == .horizontal
-                ? CGRect(x: band.minX + startLength, y: band.minY,
-                         width: max(0, band.width - startLength - endLength), height: band.height)
-                : CGRect(x: band.minX, y: band.minY + startLength,
-                         width: band.width, height: max(0, band.height - startLength - endLength))
+            let span: CGRect =
+                direction == .horizontal
+                ? CGRect(
+                    x: band.minX + startLength, y: band.minY,
+                    width: max(0, band.width - startLength - endLength), height: band.height)
+                : CGRect(
+                    x: band.minX, y: band.minY + startLength,
+                    width: band.width, height: max(0, band.height - startLength - endLength))
             self.tile(tile, along: span, direction, pixel: pixel, context: context)
         }
         if let start { draw(start, at: band.origin, centredIn: band, direction, pixel: pixel, context: context) }
         if let end {
-            let origin = direction == .horizontal
+            let origin =
+                direction == .horizontal
                 ? CGPoint(x: band.maxX - endLength, y: band.minY)
                 : CGPoint(x: band.minX, y: band.maxY - endLength)
             draw(end, at: origin, centredIn: band, direction, pixel: pixel, context: context)
         }
         if let center = parts["\(prefix)-center"] {
             let length = CGFloat(direction == .horizontal ? center.width : center.height) * pixel
-            let origin = direction == .horizontal
+            let origin =
+                direction == .horizontal
                 ? CGPoint(x: snap(band.midX - length / 2), y: band.minY)
                 : CGPoint(x: band.minX, y: snap(band.midY - length / 2))
             draw(center, at: origin, centredIn: band, direction, pixel: pixel, context: context)
@@ -122,32 +129,46 @@ struct Ornament {
         func size(_ part: Part?) -> CGSize {
             part.map { CGSize(width: CGFloat($0.width) * pixel, height: CGFloat($0.height) * pixel) } ?? .zero
         }
-        let topLeft = parts["top-left"], topRight = parts["top-right"]
-        let bottomLeft = parts["bottom-left"], bottomRight = parts["bottom-right"]
+        let topLeft = parts["top-left"]
+        let topRight = parts["top-right"]
+        let bottomLeft = parts["bottom-left"]
+        let bottomRight = parts["bottom-right"]
 
         if let top = parts["top"] {
-            tile(top, along: CGRect(x: rect.minX + size(topLeft).width, y: rect.minY,
-                                    width: rect.width - size(topLeft).width - size(topRight).width,
-                                    height: size(top).height), .horizontal, pixel: pixel, context: context)
+            tile(
+                top,
+                along: CGRect(
+                    x: rect.minX + size(topLeft).width, y: rect.minY,
+                    width: rect.width - size(topLeft).width - size(topRight).width,
+                    height: size(top).height), .horizontal, pixel: pixel, context: context)
         }
         if let bottom = parts["bottom"] {
             let height = size(bottom).height
-            tile(bottom, along: CGRect(x: rect.minX + size(bottomLeft).width, y: snap(rect.maxY - height),
-                                       width: rect.width - size(bottomLeft).width - size(bottomRight).width,
-                                       height: height), .horizontal, pixel: pixel, context: context)
+            tile(
+                bottom,
+                along: CGRect(
+                    x: rect.minX + size(bottomLeft).width, y: snap(rect.maxY - height),
+                    width: rect.width - size(bottomLeft).width - size(bottomRight).width,
+                    height: height), .horizontal, pixel: pixel, context: context)
         }
         if let left = parts["left"] {
-            tile(left, along: CGRect(x: rect.minX, y: rect.minY + size(topLeft).height,
-                                     width: size(left).width,
-                                     height: rect.height - size(topLeft).height - size(bottomLeft).height),
-                 .vertical, pixel: pixel, context: context)
+            tile(
+                left,
+                along: CGRect(
+                    x: rect.minX, y: rect.minY + size(topLeft).height,
+                    width: size(left).width,
+                    height: rect.height - size(topLeft).height - size(bottomLeft).height),
+                .vertical, pixel: pixel, context: context)
         }
         if let right = parts["right"] {
             let width = size(right).width
-            tile(right, along: CGRect(x: snap(rect.maxX - width), y: rect.minY + size(topRight).height,
-                                      width: width,
-                                      height: rect.height - size(topRight).height - size(bottomRight).height),
-                 .vertical, pixel: pixel, context: context)
+            tile(
+                right,
+                along: CGRect(
+                    x: snap(rect.maxX - width), y: rect.minY + size(topRight).height,
+                    width: width,
+                    height: rect.height - size(topRight).height - size(bottomRight).height),
+                .vertical, pixel: pixel, context: context)
         }
 
         // Centrepieces, then corners over everything they meet.
@@ -155,24 +176,31 @@ struct Ornament {
             place(part, CGPoint(x: snap(rect.midX - size(part).width / 2), y: rect.minY), context, pixel)
         }
         if let part = parts["bottom-center"] {
-            place(part, CGPoint(x: snap(rect.midX - size(part).width / 2), y: snap(rect.maxY - size(part).height)),
-                  context, pixel)
+            place(
+                part, CGPoint(x: snap(rect.midX - size(part).width / 2), y: snap(rect.maxY - size(part).height)),
+                context, pixel)
         }
         if let part = parts["left-center"] {
             place(part, CGPoint(x: rect.minX, y: snap(rect.midY - size(part).height / 2)), context, pixel)
         }
         if let part = parts["right-center"] {
-            place(part, CGPoint(x: snap(rect.maxX - size(part).width), y: snap(rect.midY - size(part).height / 2)),
-                  context, pixel)
+            place(
+                part, CGPoint(x: snap(rect.maxX - size(part).width), y: snap(rect.midY - size(part).height / 2)),
+                context, pixel)
         }
         if let topLeft { place(topLeft, rect.origin, context, pixel) }
-        if let topRight { place(topRight, CGPoint(x: snap(rect.maxX - size(topRight).width), y: rect.minY), context, pixel) }
+        if let topRight {
+            place(topRight, CGPoint(x: snap(rect.maxX - size(topRight).width), y: rect.minY), context, pixel)
+        }
         if let bottomLeft {
             place(bottomLeft, CGPoint(x: rect.minX, y: snap(rect.maxY - size(bottomLeft).height)), context, pixel)
         }
         if let bottomRight {
-            place(bottomRight, CGPoint(x: snap(rect.maxX - size(bottomRight).width),
-                                       y: snap(rect.maxY - size(bottomRight).height)), context, pixel)
+            place(
+                bottomRight,
+                CGPoint(
+                    x: snap(rect.maxX - size(bottomRight).width),
+                    y: snap(rect.maxY - size(bottomRight).height)), context, pixel)
         }
     }
 
@@ -186,7 +214,8 @@ struct Ornament {
         var offset: CGFloat = 0
         let total = direction == .horizontal ? span.width : span.height
         while offset < total {
-            let origin = direction == .horizontal
+            let origin =
+                direction == .horizontal
                 ? CGPoint(x: span.minX + offset, y: span.minY)
                 : CGPoint(x: span.minX, y: span.minY + offset)
             draw(part, at: origin, centredIn: span, direction, pixel: pixel, context: context)
@@ -196,10 +225,13 @@ struct Ornament {
     }
 
     /// A part at `origin` along a rule, centred across `band`.
-    private func draw(_ part: Part, at origin: CGPoint, centredIn band: CGRect, _ direction: Direction,
-                      pixel: CGFloat, context: CGContext) {
+    private func draw(
+        _ part: Part, at origin: CGPoint, centredIn band: CGRect, _ direction: Direction,
+        pixel: CGFloat, context: CGContext
+    ) {
         let snap = { (value: CGFloat) in (value / pixel).rounded(.down) * pixel }
-        let point = direction == .horizontal
+        let point =
+            direction == .horizontal
             ? CGPoint(x: origin.x, y: snap(band.midY - CGFloat(part.height) * pixel / 2))
             : CGPoint(x: snap(band.midX - CGFloat(part.width) * pixel / 2), y: origin.y)
         place(part, point, context, pixel)

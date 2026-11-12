@@ -1,6 +1,7 @@
-import Foundation
 import CoreGraphics
+import Foundation
 import Testing
+
 @testable import TTYPanes
 
 private typealias Tree = SplitTree<String>
@@ -80,13 +81,19 @@ private let screen = CGRect(x: 0, y: 0, width: 800, height: 600)
     let tree = try #require(
         Tree.leaf("a").splitting("a", with: "b", axis: .horizontal, ratio: 0)
     )
-    guard case .split(let split) = tree else { Issue.record("expected a split"); return }
+    guard case .split(let split) = tree else {
+        Issue.record("expected a split")
+        return
+    }
     #expect(split.ratio >= 0.05)
 
     let wide = try #require(
         Tree.leaf("a").splitting("a", with: "b", axis: .horizontal, ratio: 5)
     )
-    guard case .split(let wideSplit) = wide else { Issue.record("expected a split"); return }
+    guard case .split(let wideSplit) = wide else {
+        Issue.record("expected a split")
+        return
+    }
     #expect(wideSplit.ratio <= 0.95)
 }
 
@@ -170,8 +177,10 @@ private let screen = CGRect(x: 0, y: 0, width: 800, height: 600)
     tree = try #require(tree.splitting("a", with: "b", axis: .horizontal))
     tree = try #require(tree.splitting("b", with: "c", axis: .vertical))
 
-    for pane in tree.layout(in: CGRect(x: 0, y: 0, width: 2, height: 2),
-                            dividerThickness: 4).panes {
+    for pane in tree.layout(
+        in: CGRect(x: 0, y: 0, width: 2, height: 2),
+        dividerThickness: 4
+    ).panes {
         #expect(pane.frame.width >= 0)
         #expect(pane.frame.height >= 0)
     }
@@ -317,7 +326,10 @@ private let screen = CGRect(x: 0, y: 0, width: 800, height: 600)
         .splitting(2, with: 3, axis: .vertical)!
     let mapped = tree.map { "pane \($0)" }
     #expect(mapped.leaves == ["pane 1", "pane 2", "pane 3"])
-    guard case .split(let split) = mapped else { Issue.record("not a split"); return }
+    guard case .split(let split) = mapped else {
+        Issue.record("not a split")
+        return
+    }
     #expect(split.axis == .horizontal)
     #expect(split.ratio == 0.3)
 }

@@ -15,7 +15,7 @@ public final class MouseEncoder {
     public init() throws {
         var encoder: GhosttyMouseEncoder?
         guard ghostty_mouse_encoder_new(nil, &encoder) == GHOSTTY_SUCCESS,
-              let encoder
+            let encoder
         else { throw EncoderError.allocationFailed }
         self.encoder = encoder
 

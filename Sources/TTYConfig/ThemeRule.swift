@@ -42,7 +42,9 @@ public struct ThemeRule: Sendable, Equatable {
             let known = Subject.allCases.map(\.rawValue).joined(separator: ", ")
             return .failure(ParseError("unknown subject '\(word)'; known: \(known)"))
         }
-        guard !pattern.isEmpty, !theme.isEmpty else { return .failure(ParseError("a rule needs a pattern and a theme")) }
+        guard !pattern.isEmpty, !theme.isEmpty else {
+            return .failure(ParseError("a rule needs a pattern and a theme"))
+        }
         return .success(ThemeRule(subject: subject, pattern: pattern, theme: theme))
     }
 
