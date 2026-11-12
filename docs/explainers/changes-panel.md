@@ -14,9 +14,12 @@ tracked file in it, so a change shows *where it is* among the files that
 did not change. Unchanged files are faint. A folder holding a change opens
 by itself; one the user opened or closed stays as they left it. A file
 being written lights its row from the left with its colour, as far as the
-change reaches through the file, brightest at the leading edge, and the
-name fills the same way: each edit grows the fill from where it was, with
-a sheen crossing it, and the light fades over twelve seconds. A closed
+change reaches through the file. The light is strongest at the left and
+thins toward its edge, which is not a line but a pixelated wave running
+down the row, shedding pixel sparks that drift off to the right. The name
+takes the colour where the row is lit and fades into the plain text where
+it ends. Each edit grows the fill from where it was, with a sheen crossing
+it, and the light fades over twelve seconds. A closed
 folder lights for the files it hides; an open one only tints its name,
 since its file is in view below it. The tree scrolls to the file changed
 last, unless the user scrolled in the last few seconds.
@@ -24,6 +27,13 @@ last, unless the user scrolled in the last few seconds.
 The fill is the square root of the share of the file the change has
 touched, as tile area is of the lines: linear, a three-line fix in a long
 file would fill nothing.
+
+The wave and the sparks are functions of the time and nothing else
+(`RowWave`, `Spark`): a wave's height at an art row is two sines, and the
+sparks alive at a moment are the ones born on a fixed schedule in the
+lifetime before it, each placed by a seed from the file's path and its
+birth. Nothing is stored or stepped, so a capture of a moment draws the
+same frame, and they move only while the glow timer already runs.
 
 ## When it opens
 
