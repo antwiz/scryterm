@@ -111,7 +111,7 @@ public final class Pty {
 
         self.masterFD = master
         self.slaveFD = slave
-        self.slavePath = String(cString: path)
+        self.slavePath = String(decoding: path.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
 
         do {
             // Non-blocking: reads are driven by a dispatch source, which must

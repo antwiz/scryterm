@@ -368,7 +368,7 @@ try run("theme.validate") {
 
 // Turning a resolved theme into renderer options, which every pane does on
 // every theme change.
-try run("theme.options") {
+run("theme.options") {
     Harness.time("theme.options", iterations: iterations(200), batch: 100, tolerance: 0.25) {
         _ = ThemeBridge.rendererOptions(for: theme)
     }

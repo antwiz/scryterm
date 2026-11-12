@@ -726,7 +726,12 @@ public final class TerminalView: NSView {
         alert.addButton(withTitle: "Cancel")
         alert.alertStyle = .warning
         guard alert.runModal() == .alertFirstButtonReturn else { return }
-        try? session.paste(text, allowUnsafe: true)
+        do {
+            // Allowed unsafe, it always pastes; the answer says nothing.
+            _ = try session.paste(text, allowUnsafe: true)
+        } catch {
+            NSLog("paste failed: \(error)")
+        }
     }
 
     public func selectAll() {
