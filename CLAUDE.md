@@ -531,10 +531,20 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   three pixels are painted without an outline -- an outline would be all
   of them -- and a dark theme's sprite takes a neon `rim` instead of a dark
   outline, which vanishes against its background.
-- **The house style is flat** (`pixel.FLAT`): `paint` gives a shape at most
-  three tones, no dither and no texture, and outlines it in a dark shade of
-  its own colour. Five-step shading and feather noise read as mud at thirty
+- **The house style is flat** (`pixel.FLAT`): `paint` gives a shape four
+  tones, no dither and no texture, and outlines it in a dark shade of its
+  own colour. Five-step shading and feather noise read as mud at thirty
   pixels. Turning it off brings every script's full ramps back.
+- **Sprites are bold**: `write(bold=)` wraps every frame in a solid outer
+  outline, which with each part's own dark edge makes the silhouette thick.
+  It wraps only the creature -- the largest shape and any nearly as big --
+  because a ring round a letter, a puff or a tongue of fire turns it into
+  a blob. On a dark page the ring is a deep tint, not black.
+- **Every mood throws something**, from the shared presets in `fx.py`
+  (sparkle, confetti, hearts, steam, smoke, dust, drizzle, ripple, bubbles,
+  embers): a ripple for waiting, confetti or hearts for done, smoke or rain
+  for failed, a trail or dust while working. Particle shapes include
+  `star`, `heart`, `ring` and `dot`, and `sway` makes smoke and hearts drift.
 - **The dragon, owl and cyber-cat are drawn by hand** as pixel maps
   (`art.py`), animated by stamping parts -- eyes, wings, legs, a mouth --
   over a base. Below thirty pixels a face is single pixels, which shapes

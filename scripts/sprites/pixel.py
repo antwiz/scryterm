@@ -24,13 +24,13 @@ On top of that, the finer tools a sprite this size can afford:
 - particles: `Canvas.emit` marks a burst on a frame, and `write` takes
   the particles' definitions.
 
-The house style is flat (`FLAT`): whatever ramp a script hands `paint`,
-a shape gets at most three tones -- shadow, body, light -- with no dither
-and no texture, and its outline is a dark shade of its own colour rather
-than one ink for everything. At thirty pixels a sprite reads by its
-silhouette and its face; five-step shading, checkered dither and feather
-noise only muddied both, and a near-black outline round every part made
-a creature look like a stained-glass window.
+The house style is flat and bold (`FLAT`): whatever ramp a script hands
+`paint`, a shape gets four tones -- shadow, body, light, a highlight --
+with no dither and no texture, and a dark edge in its own colour. `write`
+can then wrap every frame in a second, solid outline (`bold=`), which is
+what makes a sprite read as thick and solid at a glance rather than drawn
+in thin lines. Five-step shading, dither and feather noise only muddied a
+thirty-pixel sprite; the detail goes into shapes, highlights and marks.
 
 The output is an ordinary `.sprite` file, still readable and editable, but
 regenerate it from the script rather than editing it: the script is the
@@ -344,14 +344,15 @@ class Canvas:
         edge_colour = ramp[0]
         if FLAT:
             texture, dither = None, 0.0
-            if len(shades) > 3:
+            if len(shades) > 4:
                 n = len(shades)
-                shades = [shades[round((n - 1) * f)] for f in (0.3, 0.6, 0.9)]
+                shades = [shades[round((n - 1) * f)] for f in (0.2, 0.45, 0.72, 1.0)]
                 steps = None
             if outline:
                 # A dark shade of the part's own colour, not a shared ink:
-                # parts stay separate without being caged in black.
-                edge_colour = mix(ramp[0], shades[0], 0.4)
+                # parts stay separate, and the bold ring `write` adds is
+                # what holds the silhouette.
+                edge_colour = mix(ramp[0], shades[0], 0.15)
         merged = points | (merge.points if merge else set())
 
         border = {
@@ -589,7 +590,43 @@ def lit_by(tint, *, edges=None, keep=()):
 SPEECH_TOPICS = ("idle", "working", "waiting", "done", "failed", "any")
 
 
-def write(path, comment, animations, particles=None, says=None, recolor=None):
+def bolded(frame, colour):
+    """`frame` with a solid outline round the creature drawn on it.
+
+    Only round the creature: the largest connected shape, and any other
+    nearly as big. A ring round a letter, a puff of smoke or a tongue of
+    fire turns it into a dark blob; those are effects, not the sprite.
+    """
+    drawn = set(frame.pixels)
+    seen, parts = set(), []
+    for start in drawn:
+        if start in seen:
+            continue
+        part, stack = [], [start]
+        seen.add(start)
+        while stack:
+            x, y = stack.pop()
+            part.append((x, y))
+            for dx, dy in N4:
+                q = (x + dx, y + dy)
+                if q in drawn and q not in seen:
+                    seen.add(q)
+                    stack.append(q)
+        parts.append(part)
+    if not parts:
+        return frame.copy()
+    biggest = max(len(part) for part in parts)
+    body = {p for part in parts if len(part) >= biggest * 0.25 for p in part}
+    out = frame.copy()
+    for x, y in body:
+        for dx, dy in N4:
+            q = (x + dx, y + dy)
+            if q not in drawn and out.inside(*q):
+                out.pixels[q] = colour
+    return out
+
+
+def write(path, comment, animations, particles=None, says=None, recolor=None, bold=None):
     """Writes `animations` -- (name, fps, [Canvas]) -- as a `.sprite` file.
 
     `particles` maps a name to its properties, as the `.sprite` format
@@ -606,6 +643,10 @@ def write(path, comment, animations, particles=None, says=None, recolor=None):
     """
     particles = particles or {}
     says = says or {}
+    if bold:
+        # Every frame wrapped in a solid ring of `bold`: the second line of
+        # a thick outline, the first being each part's own dark edge.
+        animations = [(name, fps, [bolded(f, bold) for f in frames]) for name, fps, frames in animations]
     stray = set(says) - set(SPEECH_TOPICS)
     if stray:
         raise ValueError(f"{path}: unknown speech topics {sorted(stray)}")

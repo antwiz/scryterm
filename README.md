@@ -697,7 +697,8 @@ particles ember
   spread 20             # degrees either side
   gravity -14           # pixels a second squared, down
   size 2 1              # pixels across at birth and at death
-  shape plus            # square, plus or diamond
+  shape plus            # square, plus, diamond, star, heart, ring or dot
+  sway 2                # drifts this many pixels side to side as it flies
 animation waiting 8
   emit ember 3 10
   ...
@@ -712,7 +713,7 @@ The shipped themes keep a cast in `themes/sprites/`:
 | Theme | Pane corner | Tab tracker | Window edge |
 | --- | --- | --- | --- |
 | `fantasy.css` | a candle that dances, flares and gutters out | a dragon whelp that dozes, flies and breathes fire | an owl that blinks, flaps and paces |
-| `cyberpunk.css` | a drone that spins up and flashes its visor | a glitch ghost, there only while work is | a cyber-cat that prowls, arches and glitches |
+| `cyberpunk.css` | a drone that spins up and flashes its visor | a glitch ghost, there only while work is | a cyber-cat that prowls, bristles and glitches |
 | `cozy.css` | a kawaii neko mug that steams, wobbles and spills | a calico loaf that sleeps, kneads and beckons like a maneki-neko | a hachiware kitten that chases its yarn and gets tangled in it |
 | `fantasy-mimic.css` | | | a mimic chest that chomps |
 | `cyberpunk-skull.css` | a hologram skull that chatters and glares | | |

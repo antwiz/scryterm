@@ -7,6 +7,7 @@ Moods swap the eyes, beak, tufts and wings. The old owl was shaded with
 feather texture and dither; at this size that read as noise.
 """
 
+import fx
 from art import check, stamp
 from pixel import Canvas, lit_by, write
 
@@ -56,6 +57,14 @@ BODY = check("body", mirrored([
                     "..odddffff",  # 18
                     "...ooooooo",  # 19
 ]))
+# Detail laid over the base, on both sides at once: brow feathers over the
+# discs, a lit crown, and marks along the folded wings' feathers.
+DETAIL = [(6, 4, "d"), (7, 4, "d"), (8, 3, "w"), (9, 2, "F"),
+          (2, 12, "F"), (3, 13, "f"), (2, 15, "F"), (3, 16, "f"), (2, 17, "F")]
+for x, y, key in DETAIL:
+    for col in (x, 19 - x):
+        BODY[y] = BODY[y][:col] + key + BODY[y][col + 1:]
+
 DROOPED = check("drooped", mirrored([
                     "..........",  # 0
                     "..oo......",  # 1
@@ -151,10 +160,10 @@ sparkle(done[2], 1, 6)
 
 # Drooping, tufts flat, a feather drifting down.
 failed = [owl(dy=2, eyes="sad", tufts="droop"), owl(dy=2, eyes="sad", tufts="droop")]
-for frame, (fx, fy) in zip(failed, ((25, 8), (26, 12))):
+for frame, (qx, qy) in zip(failed, ((25, 8), (26, 12))):
     for i in range(3):
-        frame.native(fx + i, fy + i, PLUMAGE[2])
-    frame.native(fx + 2, fy + 2, PLUMAGE[0])
+        frame.native(qx + i, qy + i, PLUMAGE[2])
+    frame.native(qx + 2, qy + 2, PLUMAGE[0])
 
 # Bursts: down shaken loose on the upstroke, gold when it is done, and a
 # feather drifting off when it failed.
@@ -164,7 +173,21 @@ done[2].emit("sparkle", 6, 6).emit("sparkle", 24, 6)
 failed[0].emit("feather", 23, 12)
 
 DISC = ["#a88a5a", "#e2cfa8", "#fbf0d6", "#fffaf0"]
+# More going on in every mood (fx.py's presets).
+idle[3].emit("twinkle", 26, 3)
+fx.every(working, "gust", 15, 25, step=2, start=1)
+waiting[0].emit("ripple", 15, 2)
+done[0].emit("confetti", 15, 4)
+done[3].emit("hearts", 24, 6)
+failed[1].emit("drizzle", 15, 0)
+
 PARTICLES = {
+    "twinkle": fx.sparkle(["#fff6d8", "#f2d27a", "#c0913a"], count=2, speed=(2, 5), gravity=4, size=(3, 1)),
+    "gust": fx.dust(["#e2cfa8", "#c4a87a", "#9a7a50"], direction=90, spread=70),
+    "ripple": fx.ripple(["#f2d27a", "#c0913a", "#8a6216"]),
+    "confetti": fx.confetti(["#f2d27a", "#c0913a", "#a5301b", "#3d6c4f", "#fff6d8"]),
+    "hearts": fx.hearts(["#f08a7a", "#e05a6a", "#a5301b"]),
+    "drizzle": fx.drizzle(["#7fb4e0", "#4a7aa8"]),
     "down": {"color": [DISC[3], DISC[2], PLUMAGE[3], PLUMAGE[3]], "count": 3, "life": (0.9, 1.6),
              "speed": (4, 12), "direction": 90, "spread": 80, "gravity": 8, "size": (2, 1), "jitter": 2},
     "feather": {"color": [PLUMAGE[3], PLUMAGE[3], PLUMAGE[3], PLUMAGE[2]], "count": 2, "life": (1.6, 2.4),
@@ -214,6 +237,7 @@ droops when it failed.
 """,
     ANIMATIONS,
     particles=PARTICLES,
+    bold=INK,
     says=SAYS,
 )
 
@@ -225,6 +249,7 @@ in moonlight, since a dark outline is lost on a dark page.
 """,
     ANIMATIONS,
     particles=PARTICLES,
+    bold=INK,
     says=SAYS,
     recolor=lit_by((0.74, 0.78, 0.94), edges={INK: "#4e5474"}, keep=IRIS + RED + SPARK + [WHITE]),
 )

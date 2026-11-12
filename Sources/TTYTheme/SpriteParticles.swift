@@ -44,15 +44,51 @@ public struct SpriteParticles: Sendable {
             var out: [(x: Int, y: Int)] = []
             for dy in -reach...(size - 1 - reach) {
                 for dx in -reach...(size - 1 - reach) {
-                    let inside = switch shape {
-                    case .square: true
-                    case .plus: dx == 0 || dy == 0
-                    case .diamond: abs(dx) + abs(dy) <= reach
-                    }
-                    if inside { out.append((x + dx, y + dy)) }
+                    if Self.covers(shape, dx: dx, dy: dy, size: size, reach: reach) { out.append((x + dx, y + dy)) }
                 }
             }
             return out
+        }
+
+        /// Whether a shape `size` pixels across covers the pixel (dx, dy)
+        /// from its centre. Small shapes are drawn as a pixel artist would,
+        /// not sampled from a curve: a three-pixel heart is a template.
+        static func covers(_ shape: SpriteSheet.Emitter.Shape, dx: Int, dy: Int, size: Int, reach: Int) -> Bool {
+            let d2 = Double(dx * dx + dy * dy)
+            let r = Double(size) / 2
+            switch shape {
+            case .square: return true
+            case .plus: return dx == 0 || dy == 0
+            case .diamond: return abs(dx) + abs(dy) <= reach
+            case .star:
+                return dx == 0 || dy == 0 || (size >= 5 && abs(dx) == 1 && abs(dy) == 1)
+            case .dot:
+                return size <= 2 || d2 <= r * r - 0.25
+            case .ring:
+                guard size >= 3 else { return true }
+                return d2 <= r * r - 0.25 && d2 > (r - 1.2) * (r - 1.2)
+            case .heart:
+                switch size {
+                case ..<3: return true
+                case 3:
+                    // #.#
+                    // ###
+                    // .#.
+                    return dy == 0 || (dy == -1 && dx != 0) || (dy == 1 && dx == 0)
+                case 4:
+                    // .#.#   two lobes, a body, a point
+                    // ####
+                    // .##.
+                    let rows = [".#.#", "####", ".##.", "...."]
+                    let row = rows[min(3, dy + reach)], index = row.index(row.startIndex, offsetBy: min(3, dx + reach))
+                    return row[index] == "#"
+                default:
+                    // The classic implicit heart, y up.
+                    let u = Double(dx) / r * 1.25, v = -Double(dy) / r * 1.25 + 0.25
+                    let a = u * u + v * v - 1
+                    return a * a * a - u * u * v * v * v <= 0
+                }
+            }
         }
     }
 
@@ -110,7 +146,11 @@ public struct SpriteParticles: Sendable {
             var vx = cos(angle) * speed
             if burst.mirrored { vx = -vx }
             let vy = sin(angle) * speed
-            let x = burst.x + jx + vx * age
+            // A sway is a slow wobble with its own phase, so a burst of
+            // smoke curls apart instead of marching in step.
+            let phase = random.pick(0...(2 * .pi))
+            let drift = e.sway == 0 ? 0 : e.sway * sin(age * 2 * .pi * 1.2 + phase)
+            let x = burst.x + jx + vx * age + drift
             let y = burst.y + jy + vy * age + 0.5 * e.gravity * age * age
             let size = Int((e.startSize + (e.endSize - e.startSize) * progress).rounded())
             guard size >= 1 else { continue }

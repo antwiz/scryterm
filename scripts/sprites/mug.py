@@ -9,6 +9,7 @@ a heart of steam when the work is done, and goes cold and spills when it
 failed.
 """
 
+import fx
 import math
 
 from cozy import (LAMPLIT, COFFEE, CREMA, GLAZE, HEART, LATTE, PINK, STEAM, anchor, collar, face, glyph, heart, paint_flat,
@@ -123,7 +124,17 @@ done[0].emit("hearts", 8, 4)
 waiting[0].emit("jitter", 8, 14)
 failed[0].emit("splash", 4, 23)
 
+# More going on in every mood (fx.py's presets).
+fx.every(working, "bubbles", 9, 9, step=2)
+waiting[-1].emit("ripple", 9, 14)
+done[-1].emit("confetti", 9, 8)
+failed[-1].emit("drizzle", 9, 4)
+
 PARTICLES = {
+    "bubbles": fx.bubbles(["#ffffff", "#f0e4d8", "#d8c8b8"], direction=0, spread=80, gravity=6),
+    "ripple": fx.ripple(["#e88aa4", "#f4b0c0", "#fbd6de"]),
+    "confetti": fx.confetti(["#f4b0c0", "#e88aa4", "#f2c445", "#8aa878", "#fff6e8"], direction=90, spread=75, speed=(6, 14), gravity=30),
+    "drizzle": fx.drizzle(["#8aa0c4", "#5a6a8a"]),
     "puff": {"color": [STEAM[1], STEAM[0]], "count": 2, "life": (0.8, 1.4), "speed": (3, 7),
              "direction": 330, "spread": 40, "gravity": -2, "size": (1, 2), "jitter": 2, "behind": True},
     "hearts": {"color": [HEART[2], HEART[1], HEART[0]], "count": 3, "life": (0.9, 1.3), "speed": (5, 10),
@@ -180,6 +191,7 @@ when it failed.
 """,
     ANIMATIONS,
     particles=PARTICLES,
+    bold="#5a3a2e",
     says=SAYS,
 )
 
@@ -190,6 +202,7 @@ The neko mug with the lamp turned low.
 """,
     ANIMATIONS,
     particles=PARTICLES,
+    bold="#5a3a2e",
     says=SAYS,
     recolor=LAMPLIT,
 )

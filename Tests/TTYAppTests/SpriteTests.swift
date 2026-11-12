@@ -211,6 +211,44 @@ private let thrower = try! SpriteSheet(parsing: """
     #expect(particles.isEmpty, "nothing outlives its life")
 }
 
+private func particle(_ properties: String) throws -> SpriteSheet.Emitter {
+    let sheet = try SpriteSheet(parsing: "colors\n  k #ffffff\nparticles p\n  color k\n  count 1\n\(properties)animation a\n  k\n")
+    return try #require(sheet.emitters["p"])
+}
+
+@Test func particleShapesAreDrawnAsAPixelArtistWould() throws {
+    func pixels(_ shape: String, size: Int) throws -> Set<[Int]> {
+        var particles = SpriteParticles()
+        particles.emit(try particle("  speed 0\n  size \(size)\n  shape \(shape)\n"), x: 0, y: 0, at: 0)
+        let one = try #require(particles.particles(at: 0).first).particle
+        return Set(one.pixels.map { [$0.x, $0.y] })
+    }
+    let heart = try pixels("heart", size: 7)
+    #expect(heart.allSatisfy { heart.contains([-$0[0], $0[1]]) }, "a heart is symmetric")
+    #expect(!heart.contains([0, -3]) && heart.contains([-2, -2]), "two lobes with a notch between")
+    #expect(heart.contains([0, 3]), "and a point at the bottom")
+    #expect(try pixels("heart", size: 3) == [[-1, -1], [1, -1], [-1, 0], [0, 0], [1, 0], [0, 1]],
+            "a small heart is a template, not a sampled curve")
+    let ring = try pixels("ring", size: 7)
+    #expect(!ring.contains([0, 0]) && ring.contains([3, 0]), "a ring is hollow")
+    let star = try pixels("star", size: 5)
+    #expect(star.contains([1, 1]) && star.contains([0, -2]) && !star.contains([2, 2]),
+            "a twinkle: a plus with only the centre's diagonals")
+    let dot = try pixels("dot", size: 5)
+    #expect(!dot.contains([2, 2]) && dot.contains([2, 0]), "a dot is round, where a square has corners")
+}
+
+@Test func aSwayingParticleDriftsSideToSide() throws {
+    func xs(_ properties: String) throws -> Set<Int> {
+        var particles = SpriteParticles()
+        particles.emit(try particle("  speed 0\n  life 2\n" + properties), x: 0, y: 0, at: 0)
+        return Set(stride(from: 0.0, to: 2, by: 0.1).compactMap { particles.particles(at: $0).first?.particle.x })
+    }
+    #expect(try xs("") == [0], "without sway, a still particle stays put")
+    let swaying = try xs("  sway 4\n")
+    #expect(swaying.count > 3 && swaying.allSatisfy { abs($0) <= 4 }, "with it, it wanders within its sway")
+}
+
 @MainActor
 private func spriteFile(_ text: String) throws -> (String, () -> Void) {
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

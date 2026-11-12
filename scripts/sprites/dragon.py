@@ -14,6 +14,7 @@ the tab at once.
 import random
 
 import pixel
+import fx
 from art import check, stamp
 from pixel import Canvas, ellipse, poly, write
 
@@ -64,6 +65,24 @@ BODY = check("body", [
                 "....ooooo.ooo.ooooo...........",  # 21
 ])
 
+DETAIL = [
+    # A highlight on the crown and the snout's top.
+    (16, 5, "G"), (17, 5, "G"), (15, 6, "G"), (24, 6, "G"), (25, 6, "G"),
+    # Shade under the jaw and the cheek.
+    (24, 9, "d"), (25, 9, "d"), (26, 9, "d"), (14, 9, "d"), (15, 10, "d"),
+    # Scales: a staggered run of dark scallops down the back and flank.
+    (10, 13, "d"), (9, 15, "d"), (11, 15, "d"), (8, 17, "d"), (10, 17, "d"),
+    # Belly plates.
+    (13, 15, "B"), (14, 15, "B"), (15, 15, "B"), (16, 15, "B"), (17, 15, "B"),
+    (13, 17, "B"), (14, 17, "B"), (15, 17, "B"),
+    # Spines between the horns and down the neck.
+    (16, 2, "r"), (16, 1, "w"), (12, 9, "w"), (11, 10, "w"),
+    # Bone claws at the front of each foot.
+    (8, 21, "h"), (12, 21, "h"), (18, 21, "h"),
+]
+for x, y, key in DETAIL:
+    BODY[y] = BODY[y][:x] + key + BODY[y][x + 1:]
+
 # Flying, the legs tuck up under the belly.
 TUCKED = check("tucked", [
                 "..rwoggggddgdooooooo..........",  # 19
@@ -75,9 +94,9 @@ FOLDED = check("folded", [
                 "......r...",  # 6
                 ".....rWr..",  # 7
                 "....rWWwr.",  # 8
-                "....rWwwwr",  # 9
-                "...rWwwwwr",  # 10
-                "...rWwwww.",  # 11
+                "....rWwrwr",  # 9
+                "...rWwrwwr",  # 10
+                "...rWrwww.",  # 11
                 "...rrrrr..",  # 12
 ])
 
@@ -236,6 +255,19 @@ for i, f in enumerate(failed):
     if i != 1:
         f.emit("smoke", 30, 12)
 
+# More going on in every mood: a snore of smoke while it dozes, dust and a
+# glint trailing as it flies, a ripple of alarm with the fire, confetti and
+# hearts when it is done, a drizzle over its smoke when it failed.
+idle[1].emit("snore", 29, 11)
+fx.every(working, "trail", 6, 18, step=2, start=1)
+fx.every(working, "dust", 10, 23, step=2)
+waiting[0].emit("ripple", 24, 1)
+done[1].emit("confetti", 22, 4)
+done[2].emit("hearts", 26, 6)
+done[3].emit("sparkle", 24, 8)
+for f in failed:
+    f.emit("drizzle", 24, 0)
+
 idle, working, waiting, done, failed = ([f.mirrored() for f in frames]
                                         for frames in (idle, working, waiting, done, failed))
 
@@ -244,6 +276,13 @@ for i, f in enumerate(idle):
     zed(f, W - 31 - i, 3 - i, INK)
 
 PARTICLES = {
+    "snore": fx.steam([SMOKE[2], SMOKE[1], SMOKE[0]], direction=290, count=2),
+    "trail": fx.sparkle([GOLD[2], GOLD[1], GOLD[0]], count=3, direction=0, spread=20, speed=(4, 10), gravity=8),
+    "dust": fx.dust(["#d8c7a0", "#b8a47a", "#8a7656"], direction=-20),
+    "ripple": fx.ripple([FIRE[3], FIRE[2], FIRE[1]]),
+    "confetti": fx.confetti([GOLD[1], "#e0602a", "#58a23e", "#f08a7a", "#fff6d8"]),
+    "hearts": fx.hearts(["#f08a7a", "#e05a6a", "#c04050"]),
+    "drizzle": fx.drizzle([TEAR, "#4a7aa8"]),
     "ember": {"color": [FIRE[4], FIRE[3], FIRE[2], FIRE[1], FIRE[0], SMOKE[0]], "count": 5,
               "life": (0.4, 0.9), "speed": (16, 34), "direction": 195, "spread": 22, "gravity": -14,
               "size": (2, 1), "jitter": 1},
@@ -307,4 +346,5 @@ sulks in smoke when it failed.
      ("done", 6, done), ("failed", 3, failed)],
     particles=PARTICLES,
     says=SAYS,
+    bold="#14180f",
 )

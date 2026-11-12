@@ -8,6 +8,7 @@ smiles ^ ^ with a heart when the work is done, and sulks flat-eared with
 her eyes screwed shut under a rain cloud when it failed.
 """
 
+import fx
 import pixel
 from cozy import (LAMPLIT, CALICO_BROWN, CALICO_ORANGE, HEART, PINK, WHITE_FUR, collar, heart, neko_head, paint_flat,
                   patch, raincloud, sakura, sparkle, zed)
@@ -94,7 +95,21 @@ working[0].emit("fluff", 17, 17)
 working[2].emit("fluff", 20, 17)
 failed[0].emit("drizzle", 9, 6)
 
+# More going on in every mood (fx.py's presets).
+idle[1].emit("snooze", 26, 5)
+fx.every(working, "glint", 12, 16, step=2, start=1)
+waiting[-1].emit("ripple", 22, 7)
+done[-1].emit("confetti", 20, 4)
+done[-1].emit("hearts", 25, 5)
+failed[-1].emit("puff", 23, 6)
+
 PARTICLES = {
+    "snooze": fx.bubbles(["#ffffff", "#f0e4d8", "#d8c8b8"], count=2),
+    "glint": fx.sparkle(["#fffaf0", "#f2c445", "#d8a03a"], count=3, size=(3, 1), speed=(4, 10)),
+    "ripple": fx.ripple(["#e88aa4", "#f4b0c0", "#fbd6de"]),
+    "confetti": fx.confetti(["#f4b0c0", "#e88aa4", "#f2c445", "#8aa878", "#fff6e8"]),
+    "hearts": fx.hearts(["#f4b0c0", "#e88aa4", "#c25a78"]),
+    "puff": fx.smoke(["#b8aca0", "#8a7f74", "#6a6058"], count=3),
     "petals": {"color": ["#fff0f4", "#fbc0d0", "#e88aa4"], "count": 4, "life": (1.0, 1.6), "speed": (4, 8),
                "direction": 300, "spread": 50, "gravity": 3, "size": (2, 1), "shape": "diamond"},
     # The bell rings as she beckons.
@@ -155,6 +170,7 @@ cloud when it failed.
 """,
     ANIMATIONS,
     particles=PARTICLES,
+    bold="#5a3a2e",
     says=SAYS,
 )
 
@@ -165,6 +181,7 @@ The calico with the lamp turned low.
 """,
     ANIMATIONS,
     particles=PARTICLES,
+    bold="#5a3a2e",
     says=SAYS,
     recolor=LAMPLIT,
 )

@@ -7,6 +7,7 @@ down its flank. It sits, runs on two poses of its own, and bristles when
 something waits on you; a failure tears the frame into glitched slices.
 """
 
+import fx
 from art import check, stamp
 from pixel import Canvas, write
 
@@ -46,6 +47,15 @@ SIT = check("sit", [
         "..nFffffffffffdddddFdFdn..",  # 19
         "...nnnnnnnnnnnnnnnnnnnnn..",  # 20
 ])
+# Detail laid over the base: glowing cyan whiskers, a dark stripe down
+# the back, toes on the front paws and lights along the collar.
+DETAIL = [(10, 7, "C"), (11, 7, "C"), (10, 9, "C"), (24, 6, "C"), (25, 6, "C"), (25, 8, "C"),
+          (13, 12, "d"), (12, 13, "d"), (11, 15, "d"), (10, 16, "d"),
+          (19, 19, "d"), (21, 19, "d"),
+          (16, 9, "N"), (18, 9, "N")]
+for x, y, key in DETAIL:
+    SIT[y] = SIT[y][:x] + key + SIT[y][x + 1:]
+
 # The tail's other places, over its corner of the map (0, 13).
 TAILS = [
     None,
@@ -158,7 +168,21 @@ done[0].emit("hearts", 8, 8)
 failed[0].emit("pixels", 14, 10)
 failed[2].emit("pixels", 11, 12)
 
+# More going on in every mood (fx.py's presets).
+idle[2].emit("motes", 20, 4)
+fx.every(working, "trail", 2, 13, step=2, start=1)
+waiting[1].emit("ripple", 19, 4)
+done[1].emit("confetti", 18, 3)
+done[2].emit("sparkle", 21, 5)
+failed[1].emit("smoke", 18, 3)
+
 PARTICLES = {
+    "motes": fx.bubbles(["#e8ffff", "#7df9ff", "#c264ff"], count=2, size=(1, 2)),
+    "trail": fx.sparkle(["#e8ffff", "#7df9ff", "#2ec4d0"], count=3, direction=180, spread=15, speed=(6, 12), gravity=0, size=(3, 1)),
+    "ripple": fx.ripple(["#7df9ff", "#2ec4d0", "#0e6670"]),
+    "confetti": fx.confetti(["#ff2e88", "#7df9ff", "#c264ff", "#ffd166", "#3cff9a"]),
+    "sparkle": fx.sparkle(["#e8ffff", "#7df9ff", "#2ec4d0"]),
+    "smoke": fx.smoke(["#6a5a8a", "#4a3e66", "#2e2648"]),
     "dust": {"color": [FUR[3], FUR[2], FUR[1]], "count": 3, "life": (0.3, 0.6), "speed": (6, 14),
              "direction": 200, "spread": 25, "gravity": -6, "size": (2, 1), "behind": True, "jitter": 1},
     "crackle": {"color": [NEON[3], NEON[2], MAGENTA[1]], "count": 5, "life": (0.2, 0.4), "speed": (14, 26),
@@ -208,5 +232,6 @@ purrs when work is done, and glitches when it failed.
     [("idle", 4, idle), ("working", 10, working), ("waiting", 6, waiting),
      ("done", 4, done), ("failed", 6, failed)],
     particles=PARTICLES,
+    bold="#3a1440",
     says=SAYS,
 )

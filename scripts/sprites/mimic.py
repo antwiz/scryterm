@@ -1,5 +1,6 @@
 """A window sprite for the fantasy variant: a treasure chest that is not one."""
 
+import fx
 import math
 
 import pixel
@@ -140,7 +141,21 @@ waiting[0].emit("drool", 11, 17)
 waiting[2].emit("drool", 17, 17)
 failed[0].emit("stars", 14, 6)
 
+# More going on in every mood (fx.py's presets).
+idle[2].emit("twinkle", 14, 15)
+fx.every(working, "dust", 14, 27, step=2)
+waiting[1].emit("ripple", 14, 10)
+done[1].emit("confetti", 14, 10)
+done[2].emit("sparkle", 14, 12)
+failed[-1].emit("smoke", 14, 8)
+
 PARTICLES = {
+    "twinkle": fx.sparkle(["#fff6d8", "#f2d27a", "#c0913a"], count=2, speed=(2, 5), gravity=4, size=(3, 1)),
+    "dust": fx.dust(["#e2cfa8", "#c4a87a", "#9a7a50"], direction=270, spread=80),
+    "ripple": fx.ripple(["#f2d27a", "#c0913a", "#8a6216"]),
+    "confetti": fx.confetti(["#f2d27a", "#c0913a", "#a5301b", "#3d6c4f", "#fff6d8"]),
+    "sparkle": fx.sparkle(["#fff6d8", "#f2d27a", "#c0913a"]),
+    "smoke": fx.smoke(["#b4ab98", "#8a8274", "#5e574c"]),
     "splinter": {"color": [WOOD[5], WOOD[4], WOOD[3]], "count": 4, "life": (0.3, 0.6), "speed": (12, 24),
                  "direction": 270, "spread": 70, "gravity": 60, "size": (1, 1), "jitter": 4},
     "coins": {"color": [GOLD[5], GOLD[4], GOLD[3], GOLD[4], GOLD[2]], "count": 7, "life": (0.8, 1.3),
@@ -192,6 +207,7 @@ done, and slams shut, dazed, when it failed.
 """,
     ANIMATIONS,
     particles=PARTICLES,
+    bold=INK,
     says=SAYS,
 )
 
@@ -203,6 +219,7 @@ gold and its eye catching what light there is.
 """,
     ANIMATIONS,
     particles=PARTICLES,
+    bold=INK,
     says=SAYS,
     recolor=lit_by((0.70, 0.68, 0.74), edges={INK: "#8a6a3e"}, keep=GOLD[1:] + EYE + STAR),
 )

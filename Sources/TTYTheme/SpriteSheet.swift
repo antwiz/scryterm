@@ -82,6 +82,14 @@ public struct SpriteSheet: Sendable, Equatable {
     public struct Emitter: Sendable, Equatable {
         public enum Shape: String, Sendable, CaseIterable {
             case square, plus, diamond
+            /// A twinkle: a plus with the centre's diagonals lit, once big
+            /// enough to have them.
+            case star
+            case heart
+            /// A hollow circle, for a bubble or a ripple.
+            case ring
+            /// A filled circle, rounder than a diamond.
+            case dot
         }
 
         public var colors: [ThemeColor]
@@ -96,6 +104,9 @@ public struct SpriteSheet: Sendable, Equatable {
         public var shape = Shape.square
         public var jitter: Double = 0
         public var behind = false
+        /// How far, in sprite pixels, each particle drifts side to side as
+        /// it flies: smoke curling, a heart floating, a bubble wobbling.
+        public var sway: Double = 0
 
         public init(colors: [ThemeColor]) { self.colors = colors }
     }
@@ -351,6 +362,7 @@ public struct SpriteSheet: Sendable, Equatable {
         case "gravity": entry.emitter.gravity = try one(-400...400)
         case "size": (entry.emitter.startSize, entry.emitter.endSize) = try pair(0...16)
         case "jitter": entry.emitter.jitter = try one(0...32)
+        case "sway": entry.emitter.sway = try one(0...32)
         case "shape":
             guard values.count == 1, let shape = Emitter.Shape(rawValue: values[0]) else {
                 throw fail("expected \(Emitter.Shape.allCases.map(\.rawValue).joined(separator: ", "))")

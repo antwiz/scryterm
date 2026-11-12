@@ -8,6 +8,7 @@ something waits, bats the ball into the air when the work is done, and
 ends up tangled in yarn when it failed.
 """
 
+import fx
 import math
 
 import pixel
@@ -124,7 +125,21 @@ waiting[0].emit("meow", 22, 6)
 done[1].emit("petals", 23, 2)
 failed[0].emit("fuzz", 14, 12)
 
+# More going on in every mood (fx.py's presets).
+idle[2].emit("snooze", 26, 4)
+fx.every(working, "dust", 8, 22, step=2, start=1)
+waiting[-1].emit("ripple", 22, 5)
+done[0].emit("confetti", 22, 3)
+done[-1].emit("hearts", 26, 5)
+failed[-1].emit("drizzle", 18, 0)
+
 PARTICLES = {
+    "snooze": fx.bubbles(["#ffffff", "#f0e4d8", "#d8c8b8"], count=2),
+    "dust": fx.dust(["#efe2cc", "#d8c4a4", "#b8a080"]),
+    "ripple": fx.ripple(["#e88aa4", "#f4b0c0", "#fbd6de"]),
+    "confetti": fx.confetti(["#f4b0c0", "#e88aa4", "#f2c445", "#8aa878", "#fff6e8"]),
+    "hearts": fx.hearts(["#f4b0c0", "#e88aa4", "#c25a78"]),
+    "drizzle": fx.drizzle(["#8aa0c4", "#5a6a8a"]),
     "fluff": {"color": [GREY_FUR[2], GREY_FUR[1]], "count": 2, "life": (0.3, 0.6), "speed": (5, 10),
               "direction": 200, "spread": 25, "gravity": -4, "size": (1, 1), "behind": True},
     "meow": {"color": [INK, GREY_FUR[1]], "count": 3, "life": (0.3, 0.5), "speed": (10, 16),
@@ -179,6 +194,7 @@ tangled in it when it failed.
 """,
     ANIMATIONS,
     particles=PARTICLES,
+    bold=INK,
     says=SAYS,
 )
 
@@ -189,6 +205,7 @@ The hachiware kitten with the lamp turned low.
 """,
     ANIMATIONS,
     particles=PARTICLES,
+    bold=INK,
     says=SAYS,
     recolor=LAMPLIT,
 )

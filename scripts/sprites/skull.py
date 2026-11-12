@@ -1,5 +1,6 @@
 """A pane sprite for the cyberpunk variant: a hologram skull, flickering."""
 
+import fx
 from pixel import Canvas, ellipse, hue_ramp, poly, rect, stroke, write
 
 W, H = 24, 22
@@ -95,7 +96,17 @@ working[2].emit("data", 12, 17)
 done[1].emit("glee", 11, 3)
 failed[0].emit("sparks", 13, 4)
 
+# More going on in every mood (fx.py's presets).
+waiting[0].emit("ripple", 12, 9)
+done[0].emit("confetti", 12, 4)
+done[-1].emit("sparkle", 12, 6)
+failed[-1].emit("smoke", 12, 5)
+
 PARTICLES = {
+    "ripple": fx.ripple(["#ff2e88", "#c41e66", "#7a1a50"]),
+    "confetti": fx.confetti(["#ff2e88", "#7df9ff", "#c264ff", "#ffd166", "#3cff9a"]),
+    "sparkle": fx.sparkle(["#e8ffff", "#7df9ff", "#2ec4d0"]),
+    "smoke": fx.smoke(["#6a5a8a", "#4a3e66", "#2e2648"]),
     "motes": {"color": [HOLO[4], HOLO[3], HOLO[2], HOLO[1]], "count": 2, "life": (0.6, 1.0), "speed": (5, 9),
               "direction": 270, "spread": 25, "size": (1, 1), "jitter": 3, "behind": True},
     "data": {"color": [GREEN[4], GREEN[3], CYAN, HOLO[3]], "count": 4, "life": (0.3, 0.6), "speed": (10, 20),
@@ -145,5 +156,6 @@ grins when work is done, and cracks when it failed.
     [("idle", 4, idle), ("working", 8, working), ("waiting", 6, waiting),
      ("done", 4, done), ("failed", 1, failed)],
     particles=PARTICLES,
+    bold="#2a1040",
     says=SAYS,
 )

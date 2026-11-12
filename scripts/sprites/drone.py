@@ -1,5 +1,6 @@
 """The cyberpunk theme's pane sprite: a hover drone with a neon visor."""
 
+import fx
 import random
 
 from pixel import Canvas, ellipse, hue_ramp, poly, rect, stroke, write
@@ -119,7 +120,19 @@ waiting[0].emit("alarm", 12, 10)
 done[1].emit("confetti", 12, 4)
 failed[0].emit("sparks", 13, 11)
 
+# More going on in every mood (fx.py's presets).
+idle[0].emit("blink", 12, 6)
+fx.every(working, "trail", 12, 17, step=2, start=1)
+waiting[-1].emit("ripple", 12, 9)
+done[-1].emit("sparkle", 12, 7)
+failed[-1].emit("smoke", 12, 9)
+
 PARTICLES = {
+    "blink": fx.sparkle(["#e8ffff", "#7df9ff", "#2ec4d0"], count=2, direction=90, speed=(2, 5), gravity=6, size=(3, 1)),
+    "trail": fx.sparkle(["#e8ffff", "#7df9ff", "#2ec4d0"], count=3, direction=90, spread=25, speed=(6, 12), gravity=10, size=(3, 1)),
+    "ripple": fx.ripple(["#ff2e88", "#c41e66", "#7a1a50"]),
+    "sparkle": fx.sparkle(["#e8ffff", "#7df9ff", "#2ec4d0"], direction=90, spread=80, speed=(5, 12), gravity=20),
+    "smoke": fx.smoke(["#6a5a8a", "#4a3e66", "#2e2648"], direction=10, spread=40),
     "exhaust": {"color": [THRUST[2], THRUST[1], THRUST[0], "#3a2470"], "count": 2, "life": (0.25, 0.45),
                 "speed": (14, 24), "direction": 90, "spread": 15, "size": (2, 1), "behind": True},
     "alarm": {"color": [RED[4], RED[3], RED[2]], "count": 6, "life": (0.25, 0.4), "speed": (12, 20),
@@ -171,5 +184,6 @@ and shorts out when it failed.
     [("idle", 3, idle), ("working", 10, working), ("waiting", 6, waiting),
      ("done", 6, done), ("failed", 1, failed)],
     particles=PARTICLES,
+    bold="#2a1040",
     says=SAYS,
 )

@@ -1,5 +1,6 @@
 """The fantasy theme's pane sprite: a candle in a brass holder."""
 
+import fx
 import math
 import random
 
@@ -137,7 +138,15 @@ for f in waiting:
 done[0].emit("spark", 8, 2)
 failed[0].emit("smoke", 7, 8)
 
+# More going on in every mood (fx.py's presets).
+waiting[0].emit("ripple", 7, 4)
+done[-1].emit("sparkle", 8, 3)
+failed[-1].emit("ash", 7, 6)
+
 PARTICLES = {
+    "ripple": fx.ripple(["#f2d27a", "#c0913a", "#8a6216"], size=(1, 9)),
+    "sparkle": fx.sparkle(["#fff6d8", "#f2d27a", "#c0913a"], direction=90, spread=80, speed=(5, 12), gravity=20),
+    "ash": fx.drizzle(["#b4ab98", "#8a8274", "#5e574c"], count=5, speed=(3, 6), gravity=12, sway=1.5),
     "ember": {"color": [FLAME[4], FLAME[3], FLAME[2], FLAME[1], FLAME[0]], "count": 2, "life": (0.5, 0.9),
               "speed": (6, 12), "direction": 270, "spread": 70, "gravity": 28, "size": (1, 1), "jitter": 1},
     "flare": {"color": [RED_FLAME[4], RED_FLAME[3], RED_FLAME[2], RED_FLAME[1]], "count": 3, "life": (0.4, 0.7),
@@ -192,6 +201,7 @@ spark when work is done, and gutters out in smoke when it failed.
 """,
     ANIMATIONS,
     particles=PARTICLES,
+    bold=INK,
     says=SAYS,
 )
 
@@ -203,6 +213,7 @@ room, and its brass and wax are lit by it.
 """,
     ANIMATIONS,
     particles=PARTICLES,
+    bold=INK,
     says=SAYS,
     recolor=lit_by((0.92, 0.82, 0.74), edges={INK: "#8a6a3e"}, keep=FLAME + RED_FLAME + [EMBER, GLOW, BLUE]),
 )

@@ -1,5 +1,6 @@
 """The cyberpunk theme's tab sprite: a glitch ghost that streaks across a tab."""
 
+import fx
 import math
 import random
 
@@ -100,7 +101,17 @@ for f in working:
 waiting[0].emit("alarm", 9, 7)
 failed[1].emit("static", 9, 8)
 
+# More going on in every mood (fx.py's presets).
+idle[1].emit("motes", 9, 3)
+waiting[1].emit("ripple", 9, 7)
+done[-1].emit("confetti", 9, 4)
+failed[-1].emit("smoke", 9, 6)
+
 PARTICLES = {
+    "motes": fx.bubbles(["#e8ffff", "#7df9ff", "#c264ff"], count=2, size=(1, 2)),
+    "ripple": fx.ripple(["#ff2e88", "#c41e66", "#7a1a50"], size=(1, 9)),
+    "confetti": fx.confetti(["#ff2e88", "#7df9ff", "#c264ff", "#ffd166", "#3cff9a"], count=10),
+    "smoke": fx.smoke(["#6a5a8a", "#4a3e66", "#2e2648"]),
     "ecto": {"color": [BODY[4], BODY[3], BODY[2], TRAIL[2]], "count": 2, "life": (0.5, 0.9),
              "speed": (1, 4), "direction": 90, "spread": 30, "gravity": 12, "size": (2, 1), "jitter": 3,
              "behind": True},
@@ -160,5 +171,6 @@ breaks up into static when it failed.
     [("idle", 3, idle), ("working", 8, working), ("waiting", 6, waiting),
      ("done", 4, done), ("failed", 8, failed)],
     particles=PARTICLES,
+    bold="#2a1040",
     says=SAYS,
 )
