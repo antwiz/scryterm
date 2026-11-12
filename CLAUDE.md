@@ -656,6 +656,15 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   `/tmp` and nothing matches.
 - The first snapshot of a repository is settled, not changed, like a
   first-seen cell: no glow, no burst.
+- **The tracked-file list is re-asked only when `.git/index` changes**,
+  and the tree rebuilt only when that or the set of changed paths does.
+  A repository of a hundred thousand files would otherwise be listed and
+  rebuilt on every save an agent makes.
+- **The panel opens for an agent in any pane of the tab, not the focused
+  one**: a diff opened from it moves focus to a split, and the panel
+  would close under the click. It takes its room from the panes; only a
+  panel opened by hand grows the window, and only that growth is given
+  back.
 - Sprites are off unless the `sprites` setting is on: `AppDelegate.shown`
   strips them from every theme the windows get, rule themes included.
 

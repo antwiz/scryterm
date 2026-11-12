@@ -141,6 +141,39 @@ private func change(_ path: String, _ added: Int, _ removed: Int = 0) -> FileCha
     #expect(slices == [4, 0, 0, 0, 0, 6])
 }
 
+@Test func coverageIsTheShareOfTheFileTouched() {
+    var file = FileChange(path: "a", status: .modified,
+                          hunks: [Hunk(oldStart: 1, oldCount: 1, newStart: 1, newCount: 3),
+                                  Hunk(oldStart: 20, oldCount: 4, newStart: 22, newCount: 0)],
+                          added: 3, removed: 5, lineCount: 96)
+    // Three lines rewritten and four gone, out of 96 now plus those four.
+    #expect(file.coverage == 7.0 / 100)
+    file.status = .untracked
+    #expect(file.coverage == 1)
+    #expect(FileChange(path: "b", status: .deleted).coverage == 1)
+}
+
+@Test func aFillGrowsFromWhereItWasAfterAChange() {
+    func file(_ lines: Int) -> FileChange {
+        FileChange(path: "a", status: .modified, hunks: [Hunk(oldStart: 1, oldCount: 0, newStart: 1, newCount: lines)],
+                   added: lines, lineCount: 100)
+    }
+    var history = ChangeHistory()
+    let start = Date()
+    history.update([file(10)], at: start)
+    // Settled since the baseline: no animation, just the coverage.
+    #expect(history.fill(of: file(10), at: start) == 0.1)
+    #expect(history.filling("a", at: start) == nil)
+
+    history.update([file(50)], at: start + 5)
+    #expect(history.fill(of: file(50), at: start + 5) == 0.1)
+    let midway = history.fill(of: file(50), at: start + 5.5)
+    #expect(midway > 0.1 && midway < 0.5)
+    #expect(history.fill(of: file(50), at: start + 7) == 0.5)
+    #expect(history.filling("a", at: start + 5.5) == 0.5)
+    #expect(history.filling("a", at: start + 7) == nil)
+}
+
 // MARK: - Treemap
 
 @Test func squarifiedTilesFillTheirBoundsInProportion() {
@@ -172,6 +205,28 @@ private func change(_ path: String, _ added: Int, _ removed: Int = 0) -> FileCha
     // A small fix keeps a visible tile next to a big change.
     let readme = tiles.first { $0.path == "README.md" }!.rect
     #expect(readme.width > 10 && readme.height > 10)
+}
+
+// MARK: - File tree
+
+@Test func aTreeListsFoldersFirstAndOpensOnlyWhatIsAsked() {
+    let tree = FileTree(paths: ["README.md", "Sources/App/View.swift", "Sources/App/Model.swift",
+                                "Sources/Lib/a.swift", "docs/guide.md", "Package.swift"])
+    func names(_ rows: [FileTree.Row]) -> [String] {
+        rows.map { String(repeating: " ", count: $0.depth) + tree.nodes[$0.node].name }
+    }
+    #expect(names(tree.rows { _ in false }) == ["docs", "Sources", "Package.swift", "README.md"])
+    #expect(names(tree.rows { $0.path == "Sources" || $0.path == "Sources/App" })
+            == ["docs", "Sources", " App", "  Model.swift", "  View.swift", " Lib", "Package.swift", "README.md"])
+    #expect(FileTree.ancestors(of: "Sources/App/View.swift") == ["Sources", "Sources/App"])
+    #expect(FileTree.ancestors(of: "README.md").isEmpty)
+}
+
+@Test func aTreeTakesAPathTwiceAndAFileThatBecameAFolder() {
+    let tree = FileTree(paths: ["a", "b/c", "b/c", "a/d"])
+    #expect(tree.nodes.count == 5)
+    let a = tree.nodes.first { $0.path == "a" }!
+    #expect(a.isDirectory && a.children.count == 1)
 }
 
 // MARK: - Watching

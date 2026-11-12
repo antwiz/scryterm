@@ -23,11 +23,12 @@ reasoning and what each layer costs.
 
 ## What it does
 
-- **See what an agent changed, without reading it.** The changes panel
-  (⇧⌘E) draws the focused pane's repository: added against removed, a map
-  of the changed files sized by how much each changed, where in each file
-  the edits fell, and which files changed seconds ago. It reads git, so it
-  works for Claude Code, Codex, pi or anyone.
+- **See what an agent changed, without reading it.** While an agent runs,
+  a panel beside it shows the repository as a file tree, and each file
+  lights up and fills as the agent writes it, so you see which part of the
+  code it is in. The panel also has a map of the changed files sized by how
+  much each changed, and added against removed overall (⇧⌘E any time). It
+  reads git, so it works for Claude Code, Codex, pi or anyone.
 - **Themes that restyle everything**, written as stylesheets -- a CSS subset
   for palette, typography, chrome, ornaments, particles and sprites -- that
   reload as you save. Every theme has a day and a night version.

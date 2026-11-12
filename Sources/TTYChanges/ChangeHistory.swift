@@ -21,6 +21,9 @@ public struct ChangeHistory: Sendable, Equatable {
     /// eight times is a file someone is struggling with.
     public private(set) var edits: [String: Int] = [:]
     public private(set) var bursts: [Burst] = []
+    /// Each changed file's coverage before its latest change, which is
+    /// where its fill grows from.
+    public private(set) var coverageBefore: [String: Double] = [:]
     public private(set) var hasBaseline = false
     /// How far back bursts are kept.
     public var span: TimeInterval = 30 * 60
@@ -42,6 +45,7 @@ public struct ChangeHistory: Sendable, Equatable {
         let present = Set(snapshot.map(\.path))
         changedAt = changedAt.filter { present.contains($0.key) }
         edits = edits.filter { present.contains($0.key) }
+        coverageBefore = coverageBefore.filter { present.contains($0.key) }
         guard hasBaseline else {
             hasBaseline = true
             return []
@@ -54,6 +58,7 @@ public struct ChangeHistory: Sendable, Equatable {
             changed.append(file.path)
             changedAt[file.path] = now
             edits[file.path, default: 0] += 1
+            coverageBefore[file.path] = before?.coverage ?? 0
             // An edit that swapped a line for another moves no count, and
             // still happened.
             lines += max(1, abs(file.added - (before?.added ?? 0)) + abs(file.removed - (before?.removed ?? 0)))
@@ -82,6 +87,27 @@ public struct ChangeHistory: Sendable, Equatable {
         guard let at = changedAt[path] else { return 0 }
         let age = now.timeIntervalSince(at)
         return age >= fade ? 0 : max(0, 1 - age / fade)
+    }
+
+    /// How much of a file its change covers, as drawn at `now`: its
+    /// coverage, except just after a change, when it grows there from what
+    /// it was over `duration` seconds, fast and then settling. A file
+    /// watched since the baseline and unchanged is simply its coverage.
+    public func fill(of file: FileChange, at now: Date, duration: TimeInterval = 1) -> Double {
+        let target = file.coverage
+        guard let at = changedAt[file.path], let from = coverageBefore[file.path] else { return target }
+        let t = now.timeIntervalSince(at) / duration
+        guard t < 1 else { return target }
+        let eased = 1 - pow(1 - max(0, t), 3)
+        return from + (target - from) * eased
+    }
+
+    /// How far through its fill animation a file is, from 0 to 1, or nil
+    /// when it is not animating.
+    public func filling(_ path: String, at now: Date, duration: TimeInterval = 1) -> Double? {
+        guard let at = changedAt[path] else { return nil }
+        let t = now.timeIntervalSince(at) / duration
+        return t >= 0 && t < 1 ? t : nil
     }
 
     /// When the newest glow goes out, so a view animates only until then.

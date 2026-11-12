@@ -30,6 +30,8 @@ struct Effective: Equatable {
     /// folder in the title bar.
     var directoryBar: DirectoryBarPlacement
     var windowDirectory: Bool
+    /// Whether the changes panel opens by itself while an agent runs.
+    var changesFollowAgents: Bool
     var desktopNotifications: Bool
     var restoreSession: Bool
     var restoreScrollback: Bool
@@ -67,6 +69,7 @@ struct Effective: Equatable {
         confirmsClose = settings.confirmClose ?? true
         directoryBar = settings.directoryBar.flatMap(DirectoryBarPlacement.init(rawValue:)) ?? .off
         windowDirectory = settings.windowDirectory ?? false
+        changesFollowAgents = settings.changesPanel != "manual"
         desktopNotifications = settings.desktopNotifications ?? true
         restoreSession = settings.restoreSession ?? true
         restoreScrollback = settings.restoreScrollback ?? true

@@ -86,6 +86,8 @@ public enum SettingsSchema {
                    summary: "What a new pane runs, through /bin/sh; empty runs your login shell."),
         SettingKey(name: "directory-bar", kind: .keyword(["off", "top", "bottom"]),
                    summary: "Experimental: a strip along each pane with its directory as a path you can click through to the Finder, and its git branch."),
+        SettingKey(name: "changes-panel", kind: .keyword(["agent", "manual"]),
+                   summary: "When the changes panel opens: by itself while a coding agent runs in the tab (the default), or only from View › Show Changes."),
         SettingKey(name: "window-directory", kind: .boolean,
                    summary: "Experimental: put the focused pane's folder in the title bar, to drag from or Command-click for its parents."),
     ]
@@ -139,6 +141,7 @@ public struct Settings: Sendable, Equatable {
     public var command: String?
     public var directoryBar: String?
     public var windowDirectory: Bool?
+    public var changesPanel: String?
 
     public init() {}
 
@@ -290,6 +293,7 @@ public struct Settings: Sendable, Equatable {
         case "command": command = text()
         case "directory-bar": directoryBar = text()
         case "window-directory": windowDirectory = boolean()
+        case "changes-panel": changesPanel = text()
         default: break
         }
     }
@@ -330,6 +334,7 @@ public struct Settings: Sendable, Equatable {
         case "command": command
         case "directory-bar": directoryBar
         case "window-directory": windowDirectory.map { $0 ? "true" : "false" }
+        case "changes-panel": changesPanel
         default: nil
         }
     }

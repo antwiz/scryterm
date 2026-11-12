@@ -71,6 +71,18 @@ public struct FileChange: Equatable, Sendable {
         return parent == "." ? "" : parent
     }
 
+    /// How much of the file the change has touched, from 0 to 1: the lines
+    /// that arrived or were rewritten, and the ones that only went, out of
+    /// the file plus those. A new, deleted or binary file is all change.
+    public var coverage: Double {
+        if isNew || status == .deleted || isBinary { return 1 }
+        let gone = hunks.reduce(0) { $0 + ($1.newCount == 0 ? $1.oldCount : 0) }
+        let touched = hunks.reduce(0) { $0 + $1.newCount } + gone
+        let total = (lineCount ?? 0) + gone
+        guard total > 0 else { return touched > 0 ? 1 : 0 }
+        return min(1, Double(touched) / Double(total))
+    }
+
     /// The share of the change that removed lines: 0 for a file that only
     /// grew, 1 for one that only shrank.
     public var removedFraction: Double {

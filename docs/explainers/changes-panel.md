@@ -3,10 +3,39 @@
 An agent's account of its work is paragraphs. The work itself is a set of
 changed files, and the shape of that set says most of what a reviewer
 wants first: how much, where, and whether it is still going. The panel
-(View › Show Changes, ⇧⌘E) draws that shape for the focused pane's
-repository, beside the panes.
+draws that shape for the focused pane's repository, beside the panes. It
+opens by itself while a coding agent runs in the tab, and from View › Show
+Changes (⇧⌘E) any time.
 
-## What it shows
+## The tree
+
+The default view is the repository as an editor's file tree, every
+tracked file in it, so a change shows *where it is* among the files that
+did not change. Unchanged files are faint. A folder holding a change opens
+by itself; one the user opened or closed stays as they left it. A file
+being written lights its row from the left with its colour, as far as the
+change reaches through the file, brightest at the leading edge, and the
+name fills the same way: each edit grows the fill from where it was, with
+a sheen crossing it, and the light fades over twelve seconds. A closed
+folder lights for the files it hides; an open one only tints its name,
+since its file is in view below it. The tree scrolls to the file changed
+last, unless the user scrolled in the last few seconds.
+
+The fill is the square root of the share of the file the change has
+touched, as tile area is of the lines: linear, a three-line fix in a long
+file would fill nothing.
+
+## When it opens
+
+While any pane of the tab on screen has an agent (`PaneAttention.agent`,
+from its title or its reports), the panel opens, and it closes when the
+agent goes -- any pane, not the focused one, or opening a diff in a split
+would close the panel the diff came from. An agent's panel takes its room
+from the panes; only one opened by hand grows the window, and only that
+growth is given back. Closed by hand while the agent runs, it stays closed
+until the agent leaves. `changes-panel = manual` turns this off.
+
+## The map
 
 | Part | Reads as |
 | --- | --- |
@@ -50,6 +79,9 @@ a change is the part that needs the agent; the research for that is in
     square and their areas compare by eye. Area goes as the square root
     of the lines changed: linear, a big new file leaves a three-line fix
     a hairline.
+  - `FileTree` is the tracked files (`git ls-files`, re-asked only when
+    the index changes) plus the changed ones, as nodes in one array.
+    Capped at 50,000 paths; a changed file is always in.
   - `RepositoryWatcher` is one FSEvents stream for the tree. Inside
     `.git` only the index, `HEAD` and refs count; objects and lock files
     are git working, not git done.

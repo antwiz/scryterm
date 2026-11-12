@@ -32,6 +32,26 @@ public final class ChangesView: NSView {
     private var tiles: [Treemap.Tile] = []
     private var groups: [Treemap.Group] = []
     private var rows: [(rect: CGRect, file: FileChange)] = []
+
+    /// The file tree, or the map and list. The tree shows a change among
+    /// the files that did not change, which is what says *where* in the
+    /// project an agent is working; the map says how big each change is.
+    public enum Mode: Sendable { case tree, map }
+    public var mode: Mode = .tree {
+        didSet { if mode != oldValue { needsDisplay = true } }
+    }
+    /// Folders the user opened or closed; the rest open when they hold a
+    /// change.
+    private var expanded: [String: Bool] = [:]
+    private var expandedRoot: String?
+    private var treeRows: [(rect: CGRect, node: FileTree.Node)] = []
+    private var firstTreeRow = 0
+    /// The newest change the tree has already scrolled to.
+    private var followed: Date?
+    /// The tree stops following the agent for a while after the user
+    /// scrolls it: they are looking at something.
+    private var lastScroll = Date.distantPast
+    private var modeButtons: [(rect: CGRect, mode: Mode)] = []
     private var glowTimer: Timer?
     private var tracking: NSTrackingArea?
     /// The time drawing uses; fixed by a capture so a screenshot is the same
@@ -228,6 +248,8 @@ public final class ChangesView: NSView {
         tiles = []
         groups = []
         rows = []
+        treeRows = []
+        drawModeButtons(p)
         switch controller.state {
         case .outside:
             drawEmpty(symbol: .folder, line: "Not in a git repository", p)
@@ -237,6 +259,10 @@ public final class ChangesView: NSView {
             drawEmpty(symbol: .warning, line: "git could not read this repository", p)
         case .ready where !history.hasBaseline:
             break
+        case .ready where mode == .tree && controller.tree.nodes.count > 1:
+            drawTree(files, in: CGRect(x: pad, y: headerHeight + 8, width: bounds.width - pad * 2,
+                                       height: bounds.height - headerHeight - activityHeight - 12),
+                     history: history, p)
         case .ready where files.isEmpty:
             drawEmpty(symbol: .check, line: "No changes since the last commit", p)
         case .ready:
@@ -257,11 +283,11 @@ public final class ChangesView: NSView {
             drawBranchGlyph(at: CGPoint(x: x + 3, y: 21), colour: p.ink(0.45))
             x += 11
             text(Untrusted.text(branch, limit: 60), font(11), p.ink(0.5), at: CGPoint(x: x, y: 14.5),
-                 width: bounds.width - x - pad - 50)
+                 width: max(0, bounds.width - x - pad - 56))
         }
         guard !files.isEmpty else { return }
-        text(files.count == 1 ? "1 file" : "\(files.count) files", font(10.5), p.ink(0.45),
-             at: CGPoint(x: bounds.width - pad, y: 15), right: true)
+        let count = files.count == 1 ? "1 file" : "\(files.count) files"
+        let countFont = font(10.5)
 
         // Added against removed, as one bar: the shape of the whole change
         // before any file is read.
@@ -269,7 +295,9 @@ public final class ChangesView: NSView {
         let numbers = mono(10)
         let plus = "+\(added)", minus = "−\(removed)"
         let numbersWidth = width(of: plus, numbers) + width(of: minus, numbers) + 8
-        let bar = CGRect(x: pad, y: 39, width: bounds.width - pad * 2 - numbersWidth - 10, height: 5)
+        let countWidth = width(of: count, countFont)
+        let bar = CGRect(x: pad, y: 39, width: bounds.width - pad * 2 - numbersWidth - countWidth - 20, height: 5)
+        text(count, countFont, p.ink(0.45), at: CGPoint(x: bar.maxX + 10, y: 34.5))
         let total = max(1, added + removed)
         p.ink(0.08).setFill()
         NSBezierPath(roundedRect: bar, xRadius: 2.5, yRadius: 2.5).fill()
@@ -445,6 +473,8 @@ public final class ChangesView: NSView {
                               width: area.width, height: rowHeight)
             rows.append((rect, file))
             drawRow(file, in: rect, glow: CGFloat(history.recency(of: file.path, at: date)),
+                    fill: CGFloat(history.fill(of: file, at: date)),
+                    sweep: history.filling(file.path, at: date).map { CGFloat($0) },
                     edits: history.edits[file.path] ?? 0, p)
         }
         let above = firstRow, below = files.count - firstRow - fitting
@@ -457,7 +487,8 @@ public final class ChangesView: NSView {
         text(note, small, p.ink(0.38), at: CGPoint(x: area.midX - noteWidth / 2, y: y))
     }
 
-    private func drawRow(_ file: FileChange, in rect: CGRect, glow: CGFloat, edits: Int, _ p: Palette) {
+    private func drawRow(_ file: FileChange, in rect: CGRect, glow: CGFloat, fill: CGFloat, sweep: CGFloat?,
+                         edits: Int, _ p: Palette) {
         let colour = p.colour(for: file)
         if hovered == file.path {
             p.ink(0.06).setFill()
@@ -498,8 +529,12 @@ public final class ChangesView: NSView {
         let available = rect.maxX - left - countsWidth - 8
         let name = Untrusted.text(file.name, limit: 120)
         var x = left
-        x += text(name, nameFont, p.ink(file.status == .deleted ? 0.5 : 0.9), at: CGPoint(x: x, y: rect.minY + 3),
-                  width: available, truncation: .byTruncatingMiddle)
+        let nameOrigin = CGPoint(x: x, y: rect.minY + 3)
+        let nameWidth = text(name, nameFont, p.ink(file.status == .deleted ? 0.5 : 0.9), at: nameOrigin,
+                             width: available, truncation: .byTruncatingMiddle)
+        drawNameFill(name, nameFont, at: nameOrigin, width: nameWidth, colour: colour, fill: fill, sweep: sweep,
+                     glow: glow, p)
+        x += nameWidth
         // Edited again and again while watched: one dot a time, up to five.
         if edits > 1, x + 8 < left + available {
             let dots = min(edits, 5)
@@ -530,6 +565,319 @@ public final class ChangesView: NSView {
         }
 
         drawStrip(file, in: CGRect(x: left, y: rect.minY + 21, width: rect.maxX - left, height: 4), p)
+    }
+
+    /// While a file is being worked on, its name fills from the left with
+    /// its colour, as far as the change reaches through the file. Each
+    /// edit grows the fill from where it was, with a bright leading edge
+    /// and a sheen running across, and the fill fades with the file's glow:
+    /// a coloured name is a file being written now. At rest the name is
+    /// plain; the strip under it keeps where the change fell.
+    ///
+    /// The extent is the square root of the coverage, as tile area is of
+    /// the lines: linear, a three-line fix in a long file fills nothing.
+    private func drawNameFill(_ name: String, _ font: NSFont, at origin: CGPoint, width: CGFloat,
+                              colour: NSColor, fill: CGFloat, sweep: CGFloat?, glow: CGFloat, _ p: Palette) {
+        guard glow > 0, fill > 0, width > 0, let context = NSGraphicsContext.current?.cgContext else { return }
+        let height = ceil(font.ascender - font.descender + font.leading) + 2
+        let extent = max(2, (width * fill.squareRoot()).rounded())
+        let band = CGRect(x: origin.x, y: origin.y, width: min(width, extent), height: height)
+        // Full strength for the first few seconds, then fading out with
+        // the glow, so a file edited every few seconds stays filled.
+        let strength = min(1, glow * 1.6)
+        // Lifted toward the text so a dark red or green name still reads.
+        let base = (colour.blended(withFraction: 0.12, of: p.ink) ?? colour).withAlphaComponent(strength)
+        let edge = (colour.blended(withFraction: 0.75, of: p.ink) ?? p.ink).withAlphaComponent(strength)
+
+        context.saveGState()
+        context.clip(to: band)
+        context.beginTransparencyLayer(auxiliaryInfo: nil)
+        text(name, font, .white, at: origin, width: width + 0.5, truncation: .byTruncatingMiddle)
+        // Only the glyphs just drawn take the colour.
+        context.setBlendMode(.sourceIn)
+        let colours = [base.cgColor, base.cgColor, edge.cgColor] as CFArray
+        if let gradient = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB), colors: colours,
+                                     locations: [0, max(0, 1 - 18 / band.width), 1]) {
+            context.drawLinearGradient(gradient, start: CGPoint(x: band.minX, y: 0),
+                                       end: CGPoint(x: band.maxX, y: 0), options: [])
+        }
+        if let sweep {
+            // A sheen crossing the fill once per edit: the same lines
+            // rewritten move no edge, and still happened.
+            context.setBlendMode(.sourceAtop)
+            let centre = band.minX + (band.width + 40) * sweep - 20
+            let shine = p.ink.withAlphaComponent(0.9 * (1 - sweep * sweep))
+            let clear = p.ink.withAlphaComponent(0)
+            if let gradient = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB),
+                                         colors: [clear.cgColor, shine.cgColor, clear.cgColor] as CFArray,
+                                         locations: [0, 0.5, 1]) {
+                context.drawLinearGradient(gradient, start: CGPoint(x: centre - 18, y: 0),
+                                           end: CGPoint(x: centre + 18, y: 0), options: [])
+            }
+        }
+        context.endTransparencyLayer()
+        context.restoreGState()
+    }
+
+    // MARK: - Tree
+
+    private let treeRowHeight: CGFloat = 22
+    private let indentStep: CGFloat = 12
+
+    /// What a folder holds: how many changed files, and the liveliest one.
+    private struct Held {
+        var count = 0
+        var glow: Double = 0
+        var file: FileChange?
+    }
+
+    private func isOpen(_ node: FileTree.Node, _ held: [String: Held]) -> Bool {
+        expanded[node.path] ?? (held[node.path] != nil)
+    }
+
+    private func drawTree(_ files: [FileChange], in area: CGRect, history: ChangeHistory, _ p: Palette) {
+        let tree = controller.tree
+        if expandedRoot != controller.root {
+            expanded = [:]
+            expandedRoot = controller.root
+            firstTreeRow = 0
+        }
+        let date = now()
+        let byPath = Dictionary(files.map { ($0.path, $0) }, uniquingKeysWith: { a, _ in a })
+        var held: [String: Held] = [:]
+        for file in files {
+            let glow = history.recency(of: file.path, at: date)
+            for folder in FileTree.ancestors(of: file.path) {
+                held[folder, default: Held()].count += 1
+                if glow > (held[folder]?.glow ?? 0) {
+                    held[folder]?.glow = glow
+                    held[folder]?.file = file
+                }
+            }
+        }
+        let rows = tree.rows { isOpen($0, held) }
+        let fitting = max(1, Int(area.height / treeRowHeight))
+
+        // Follow the agent: bring the file changed last into view, unless
+        // the user scrolled lately, or it is inside a folder they closed --
+        // then the folder lights up instead.
+        if let newest = history.changedAt.max(by: { $0.value < $1.value }), newest.value != followed {
+            followed = newest.value
+            if date.timeIntervalSince(lastScroll) > 4,
+               let index = rows.firstIndex(where: { tree.nodes[$0.node].path == newest.key }),
+               index < firstTreeRow || index >= firstTreeRow + fitting {
+                firstTreeRow = index - fitting / 3
+            }
+        }
+        firstTreeRow = min(max(0, firstTreeRow), max(0, rows.count - fitting))
+
+        for (offset, row) in rows.dropFirst(firstTreeRow).prefix(fitting).enumerated() {
+            let node = tree.nodes[row.node]
+            let rect = CGRect(x: area.minX, y: area.minY + CGFloat(offset) * treeRowHeight,
+                              width: area.width, height: treeRowHeight)
+            treeRows.append((rect, node))
+            drawTreeRow(node, depth: row.depth, open: node.isDirectory && isOpen(node, held), in: rect,
+                        file: byPath[node.path], held: held[node.path], history: history, at: date, p)
+        }
+
+        if rows.count > fitting {
+            // Where the window onto the tree sits, as a thin bar at the edge.
+            let track = CGRect(x: bounds.width - 5, y: area.minY, width: 2, height: CGFloat(fitting) * treeRowHeight)
+            let thumbHeight = max(16, track.height * CGFloat(fitting) / CGFloat(rows.count))
+            let thumbY = track.minY + (track.height - thumbHeight) * CGFloat(firstTreeRow) / CGFloat(rows.count - fitting)
+            p.ink(0.16).setFill()
+            NSBezierPath(roundedRect: CGRect(x: track.minX, y: thumbY, width: track.width, height: thumbHeight),
+                         xRadius: 1, yRadius: 1).fill()
+        }
+    }
+
+    private func drawTreeRow(_ node: FileTree.Node, depth: Int, open: Bool, in rect: CGRect, file: FileChange?,
+                             held: Held?, history: ChangeHistory, at date: Date, _ p: Palette) {
+        if hovered == node.path {
+            p.ink(0.06).setFill()
+            NSBezierPath(roundedRect: rect.insetBy(dx: -6, dy: 0.5), xRadius: 4, yRadius: 4).fill()
+        }
+        let indent = min(CGFloat(depth) * indentStep, rect.width * 0.5)
+        for level in 0..<depth where CGFloat(level) * indentStep < indent {
+            p.ink(0.07).setFill()
+            CGRect(x: rect.minX + CGFloat(level) * indentStep + 4, y: rect.minY, width: 1, height: rect.height).fill()
+        }
+        let x0 = rect.minX + indent
+        let mid = rect.midY
+
+        var glow: CGFloat = 0
+        var fill: CGFloat = 1
+        var sweep: CGFloat?
+        var colour = p.accent
+        var nameFont = font(11.5)
+        var alpha: CGFloat = 0.5
+        var trailing: [(String, NSColor)] = []
+
+        if node.isDirectory {
+            // A chevron, turned down when open.
+            let chevron = NSBezierPath()
+            chevron.lineWidth = 1.3
+            chevron.lineCapStyle = .round
+            chevron.lineJoinStyle = .round
+            if open {
+                chevron.move(to: CGPoint(x: x0 + 1.5, y: mid - 1.5))
+                chevron.line(to: CGPoint(x: x0 + 4.5, y: mid + 1.5))
+                chevron.line(to: CGPoint(x: x0 + 7.5, y: mid - 1.5))
+            } else {
+                chevron.move(to: CGPoint(x: x0 + 3, y: mid - 3))
+                chevron.line(to: CGPoint(x: x0 + 6, y: mid))
+                chevron.line(to: CGPoint(x: x0 + 3, y: mid + 3))
+            }
+            p.ink(held == nil ? 0.35 : 0.6).setStroke()
+            chevron.stroke()
+            nameFont = font(11.5, .medium)
+            alpha = held == nil ? 0.62 : 0.85
+            if let held {
+                // An open folder lights more softly than a closed one: its
+                // file is in view below it, and the path to it is context.
+                glow = CGFloat(held.glow) * (open ? 0.5 : 1)
+                if let file = held.file { colour = p.colour(for: file) }
+                trailing = [("\(held.count)", p.ink(0.42))]
+            }
+        } else if let file {
+            colour = p.colour(for: file)
+            colour.setFill()
+            colour.setStroke()
+            let mark = CGPoint(x: x0 + 4.5, y: mid)
+            switch file.status {
+            case .modified:
+                NSBezierPath(ovalIn: CGRect(x: mark.x - 3, y: mark.y - 3, width: 6, height: 6)).fill()
+            case .added, .untracked:
+                let plus = NSBezierPath()
+                plus.lineWidth = 1.6
+                plus.lineCapStyle = .round
+                plus.move(to: CGPoint(x: mark.x - 3, y: mark.y))
+                plus.line(to: CGPoint(x: mark.x + 3, y: mark.y))
+                plus.move(to: CGPoint(x: mark.x, y: mark.y - 3))
+                plus.line(to: CGPoint(x: mark.x, y: mark.y + 3))
+                plus.stroke()
+            case .deleted:
+                NSBezierPath(roundedRect: CGRect(x: mark.x - 3.5, y: mark.y - 0.8, width: 7, height: 1.6),
+                             xRadius: 0.8, yRadius: 0.8).fill()
+            }
+            nameFont = font(11.5, .medium)
+            alpha = file.status == .deleted ? 0.45 : 0.92
+            glow = CGFloat(history.recency(of: file.path, at: date))
+            fill = CGFloat(history.fill(of: file, at: date))
+            sweep = history.filling(file.path, at: date).map { CGFloat($0) }
+            if file.isBinary {
+                trailing = [("bin", p.ink(0.4))]
+            } else {
+                if file.added > 0 { trailing.append(("+\(file.added)", p.added)) }
+                if file.removed > 0 { trailing.append(("−\(file.removed)", p.removed)) }
+            }
+        } else {
+            // Unchanged: a faint dot, so the column of marks stays a column.
+            p.ink(0.18).setFill()
+            NSBezierPath(ovalIn: CGRect(x: x0 + 3.5, y: mid - 1, width: 2, height: 2)).fill()
+        }
+
+        let numbers = mono(9.5)
+        let trailingWidth = trailing.reduce(0) { $0 + width(of: $1.0, numbers) + 5 }
+        if !(node.isDirectory && open) {
+            // An open folder's change is in view below it; only a closed
+            // one lights its row, standing in for the files it hides. The
+            // fill stops short of the counts, so a whole file is a full bar
+            // and the numbers stay clear.
+            let end = rect.maxX - trailingWidth - 2
+            drawRowFill(CGRect(x: x0 - 3, y: rect.minY + 1, width: max(0, end - (x0 - 3)), height: rect.height - 2),
+                        colour: colour, fill: fill, sweep: sweep, glow: glow)
+        }
+        if glow > 0, !(node.isDirectory && open) {
+            p.accent.withAlphaComponent(glow).setFill()
+            NSBezierPath(roundedRect: CGRect(x: rect.minX - 9, y: rect.minY + 4, width: 2.5, height: rect.height - 8),
+                         xRadius: 1.25, yRadius: 1.25).fill()
+        }
+
+        var right = rect.maxX
+        for (label, tint) in trailing.reversed() {
+            right -= text(label, numbers, tint, at: CGPoint(x: right, y: rect.minY + 5), right: true) + 5
+        }
+        let nameX = x0 + 14
+        let origin = CGPoint(x: nameX, y: rect.minY + 3.5)
+        let name = Untrusted.text(node.name, limit: 120)
+        let shown = text(name, nameFont, p.ink(alpha), at: origin, width: max(0, right - nameX - 4),
+                         truncation: .byTruncatingMiddle)
+        if file?.status == .deleted {
+            p.ink(0.4).setFill()
+            CGRect(x: nameX, y: mid, width: shown, height: 1).fill()
+        }
+        drawNameFill(name, nameFont, at: origin, width: shown, colour: colour, fill: fill, sweep: sweep,
+                     glow: glow, p)
+    }
+
+    /// The row lit from the left, as far as the change reaches through the
+    /// file, brightest at its leading edge like a bar filling up. It is
+    /// what makes the part of the tree being written visible from across
+    /// the room; the name's own fill is what reads up close.
+    private func drawRowFill(_ rect: CGRect, colour: NSColor, fill: CGFloat, sweep: CGFloat?, glow: CGFloat) {
+        guard glow > 0, fill > 0, let context = NSGraphicsContext.current?.cgContext else { return }
+        let strength = min(1, glow * 1.6)
+        let band = CGRect(x: rect.minX, y: rect.minY, width: max(6, rect.width * fill.squareRoot()), height: rect.height)
+        context.saveGState()
+        NSBezierPath(roundedRect: band, xRadius: 4, yRadius: 4).addClip()
+        let colours = [colour.withAlphaComponent(0.06 * strength), colour.withAlphaComponent(0.22 * strength),
+                       colour.withAlphaComponent(0.42 * strength)].map(\.cgColor) as CFArray
+        if let gradient = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB), colors: colours,
+                                     locations: [0, max(0, 1 - 40 / band.width), 1]) {
+            context.drawLinearGradient(gradient, start: CGPoint(x: band.minX, y: 0), end: CGPoint(x: band.maxX, y: 0),
+                                       options: [])
+        }
+        // The head of the bar: a bright line at the edge the change has
+        // reached.
+        colour.withAlphaComponent(0.8 * strength).setFill()
+        CGRect(x: band.maxX - 2, y: band.minY, width: 2, height: band.height).fill()
+        if let sweep {
+            let centre = band.minX + (band.width + 60) * sweep - 30
+            let shine = colour.withAlphaComponent(0.35 * (1 - sweep * sweep))
+            if let gradient = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB),
+                                         colors: [shine.withAlphaComponent(0).cgColor, shine.cgColor,
+                                                  shine.withAlphaComponent(0).cgColor] as CFArray,
+                                         locations: [0, 0.5, 1]) {
+                context.drawLinearGradient(gradient, start: CGPoint(x: centre - 30, y: 0),
+                                           end: CGPoint(x: centre + 30, y: 0), options: [])
+            }
+        }
+        context.restoreGState()
+    }
+
+    /// Two small buttons at the header's right: the tree, and the map.
+    private func drawModeButtons(_ p: Palette) {
+        modeButtons = []
+        guard controller.root != nil, controller.state == .ready else { return }
+        let size = CGSize(width: 22, height: 18)
+        var x = bounds.width - pad - size.width * 2 - 2
+        for option in [Mode.tree, .map] {
+            let rect = CGRect(x: x, y: 11, width: size.width, height: size.height)
+            modeButtons.append((rect, option))
+            let selected = option == mode
+            if selected || hovered == "mode:\(option)" {
+                p.ink(selected ? 0.10 : 0.05).setFill()
+                NSBezierPath(roundedRect: rect, xRadius: 4, yRadius: 4).fill()
+            }
+            let tint = p.ink(selected ? 0.85 : 0.4)
+            tint.setFill()
+            let c = CGPoint(x: rect.midX, y: rect.midY)
+            switch option {
+            case .tree:
+                // Rows, indented as a tree's are.
+                for (i, inset) in [0, 3, 3, 0].enumerated() {
+                    CGRect(x: c.x - 5 + CGFloat(inset), y: c.y - 5 + CGFloat(i) * 3, width: 10 - CGFloat(inset), height: 1.6).fill()
+                }
+            case .map:
+                for r in [CGRect(x: c.x - 5, y: c.y - 5, width: 5.5, height: 10),
+                          CGRect(x: c.x + 1.5, y: c.y - 5, width: 3.5, height: 4.5),
+                          CGRect(x: c.x + 1.5, y: c.y + 0.5, width: 3.5, height: 4.5)] {
+                    NSBezierPath(roundedRect: r, xRadius: 1, yRadius: 1).fill()
+                }
+            }
+            x += size.width + 2
+        }
     }
 
     /// The file's length as a track, and each hunk where it falls in it.
@@ -618,6 +966,31 @@ public final class ChangesView: NSView {
         tracking = area
     }
 
+    private enum Hit {
+        case file(FileChange)
+        case folder(String)
+        case unchanged(String)
+        case mode(Mode)
+
+        var key: String {
+            switch self {
+            case .file(let file): file.path
+            case .folder(let path), .unchanged(let path): path
+            case .mode(let mode): "mode:\(mode)"
+            }
+        }
+    }
+
+    private func hit(at point: CGPoint) -> Hit? {
+        if let button = modeButtons.first(where: { $0.rect.contains(point) }) { return .mode(button.mode) }
+        if let row = treeRows.first(where: { $0.rect.insetBy(dx: -6, dy: 0).contains(point) }) {
+            if row.node.isDirectory { return .folder(row.node.path) }
+            if let file = controller.history.files.first(where: { $0.path == row.node.path }) { return .file(file) }
+            return .unchanged(row.node.path)
+        }
+        return file(at: point).map(Hit.file)
+    }
+
     /// The file under a point, in the map or the list.
     func file(at point: CGPoint) -> FileChange? {
         if let row = rows.first(where: { $0.rect.contains(point) }) { return row.file }
@@ -627,14 +1000,23 @@ public final class ChangesView: NSView {
 
     public override func mouseMoved(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
-        let file = file(at: point)
-        if file?.path != hovered {
-            hovered = file?.path
+        let hit = hit(at: point)
+        if hit?.key != hovered {
+            hovered = hit?.key
             needsDisplay = true
         }
-        toolTip = file.map { describe($0) }
-            ?? groups.first(where: { $0.rect.contains(point) }).map { Untrusted.text($0.directory.isEmpty ? "/" : $0.directory, limit: 200) }
-        if file != nil { NSCursor.pointingHand.set() } else { NSCursor.arrow.set() }
+        switch hit {
+        case .file(let file): toolTip = describe(file)
+        case .folder(let path), .unchanged(let path): toolTip = Untrusted.text(path, limit: 200)
+        case .mode(let mode): toolTip = mode == .tree ? "Show the file tree" : "Show the map of changes"
+        case nil:
+            toolTip = groups.first(where: { $0.rect.contains(point) })
+                .map { Untrusted.text($0.directory.isEmpty ? "/" : $0.directory, limit: 200) }
+        }
+        switch hit {
+        case .file, .folder, .mode: NSCursor.pointingHand.set()
+        case .unchanged, nil: NSCursor.arrow.set()
+        }
     }
 
     public override func mouseExited(with event: NSEvent) {
@@ -646,16 +1028,32 @@ public final class ChangesView: NSView {
     }
 
     public override func mouseUp(with event: NSEvent) {
-        guard let root = controller.root, let file = file(at: convert(event.locationInWindow, from: nil)) else { return }
-        onOpen?(root, file)
+        switch hit(at: convert(event.locationInWindow, from: nil)) {
+        case .mode(let mode):
+            self.mode = mode
+        case .folder(let path):
+            let held = controller.history.files.contains { $0.path.hasPrefix(path + "/") }
+            expanded[path] = !(expanded[path] ?? held)
+            needsDisplay = true
+        case .file(let file):
+            if let root = controller.root { onOpen?(root, file) }
+        case .unchanged, nil:
+            break
+        }
     }
 
     public override func scrollWheel(with event: NSEvent) {
-        wheel -= event.scrollingDeltaY * (event.hasPreciseScrollingDeltas ? 1 : rowHeight / 3)
-        let rows = Int(wheel / rowHeight)
+        let height = mode == .tree ? treeRowHeight : rowHeight
+        wheel -= event.scrollingDeltaY * (event.hasPreciseScrollingDeltas ? 1 : height / 3)
+        let rows = Int(wheel / height)
         guard rows != 0 else { return }
-        wheel -= CGFloat(rows) * rowHeight
-        firstRow += rows
+        wheel -= CGFloat(rows) * height
+        if mode == .tree {
+            firstTreeRow += rows
+            lastScroll = now()
+        } else {
+            firstRow += rows
+        }
         needsDisplay = true
     }
 

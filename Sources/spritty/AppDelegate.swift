@@ -317,6 +317,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.confirmsClose = effective.confirmsClose
         window.host.directoryBar = effective.directoryBar
         window.showsDirectory = effective.windowDirectory
+        window.changesFollowAgents = effective.changesFollowAgents
         window.notifier = notifier
         notifier?.isEnabled = effective.desktopNotifications
     }

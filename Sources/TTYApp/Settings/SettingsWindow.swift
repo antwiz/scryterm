@@ -267,6 +267,10 @@ private struct TerminalPane: View {
                     Label(problem, systemImage: "exclamationmark.triangle")
                         .font(.caption).foregroundStyle(.orange)
                 }
+                Toggle("Show changes while an agent runs", isOn: Binding(
+                    get: { model.settings.changesPanel != "manual" },
+                    set: { model.settings.changesPanel = $0 ? nil : "manual" }
+                ))
             } header: { Text("Behaviour") }
 
             Section {

@@ -141,7 +141,10 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
             self.window.title = title ?? self.themeName
             self.updateDirectory()
         }
-        host.onBeat = { [weak self] in self?.updateDirectory() }
+        host.onBeat = { [weak self] in
+            self?.updateDirectory()
+            self?.followAgents()
+        }
         host.changesPanel.onOpen = { [weak self] root, file in self?.openDiff(root: root, file: file) }
         host.onAttentionChanged = { [weak self] pane, raised in
             self?.attentionChanged(raised: raised)
@@ -261,26 +264,73 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
 
     public var showsChanges: Bool { host.showsChanges }
 
+    /// Whether the panel opens by itself while an agent runs in the
+    /// window's tab, and closes when it leaves: the `changes-panel`
+    /// setting.
+    public var changesFollowAgents = false {
+        didSet { if changesFollowAgents != oldValue { followAgents() } }
+    }
+    /// How much the window grew for the panel, to give back on closing. An
+    /// agent's panel takes its room from the panes instead: a window that
+    /// jumps wider whenever an agent starts is not the user's window.
+    private var grownForChanges: CGFloat = 0
+    /// The panel was opened for an agent, not by the user, so it closes
+    /// when the agent goes.
+    private var openedForAgent = false
+    /// The user closed the panel while an agent ran; it stays closed until
+    /// that agent has gone.
+    private var closedDuringAgent = false
+
     /// Opens or closes the changes panel. The window grows to make room
     /// where the screen has it, so opening the panel does not cost the
     /// panes their width, and gives it back on closing.
     public func toggleChanges() {
         let opening = !host.showsChanges
+        openedForAgent = false
+        if !opening, agentRunning { closedDuringAgent = true }
         var frame = window.frame
-        let delta = ChangesView.width
         if let screen = window.screen?.visibleFrame, !window.styleMask.contains(.fullScreen) {
             if opening {
                 let room = screen.maxX - frame.maxX
-                let grow = min(delta, max(0, room) + max(0, frame.minX - screen.minX))
+                let grow = min(ChangesView.width, max(0, room) + max(0, frame.minX - screen.minX))
                 frame.size.width += grow
+                grownForChanges = grow
                 if frame.maxX > screen.maxX { frame.origin.x = screen.maxX - frame.width }
             } else {
-                frame.size.width = max(window.minSize.width, frame.width - delta)
+                frame.size.width = max(window.minSize.width, frame.width - grownForChanges)
+                grownForChanges = 0
             }
         }
         host.showsChanges = opening
         window.setFrame(frame, display: true, animate: false)
         updateResizeIncrements()
+    }
+
+    /// Whether a coding agent has shown itself in any pane of the tab on
+    /// screen -- any, not the focused one, or opening its diff in a split
+    /// would close the panel the diff was opened from.
+    private var agentRunning: Bool {
+        panes.arrangement.tree.leaves.contains { $0.attention.agent != nil }
+    }
+
+    /// Opens the panel when an agent appears and closes it when the agent
+    /// goes, if it was opened for one. Called on the beat.
+    func followAgents() {
+        let running = changesFollowAgents && agentRunning
+        if running {
+            guard !host.showsChanges, !closedDuringAgent else { return }
+            host.showsChanges = true
+            openedForAgent = true
+            updateResizeIncrements()
+        } else {
+            closedDuringAgent = false
+            guard openedForAgent else { return }
+            openedForAgent = false
+            if host.showsChanges {
+                host.showsChanges = false
+                updateResizeIncrements()
+            }
+        }
     }
 
     /// Shows a changed file's diff in a new split beside the focused pane,
