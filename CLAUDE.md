@@ -877,6 +877,14 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
 ## Conventions
 
 - Swift 6 language mode, strict concurrency.
+- **Formatting is `swift-format` with the checked-in `.swift-format`**
+  (Xcode's, run as `swift format`). Claude Code's hooks in
+  `.claude/settings.json` format each edited file, and before a turn that
+  changed Swift ends, `scripts/hooks/check-turn.sh` lints, builds -- a
+  warning counts as a failure -- and runs the tests. Edits made through
+  the shell skip the per-edit formatter; the end-of-turn check formats
+  them. It skips a tree that already passed, and lets a turn end when a
+  failure is unchanged since the last try rather than looping.
 - `Terminal` and `RenderState` are not thread-safe by design. Access to a
   session's terminal goes through `TerminalSession.withTerminal(_:)`, and a
   renderer holds that lock only across `beginUpdate(from:)`.

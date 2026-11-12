@@ -1,0 +1,5 @@
+# Commits that only reformatted code; git blame skips them with
+# git config blame.ignoreRevsFile .git-blame-ignore-revs
+
+# Format the codebase with swift-format
+862e63dec26a7cc4baf0f17ec14d31daeb739337
