@@ -23,12 +23,17 @@ reasoning and what each layer costs.
 
 ## What it does
 
+- **See what an agent changed, without reading it.** The changes panel
+  (⇧⌘E) draws the focused pane's repository: added against removed, a map
+  of the changed files sized by how much each changed, where in each file
+  the edits fell, and which files changed seconds ago. It reads git, so it
+  works for Claude Code, Codex, pi or anyone.
 - **Themes that restyle everything**, written as stylesheets -- a CSS subset
   for palette, typography, chrome, ornaments, particles and sprites -- that
   reload as you save. Every theme has a day and a night version.
-- **Sprites and moods.** Each theme brings a cast that reacts to commands,
-  failures, bells and agents' turns; click one and it tells you what it is
-  watching.
+- **Sprites and moods**, set aside for now: each theme brings a cast that
+  reacts to commands, failures, bells and agents' turns, drawn only with
+  `sprites = true`.
 - **Splits, tabs and windows**, a command palette (⇧⌘P), search through the
   scrollback (⌘F), ⌘-click links, and a quick terminal that drops from the
   top of the screen on a global hotkey.
@@ -625,6 +630,9 @@ death, and the frame loop rests the moment the last one dies. A frame with
 1024 alive (`frame.draw.particles`) costs the same as one without.
 
 ## Sprites
+
+Sprites are off unless `sprites = true` is in the config (Settings › Pixel
+Art): themes keep them, and none is drawn otherwise.
 
 Themes can keep small pixel-art sprites that act out what the terminal is
 doing, the way a pet would. One can live in three places:

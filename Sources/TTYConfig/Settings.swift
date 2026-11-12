@@ -46,6 +46,8 @@ public enum SettingsSchema {
                    summary: "Overrides the theme's pixel-art rendering of the grid."),
         SettingKey(name: "pixel-scale", kind: .integer(1...8),
                    summary: "Overrides how many screen pixels make one art pixel."),
+        SettingKey(name: "sprites", kind: .boolean,
+                   summary: "Draw the theme's sprites: the creatures in panes, tabs and the window. Off by default."),
         SettingKey(name: "sprite-scale", kind: .number(0.25...8),
                    summary: "Multiplies the size of the theme's sprites; pixels stay whole screen pixels."),
         SettingKey(name: "tab-font-family", kind: .text,
@@ -116,6 +118,7 @@ public struct Settings: Sendable, Equatable {
     public var recencyDecay: Double?
     public var pixelMode: String?
     public var pixelScale: Int?
+    public var sprites: Bool?
     public var spriteScale: Double?
     public var tabFontFamily: String?
     public var tabFontSize: Double?
@@ -264,6 +267,7 @@ public struct Settings: Sendable, Equatable {
         case "recency-decay": recencyDecay = number()
         case "pixel-mode": pixelMode = text()
         case "pixel-scale": pixelScale = integer()
+        case "sprites": sprites = boolean()
         case "sprite-scale": spriteScale = number()
         case "tab-font-family": tabFontFamily = text()
         case "tab-font-size": tabFontSize = number()
@@ -305,6 +309,7 @@ public struct Settings: Sendable, Equatable {
         case "recency-decay": number(recencyDecay)
         case "pixel-mode": pixelMode
         case "pixel-scale": pixelScale.map(String.init)
+        case "sprites": sprites.map { $0 ? "true" : "false" }
         case "sprite-scale": number(spriteScale)
         case "tab-font-family": tabFontFamily
         case "tab-font-size": number(tabFontSize)

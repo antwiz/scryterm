@@ -91,7 +91,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 configuration: effective.configuration,
                 columns: effective.columns,
                 rows: effective.rows,
-                theme: zoom.applied(to: loaded.theme)
+                theme: shown(loaded.theme)
             )
             // Before the first pane, which is told where the socket is.
             startControl()
@@ -333,6 +333,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.host.togglePalette(commands)
     }
 
+    // MARK: - Changes
+
+    @objc func toggleChanges(_ sender: Any?) {
+        activeWindow?.toggleChanges()
+    }
+
+    @objc func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        if item.action == #selector(toggleChanges(_:)) {
+            item.title = activeWindow?.showsChanges == true ? "Hide Changes" : "Show Changes"
+            return activeWindow != nil
+        }
+        return true
+    }
+
     // MARK: - Font size
 
     @objc func makeTextBigger(_ sender: Any?) {
@@ -353,10 +367,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         present(loadedTheme)
     }
 
+    /// A loaded theme as the windows get it: at the current zoom, and
+    /// without its sprites unless the settings ask for them.
+    private func shown(_ theme: ResolvedTheme) -> ResolvedTheme {
+        var shown = zoom.applied(to: theme)
+        if !effective.sprites { shown.sprites = [:] }
+        return shown
+    }
+
     /// Hands a loaded theme, at the current zoom, to new panes and every window.
     private func present(_ theme: ResolvedTheme) {
         loadedTheme = theme
-        let zoomed = zoom.applied(to: theme)
+        let zoomed = shown(theme)
         factory?.update(zoomed)
         for window in allWindows { window.apply(zoomed) }
         // Rule themes are laid over this one, so they are rebuilt with it.
@@ -414,7 +436,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         do {
             let loaded = try ThemeLoading.load(path: path, over: effective.themePath, overrides: effective.overrides)
             report(loaded.diagnostics)
-            let theme = zoom.applied(to: loaded.theme)
+            let theme = shown(loaded.theme)
             ruleThemes[path] = theme
             return theme
         } catch {
@@ -454,6 +476,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         if effective.themePath != previous.themePath || effective.overrides != previous.overrides {
             reloadTheme()
+        } else if effective.sprites != previous.sprites, let loadedTheme {
+            present(loadedTheme)
         }
         if effective.themePath != previous.themePath || effective.watchTheme != previous.watchTheme
             || effective.overrides != previous.overrides {
@@ -486,6 +510,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // MARK: - Capture
 
     private func runCaptureHooks(_ window: TerminalWindow) {
+        if options.showChanges { window.toggleChanges() }
         if !options.splits.isEmpty || options.extraTabs > 0 {
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(600))

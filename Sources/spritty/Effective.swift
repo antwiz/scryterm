@@ -11,6 +11,9 @@ struct Effective: Equatable {
     var themePath: String?
     var overrides: ThemeOverrides
     var watchTheme: Bool
+    /// Whether themes' sprites are drawn. Off unless asked for: the cast is
+    /// set aside while the app's attention goes to what agents change.
+    var sprites: Bool
     /// The `command` setting: what every pane runs instead of a login shell.
     var command: [String]
     /// What the app was launched with. Only the first pane runs it; panes
@@ -54,6 +57,7 @@ struct Effective: Equatable {
         }
         overrides = options.overrides.layered(over: settings.overrides)
         watchTheme = options.watchTheme ?? settings.themeWatch ?? true
+        sprites = settings.sprites ?? false
         command = settings.command.map { ["/bin/sh", "-c", $0] } ?? []
         launchCommand = options.command
         columns = options.columns ?? settings.windowWidth ?? 96

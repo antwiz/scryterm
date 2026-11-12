@@ -85,20 +85,9 @@ extension AppDelegate {
         }
     }
 
-    /// Typed into a new pane's shell once it has drawn its prompt. The pty
-    /// would hold it from the start, but the tty echoes type-ahead before
-    /// the line editor runs, and the command shows twice. Three seconds at
-    /// most: a shell that prints nothing still gets it.
     private func run(_ command: String?, in view: TerminalView) {
         guard let command, !command.isEmpty else { return }
-        Task { @MainActor [weak view] in
-            for _ in 0..<100 {
-                guard let view else { return }
-                if view.session.withTerminal({ (try? $0.text())?.isEmpty == false }) { break }
-                try? await Task.sleep(for: .milliseconds(30))
-            }
-            try? view?.session.send(command + "\r")
-        }
+        view.send(afterPrompt: command)
     }
 
     /// Whether `peer` may control the app: anyone of this user's, with

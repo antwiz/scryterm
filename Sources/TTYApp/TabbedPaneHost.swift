@@ -59,6 +59,26 @@ public final class TabbedPaneHost: NSView {
     /// Called on the title timer's beat, for what else polls on it: a
     /// directory changes without telling anyone.
     public var onBeat: (() -> Void)?
+
+    /// The panel of what has changed in the focused pane's repository.
+    public let changesPanel = ChangesView()
+
+    /// Whether the changes panel is open. It takes its width from the
+    /// panes, which reflow; it is the user's to open, so that is expected.
+    public var showsChanges = false {
+        didSet {
+            guard showsChanges != oldValue else { return }
+            changesPanel.isActive = showsChanges
+            if showsChanges { followFocusedPane() }
+            layoutContents()
+        }
+    }
+
+    /// Points the changes panel at the focused pane's directory.
+    func followFocusedPane() {
+        guard showsChanges else { return }
+        changesPanel.follow(directory: activePanes?.focusedView?.currentDirectory)
+    }
     /// Called when a drag of the bar's edge ends, or a double click resets it:
     /// whether the size is a width, and the size. The drag itself moves the
     /// bar; this is so the result can go where settings live.
@@ -289,6 +309,7 @@ public final class TabbedPaneHost: NSView {
                 // Directories and branches change without telling anyone.
                 self?.updateBar()
                 self?.activePanes?.refreshDirectoryBars()
+                self?.followFocusedPane()
                 self?.onBeat?()
             }
         }
@@ -456,8 +477,23 @@ public final class TabbedPaneHost: NSView {
             contentFrame = inner
         }
 
+        // The changes panel takes the right of the content, while that
+        // leaves the panes room to be worth having.
+        var panesFrame = contentFrame
+        let panelWidth = min(ChangesView.width, contentFrame.width - 320)
+        if showsChanges, panelWidth >= 220 {
+            panesFrame.size.width -= panelWidth
+            changesPanel.frame = CGRect(x: panesFrame.maxX, y: contentFrame.minY,
+                                        width: panelWidth, height: contentFrame.height)
+            changesPanel.isHidden = false
+            if changesPanel.superview == nil { addSubview(changesPanel) }
+        } else {
+            changesPanel.isHidden = true
+        }
+        changesPanel.isActive = showsChanges && !changesPanel.isHidden
+
         tabBar.frame = barFrame
-        for tab in tabs { tab.panes.frame = contentFrame }
+        for tab in tabs { tab.panes.frame = panesFrame }
         placeBarEdge(bar: barFrame, position: style.position, visible: visible)
         // The frame goes round everything, bar included: it is the window's
         // edge, not the terminal's, and it decorates the band kept for it.
@@ -465,7 +501,7 @@ public final class TabbedPaneHost: NSView {
         ornamentFrame.isHidden = ornamentFrame.ornament == nil
         addSubview(ornamentFrame, positioned: .above, relativeTo: nil)
         // The window's sprite walks the content's edge, above every pane.
-        windowSprite.frame = contentFrame
+        windowSprite.frame = panesFrame
         windowSprite.style = theme?.sprites[.window]
         windowSprite.isHidden = windowSprite.style == nil
         if subviews.last !== windowSprite { addSubview(windowSprite, positioned: .above, relativeTo: nil) }
@@ -639,6 +675,7 @@ public final class TabbedPaneHost: NSView {
         if let cursor = theme.cursor { tabBar.fallbackAccent = Self.color(cursor) }
 
         for tab in tabs { tab.panes.apply(theme) }
+        changesPanel.apply(theme)
         layoutContents()
         needsDisplay = true
     }

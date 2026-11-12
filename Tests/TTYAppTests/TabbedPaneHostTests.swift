@@ -539,3 +539,33 @@ private func mouse(_ type: NSEvent.EventType, at point: CGPoint, clicks: Int = 1
     #expect(host.palette == nil)
     #expect(palette.superview == nil)
 }
+
+@MainActor
+@Test func theChangesPanelTakesTheRightOfTheContentAndOnlyRunsWhileOpen() throws {
+    let host = try makeHost()
+    defer { teardown(host) }
+    let before = host.activePanes!.frame
+    #expect(!host.changesPanel.isActive)
+
+    host.showsChanges = true
+    let panel = host.changesPanel.frame
+    let panes = host.activePanes!.frame
+    #expect(!host.changesPanel.isHidden && host.changesPanel.isActive)
+    #expect(panel.width == ChangesView.width)
+    #expect(panel.maxX == before.maxX && panes.maxX == panel.minX)
+    #expect(panes.width == before.width - ChangesView.width)
+
+    host.showsChanges = false
+    #expect(host.changesPanel.isHidden && !host.changesPanel.isActive)
+    #expect(host.activePanes!.frame == before)
+}
+
+@MainActor
+@Test func aWindowTooNarrowForThePanelKeepsItsPanes() throws {
+    let host = try makeHost()
+    defer { teardown(host) }
+    host.frame = NSRect(x: 0, y: 0, width: 420, height: 400)
+    host.showsChanges = true
+    #expect(host.changesPanel.isHidden && !host.changesPanel.isActive)
+    #expect(host.activePanes!.frame.width == 420)
+}

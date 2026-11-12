@@ -45,6 +45,8 @@ the detail.
   changes; a screenshot catches what a test does not think to assert.
 - `Sources/TTYPanes` — the pane layout tree. Pure value logic, no AppKit, so
   the interesting parts are testable without a window or a process.
+- `Sources/TTYChanges` — what changed in a repository: git's diff parsed,
+  compared over time, laid out as a treemap. Foundation only.
 - `Sources/TTYApp` — everything AppKit: the view, the frame loop, key encoding,
   the window. Keeps `TTYRender` a pure drawing library with no UI framework.
 - `Sources/spritty` — the app.
@@ -636,6 +638,26 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   colour, which is also what lets a capture composite them.
 - `everyShippedThemesOrnamentsExistAndHaveTheirParts` checks a shipped
   theme's ornaments: a frame needs four edges, a rule both directions.
+
+## Working with the changes panel
+
+- **It reads the repository, never an agent.** That is what makes it work
+  for every harness with no setup; which agent made a change is a separate
+  question, and needs the agent.
+- **Git runs only while the panel is open, after the tree changes**, one
+  run at a time and at most every 0.75s, off the main thread. Never on a
+  timer, and never per pane.
+- **The repository is untrusted**: whatever folder a pane is in. Every git
+  run turns off `core.fsmonitor`, external diffs and textconv on the
+  command line, and passes `--no-optional-locks`. A new git invocation
+  gets the same treatment, through `GitChanges.run`.
+- **FSEvents reports real paths.** Compare against a root resolved with
+  `realpath`, not one Foundation standardized: `/private/tmp` becomes
+  `/tmp` and nothing matches.
+- The first snapshot of a repository is settled, not changed, like a
+  first-seen cell: no glow, no burst.
+- Sprites are off unless the `sprites` setting is on: `AppDelegate.shown`
+  strips them from every theme the windows get, rule themes included.
 
 ## Working with the command palette
 

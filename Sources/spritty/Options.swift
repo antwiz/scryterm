@@ -36,6 +36,8 @@ struct Options {
     var splits: [String] = []
     /// Open this many extra tabs before capturing.
     var extraTabs = 0
+    /// Open the changes panel at launch.
+    var showChanges = false
     /// Write a PNG of the settings window, on this pane, and exit.
     var captureSettings: String?
     var captureSettingsPane = 0
@@ -111,6 +113,7 @@ func parseOptions() -> Options {
         case "--capture-quick": options.captureQuick = true
         case "--split": options.splits = value().split(separator: ",").map(String.init)
         case "--tabs": options.extraTabs = Int(number())
+        case "--changes": options.showChanges = true
         default:
             FileHandle.standardError.write(Data("unknown option \(first)\n".utf8))
             exit(2)

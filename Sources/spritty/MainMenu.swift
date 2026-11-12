@@ -82,6 +82,8 @@ enum MainMenu {
         menu.addItem(item("Smaller", #selector(AppDelegate.makeTextSmaller(_:)), "-"))
         menu.addItem(item("Actual Size", #selector(AppDelegate.makeTextStandardSize(_:)), "0"))
         menu.addItem(.separator())
+        menu.addItem(item("Show Changes", #selector(AppDelegate.toggleChanges(_:)), "e", [.command, .shift]))
+        menu.addItem(.separator())
         // The key people already reach for.
         menu.addItem(item("Command Palette", #selector(AppDelegate.toggleCommandPalette(_:)), "p", [.command, .shift]))
         return menu

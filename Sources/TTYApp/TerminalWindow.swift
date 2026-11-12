@@ -2,6 +2,7 @@ import AppKit
 import CoreGraphics
 import ImageIO
 import TTYAttention
+import TTYChanges
 import TTYPanes
 import TTYPty
 import TTYRender
@@ -141,6 +142,7 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
             self.updateDirectory()
         }
         host.onBeat = { [weak self] in self?.updateDirectory() }
+        host.changesPanel.onOpen = { [weak self] root, file in self?.openDiff(root: root, file: file) }
         host.onAttentionChanged = { [weak self] pane, raised in
             self?.attentionChanged(raised: raised)
             self?.notifier?.attentionChanged(in: pane, raised: raised)
@@ -249,10 +251,52 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
     /// whole cell in one pane is not a whole cell in another, and a tab bar
     /// takes a non-cell slice of the window besides.
     private func updateResizeIncrements() {
-        let single = host.tabCount == 1 && panes.paneCount == 1
+        let single = host.tabCount == 1 && panes.paneCount == 1 && !host.showsChanges
         window.contentResizeIncrements = single
             ? view.cellSizeInPoints
             : NSSize(width: 1, height: 1)
+    }
+
+    // MARK: - Changes
+
+    public var showsChanges: Bool { host.showsChanges }
+
+    /// Opens or closes the changes panel. The window grows to make room
+    /// where the screen has it, so opening the panel does not cost the
+    /// panes their width, and gives it back on closing.
+    public func toggleChanges() {
+        let opening = !host.showsChanges
+        var frame = window.frame
+        let delta = ChangesView.width
+        if let screen = window.screen?.visibleFrame, !window.styleMask.contains(.fullScreen) {
+            if opening {
+                let room = screen.maxX - frame.maxX
+                let grow = min(delta, max(0, room) + max(0, frame.minX - screen.minX))
+                frame.size.width += grow
+                if frame.maxX > screen.maxX { frame.origin.x = screen.maxX - frame.width }
+            } else {
+                frame.size.width = max(window.minSize.width, frame.width - delta)
+            }
+        }
+        host.showsChanges = opening
+        window.setFrame(frame, display: true, animate: false)
+        updateResizeIncrements()
+    }
+
+    /// Shows a changed file's diff in a new split beside the focused pane,
+    /// typed into its shell so it is plain what ran and the pager is the
+    /// user's own. A name with a control character is not typed at all:
+    /// a newline in it would run whatever followed.
+    func openDiff(root: String, file: FileChange) {
+        let unsafe = { (text: String) in text.unicodeScalars.contains { $0.value < 0x20 || $0.value == 0x7f } }
+        guard !unsafe(root), !unsafe(file.path) else { return }
+        func quoted(_ text: String) -> String { "'" + text.replacingOccurrences(of: "'", with: "'\\''") + "'" }
+        let command = file.status == .untracked
+            ? "git -C \(quoted(root)) diff --no-index -- /dev/null \(quoted(file.path))"
+            : "git -C \(quoted(root)) diff HEAD -- \(quoted(file.path))"
+        guard panes.splitFocused(axis: .horizontal, directory: root), let view = panes.focusedView else { return }
+        updateResizeIncrements()
+        view.send(afterPrompt: command)
     }
 
     /// Closes the focused pane, and the tab with it when it was the last one.
@@ -368,6 +412,9 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
         for leaf in panes.tree.leaves {
             guard let pane = panes.view(for: leaf), let bar = pane.findBar else { continue }
             overlays.append((bar, host.convert(bar.frame, from: pane)))
+        }
+        if !host.changesPanel.isHidden, host.changesPanel.superview != nil {
+            overlays.append((host.changesPanel, host.changesPanel.frame))
         }
         if !host.ornamentFrame.isHidden { overlays.append((host.ornamentFrame, host.ornamentFrame.frame)) }
         if !host.windowSprite.isHidden { overlays.append((host.windowSprite, host.windowSprite.frame)) }

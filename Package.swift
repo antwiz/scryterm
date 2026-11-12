@@ -20,6 +20,7 @@ let package = Package(
         .library(name: "TTYAttention", targets: ["TTYAttention"]),
         .library(name: "TTYConfig", targets: ["TTYConfig"]),
         .library(name: "TTYControl", targets: ["TTYControl"]),
+        .library(name: "TTYChanges", targets: ["TTYChanges"]),
         .executable(name: "ttyvt-dump", targets: ["ttyvt-dump"]),
         .executable(name: "ttyrun", targets: ["ttyrun"]),
         .executable(name: "ttyshot", targets: ["ttyshot"]),
@@ -125,12 +126,21 @@ let package = Package(
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),
 
+        // What an agent -- or anyone -- has changed in a repository: git's
+        // diff parsed into files and hunks, compared over time, laid out as
+        // a treemap. Foundation only, so the parsing and layout are tested
+        // without a window.
+        .target(
+            name: "TTYChanges",
+            swiftSettings: [.swiftLanguageMode(.v6)]
+        ),
+
         // AppKit surface: the Metal-backed view, the frame loop, key encoding,
         // and the window. Everything platform-specific lives here so the
         // renderer stays a pure drawing library.
         .target(
             name: "TTYApp",
-            dependencies: ["TTYRender", "TTYSession", "TTYTheme", "TTYPanes", "TTYAttention", "TTYConfig"],
+            dependencies: ["TTYRender", "TTYSession", "TTYTheme", "TTYPanes", "TTYAttention", "TTYConfig", "TTYChanges"],
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),
 
@@ -225,6 +235,12 @@ let package = Package(
         .testTarget(
             name: "TTYThemeTests",
             dependencies: ["TTYTheme"],
+            swiftSettings: [.swiftLanguageMode(.v6)]
+        ),
+
+        .testTarget(
+            name: "TTYChangesTests",
+            dependencies: ["TTYChanges"],
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),
 
