@@ -166,17 +166,6 @@ private struct AppearancePane: View {
                         Text("\(Int(value.wrappedValue)) px").monospacedDigit()
                     }
                 }
-                Toggle("Draw the theme's sprites", isOn: Binding(
-                    get: { model.settings.sprites ?? false },
-                    set: { model.settings.sprites = $0 ? true : nil }
-                ))
-                OverrideRow(model: model, key: "sprite-scale", label: "Sprite size",
-                            value: $model.settings.spriteScale, fallback: 1) { value in
-                    Stepper(value: value, in: 0.5...4, step: 0.5) {
-                        Text(String(format: "%g×", value.wrappedValue)).monospacedDigit()
-                    }
-                }
-                .disabled(model.settings.sprites != true)
                 HStack {
                     Text("Bitmap font")
                     Spacer()
@@ -188,6 +177,24 @@ private struct AppearancePane: View {
                     }
                 }
             } header: { Text("Pixel Art") }
+
+            Section {
+                Toggle("Draw the theme's sprites", isOn: Binding(
+                    get: { model.settings.sprites ?? false },
+                    set: { model.settings.sprites = $0 ? true : nil }
+                ))
+                OverrideRow(model: model, key: "sprite-scale", label: "Sprite size",
+                            value: $model.settings.spriteScale, fallback: 1) { value in
+                    Stepper(value: value, in: 0.5...4, step: 0.5) {
+                        Text(String(format: "%g×", value.wrappedValue)).monospacedDigit()
+                    }
+                }
+                .disabled(model.settings.sprites != true)
+            } header: { Text("Experimental") } footer: {
+                Text("The creatures that act out what each pane and tab is doing. Set aside for now, "
+                     + "and off unless turned on here.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
         }
         .formStyle(.grouped)
     }

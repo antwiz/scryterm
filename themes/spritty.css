@@ -76,7 +76,9 @@ tab {
   font-size: 12;
   radius: 8;
   max-title-length: 28;
-  lines: title directory status;
+  /* No directory: each pane's directory bar says where it is, and the
+     same path twice, a few points apart, is noise. */
+  lines: title status;
   line-spacing: 2;
 }
 
