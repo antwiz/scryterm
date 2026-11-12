@@ -1,10 +1,10 @@
 # Where a pane is: the directory bar and the title bar's folder
 
-Two experimental settings, both off by default, show the current directory
-the way other apps do:
+Two settings show the current directory the way other apps do. The bar is
+on by default, above each pane; the title bar's folder is off:
 
 ```
-directory-bar = top          # or bottom, or off
+directory-bar = top          # the default; or bottom, or off
 window-directory = true
 ```
 
@@ -18,7 +18,10 @@ window-directory = true
   for the folder's parents. The path goes under the title too, unless an
   alert has something to say there or the title already is the path.
 
-Both are in the settings window under *Experimental*.
+Both are in Settings › Terminal under *Where a Pane Is*. They began as
+experiments, off by default; the bar became the default once it had been
+lived with, and the title bar's folder stays a choice because it changes
+what the title bar says.
 
 ## How it works
 

@@ -85,11 +85,11 @@ public enum SettingsSchema {
         SettingKey(name: "command", kind: .text,
                    summary: "What a new pane runs, through /bin/sh; empty runs your login shell."),
         SettingKey(name: "directory-bar", kind: .keyword(["off", "top", "bottom"]),
-                   summary: "Experimental: a strip along each pane with its directory as a path you can click through to the Finder, and its git branch."),
+                   summary: "A strip along each pane with its directory as a path you can click through to the Finder, and its git branch: above it (the default), below it, or off."),
         SettingKey(name: "changes-panel", kind: .keyword(["agent", "manual"]),
                    summary: "When the changes panel opens: by itself while a coding agent runs in the tab (the default), or only from View › Show Changes."),
         SettingKey(name: "window-directory", kind: .boolean,
-                   summary: "Experimental: put the focused pane's folder in the title bar, to drag from or Command-click for its parents."),
+                   summary: "Put the focused pane's folder in the title bar, to drag from or Command-click for its parents."),
     ]
 
     public static func key(_ name: String) -> SettingKey? { keys.first { $0.name == name } }

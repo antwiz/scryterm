@@ -274,19 +274,22 @@ private struct TerminalPane: View {
             } header: { Text("Behaviour") }
 
             Section {
+                // Written only when it differs from the default, like the
+                // toggles, so a later change of default reaches a file that
+                // never chose.
                 Picker("Directory bar", selection: Binding(
-                    get: { model.settings.directoryBar ?? "off" },
-                    set: { model.settings.directoryBar = $0 == "off" ? nil : $0 }
+                    get: { model.settings.directoryBar ?? "top" },
+                    set: { model.settings.directoryBar = $0 == "top" ? nil : $0 }
                 )) {
-                    Text("Off").tag("off")
                     Text("Above each pane").tag("top")
                     Text("Below each pane").tag("bottom")
+                    Text("Off").tag("off")
                 }
                 Toggle("Show the folder in the title bar", isOn: Binding(
                     get: { model.settings.windowDirectory ?? false },
                     set: { model.settings.windowDirectory = $0 ? true : nil }
                 ))
-            } header: { Text("Experimental") } footer: {
+            } header: { Text("Where a Pane Is") } footer: {
                 Text("Where each pane is: its folders, which open in the Finder, and its git branch; "
                      + "and the focused pane's folder as a title-bar icon you can drag or Command-click.")
                     .font(.caption).foregroundStyle(.secondary)
