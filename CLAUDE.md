@@ -554,11 +554,12 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   covers; `_` clears to transparent and leaves a hole in a face, so an eye
   that closes paints skin, not `_`.
 - **A palette change in a shared module means rerunning everything that
-  imports it.** `knit.py` takes cozy's pinks from `cozy.py`; the kawaii redraw
-  changed them and only the cats were regenerated, so the blanket's hearts
-  and paw drifted until a later run caught it.
-- Shipped sprites are drawn at `scale: 1`. Detail comes from more pixels,
-  not bigger ones; `scale` stays the knob for a user who wants them larger.
+  imports it.** `knit.py` takes cozy's pinks from `cozy.py`, so a change to
+  `cozy.py` means rerunning both, or the blanket's hearts and paw drift from
+  the cats'.
+- Shipped sprites are drawn at `scale: 1`, unless one has to fit a theme's
+  `padding` (cozy's mug is at 0.5). Detail comes from more pixels, not
+  bigger ones; `scale` stays the knob for a user who wants them larger.
 - **Draw with `pixelSize`, never `style.scale`.** The scale is rounded to
   whole device pixels -- that is what keeps pixel art crisp, not whole
   points -- and shrunk until the sprite fits its view. A tab is only so
@@ -756,7 +757,7 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
 - **Every key in `SettingsSchema` must reach `Settings`**;
   `everyKeyRoundTripsThroughSettings` fails for one that parses and does
   nothing. A setting with no effect yet does not go in the schema.
-- What wins is worked out once, in `Effective` (`spritty/main.swift`): flags,
+- What wins is worked out once, in `Effective` (`spritty/Effective.swift`): flags,
   then the file, then defaults. `apply` compares the new `Effective` with
   the last and changes only what moved; reloading the theme for a toggled
   setting rebuilds glyph atlases for nothing.
@@ -868,11 +869,10 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   daemon**: parallel tests building `FontStack`s stall in a CoreText XPC
   call to `fontd`. Rerun with `swift test --no-parallel`, which has never
   stalled. It is not the change under test.
-- The same cause also shows up as a SIGSEGV in `_ArrayBuffer.count` while
-  iterating an array that sits in a struct from another module -- seen after
-  adding `surface` to `ResolvedTheme`, in `spritty` reading
-  `ThemeLoading.Loaded.diagnostics`. Tests can pass while the app crashes,
-  because they were rebuilt and it was not.
+- A stale incremental build also shows up as a SIGSEGV in
+  `_ArrayBuffer.count` while iterating an array that sits in a struct from
+  another module. Tests can pass while the app crashes, because they were
+  rebuilt and it was not.
 
 ## Conventions
 
