@@ -352,6 +352,12 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   leave a seam that looks right and cannot be grabbed.
 - `size` is the bar's thickness; `tabSize` is a vertical tab's height. Deriving
   the latter from the former gives 160pt-tall tabs on a wide sidebar.
+- A vertical tab is as tall as the lines it shows now, never less than
+  `tabSize`; the bar's width does not move, so nothing reflows. Its badge
+  and spinner sit beside the title in a column every tab reserves, so
+  titles do not jump sideways as a badge comes and goes.
+- A tab's title drops `user@host:` only for this user on this machine
+  (`TabDetails.title`); a remote host in a title is the point of it.
 - Titles are polled, not pushed: a title arrives as an OSC the terminal absorbs
   silently, and a callback per change would fire on every prompt redraw in
   every pane.

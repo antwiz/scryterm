@@ -196,6 +196,7 @@ public enum ThemeVocabulary {
                 "size": .number(0...600),
                 "tab-size": .number(8...200),
                 "gap": .number(0...100),
+                "padding": .number(0...60),
                 "background": .color,
                 "border-color": .color,
                 "border-width": .number(0...20),

@@ -378,6 +378,9 @@ public struct TabBarStyle: Equatable, Sendable {
     public var cornerRadius: Int = 0
     /// Space between tabs.
     public var gap: Int = 1
+    /// Space between the bar's edges and its tabs, so a highlighted tab
+    /// sits inside the bar instead of running into its edges.
+    public var barPadding: Int = 0
     /// Space inside a tab, around its label.
     public var padding: Int = 10
     public var fontSize: Double = 11

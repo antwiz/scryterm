@@ -132,7 +132,7 @@ public final class TabBarView: NSView {
         // shows; the size is a minimum. Down a side, its width is the size
         // and long lines truncate.
         let size = sizeOverride ?? CGFloat(style.size)
-        return style.isVertical ? size : max(size, contentHeight)
+        return style.isVertical ? size : max(size, contentHeight + 2 * CGFloat(style.barPadding))
     }
 
     /// The size someone dragged the bar to, instead of the theme's.
@@ -143,14 +143,22 @@ public final class TabBarView: NSView {
     /// The height a tab needs for every line the theme configures, whether
     /// or not each has text now -- so the bar holds still as a directory or
     /// a status comes and goes.
-    var contentHeight: CGFloat {
-        let heights = style.lines.map { line in
+    var contentHeight: CGFloat { height(of: style.lines) }
+
+    /// The height a tab needs for these lines, with a margin above and below
+    /// the block so they never touch its edge.
+    private func height(of lines: [TabLine]) -> CGFloat {
+        let heights = lines.map { line in
             ceil(Self.font(for: line, style: style, bold: false).boundingRectForFont.height)
                 + 2 * bannerPadding(line).height
         }
         let spacing = CGFloat(style.lineSpacing) * CGFloat(max(0, heights.count - 1))
-        // A margin above and below the block, so lines never touch the edge.
         return heights.reduce(0, +) + spacing + 12
+    }
+
+    /// The lines a tab draws: the title, and each detail that has text now.
+    private func shownLines(_ tab: Tab) -> [TabLine] {
+        style.lines.filter { $0 == .title || !(tab.details[$0] ?? "").isEmpty }
     }
 
     /// The font a line is drawn in: the title's own, or a detail's, which
@@ -175,32 +183,33 @@ public final class TabBarView: NSView {
     private func layoutTabs() -> [CGRect] {
         guard !tabs.isEmpty else { return [] }
         let gap = self.gap
+        let padding = CGFloat(style.barPadding)
+        let area = bounds.insetBy(dx: padding, dy: padding)
 
         if style.isVertical {
-            // Down a side: every tab the same height, stacked. The height is
-            // its own setting -- deriving it from the bar's width would make
-            // a wide sidebar give enormously tall tabs.
-            let height = max(CGFloat(style.tabSize), contentHeight)
-            return tabs.indices.map { index in
-                CGRect(
-                    x: 0,
-                    y: CGFloat(index) * (height + gap),
-                    width: bounds.width,
-                    height: height
-                )
+            // Down a side: a list, each tab as tall as the lines it has to
+            // show and at least `tab-size`. The bar's width does not change
+            // with them, so nothing reflows; a status appearing only moves
+            // the tabs below. The height is never derived from the bar's
+            // width, which would make a wide sidebar give enormously tall tabs.
+            var y = area.minY
+            return tabs.map { tab in
+                let height = max(CGFloat(style.tabSize), self.height(of: shownLines(tab)))
+                defer { y += height + gap }
+                return CGRect(x: area.minX, y: y, width: max(1, area.width), height: height)
             }
         }
 
         // Across: share the width evenly, which keeps the bar stable as tabs
         // come and go rather than having labels shift under the pointer.
-        let total = bounds.width - gap * CGFloat(max(0, tabs.count - 1))
+        let total = area.width - gap * CGFloat(max(0, tabs.count - 1))
         let width = max(1, total / CGFloat(tabs.count))
         return tabs.indices.map { index in
             CGRect(
-                x: CGFloat(index) * (width + gap),
-                y: 0,
+                x: area.minX + CGFloat(index) * (width + gap),
+                y: area.minY,
                 width: width,
-                height: bounds.height
+                height: max(1, area.height)
             )
         }
     }
@@ -270,6 +279,10 @@ public final class TabBarView: NSView {
             style.inactiveForeground.map(Self.color)
             ?? fallbackForeground.withAlphaComponent(0.55)
         let radius = CGFloat(style.cornerRadius)
+        // Down a side the labels are a column, so every tab keeps room for
+        // the widest leading mark any of them might show; otherwise a title
+        // jumps sideways as its badge comes and goes.
+        let column = style.isVertical ? labelColumn : 0
 
         for (index, tab) in tabs.enumerated() where index < tabFrames.count {
             let frame = tabFrames[index]
@@ -299,27 +312,33 @@ public final class TabBarView: NSView {
             let showsClose = index == hovered && tabs.count > 1
             // A working tab shows a spinner where its badge would go: the
             // badge's quieter states say less than "this is running".
-            let leading: CGFloat =
+            let leading: CGFloat = max(
+                column,
                 working
-                ? Self.spinnerSize + 9
-                : badge?.position == .leading ? badge.map { CGFloat($0.size + $0.glow * 4) + 7 } ?? 0 : 0
+                    ? Self.spinnerSize + 9
+                    : badge?.position == .leading ? badge.map { CGFloat($0.size + $0.glow * 4) + 7 } ?? 0 : 0)
             var trailing: CGFloat =
                 !working && badge?.position == .trailing
                 ? badge.map { CGFloat($0.size + $0.glow * 4) + 7 } ?? 0 : 0
             if showsClose { trailing = max(trailing, Self.closeSize + 10) }
-            drawLabel(
+            let title = drawLabel(
                 tab, in: frame, color: color,
                 bold: tab.isActive ? style.activeBold : style.bold,
                 leadingReserve: leading,
                 trailingReserve: trailing,
                 painter: painter
             )
+            // Down a side a mark belongs to its title, as a list's bullet
+            // does; across, to the tab, whose lines are centred under it.
+            let markY = style.isVertical ? title ?? frame.midY : frame.midY
             if working {
-                drawSpinner(in: frame, color: style.indicatorColor.map(Self.color) ?? color, painter: painter)
+                drawSpinner(
+                    in: frame, centreY: markY, color: style.indicatorColor.map(Self.color) ?? color,
+                    painter: painter)
             } else if let badge {
                 drawBadge(
-                    badge, in: frame, fade: tab.mood == .failed ? failureColour : color, painter: painter,
-                    failed: tab.mood == .failed)
+                    badge, in: frame, centreY: markY, fade: tab.mood == .failed ? failureColour : color,
+                    painter: painter, failed: tab.mood == .failed)
             }
             if showsClose {
                 drawClose(in: frame, color: color, lit: hoveringClose, painter: painter)
@@ -452,7 +471,8 @@ public final class TabBarView: NSView {
     /// so a theme that styles only the loud state still gets quiet ones that
     /// belong to it.
     private func drawBadge(
-        _ badge: BadgeStyle, in frame: CGRect, fade: NSColor, painter: ChromePainter, failed: Bool = false
+        _ badge: BadgeStyle, in frame: CGRect, centreY: CGFloat, fade: NSColor, painter: ChromePainter,
+        failed: Bool = false
     ) {
         // A failure overrides the theme's colour: whatever shape a theme
         // gives "finished", red is what says it went wrong.
@@ -460,7 +480,7 @@ public final class TabBarView: NSView {
         let size = CGFloat(badge.size)
         let inset = max(6, CGFloat(style.padding) / 2) + CGFloat(badge.glow) * 2
         let x = badge.position == .leading ? frame.minX + inset : frame.maxX - inset - size
-        let rect = CGRect(x: x, y: frame.midY - size / 2, width: size, height: size)
+        let rect = CGRect(x: x, y: centreY - size / 2, width: size, height: size)
 
         let shape: ChromeShape? =
             switch badge.shape {
@@ -478,6 +498,17 @@ public final class TabBarView: NSView {
         }
     }
 
+    /// Room before a vertical tab's label for the widest leading mark: a
+    /// spinner, or any badge the theme puts there.
+    private var labelColumn: CGFloat {
+        let badges = [style.badges.attention, style.badges.finished, style.badges.activity]
+        var widest = Self.spinnerSize + 9
+        for badge in badges where badge.position == .leading && badge.shape != .none && badge.size > 0 {
+            widest = max(widest, CGFloat(badge.size + badge.glow * 4) + 7)
+        }
+        return widest
+    }
+
     static let spinnerSize: CGFloat = 10
     static let closeSize: CGFloat = 16
 
@@ -487,10 +518,10 @@ public final class TabBarView: NSView {
     /// Eight dots in a ring, one bright and the rest fading behind it, in
     /// the badge's place. Dots rather than an arc, so a pixel-art bar can
     /// lay them on its lattice.
-    private func drawSpinner(in frame: CGRect, color: NSColor, painter: ChromePainter) {
+    private func drawSpinner(in frame: CGRect, centreY: CGFloat, color: NSColor, painter: ChromePainter) {
         let size = Self.spinnerSize
         let inset = max(6, CGFloat(style.padding) / 2)
-        let centre = CGPoint(x: frame.minX + inset + size / 2, y: frame.midY)
+        let centre = CGPoint(x: frame.minX + inset + size / 2, y: centreY)
         let dot = max(2, size / 4)
         for i in 0..<8 {
             let angle = CGFloat(i) / 8 * 2 * .pi - .pi / 2
@@ -588,17 +619,18 @@ public final class TabBarView: NSView {
     }
 
     /// The title and the lines under it, as one block centred in the tab.
+    /// Returns where the title's middle landed, for a mark to line up with.
     private func drawLabel(
         _ tab: Tab, in frame: CGRect, color: NSColor, bold: Bool,
         leadingReserve: CGFloat, trailingReserve: CGFloat, painter: ChromePainter
-    ) {
+    ) -> CGFloat? {
         let inset = CGFloat(style.padding)
         var available = frame.insetBy(dx: inset, dy: 0)
         // Room for the badge, so a long line truncates before it.
         let leading = max(0, leadingReserve - inset / 2)
         available.origin.x += leading
         available.size.width -= leading + max(0, trailingReserve - inset / 2)
-        guard available.width > 0 else { return }
+        guard available.width > 0 else { return nil }
 
         let lines: [(line: TabLine, text: NSAttributedString)] = style.lines.compactMap { line in
             let text: String
@@ -612,9 +644,9 @@ public final class TabBarView: NSView {
             // A vertical bar reads as a list, so its labels line up on the
             // left; a horizontal one reads as a row of tabs, so they centre.
             paragraph.alignment = style.isVertical ? .left : .center
-            // A path's distinguishing part is its end; everything else reads
-            // from the front.
-            paragraph.lineBreakMode = line == .directory ? .byTruncatingHead : .byTruncatingTail
+            // A path is cut in the middle, keeping where it starts and the
+            // folder it ends in; everything else reads from the front.
+            paragraph.lineBreakMode = line == .directory ? .byTruncatingMiddle : .byTruncatingTail
             return (
                 line,
                 NSAttributedString(
@@ -626,7 +658,7 @@ public final class TabBarView: NSView {
                     ])
             )
         }
-        guard !lines.isEmpty else { return }
+        guard !lines.isEmpty else { return nil }
 
         // Centred vertically by giving each line exactly its own height.
         // Drawing into the whole tab would top-align it, and the
@@ -636,11 +668,14 @@ public final class TabBarView: NSView {
         let total = heights.reduce(0, +) + spacing * CGFloat(lines.count - 1)
         // Whole points, so aliased pixel-art text lands on the lattice.
         var y = (frame.midY - total / 2).rounded()
+        var title: CGFloat?
         for ((line, text), height) in zip(lines, heights) {
             let slot = CGRect(x: available.minX, y: y, width: available.width, height: height)
             drawLine(text, line: line, tab: tab, in: slot, painter: painter)
+            if line == .title { title = slot.midY }
             y += height + spacing
         }
+        return title
     }
 
     /// Room a banner needs around its text, per side.

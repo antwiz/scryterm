@@ -306,6 +306,7 @@ extension ResolvedTheme {
         tabs.size = reader.number(bar, "size").map { Int($0.rounded()) } ?? tabs.size
         tabs.tabSize = reader.number(bar, "tab-size").map { Int($0.rounded()) } ?? tabs.tabSize
         tabs.gap = reader.number(bar, "gap").map { Int($0.rounded()) } ?? tabs.gap
+        tabs.barPadding = reader.number(bar, "padding").map { Int($0.rounded()) } ?? tabs.barPadding
         tabs.background = reader.color(bar, "background")
         tabs.borderColor = reader.color(bar, "border-color")
         tabs.showWithSingleTab = reader.boolean(bar, "show-single") ?? tabs.showWithSingleTab

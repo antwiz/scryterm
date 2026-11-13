@@ -84,6 +84,43 @@ enum TabDetails {
     }
 
     /// `~` for the home directory, the way a prompt shows it.
+    /// A tab's title as worth showing, or nil for none.
+    ///
+    /// Shells commonly title a window `user@host:~/path`. For this user on
+    /// this machine the prefix says nothing, so it goes; a remote host's
+    /// stays, since which machine a tab is on is the point. When the rest
+    /// is the directory shown on the line below, the title becomes the
+    /// folder's name rather than say the path twice.
+    static func title(
+        _ raw: String?, directory: String?, user: String = NSUserName(), host: String = localHost
+    ) -> String? {
+        var title = raw?.trimmingCharacters(in: .whitespaces) ?? ""
+        if let at = title.firstIndex(of: "@"),
+            let colon = title[at...].firstIndex(of: ":"),
+            title[..<at] == user,
+            shortHost(title[title.index(after: at)..<colon]) == shortHost(host)
+        {
+            title = title[title.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+        }
+        if let directory, !directory.isEmpty, title.isEmpty || title == directory {
+            return directory == "~" || directory == "/" ? directory : String(directory.split(separator: "/").last ?? "")
+        }
+        return title.isEmpty ? nil : title
+    }
+
+    /// The name `%m` gives a prompt: up to the first dot, ignoring case.
+    private static func shortHost<S: StringProtocol>(_ name: S) -> String {
+        String(name.prefix { $0 != "." }).lowercased()
+    }
+
+    /// This machine's name, from `gethostname`: `ProcessInfo.hostName` can
+    /// wait on the network, and titles are read on every beat.
+    static let localHost: String = {
+        var buffer = [CChar](repeating: 0, count: 256)
+        guard gethostname(&buffer, buffer.count) == 0 else { return "" }
+        return String(decoding: buffer.prefix { $0 != 0 }.map(UInt8.init(bitPattern:)), as: UTF8.self)
+    }()
+
     static func abbreviate(_ path: String) -> String {
         let home = NSHomeDirectory()
         if path == home { return "~" }

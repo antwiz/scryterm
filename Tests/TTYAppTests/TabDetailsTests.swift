@@ -74,3 +74,19 @@ private func repository(head: String, at path: String = "") throws -> URL {
     #expect(TabDetails.abbreviate(NSHomeDirectory() + "/Projects") == "~/Projects")
     #expect(TabDetails.abbreviate(NSHomeDirectory()) == "~")
 }
+
+@MainActor
+@Test func aShellsOwnUserAndHostLeaveTheTitle() {
+    func title(_ raw: String?, _ directory: String? = nil) -> String? {
+        TabDetails.title(raw, directory: directory, user: "me", host: "Laptop.local")
+    }
+    #expect(title("me@Laptop:~/src/app") == "~/src/app")
+    #expect(title("me@laptop:~/src/app", "~/src/app") == "app", "the path is on the line below")
+    #expect(title("me@Laptop:~", "~") == "~")
+    // Another machine, or another user, is worth saying.
+    #expect(title("me@server:~/src") == "me@server:~/src")
+    #expect(title("root@Laptop:/etc") == "root@Laptop:/etc")
+    #expect(title("vim notes.md", "~/src") == "vim notes.md")
+    #expect(title(nil, "/var/log") == "log")
+    #expect(title(nil) == nil)
+}

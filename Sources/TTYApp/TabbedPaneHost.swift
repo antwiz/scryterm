@@ -331,12 +331,13 @@ public final class TabbedPaneHost: NSView {
     func updateBar() {
         let lines = theme?.tabs.lines ?? [.title]
         let updated = tabs.enumerated().map { index, tab in
-            TabBarView.Tab(
-                title: tab.title ?? "Tab \(index + 1)",
+            let details = TabDetails.gather(lines, panes: tab.panes, branches: &branches)
+            return TabBarView.Tab(
+                title: TabDetails.title(tab.title, directory: details[.directory]) ?? "Tab \(index + 1)",
                 isActive: index == activeIndex,
                 attention: tab.panes.attentionLevel,
                 progress: tab.panes.attentionProgress,
-                details: TabDetails.gather(lines, panes: tab.panes, branches: &branches),
+                details: details,
                 mood: SpriteMood(tab.panes.mood)
             )
         }

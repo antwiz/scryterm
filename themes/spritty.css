@@ -61,46 +61,43 @@ pane:focused   { opacity: 1; border-color: #4f4680; }
 pane:attention { border-color: var(--warn); }
 divider        { background: var(--line); thickness: 1; }
 
-/* Tabs down the side, as a list: a title and its status fit on every tab
-   however many are open, where a top bar squeezes them. Drag the edge for
-   another width. */
+/* Tabs down the side, as a list: each tab names its folder, says where it
+   is underneath, and grows a pill only when it wants you. Rows sit inside
+   the bar on rounded plates rather than running into its edges. Drag the
+   edge for another width. */
 tabbar {
   position: left;
-  size: 200;
-  tab-size: 36;
-  gap: 4;
+  size: 220;
+  tab-size: 40;
+  gap: 2;
+  padding: 8;
   background: var(--sunk);
   border-color: var(--line);
   show-single: true;
 }
 
 tab {
-  color: var(--dim);
-  padding: 12;
-  font-size: 12;
-  radius: 8;
-  max-title-length: 28;
-  /* No directory: each pane's directory bar says where it is, and the
-     same path twice, a few points apart, is noise. */
-  lines: title status;
-  line-spacing: 2;
+  color: #b4b1c2;
+  padding: 10;
+  font-size: 12.5;
+  radius: 7;
+  max-title-length: 80;
+  lines: title directory status;
+  line-spacing: 3;
 }
 
 tab:active {
   background: var(--raised);
   color: #f3f1fa;
-  indicator: underline;
-  indicator-color: var(--accent);
-  indicator-thickness: 2;
-  indicator-inset: 12;
+  font-weight: bold;
+  indicator: none;
 }
 
-/* Where each tab is, on quiet pills marked with what each line is, and the
-   one loud colour kept for a tab that wants you. */
-tab-detail           { banner: pill; icon: true; color: #9a97aa; font-size: 10.5;
-                       background: #1c1a25; }
-tab-detail:active    { color: #cfcbe0; background: #2a2738; }
-tab-detail.status    { color: var(--sunk); background: var(--warn); font-weight: bold; }
+/* The path is a quiet second line, not a label: no plate, no icon. */
+tab-detail           { color: #6f6c80; font-size: 11; }
+tab-detail:active    { color: #9c98ae; }
+tab-detail.status    { banner: pill; color: var(--sunk); background: var(--warn);
+                       font-weight: bold; font-size: 10.5; }
 
 badge           { position: leading; }
 badge:attention { shape: dot; size: 7; color: var(--warn); }

@@ -351,12 +351,33 @@ private func isRed(_ color: NSColor?) -> Bool {
     view.style = style
     view.frame = CGRect(x: 0, y: 0, width: 170, height: 500)
     view.tabs = [
-        TabBarView.Tab(title: "one", isActive: true),
+        TabBarView.Tab(
+            title: "one", isActive: true, details: [.directory: "~/src", .branch: "main"]),
         TabBarView.Tab(title: "two", isActive: false),
     ]
     #expect(view.thickness == 170, "a sidebar keeps its width")
     #expect(view.contentHeight > 40)
     #expect(view.tabIndex(at: CGPoint(x: 50, y: view.contentHeight - 2)) == 0)
+    // A tab with only its title is as tall as its title: a list does not
+    // hold room open for a status that is not there.
+    let second = view.contentHeight + 1
+    #expect(view.tabIndex(at: CGPoint(x: 50, y: second + 20)) == 1)
+    #expect(view.tabIndex(at: CGPoint(x: 50, y: second + 40)) == nil)
+}
+
+@MainActor
+@Test func aBarsPaddingKeepsTabsOffItsEdges() {
+    var style = TabBarStyle()
+    style.position = .left
+    style.size = 170
+    style.tabSize = 30
+    style.barPadding = 8
+    let view = bar(style: style, size: CGSize(width: 170, height: 500))
+    _ = render(view)
+
+    #expect(view.tabIndex(at: CGPoint(x: 80, y: 4)) == nil, "above the first tab")
+    #expect(view.tabIndex(at: CGPoint(x: 4, y: 20)) == nil, "beside it")
+    #expect(view.tabIndex(at: CGPoint(x: 80, y: 20)) == 0)
 }
 
 @MainActor
