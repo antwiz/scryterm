@@ -61,9 +61,13 @@ pane:focused   { opacity: 1; border-color: #4f4680; }
 pane:attention { border-color: var(--warn); }
 divider        { background: var(--line); thickness: 1; }
 
+/* Tabs down the side, as a list: a title and its status fit on every tab
+   however many are open, where a top bar squeezes them. Drag the edge for
+   another width. */
 tabbar {
-  position: top;
-  size: 36;
+  position: left;
+  size: 200;
+  tab-size: 36;
   gap: 4;
   background: var(--sunk);
   border-color: var(--line);
