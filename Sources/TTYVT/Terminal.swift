@@ -17,7 +17,11 @@ public final class Terminal {
     public private(set) var columns: Int
     public private(set) var rows: Int
 
-    public init(columns: Int, rows: Int) throws {
+    /// - Parameters:
+    ///   - cellWidthPx: one cell's width in device pixels, for the size
+    ///     reports programs ask for. Zero when unknown, which keeps the
+    ///     terminal from answering them until ``resize`` says.
+    public init(columns: Int, rows: Int, cellWidthPx: Int = 0, cellHeightPx: Int = 0) throws {
         precondition(columns > 0 && rows > 0, "terminal must have a non-empty grid")
         precondition(
             columns <= Int(UInt16.max) && rows <= Int(UInt16.max),
@@ -47,6 +51,32 @@ public final class Terminal {
         _ = ghostty_terminal_set(
             handle, GHOSTTY_TERMINAL_OPT_COLOR_SCHEME, unsafeBitCast(scheme, to: UnsafeRawPointer.self)
         )
+        // Programs ask for the size in-band too: XTWINOPS (CSI 14/16/18 t),
+        // and mode 2048, which reports at once when a program enables it.
+        // libghostty-vt sends the report a resize triggers itself; these two
+        // it asks of us, and the answer is the geometry `resize` recorded.
+        // Without it a program that asks waits for a reply that never comes.
+        callbacks.takeUnretainedValue().geometry = Self.geometry(
+            columns: columns, rows: rows, cellWidthPx: cellWidthPx, cellHeightPx: cellHeightPx)
+        let size: GhosttyTerminalSizeFn = { _, userdata, out in
+            guard let geometry = Callbacks.from(userdata)?.geometry, let out else { return false }
+            out.pointee = geometry
+            return true
+        }
+        _ = ghostty_terminal_set(
+            handle, GHOSTTY_TERMINAL_OPT_SIZE, unsafeBitCast(size, to: UnsafeRawPointer.self)
+        )
+    }
+
+    /// What a size report says, or nil while the cell size is unknown: a
+    /// program told its cells are zero pixels wide would divide by it.
+    private static func geometry(
+        columns: Int, rows: Int, cellWidthPx: Int, cellHeightPx: Int
+    ) -> GhosttySizeReportSize? {
+        guard cellWidthPx > 0, cellHeightPx > 0 else { return nil }
+        return GhosttySizeReportSize(
+            rows: UInt16(clamping: rows), columns: UInt16(clamping: columns),
+            cell_width: UInt32(clamping: cellWidthPx), cell_height: UInt32(clamping: cellHeightPx))
     }
 
     private let callbacks = Unmanaged.passRetained(Callbacks())
@@ -55,6 +85,7 @@ public final class Terminal {
         var write: (([UInt8]) -> Void)?
         var event: ((TerminalEvent) -> Void)?
         var scheme = GHOSTTY_COLOR_SCHEME_DARK
+        var geometry: GhosttySizeReportSize?
 
         static func from(_ userdata: UnsafeMutableRawPointer?) -> Callbacks? {
             userdata.map { Unmanaged<Callbacks>.fromOpaque($0).takeUnretainedValue() }
@@ -191,7 +222,9 @@ public final class Terminal {
     ///
     /// Cell pixel dimensions feed the in-band size reports (and `TIOCGWINSZ`
     /// consumers) that programs use for pixel-accurate drawing; pass the
-    /// renderer's real cell metrics, not zeros.
+    /// renderer's real cell metrics, not zeros. A program that enabled mode
+    /// 2048 is sent its report from inside this call, through the write
+    /// handler, so the tty must already have the new size.
     public func resize(
         columns: Int,
         rows: Int,
@@ -209,6 +242,8 @@ public final class Terminal {
             ))
         self.columns = columns
         self.rows = rows
+        callbacks.takeUnretainedValue().geometry = Self.geometry(
+            columns: columns, rows: rows, cellWidthPx: cellWidthPx, cellHeightPx: cellHeightPx)
     }
 
     /// The title a program set with OSC 0 or OSC 2, or nil if none.

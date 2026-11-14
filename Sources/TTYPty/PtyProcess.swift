@@ -5,12 +5,12 @@ import Foundation
 
 /// A child process running on its own pty, with its output pumped to a handler.
 ///
-/// The child is spawned with `posix_spawn` rather than `fork`/`exec`. In a
-/// process with threads -- which any app is -- only async-signal-safe calls are
-/// legal between `fork` and `exec`, and Swift offers no way to guarantee that
-/// for the allocations a spawn path naturally wants. `POSIX_SPAWN_SETSID` gives
-/// us the session leader that a controlling terminal requires without ever
-/// running Swift code in a forked child.
+/// Everything about the child is described with `posix_spawn` attributes and
+/// file actions, built here. In a process with threads -- which any app is --
+/// only async-signal-safe calls are legal between `fork` and `exec`, and Swift
+/// offers no way to guarantee that, so no Swift runs in a forked child. The
+/// fork is `ttypty_spawn`'s, in C, and only because `posix_spawn` cannot make
+/// a session that the tty controls (see there).
 public final class PtyProcess: @unchecked Sendable {
     /// How the child was configured.
     public struct Configuration: Sendable {
@@ -112,7 +112,8 @@ public final class PtyProcess: @unchecked Sendable {
         self.queue = DispatchQueue(label: "dev.spritty.pty.\(configuration.executable)")
 
         do {
-            self.pid = try Self.spawn(configuration, slavePath: pty.slavePath)
+            guard let slave = pty.slaveFD else { throw PtyError.closed }
+            self.pid = try Self.spawn(configuration, slave: slave)
         } catch {
             pty.releaseSlave()
             pty.close()
@@ -136,7 +137,7 @@ public final class PtyProcess: @unchecked Sendable {
 
     private static func spawn(
         _ configuration: Configuration,
-        slavePath: String
+        slave: Int32
     ) throws -> pid_t {
         var attributes: posix_spawnattr_t?
         try retryingSyscallStatus("posix_spawnattr_init") {
@@ -166,13 +167,16 @@ public final class PtyProcess: @unchecked Sendable {
             posix_spawnattr_setsigmask(&attributes, &noSignals)
         }
 
-        // SETSID makes the child a session leader, so opening the slave below
-        // acquires it as the controlling terminal. CLOEXEC_DEFAULT closes every
-        // inherited descriptor -- including our pty master -- except the ones
-        // the file actions install. SETSIGDEF and SETSIGMASK arm the two
-        // attributes set above.
+        // The session is made by `ttypty_spawn` before this exec, not by
+        // POSIX_SPAWN_SETSID: XNU applies that flag after the file actions,
+        // so a child that opened the tty in one was never a session leader
+        // when it did, and got no controlling terminal -- no SIGWINCH, no
+        // SIGINT from ^C. SETEXEC turns the spawn into that child's exec.
+        // CLOEXEC_DEFAULT closes every inherited descriptor -- the pty master
+        // included -- except the ones the file actions install. SETSIGDEF and
+        // SETSIGMASK arm the two attributes set above.
         let flags = Int16(
-            POSIX_SPAWN_SETSID
+            POSIX_SPAWN_SETEXEC
                 | POSIX_SPAWN_CLOEXEC_DEFAULT
                 | POSIX_SPAWN_SETSIGDEF
                 | POSIX_SPAWN_SETSIGMASK
@@ -187,14 +191,11 @@ public final class PtyProcess: @unchecked Sendable {
         }
         defer { posix_spawn_file_actions_destroy(&fileActions) }
 
-        // The child opens the tty itself; see Pty's documentation for why this
-        // cannot be a dup of a descriptor opened here.
-        try retryingSyscallStatus("posix_spawn_file_actions_addopen") {
-            posix_spawn_file_actions_addopen(&fileActions, 0, slavePath, O_RDWR, 0)
-        }
-        for target in Int32(1)...Int32(2) {
+        // The child has already made this tty its controlling terminal, so
+        // a dup of the descriptor it inherited is all stdio needs.
+        for target in Int32(0)...Int32(2) {
             try retryingSyscallStatus("posix_spawn_file_actions_adddup2") {
-                posix_spawn_file_actions_adddup2(&fileActions, 0, target)
+                posix_spawn_file_actions_adddup2(&fileActions, slave, target)
             }
         }
 
@@ -230,12 +231,12 @@ public final class PtyProcess: @unchecked Sendable {
         var pid: pid_t = 0
         let status = withCStringVector(configuration.arguments) { argv in
             withCStringVector(environment.map { "\($0.key)=\($0.value)" }) { envp in
-                posix_spawnp(&pid, configuration.executable, &fileActions, &attributes, argv, envp)
+                ttypty_spawn(&pid, configuration.executable, &fileActions, &attributes, argv, envp, slave)
             }
         }
-        // posix_spawn reports failure through its return value, not errno.
+        // Failure comes back as the return value, not errno.
         guard status == 0 else {
-            throw PtyError.system(call: "posix_spawnp", errno: status)
+            throw PtyError.system(call: "ttypty_spawn", errno: status)
         }
         return pid
     }

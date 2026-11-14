@@ -122,6 +122,31 @@ private let size = PtySize(columns: 40, rows: 6, cellWidthPx: 8, cellHeightPx: 1
     #expect(lines.allSatisfy { $0.count == 24 })
 }
 
+@Test func anInBandSizeReportAgreesWithTheTty() throws {
+    // A program that enabled mode 2048 hears of a resize twice: the report
+    // libghostty-vt sends, and the tty it may ask on reading it. The tty is resized first so the two never disagree.
+    let program = #"""
+        import os, re, sys, tty
+        tty.setraw(0)
+        os.write(1, b"\x1b[?2048h")
+        seen = b""
+        while seen.count(b"t") < 2:
+            seen += os.read(0, 64)
+        rows, cols = map(int, re.findall(rb"\x1b\[48;(\d+);(\d+);", seen)[-1])
+        real = os.get_terminal_size(0)
+        os.write(1, b"report %dx%d tty %dx%d\r\n" % (cols, rows, real.columns, real.lines))
+        """#
+    let session = try TerminalSession(
+        .init(executable: "/usr/bin/python3", arguments: ["/usr/bin/python3", "-I", "-c", program]),
+        size: size
+    )
+    defer { session.terminate() }
+    Thread.sleep(forTimeInterval: 0.5)
+    try session.resize(
+        PtySize(columns: 52, rows: 9, cellWidthPx: 8, cellHeightPx: 17), cellWidthPx: 8, cellHeightPx: 17)
+    #expect(try wait { try frame(session).joined().contains("report 52x9 tty 52x9") })
+}
+
 @Test func programSeesTheResizedGrid() throws {
     // The whole path: resize reflows the terminal, the tty reports the new
     // geometry, SIGWINCH wakes the program, and what it then prints lands in

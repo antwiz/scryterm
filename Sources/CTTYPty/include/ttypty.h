@@ -1,13 +1,15 @@
-/// Non-variadic wrappers for the pty ioctls.
+/// What a pty needs that Swift cannot reach.
 ///
 /// `ioctl(2)` is declared variadic, and Swift cannot call C variadic
-/// functions, so the window-size calls have to cross the language boundary
-/// through a fixed-arity shim. Everything else a pty needs -- posix_openpt,
-/// grantpt, unlockpt, ptsname, posix_spawn, tcsetattr -- is callable from
-/// Swift directly and deliberately absent here.
+/// functions, so the window-size calls cross the language boundary through a
+/// fixed-arity shim. `fork(2)` is unavailable to Swift, and spawning a child
+/// with a controlling terminal needs it (see `ttypty_spawn`). Everything else
+/// -- grantpt, ptsname, posix_spawn's attributes, tcsetattr -- is callable
+/// from Swift directly and deliberately absent here.
 #ifndef TTYPTY_H
 #define TTYPTY_H
 
+#include <spawn.h>
 #include <stddef.h>
 #include <sys/ioctl.h>
 #include <termios.h>
@@ -50,5 +52,29 @@ int ttypty_set_winsize(int fd,
 /// Reads the tty window size into `out`. Returns 0 on success, -1 with errno
 /// set on failure.
 int ttypty_get_winsize(int fd, struct winsize *out);
+
+/// Starts a program as a session leader whose controlling terminal is the
+/// tty `tty_fd` refers to.
+///
+/// posix_spawn cannot do this on its own: XNU runs the file actions before
+/// it applies POSIX_SPAWN_SETSID, so a child that opens the tty in a file
+/// action is not yet a session leader and acquires nothing, and setsid then
+/// leaves it with no terminal at all. So this forks, and the child calls
+/// setsid() and TIOCSCTTY itself before handing over to `posix_spawnp` with
+/// POSIX_SPAWN_SETEXEC -- an exec that still applies every attribute and
+/// file action given. `attributes` must carry POSIX_SPAWN_SETEXEC and not
+/// POSIX_SPAWN_SETSID. `tty_fd` may be close-on-exec, as it should be in the
+/// parent; the child clears that on its own copy. Everything is built before the fork, because the
+/// child of a multithreaded process may only make async-signal-safe calls.
+///
+/// Returns 0 with `*out_pid` set once the program is running, or an errno
+/// value if it could not be started -- the child's own, if it failed there.
+int ttypty_spawn(pid_t *out_pid,
+                 const char *file,
+                 const posix_spawn_file_actions_t *actions,
+                 const posix_spawnattr_t *attributes,
+                 char *const argv[],
+                 char *const envp[],
+                 int tty_fd);
 
 #endif /* TTYPTY_H */

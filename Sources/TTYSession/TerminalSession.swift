@@ -104,7 +104,11 @@ public final class TerminalSession: @unchecked Sendable {
         onOutputApplied: (@Sendable () -> Void)? = nil,
         onExit: (@Sendable (PtyProcess.Exit) -> Void)? = nil
     ) throws {
-        self.terminal = try Terminal(columns: size.columns, rows: size.rows)
+        // The tty carries the whole grid's pixels; the terminal wants a cell's.
+        self.terminal = try Terminal(
+            columns: size.columns, rows: size.rows,
+            cellWidthPx: size.widthPx / max(1, size.columns),
+            cellHeightPx: size.heightPx / max(1, size.rows))
         self._size = size
         self._onOutputApplied = onOutputApplied
         if let history { terminal.write(history) }
@@ -266,13 +270,17 @@ public final class TerminalSession: @unchecked Sendable {
         stateLock.withLock { _exit }
     }
 
-    /// Resizes the terminal and the tty together.
+    /// Resizes the terminal and the tty together, in the order libghostty-vt expects (`Termio.resize` in its source).
     ///
-    /// Order matters. The terminal reflows first, then the tty reports the new
-    /// geometry and SIGWINCH goes out; a program that redraws on that signal
-    /// then draws into a grid that is already the right shape.
+    /// Both happen under the terminal lock, which the pty reader takes to
+    /// parse output: the tty's ioctl sends SIGWINCH at once, and the redraw
+    /// it provokes must not be parsed against the old grid. The tty goes
+    /// first because resizing the terminal is what sends a mode 2048 report,
+    /// and a program reading that report and then asking the tty must hear
+    /// the same size twice.
     public func resize(_ size: PtySize, cellWidthPx: Int, cellHeightPx: Int) throws {
         try withTerminal { terminal in
+            try process.setSize(size)
             try terminal.resize(
                 columns: size.columns,
                 rows: size.rows,
@@ -280,7 +288,6 @@ public final class TerminalSession: @unchecked Sendable {
                 cellHeightPx: cellHeightPx
             )
         }
-        try process.setSize(size)
         stateLock.withLock { _size = size }
     }
 

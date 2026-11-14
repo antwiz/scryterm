@@ -84,11 +84,15 @@ bugs here, all recorded in [../CLAUDE.md](../CLAUDE.md):
 - Keyboard-generated signals (SIGINT, SIGWINCH) go to the *foreground process
   group*, not a process. Hence `kill(-pid, …)`: it reaches the whole job, so
   Ctrl-C kills the pipeline and not just the shell.
-- A session leader acquires a controlling terminal by **`open`ing** a tty.
-  Inheriting or `dup2`-ing an open descriptor does not count. Hence
-  `POSIX_SPAWN_SETSID` plus a file action that opens the slave *by path*, and
-  hence the test that asserts it by running `tty(1)` — the only way it is
-  observable from outside.
+- A session leader claims a controlling terminal with `TIOCSCTTY` (or, on
+  macOS, by `open`ing a tty without `O_NOCTTY`). `posix_spawn` cannot do
+  either in time: XNU runs file actions before `POSIX_SPAWN_SETSID`, so the
+  child is not yet a session leader when they run. Hence `ttypty_spawn`,
+  which forks and calls `setsid()` and `TIOCSCTTY` before an exec through
+  `posix_spawnp` with `POSIX_SPAWN_SETEXEC`. The tests open `/dev/tty`, which
+  works only with a controlling terminal, and use zsh as well as sh: bash
+  opens the tty without `O_NOCTTY` and claims it for itself, which hid a
+  child spawned with none. `tty(1)` proves nothing; it names stdin's device.
 - **SIGWINCH** is delivered when `TIOCSWINSZ` changes the size. That is the
   entire resize protocol: we set the size, the kernel signals, the program
   calls `TIOCGWINSZ` and redraws.

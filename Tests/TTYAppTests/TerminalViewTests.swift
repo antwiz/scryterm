@@ -31,6 +31,7 @@ private func keyEvent(
 @MainActor
 private func makeView(
     script: String,
+    interpreter: [String] = ["/bin/sh"],
     columns: Int = 40,
     rows: Int = 8,
     pixelize: Bool = false,
@@ -46,7 +47,7 @@ private func makeView(
     var options = TerminalRenderer.Options()
     options.pixelScale = pixelScale
     let session = try TerminalSession(
-        .init(executable: "/bin/sh", arguments: ["/bin/sh", "-c", script]),
+        .init(executable: interpreter[0], arguments: interpreter + ["-c", script]),
         size: PtySize(
             columns: columns,
             rows: rows,
@@ -87,7 +88,8 @@ private func waitForScreen(
             screen += "\n"
         }
         if condition(screen) { return true }
-        Thread.sleep(forTimeInterval: 0.02)
+        // The run loop, not a sleep: a coalesced resize lands on a timer.
+        RunLoop.main.run(until: Date().addingTimeInterval(0.02))
     } while Date() < deadline
     return false
 }
@@ -105,6 +107,108 @@ private func waitForScreen(
     #expect(view.handle(keyEvent(keyCode: kVK_Return, characters: "\r"), action: .press))
 
     #expect(try waitForScreen(view) { $0.contains("got:hi") })
+}
+
+/// A full-screen program in miniature, for what a resize does to one: it
+/// learns its width only from SIGWINCH, as Claude Code and every Ink app do,
+/// draws a ruler exactly that wide over an edited line, and redraws on
+/// every key. Python, not sh: bash claims a controlling terminal for itself
+/// and so hid a child spawned without one -- the bug where no program heard
+/// of a resize and drew at its first width forever. (zsh would do, but it
+/// runs a trap only once it waits on a child, never inside `read`.)
+private let rulerProgram = #"""
+    import os, signal, tty
+    tty.setraw(0)
+    cols = os.get_terminal_size(0).columns
+    line = ""
+    def draw():
+        os.write(1, ("\x1b[H" + "=" * cols + "\r\n> " + line + "\x1b[K\r\nwidth %d\x1b[K" % cols).encode())
+    def resized(*_):
+        global cols
+        cols = os.get_terminal_size(0).columns
+        os.write(1, b"\x1b[2J")
+        draw()
+    signal.signal(signal.SIGWINCH, resized)
+    draw()
+    while True:
+        key = os.read(0, 1)
+        if not key:
+            break
+        line = line[:-1] if key == b"\x7f" else line + key.decode()
+        draw()
+    """#
+
+@MainActor
+@Test func aProgramRedrawsCleanlyAcrossResizesWhileTyping() throws {
+    let view = try makeView(
+        script: rulerProgram, interpreter: ["/usr/bin/python3", "-I"], columns: 60, rows: 10)
+    let window = TerminalWindow(title: "t", tree: .leaf(view), focusing: 0) { _ in
+        throw CancellationError()
+    }
+    defer {
+        window.host.confirmClose = nil
+        view.session.terminate()
+        window.window.orderOut(nil)
+    }
+
+    func type(_ keys: [(Int, String)]) {
+        for (code, characters) in keys {
+            view.handle(keyEvent(keyCode: code, characters: characters), action: .press)
+        }
+    }
+
+    /// The screen as the program meant it: a ruler that fills the row
+    /// exactly, the line as typed, and the width it is drawing for agreeing
+    /// with the terminal's. A program drawing for a stale width wraps its
+    /// ruler into the next row, which is the garbage this guards against.
+    func drawnCleanly(_ line: String) throws -> Bool {
+        try waitForScreen(view) { screen in
+            guard !view.hasPendingResize else { return false }
+            let columns = view.session.size.columns
+            let rows = screen.split(separator: "\n", omittingEmptySubsequences: false)
+            guard rows.count >= 3 else { return false }
+            return rows[0] == Substring(String(repeating: "=", count: columns))
+                && rows[1].trimmingCharacters(in: .whitespaces) == "> \(line)".trimmingCharacters(in: .whitespaces)
+                && rows[2].trimmingCharacters(in: .whitespaces) == "width \(columns)"
+        }
+    }
+
+    #expect(try drawnCleanly(""), "the first frame")
+
+    let wide = view.session.size.columns
+    window.window.setContentSize(NSSize(width: 420, height: 300))
+    #expect(try drawnCleanly(""), "narrower")
+    let narrow = view.session.size.columns
+    #expect(narrow < wide)
+
+    type([(kVK_ANSI_H, "h"), (kVK_ANSI_E, "e"), (kVK_ANSI_L, "l"), (kVK_ANSI_L, "l"), (kVK_ANSI_O, "o")])
+    #expect(try drawnCleanly("hello"), "typed into the narrower window")
+    type([(kVK_Delete, "\u{7f}"), (kVK_Delete, "\u{7f}")])
+    #expect(try drawnCleanly("hel"), "deleted")
+
+    window.window.setContentSize(NSSize(width: 900, height: 300))
+    #expect(view.session.size.columns > narrow)
+    #expect(try drawnCleanly("hel"), "wider")
+    type([(kVK_ANSI_P, "p")])
+    #expect(try drawnCleanly("help"), "typed into the wider window")
+
+    // A drag: a burst of resizes far quicker than the coalescer's quiet
+    // spell, with a key in the middle. The program hears of the first at
+    // once and of the last when the burst settles -- not of every step --
+    // and the last width is the one that wins.
+    // Longer than the quiet spell, so the drag starts a burst of its own.
+    RunLoop.main.run(until: Date().addingTimeInterval(ResizeCoalescer<Int>.quiet * 2))
+    let beforeDrag = view.session.size.columns
+    var first: Int?
+    for width in stride(from: 880.0, through: 520, by: -40) {
+        window.window.setContentSize(NSSize(width: width, height: 300))
+        first = first ?? view.session.size.columns
+        if width == 720 { type([(kVK_Delete, "\u{7f}")]) }
+    }
+    #expect(first != beforeDrag, "the first step reaches the program at once")
+    #expect(view.session.size.columns == first, "the steps after it are held")
+    #expect(try drawnCleanly("hel"), "after a drag")
+    #expect(view.session.size.columns < first ?? 0, "and the last one landed")
 }
 
 @MainActor

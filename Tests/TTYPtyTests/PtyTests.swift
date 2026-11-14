@@ -9,6 +9,7 @@ import Testing
 /// does not cost the timeout.
 private func run(
     _ script: String,
+    shell: String = "/bin/sh",
     size: PtySize = PtySize(columns: 80, rows: 24, cellWidthPx: 8, cellHeightPx: 17),
     timeout: TimeInterval = 10,
     beforeExit: (@Sendable (PtyProcess) -> Void)? = nil
@@ -17,7 +18,7 @@ private func run(
     let finished = DispatchSemaphore(value: 0)
 
     let process = try PtyProcess(
-        .init(executable: "/bin/sh", arguments: ["/bin/sh", "-c", script]),
+        .init(executable: shell, arguments: [shell, "-c", script]),
         size: size,
         onOutput: { collected.append($0) },
         onExit: { exit in
@@ -109,13 +110,15 @@ private final class Collected: @unchecked Sendable {
     #expect(result.exit == .exited(code: 7))
 }
 
-@Test func childGetsAControllingTerminal() throws {
-    // `tty` prints the controlling terminal's path, and fails with "not a
-    // tty" when the process has none. This is the assertion that a session
-    // leader opening the slave by path actually acquired it -- inheriting a
-    // descriptor would not.
-    let result = try run("tty")
-    #expect(result.output.contains("/dev/ttys"))
+@Test(arguments: ["/bin/sh", "/bin/zsh"])
+func childGetsAControllingTerminal(shell: String) throws {
+    // /dev/tty opens only for a process that has a controlling terminal, and
+    // opening it never acquires one. `tty` is no test: it names stdin's
+    // device, controlling or not. zsh is here because it opens the tty with
+    // O_NOCTTY and so never claims one itself; /bin/sh (bash) does, which
+    // hid a child spawned with none for as long as only sh was tested.
+    let result = try run(": </dev/tty && printf controlling || printf none", shell: shell)
+    #expect(result.output.contains("controlling"))
     #expect(result.exit == .exited(code: 0))
 }
 
@@ -138,17 +141,20 @@ private final class Collected: @unchecked Sendable {
     #expect(result.output.contains("LINES=[]"))
 }
 
-@Test func resizeDeliversSigwinchToTheChild() throws {
+@Test(arguments: ["/bin/sh", "/bin/zsh"])
+func resizeDeliversSigwinchToTheChild(shell: String) throws {
     // The child reports the size it sees after being woken by SIGWINCH. This
     // covers the whole path: ioctl on the master, signal to the foreground
-    // process group, ioctl by the child.
+    // process group, ioctl by the child. The kernel signals only a tty's
+    // own session, so a child without a controlling terminal never hears.
     let result = try run(
         """
-        trap 'printf "resized:%sx%s" "$(tput cols)" "$(tput lines)"; exit 0' WINCH
+        trap 'printf "resized:%s" "$(stty size)"; exit 0' WINCH
         printf 'ready'
         sleep 5 &
         wait
         """,
+        shell: shell,
         beforeExit: { process in
             // Wait for the trap to be installed before signalling.
             Thread.sleep(forTimeInterval: 0.5)
@@ -158,7 +164,27 @@ private final class Collected: @unchecked Sendable {
         }
     )
     #expect(result.output.contains("ready"))
-    #expect(result.output.contains("resized:120x40"))
+    #expect(result.output.contains("resized:40 120"))
+}
+
+@Test(arguments: ["/bin/sh", "/bin/zsh"])
+func controlCInterruptsTheForegroundJob(shell: String) throws {
+    // ^C becomes SIGINT in the line discipline, for the tty's foreground
+    // process group -- which exists only in the session the tty controls.
+    let result = try run(
+        """
+        trap 'printf interrupted; exit 0' INT
+        printf 'ready'
+        sleep 5 &
+        wait
+        """,
+        shell: shell,
+        beforeExit: { process in
+            Thread.sleep(forTimeInterval: 0.5)
+            try? process.pty.write([0x03])
+        }
+    )
+    #expect(result.output.contains("interrupted"))
 }
 
 @Test func signalReachesTheChildsProcessGroup() throws {

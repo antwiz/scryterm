@@ -29,8 +29,9 @@ the detail.
 - `Sources/TTYVT` — the only place that talks to libghostty-vt. Keep FFI here
   so a ghostty pin bump breaks one target.
 - `Sources/CTTYPty` — C shim, and only for what Swift genuinely cannot reach:
-  `ioctl(2)` is variadic, and `openpty(3)` lives in a header the Darwin module
-  does not expose. Do not grow it for convenience.
+  `ioctl(2)` is variadic, `openpty(3)` lives in a header the Darwin module
+  does not expose, and `fork(2)` is unavailable, which spawning a child with
+  a controlling terminal needs. Do not grow it for convenience.
 - `Sources/TTYPty` — processes and file descriptors. Independent of TTYVT on
   purpose; it knows nothing about terminal emulation.
 - `Sources/TTYSession` — the pty/terminal binding and its locking discipline.
@@ -87,6 +88,18 @@ the detail.
 - The colour scheme lives in the callback box and is answered from there;
   `setDefaultColors` is the only thing that changes it, and the only place
   that may send the unsolicited mode 2031 report.
+- **The size is answered from the callback box too** (`OPT_SIZE`): XTWINOPS
+  queries (`CSI 14/16/18 t`) and the report mode 2048 sends when enabled.
+  `Terminal.resize` records it; until a cell size is known the terminal stays
+  silent rather than claim zero-pixel cells. The report a *resize* sends,
+  libghostty-vt writes itself, from inside `resize`.
+- **For the pty, termio and resizing, follow `vendor/ghostty/src/termio` and `src/pty.zig`.** That
+  code is what libghostty-vt was cut from and what it expects of an
+  embedder. `TerminalSession.resize` is `Termio.resize`: the tty, then the
+  terminal, both under the lock the pty reader parses with, so a
+  SIGWINCH redraw is never parsed at the old size and a mode 2048 report
+  never goes out ahead of the tty. `ttypty_spawn` is `childPreExec`:
+  `setsid()`, then `TIOCSCTTY`.
 
 ## Working with ptys on macOS
 
@@ -106,10 +119,19 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   the slave cannot be opened and closed in the parent just to size the tty.
   The parent holds it across the spawn and then calls `releaseSlave()`; skip
   that call and the reader never reaches end-of-file.
-- **A child acquires a controlling terminal by `open`ing the tty itself while
-  a session leader.** Inheriting or dup2-ing an already-open descriptor does
-  not count. Hence `POSIX_SPAWN_SETSID` plus a file action that opens the
-  slave *by path*, rather than dup2 of the parent's descriptor.
+- **`posix_spawn` cannot give a child a controlling terminal.** XNU runs the
+  file actions before `POSIX_SPAWN_SETSID`, so a tty opened in one is opened
+  before the child leads a session, and the child ends up with none: no
+  SIGWINCH, so programs draw at their first width forever, and no SIGINT
+  from ^C. `ttypty_spawn` forks; the child calls `setsid()` and `TIOCSCTTY`
+  and execs through `posix_spawnp` with `POSIX_SPAWN_SETEXEC`, so the
+  attributes still apply. That exec closes close-on-exec descriptors before
+  the file actions dup them, so the child clears the flag on its tty.
+- **Test a child's terminal with zsh or Python, never only sh.** bash opens
+  the tty without `O_NOCTTY` and claims it for itself, which hid the bug
+  above for as long as every test ran `/bin/sh`. zsh, in turn, runs a trap
+  only once it waits on a child, never inside `read`; a program that must
+  redraw on SIGWINCH while reading keys is written in Python.
 - **End-of-file arrives as `EIO`, not a zero-length read**, on some paths.
   Both mean the child closed the tty.
 - Signals go to the process group (`kill(-pid, …)`), not the process, so they
@@ -194,6 +216,14 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   bytes must outlive the `encode` call. A buffer scoped to the setter dangles,
   and the symptom is oddly specific: every non-text key works and typed
   characters arrive as garbage.
+- **Resizes reach the program through `ResizeCoalescer`**, never straight
+  from `setFrameSize`: each one is a SIGWINCH and a full redraw by any
+  full-screen program. A lone resize applies at once, a burst's newest one
+  after 25ms, never more than 100ms behind; the drawable follows the frame
+  at once regardless. A new font, scale or theme applies at once, because the
+  cell changed. The timer runs in the common modes: a live window resize
+  runs the event-tracking mode, where a default-mode timer never fires.
+  A test that resizes must pump the run loop, not sleep, or nothing lands.
 - **The frame loop is demand-driven**, not free-running. Draw when output
   arrived, when an effect is still animating, or when something structural
   changed. Anything that makes the loop unconditional is a battery regression.
@@ -875,6 +905,10 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   daemon**: parallel tests building `FontStack`s stall in a CoreText XPC
   call to `fontd`. Rerun with `swift test --no-parallel`, which has never
   stalled. It is not the change under test.
+- **`Undefined symbols … __allocating_init(columns:rows:)` after adding a
+  defaulted parameter is a stale build as well**: objects compiled against
+  the old signature are not rebuilt. Delete the ones `nm -u` shows still
+  reference the old symbol, or `rm -rf .build`.
 - A stale incremental build also shows up as a SIGSEGV in
   `_ArrayBuffer.count` while iterating an array that sits in a struct from
   another module. Tests can pass while the app crashes, because they were

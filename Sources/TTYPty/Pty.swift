@@ -71,15 +71,14 @@ public struct PtySize: Equatable, Sendable {
 /// hold the slave open across the spawn, then release it with
 /// ``releaseSlave()`` so the tty dies with its child rather than outliving it.
 ///
-/// The child still opens the slave *itself*, by path. A session leader
-/// acquires its controlling terminal by `open`ing a tty, and inheriting an
-/// already-open descriptor does not count; without a controlling terminal,
-/// job control and signal delivery break.
+/// The child claims the tty as its controlling terminal with `TIOCSCTTY`
+/// once it leads a session (`ttypty_spawn`); without one, job control and
+/// signal delivery break -- no program ever hears of a resize.
 public final class Pty {
     /// The master file descriptor. Non-blocking and close-on-exec.
     public let masterFD: Int32
 
-    /// Filesystem path of the slave device, which the child opens by name.
+    /// Filesystem path of the slave device.
     public let slavePath: String
 
     /// The parent's slave descriptor, held only until a child has the tty.

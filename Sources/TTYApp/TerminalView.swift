@@ -324,12 +324,39 @@ public final class TerminalView: NSView {
 
     public override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
-        synchronizeSize()
+        // The one caller that streams: a window, divider or tab bar being
+        // dragged moves the frame once per step.
+        synchronizeSize(coalescing: true)
         placeFindBar()
     }
 
+    public override func viewDidEndLiveResize() {
+        super.viewDidEndLiveResize()
+        // The drag is over; nothing more is coming to coalesce with.
+        if let held = resizes.flush(at: Date()) { apply(held) }
+    }
+
+    /// The grid and cell size the tty and terminal are told about.
+    struct Geometry: Equatable {
+        var size: PtySize
+        var cellWidthPx: Int
+        var cellHeightPx: Int
+    }
+
+    /// When resizes reach the program; see ``ResizeCoalescer``.
+    private var resizes = ResizeCoalescer<Geometry>()
+    private var resizeTimer: Timer?
+
+    /// Whether a resize is being held back from the program.
+    var hasPendingResize: Bool { resizes.pending != nil }
+
     /// Matches the drawable, the terminal and the tty to the view's size.
-    private func synchronizeSize() {
+    ///
+    /// The drawable follows at once, so the window tracks the pointer; the
+    /// renderer draws the grid it has into it. The tty and terminal follow
+    /// through the coalescer when `coalescing`, and at once otherwise: a new
+    /// font or scale changes the cell, and the grid must agree with it now.
+    private func synchronizeSize(coalescing: Bool = false) {
         guard window != nil else { return }
         let scale = backingScale
         let pixelWidth = max(1, Int((bounds.width * scale).rounded()))
@@ -342,22 +369,56 @@ public final class TerminalView: NSView {
 
         let grid = renderer.gridSize(width: pixelWidth, height: pixelHeight)
         let metrics = glyphs.glyphs.metrics
-        let size = PtySize(
-            columns: grid.columns,
-            rows: grid.rows,
+        let geometry = Geometry(
+            size: PtySize(
+                columns: grid.columns,
+                rows: grid.rows,
+                cellWidthPx: metrics.cellWidth,
+                cellHeightPx: metrics.cellHeight
+            ),
             cellWidthPx: metrics.cellWidth,
             cellHeightPx: metrics.cellHeight
         )
-        if session.size != size {
-            do {
-                try session.resize(
-                    size,
-                    cellWidthPx: metrics.cellWidth,
-                    cellHeightPx: metrics.cellHeight
-                )
-            } catch {
-                NSLog("resize failed: \(error)")
+        needsRedraw = true
+
+        guard coalescing else {
+            resizeTimer?.invalidate()
+            resizeTimer = nil
+            _ = resizes.flush(at: Date())
+            apply(geometry)
+            return
+        }
+        switch resizes.request(geometry, at: Date()) {
+        case .apply(let now):
+            apply(now)
+        case .hold(let until):
+            resizeTimer?.invalidate()
+            // Common modes: a live window resize runs the event-tracking
+            // mode, and a default-mode timer would wait for the drag to end.
+            let timer = Timer(fire: until, interval: 0, repeats: false) { [weak self] _ in
+                MainActor.assumeIsolated { self?.resizeTimerFired() }
             }
+            RunLoop.main.add(timer, forMode: .common)
+            resizeTimer = timer
+        }
+    }
+
+    private func resizeTimerFired() {
+        resizeTimer = nil
+        if let held = resizes.due(at: Date()) { apply(held) }
+    }
+
+    /// Tells the tty and the terminal, if they do not already agree.
+    private func apply(_ geometry: Geometry) {
+        guard session.size != geometry.size else { return }
+        do {
+            try session.resize(
+                geometry.size,
+                cellWidthPx: geometry.cellWidthPx,
+                cellHeightPx: geometry.cellHeightPx
+            )
+        } catch {
+            NSLog("resize failed: \(error)")
         }
         needsRedraw = true
     }
@@ -387,6 +448,7 @@ public final class TerminalView: NSView {
         // released on the main thread, which is what makes this assumption
         // safe.
         MainActor.assumeIsolated {
+            resizeTimer?.invalidate()
             guard search != nil else { return }
             session.withTerminal { _ in search = nil }
         }
