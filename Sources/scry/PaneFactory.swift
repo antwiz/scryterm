@@ -51,15 +51,15 @@ final class PaneFactory {
     ///     pane opened from another starts where that one is.
     ///   - history: drawn into the terminal before the program's first output,
     ///     as a restored pane's scrollback is.
-    /// The app's control socket, told to every pane so `spritty-ctl` in it
+    /// The app's control socket, told to every pane so `scry-ctl` in it
     /// reaches this app; nil when there is none.
     var controlSocket: String?
     private var nextPaneID = 1
-    /// Where `spritty-ctl` is: beside this executable, in the app bundle and
+    /// Where `scry-ctl` is: beside this executable, in the app bundle and
     /// in a build folder alike.
     private let toolFolder: String? = {
         guard let folder = Bundle.main.executableURL?.deletingLastPathComponent().path,
-            FileManager.default.isExecutableFile(atPath: folder + "/spritty-ctl")
+            FileManager.default.isExecutableFile(atPath: folder + "/scry-ctl")
         else { return nil }
         return folder
     }()

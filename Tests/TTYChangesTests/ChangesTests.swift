@@ -259,7 +259,7 @@ private func change(_ path: String, _ added: Int, _ removed: Int = 0) -> FileCha
 
 @Test func aRealRepositoryIsReadAgainstItsLastCommit() throws {
     guard let git = GitChanges.locate() else { return }
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent("spritty-changes-\(UUID().uuidString)")
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("scry-changes-\(UUID().uuidString)")
         .path
     try FileManager.default.createDirectory(atPath: root, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(atPath: root) }
@@ -300,7 +300,7 @@ private func change(_ path: String, _ added: Int, _ removed: Int = 0) -> FileCha
 
 @Test func aWatcherHearsAWriteUnderARootSpelledThroughASymlink() async throws {
     // `/tmp` is a link to `/private/tmp`, and FSEvents reports the latter.
-    let name = "spritty-watch-\(UUID().uuidString)"
+    let name = "scry-watch-\(UUID().uuidString)"
     let real = "/private/tmp/" + name
     try FileManager.default.createDirectory(atPath: real, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(atPath: real) }

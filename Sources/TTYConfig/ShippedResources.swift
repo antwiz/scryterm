@@ -1,6 +1,6 @@
 import Foundation
 
-/// Folders that ship with Spritty: the themes, the shell integration.
+/// Folders that ship with Scry: the themes, the shell integration.
 ///
 /// The nearest folder of that name above the executable, which is
 /// `Contents/Resources/<name>` in the app and `<name>` at the root of the

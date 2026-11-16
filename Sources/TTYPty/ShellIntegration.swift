@@ -1,6 +1,6 @@
 import Foundation
 
-/// Getting Spritty's shell integration into a shell without touching the
+/// Getting Scry's shell integration into a shell without touching the
 /// user's own startup files.
 ///
 /// The integration is what makes a shell say where its prompts, commands and
@@ -23,7 +23,7 @@ public enum ShellIntegration {
         var integrated = configuration
         // The user's own, if they had one, for the .zshenv to put back.
         if let mine = configuration.environment["ZDOTDIR"] ?? environment["ZDOTDIR"] {
-            integrated.environment["SPRITTY_ZSH_ZDOTDIR"] = mine
+            integrated.environment["SCRY_ZSH_ZDOTDIR"] = mine
         }
         integrated.environment["ZDOTDIR"] = resources.appendingPathComponent("zsh").path
         return integrated

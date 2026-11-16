@@ -19,7 +19,7 @@ The first public release.
 - Attention for background panes: dock badge, bounce and desktop
   notifications, rate-limited.
 - Agent support: Claude Code, Codex and OpenCode turns are followed, and
-  `spritty-ctl` lets an agent open, drive and read panes.
+  `scry-ctl` lets an agent open, drive and read panes.
 - Theme rules that pick a pane's theme by host, directory or program.
 - zsh shell integration with no setup; input methods, dead keys and
   dictation.

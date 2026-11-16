@@ -14,7 +14,7 @@ public final class ControlServer: @unchecked Sendable {
 
     public let path: String
     private let handler: Handler
-    private let queue = DispatchQueue(label: "dev.spritty.control", attributes: .concurrent)
+    private let queue = DispatchQueue(label: "dev.scry.control", attributes: .concurrent)
     private var listener: Int32 = -1
     private var source: DispatchSourceRead?
 
@@ -93,7 +93,7 @@ public final class ControlServer: @unchecked Sendable {
             Task {
                 let answer =
                     if let request { await handler(request, sender) } else {
-                        ControlResponse.failure("not a request Spritty understands")
+                        ControlResponse.failure("not a request Scry understands")
                     }
                 if var data = try? JSONEncoder().encode(answer) {
                     data.append(UInt8(ascii: "\n"))

@@ -11,7 +11,7 @@ import Foundation
 /// nothing.
 public final class ConfigWatcher: @unchecked Sendable {
     public let file: URL
-    private let queue = DispatchQueue(label: "dev.spritty.config-watch")
+    private let queue = DispatchQueue(label: "dev.scry.config-watch")
     private let onChange: @Sendable (String) -> Void
     // Touched only on `queue`.
     private var source: DispatchSourceFileSystemObject?

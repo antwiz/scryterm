@@ -1,5 +1,5 @@
 /*
- * Spritty
+ * Scry
  *
  * The default: a quiet, well-lit dark terminal for working in all day, with
  * nothing on screen that is not telling you something.
@@ -15,7 +15,7 @@
  * - No sprites and no ornament. Every other theme adds those; this one is
  *   the page they are laid on.
  */
-@theme "Spritty";
+@theme "Scry";
 @description "The default: a calm charcoal page with a violet accent, generous padding, and a tab bar and panes that show what is running, finished or failed.";
 
 :root {

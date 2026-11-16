@@ -9,7 +9,7 @@
 	<key>CFBundleIdentifier</key>
 	<string>__IDENTIFIER__</string>
 	<key>CFBundleExecutable</key>
-	<string>spritty</string>
+	<string>scry</string>
 	<key>CFBundleIconFile</key>
 	<string>AppIcon</string>
 	<key>CFBundlePackageType</key>

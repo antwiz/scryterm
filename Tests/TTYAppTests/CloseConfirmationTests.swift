@@ -20,7 +20,7 @@ import Testing
     #expect(three.detail == "vim and 2 others are still running in it. Closing will stop them.")
 
     let quit = try #require(CloseConfirmation.Prompt(closing: .app, programs: ["vim", "ssh"]))
-    #expect(quit.title == "Quit Spritty?")
+    #expect(quit.title == "Quit Scry?")
     #expect(quit.detail == "vim and 1 other are still running. Closing will stop them.")
     #expect(quit.confirm == "Quit")
 }

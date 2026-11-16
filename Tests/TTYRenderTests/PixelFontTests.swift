@@ -18,7 +18,7 @@ private func writeTestBDF() throws -> String {
 
     var lines = [
         "STARTFONT 2.1",
-        "FONT -spritty-test-5x7",
+        "FONT -scry-test-5x7",
         "FONTBOUNDINGBOX 5 7 0 0",
         "STARTPROPERTIES 2",
         "FONT_ASCENT 7",
@@ -50,7 +50,7 @@ private func writeTestBDF() throws -> String {
     }
     lines.append("ENDFONT")
 
-    let path = NSTemporaryDirectory() + "spritty-test-\(UUID().uuidString).bdf"
+    let path = NSTemporaryDirectory() + "scry-test-\(UUID().uuidString).bdf"
     try lines.joined(separator: "\n").write(
         toFile: path, atomically: true, encoding: .utf8
     )
@@ -68,7 +68,7 @@ private func writeTestBDF() throws -> String {
     #expect(font.metrics.cellWidth == 6)
     #expect(font.metrics.cellHeight == 8)
     #expect(font.metrics.baseline == 7)
-    #expect(font.displayName.contains("spritty-test"))
+    #expect(font.displayName.contains("scry-test"))
 }
 
 @Test func bdfBitmapsDecodeWithTheRightBitOrder() throws {

@@ -44,17 +44,17 @@ enum MainMenu {
     private static func appMenu() -> NSMenu {
         let menu = NSMenu()
         // The standard panel reads the version and copyright from Info.plist.
-        menu.addItem(item("About Spritty", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), ""))
+        menu.addItem(item("About Scry", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), ""))
         menu.addItem(.separator())
         menu.addItem(item("Settings…", #selector(AppDelegate.showSettings(_:)), ","))
         menu.addItem(item("Open Config File", #selector(AppDelegate.openConfigFile(_:)), ""))
         menu.addItem(item("Reload Configuration", #selector(AppDelegate.reloadConfig(_:)), ",", [.command, .shift]))
         menu.addItem(.separator())
-        menu.addItem(item("Hide Spritty", #selector(NSApplication.hide(_:)), "h"))
+        menu.addItem(item("Hide Scry", #selector(NSApplication.hide(_:)), "h"))
         menu.addItem(item("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]))
         menu.addItem(item("Show All", #selector(NSApplication.unhideAllApplications(_:)), ""))
         menu.addItem(.separator())
-        menu.addItem(item("Quit Spritty", #selector(NSApplication.terminate(_:)), "q"))
+        menu.addItem(item("Quit Scry", #selector(NSApplication.terminate(_:)), "q"))
         return menu
     }
 

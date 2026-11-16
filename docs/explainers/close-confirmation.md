@@ -26,6 +26,6 @@ question (its wording is a pure, tested value) and the sheet.
   others can close while the question is open.
 - A window's close button goes through `windowShouldClose`; a confirmed close
   goes round again with nothing left to ask.
-- A program run directly (`spritty -- vim`) is the pane's own process, so it
+- A program run directly (`scry -- vim`) is the pane's own process, so it
   does not ask.
 - `confirm-close = false` in the config turns it off.

@@ -43,7 +43,7 @@ final class ChangesController {
     private var histories: [String: ChangeHistory] = [:]
     private var watcher: RepositoryWatcher?
     private let git = GitChanges.locate()
-    private let queue = DispatchQueue(label: "spritty.changes", qos: .utility)
+    private let queue = DispatchQueue(label: "scry.changes", qos: .utility)
     private let trees = TreeCache()
     private var running = false
     private var pending = false

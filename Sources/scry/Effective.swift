@@ -18,7 +18,7 @@ struct Effective: Equatable {
     var command: [String]
     /// What the app was launched with. Only the first pane runs it; panes
     /// opened later get the shell, as in other terminals. Given to every
-    /// pane, a program that opens panes -- an agent using `spritty-ctl` --
+    /// pane, a program that opens panes -- an agent using `scry-ctl` --
     /// starts itself again in each one, and each of those does the same.
     var launchCommand: [String]
     var columns: Int
@@ -38,7 +38,7 @@ struct Effective: Equatable {
     /// The global hotkey for the quick terminal, as written; nil for none.
     var quickTerminalHotKey: String?
     var themeRules: [ThemeRule]
-    /// Who may drive the app through `spritty-ctl`.
+    /// Who may drive the app through `scry-ctl`.
     var control: Control
     enum Control: String { case panes, all, off }
     /// The shipped integration scripts, when the login shell should load them.
@@ -55,7 +55,7 @@ struct Effective: Equatable {
         } else {
             // With nothing chosen, the shipped default rather than the bare
             // built-in look, which is a fallback for a missing theme folder.
-            themePath = catalog.resolve("spritty")
+            themePath = catalog.resolve("scry")
         }
         overrides = options.overrides.layered(over: settings.overrides)
         watchTheme = options.watchTheme ?? settings.themeWatch ?? true

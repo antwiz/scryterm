@@ -5,7 +5,7 @@
 // million, and every cell comes out a hard-edged pixel. Brightness is
 // quantized with an ordered dither, which is how pixel art shades.
 //
-// The pointer leaves a trail that glows and fades, the way Spritty's recency
+// The pointer leaves a trail that glows and fades, the way Scry's recency
 // glow lights new output; a click throws a ring, the way a command's
 // particles burst from the cursor.
 

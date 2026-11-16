@@ -18,7 +18,7 @@ code is, and what bit us. Read one before changing what it covers.
 | Windows, tabs, splits and scrollback after a restart | [session-restore.md](session-restore.md) |
 | A terminal from the top of the screen, on a hotkey | [quick-terminal.md](quick-terminal.md) |
 | A red pane on production: themes by host, directory, program | [theme-rules.md](theme-rules.md) |
-| spritty-ctl: agents opening panes, typing, reading | [control.md](control.md) |
+| scry-ctl: agents opening panes, typing, reading | [control.md](control.md) |
 | Where a pane is: a directory bar, and the folder in the title bar | [directory-bar.md](directory-bar.md) |
 | Seeing what is happening: status strips, tab spinners, hover | [status-feedback.md](status-feedback.md) |
 | What an agent changed: the changes panel | [changes-panel.md](changes-panel.md) |

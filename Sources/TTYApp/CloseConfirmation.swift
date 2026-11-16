@@ -25,7 +25,7 @@ public enum CloseConfirmation {
                 case .pane: "Close this pane?"
                 case .tab: "Close this tab?"
                 case .window: "Close this window?"
-                case .app: "Quit Spritty?"
+                case .app: "Quit Scry?"
                 }
             let what =
                 programs.count == 1

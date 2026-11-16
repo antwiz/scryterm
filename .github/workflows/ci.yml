@@ -11,7 +11,7 @@ concurrency:
 
 jobs:
   test:
-    # Apple Silicon, like the only Macs Spritty is built for.
+    # Apple Silicon, like the only Macs Scry is built for.
     runs-on: macos-15
     timeout-minutes: 45
     steps:

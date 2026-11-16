@@ -1,6 +1,6 @@
 import Foundation
 
-/// One request to a running Spritty, sent as a line of JSON over its
+/// One request to a running Scry, sent as a line of JSON over its
 /// control socket. The fields a command does not use are left out.
 public struct ControlRequest: Codable, Sendable, Equatable {
     public enum Command: String, Codable, Sendable, CaseIterable {

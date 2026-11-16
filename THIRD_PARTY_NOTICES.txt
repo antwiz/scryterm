@@ -1,4 +1,4 @@
-Spritty includes the following third-party software.
+Scry includes the following third-party software.
 
 ================================================================================
 libghostty-vt (Ghostty)

@@ -6,10 +6,10 @@ import Foundation
 /// One socket per running app, named by its process id, in the user's
 /// private temporary folder (`confstr(_CS_DARWIN_USER_TEMP_DIR)`, which is
 /// 0700 and the same for a Finder launch as for a shell's). A pane is told
-/// its app's socket and its own id in `SPRITTY_SOCKET` and `SPRITTY_PANE_ID`.
+/// its app's socket and its own id in `SCRY_SOCKET` and `SCRY_PANE_ID`.
 public enum ControlSocket {
-    public static let socketVariable = "SPRITTY_SOCKET"
-    public static let paneVariable = "SPRITTY_PANE_ID"
+    public static let socketVariable = "SCRY_SOCKET"
+    public static let paneVariable = "SCRY_PANE_ID"
 
     public static func folder() -> String {
         var buffer = [CChar](repeating: 0, count: Int(PATH_MAX))
@@ -18,7 +18,7 @@ public enum ControlSocket {
             length > 0
             ? String(decoding: buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
             : NSTemporaryDirectory()
-        return (temporary as NSString).appendingPathComponent("spritty")
+        return (temporary as NSString).appendingPathComponent("scry")
     }
 
     public static func path(for pid: pid_t = getpid()) -> String {
@@ -26,7 +26,7 @@ public enum ControlSocket {
     }
 
     /// The socket to use: the one this pane was given, else that of the
-    /// most recently started Spritty still running.
+    /// most recently started Scry still running.
     public static func find(environment: [String: String] = ProcessInfo.processInfo.environment) -> String? {
         if let given = environment[socketVariable], !given.isEmpty { return given }
         let folder = folder()
@@ -79,13 +79,13 @@ public enum ControlSocket {
             }
         }
         guard connected == 0 else {
-            throw Failure(description: "cannot reach Spritty at \(path): \(String(cString: strerror(errno)))")
+            throw Failure(description: "cannot reach Scry at \(path): \(String(cString: strerror(errno)))")
         }
         var line = try JSONEncoder().encode(request)
         line.append(UInt8(ascii: "\n"))
         try writeAll(line, to: descriptor)
         guard let reply = try readLine(from: descriptor, limit: 64 << 20) else {
-            throw Failure(description: "Spritty closed the connection without answering")
+            throw Failure(description: "Scry closed the connection without answering")
         }
         return try JSONDecoder().decode(ControlResponse.self, from: reply)
     }

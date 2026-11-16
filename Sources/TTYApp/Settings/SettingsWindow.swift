@@ -291,7 +291,7 @@ private struct TerminalPane: View {
             } header: {
                 Text("New Windows")
             } footer: {
-                Text("The size a window opens at. Applies the next time Spritty starts.")
+                Text("The size a window opens at. Applies the next time Scry starts.")
                     .font(.caption).foregroundStyle(.secondary)
             }
 
@@ -422,7 +422,7 @@ private struct ConfigPane: View {
                 } header: {
                     Text("Set on the Command Line")
                 } footer: {
-                    Text("These win over the file until Spritty restarts.")
+                    Text("These win over the file until Scry restarts.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
@@ -434,7 +434,7 @@ private struct ConfigPane: View {
     /// nothing useful.
     private func openInEditor() {
         if !FileManager.default.fileExists(atPath: model.file.path) { model.saveNow() }
-        let probe = URL(fileURLWithPath: "/tmp/spritty.txt")
+        let probe = URL(fileURLWithPath: "/tmp/scry.txt")
         if let editor = NSWorkspace.shared.urlForApplication(toOpen: probe) {
             NSWorkspace.shared.open(
                 [model.file], withApplicationAt: editor, configuration: NSWorkspace.OpenConfiguration())
@@ -559,7 +559,7 @@ private struct Pinned: View {
         if model.pinned.contains(key) {
             Image(systemName: "terminal")
                 .foregroundStyle(.secondary)
-                .help("Set on the command line, which wins until Spritty restarts.")
+                .help("Set on the command line, which wins until Scry restarts.")
         }
     }
 }

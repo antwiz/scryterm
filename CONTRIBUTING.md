@@ -1,4 +1,4 @@
-# Contributing to Spritty
+# Contributing to Scry
 
 Thanks for wanting to help. Bug reports, theme ideas and pull requests are
 all welcome.
@@ -7,7 +7,7 @@ all welcome.
 
 Open an issue with what you did, what you expected and what happened, plus
 your macOS version and the theme you were using. A screenshot helps for
-anything drawn: launched with `--capture shot.png`, Spritty writes one
+anything drawn: launched with `--capture shot.png`, Scry writes one
 itself, without needing Screen Recording permission. For anything that looks like a security
 problem, follow [SECURITY.md](SECURITY.md) instead.
 
@@ -17,7 +17,7 @@ problem, follow [SECURITY.md](SECURITY.md) instead.
 ./scripts/bootstrap.sh     # pinned Zig, pinned ghostty, libghostty-vt
 swift build
 swift test --no-parallel
-swift run spritty
+swift run scry
 ```
 
 You need macOS 14 or later and Xcode 26. Nothing else: never install Zig

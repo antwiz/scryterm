@@ -1,17 +1,17 @@
-// Drives a running Spritty: list its panes, split one, type into one,
+// Drives a running Scry: list its panes, split one, type into one,
 // read what one shows. For scripts and coding agents.
 //
-//   spritty-ctl split right -- npm test
-//   spritty-ctl read --pane 4 --lines 20
+//   scry-ctl split right -- npm test
+//   scry-ctl read --pane 4 --lines 20
 //
 // Inside a pane it talks to the app that pane belongs to, and "this pane" is
-// the default target; outside one, to the most recently started Spritty.
+// the default target; outside one, to the most recently started Scry.
 
 import Foundation
 import TTYControl
 
 let usage = """
-    usage: spritty-ctl <command> [options]
+    usage: scry-ctl <command> [options]
 
       list [--json]                       every pane: id, window, tab, directory, program, mood
       split [right|down] [--pane ID] [--cwd DIR] [-- COMMAND…]
@@ -29,11 +29,11 @@ let usage = """
       close --pane ID                     close pane ID, without asking
       id                                  this pane's id
 
-    Inside a Spritty pane, ID defaults to the pane the command runs in.
+    Inside a Scry pane, ID defaults to the pane the command runs in.
     """
 
 func fail(_ message: String, code: Int32 = 1) -> Never {
-    FileHandle.standardError.write(Data("spritty-ctl: \(message)\n".utf8))
+    FileHandle.standardError.write(Data("scry-ctl: \(message)\n".utf8))
     exit(code)
 }
 
@@ -48,7 +48,7 @@ if word == "help" || word == "--help" || word == "-h" {
     exit(0)
 }
 if word == "id" {
-    guard let here else { fail("not running in a Spritty pane") }
+    guard let here else { fail("not running in a Scry pane") }
     print(here)
     exit(0)
 }
@@ -121,7 +121,7 @@ case .list, .read:
     break
 }
 
-guard let socket = ControlSocket.find() else { fail("no running Spritty found") }
+guard let socket = ControlSocket.find() else { fail("no running Scry found") }
 let response: ControlResponse
 do {
     response = try ControlSocket.send(request, to: socket)

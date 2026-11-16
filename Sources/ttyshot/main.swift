@@ -32,7 +32,7 @@ struct Options {
     /// A stylesheet that sets palette, typography, chrome and effects.
     var theme: String?
     /// Appearance flags, layered over the theme as !important. The same
-    /// layer spritty uses, so a screenshot shows what the app would.
+    /// layer scry uses, so a screenshot shows what the app would.
     var overrides = ThemeOverrides()
     /// Feed a canned VT stream instead of spawning anything, for a
     /// deterministic reference image.
@@ -111,7 +111,7 @@ let state = try RenderState()
 /// A canned stream covering the cases that break renderers, so the reference
 /// image is stable and does not depend on any installed program.
 let sampleStream = """
-    \u{1b}[1;38;2;255;92;170mSpritty\u{1b}[0m \u{1b}[2m-- CoreText atlas + Metal cell pass\u{1b}[0m\r
+    \u{1b}[1;38;2;255;92;170mScry\u{1b}[0m \u{1b}[2m-- CoreText atlas + Metal cell pass\u{1b}[0m\r
     \r
     \u{1b}[1mbold\u{1b}[0m \u{1b}[3mitalic\u{1b}[0m \u{1b}[1;3mbold italic\u{1b}[0m \u{1b}[4munderline\u{1b}[0m \u{1b}[9mstrike\u{1b}[0m \u{1b}[53moverline\u{1b}[0m\r
     \u{1b}[7minverse\u{1b}[0m \u{1b}[2mfaint\u{1b}[0m \u{1b}[4:3;58;2;255;80;80mcolored underline\u{1b}[0m\r
@@ -125,7 +125,7 @@ let sampleStream = """
     box   \u{250c}\u{2500}\u{2500}\u{2500}\u{252c}\u{2500}\u{2500}\u{2500}\u{2510}  \u{2502} hud \u{2502}  \u{2514}\u{2500}\u{2500}\u{2500}\u{2534}\u{2500}\u{2500}\u{2500}\u{2518}\r
     block \u{2588}\u{2593}\u{2592}\u{2591}  shade \u{2596}\u{2597}\u{2598}\u{259d}  arrows \u{2190}\u{2191}\u{2192}\u{2193}  math \u{2211}\u{221a}\u{222b}\u{2260}\r
     \r
-    \u{1b}[38;2;130;170;255m~/projects/spritty\u{1b}[0m \u{1b}[38;2;120;200;140mmain\u{1b}[0m $ 
+    \u{1b}[38;2;130;170;255m~/projects/scry\u{1b}[0m \u{1b}[38;2;120;200;140mmain\u{1b}[0m $ 
     """
 
 var session: TerminalSession?
@@ -180,7 +180,7 @@ if options.sample {
 
 let surface = renderer.surfaceSize(columns: options.columns, rows: options.rows)
 
-// Draw and read back through the renderer's own capture path, which spritty
+// Draw and read back through the renderer's own capture path, which scry
 // uses too -- one place where a frame becomes an image.
 let image: CGImage
 do {

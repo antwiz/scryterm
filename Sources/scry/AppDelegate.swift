@@ -29,7 +29,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var settingsWindow: SettingsWindowController?
     private var configWatcher: ConfigWatcher?
     private(set) var effective: Effective
-    /// Answers `spritty-ctl`, while the `control` setting allows it.
+    /// Answers `scry-ctl`, while the `control` setting allows it.
     var controlServer: ControlServer?
     /// One for the app: a notice's click can lead to any window.
     private let notifier = DesktopNotifier.system()
@@ -458,7 +458,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc func openConfigFile(_ sender: Any?) {
         if !FileManager.default.fileExists(atPath: configFile.path) { settings.saveNow() }
-        let probe = URL(fileURLWithPath: "/tmp/spritty.txt")
+        let probe = URL(fileURLWithPath: "/tmp/scry.txt")
         if let editor = NSWorkspace.shared.urlForApplication(toOpen: probe) {
             NSWorkspace.shared.open(
                 [configFile], withApplicationAt: editor,

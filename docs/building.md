@@ -117,23 +117,23 @@ should always land in `Sources/TTYVT`, which exists partly to keep it there.
 ## Releasing
 
 ```bash
-SPRITTY_SIGN_IDENTITY="Developer ID Application: Name (TEAMID)" \
-SPRITTY_NOTARY_PROFILE=spritty scripts/release.sh
+SCRY_SIGN_IDENTITY="Developer ID Application: Name (TEAMID)" \
+SCRY_NOTARY_PROFILE=scry scripts/release.sh
 ```
 
 `scripts/release.sh` builds the app, signs it with the Developer ID under the
 hardened runtime, notarizes and staples it, and writes
-`build/Spritty-<version>.zip` with its SHA-256. The version is `VERSION` in
+`build/Scry-<version>.zip` with its SHA-256. The version is `VERSION` in
 `scripts/bundle-app.sh`; the build number is the commit count. The notary
-profile is saved once, with `xcrun notarytool store-credentials spritty`.
+profile is saved once, with `xcrun notarytool store-credentials scry`.
 Without the two variables the zip is signed ad hoc and runs only on the Mac
 that built it.
 
 The hardened runtime refuses a notarized app the camera, microphone,
 contacts, AppleScript and the rest unless it claims them, and macOS holds a
-terminal responsible for its programs. `scripts/app/Spritty.entitlements`
+terminal responsible for its programs. `scripts/app/Scry.entitlements`
 claims each one Info.plist has a purpose string for, so a command run in
-Spritty can still ask.
+Scry can still ask.
 
 libghostty-vt is linked statically, and with it simdutf, Highway, Wuffs and
 zlib, whose licenses travel with the app in `THIRD_PARTY_NOTICES.txt`. After

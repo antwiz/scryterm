@@ -16,7 +16,7 @@ public struct SettingKey: Sendable {
 
     public let name: String
     public let kind: Kind
-    /// One line for the settings window and for `spritty --help`.
+    /// One line for the settings window and for `scry --help`.
     public let summary: String
 }
 
@@ -91,7 +91,7 @@ public enum SettingsSchema {
             summary: "Rows in a new window."),
         SettingKey(
             name: "shell-integration", kind: .boolean,
-            summary: "Load Spritty's shell integration into zsh, without editing your own startup files."),
+            summary: "Load Scry's shell integration into zsh, without editing your own startup files."),
         SettingKey(
             name: "confirm-close", kind: .boolean,
             summary: "Ask before closing a pane, tab or window, or quitting, while a program is running in it."),
@@ -115,7 +115,7 @@ public enum SettingsSchema {
         SettingKey(
             name: "control", kind: .keyword(["off", "all", "panes"]),
             summary:
-                "Who may drive Spritty with spritty-ctl: programs in its panes (the default), any of your programs, or nothing. Applies at the next launch."
+                "Who may drive Scry with scry-ctl: programs in its panes (the default), any of your programs, or nothing. Applies at the next launch."
         ),
         SettingKey(
             name: "command", kind: .text,

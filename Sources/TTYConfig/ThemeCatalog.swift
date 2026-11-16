@@ -3,19 +3,41 @@ import TTYTheme
 
 /// Where configuration lives.
 public enum ConfigLocation {
-    /// `$XDG_CONFIG_HOME/spritty`, else `~/.config/spritty`, on macOS too: one place a person already looks.
+    /// `$XDG_CONFIG_HOME/scry`, else `~/.config/scry`, on macOS too: one place a person already looks.
+    ///
+    /// Scry was called Spritty, and a folder of that name is used while no
+    /// `scry` folder exists, so a config written before the rename keeps
+    /// applying instead of silently reverting to the defaults.
     public static func directory(
         environment: [String: String] = ProcessInfo.processInfo.environment
     ) -> URL {
+        let parent: URL
         if let xdg = environment["XDG_CONFIG_HOME"], !xdg.isEmpty {
-            return URL(fileURLWithPath: xdg).appendingPathComponent("spritty")
+            parent = URL(fileURLWithPath: xdg)
+        } else {
+            parent = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".config")
         }
-        return FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent(".config/spritty")
+        return PreviousName.folder(in: parent, named: "scry")
     }
 
     public static func file(environment: [String: String] = ProcessInfo.processInfo.environment) -> URL {
         directory(environment: environment).appendingPathComponent("config")
+    }
+}
+
+/// The project's name before it was Scry.
+public enum PreviousName {
+    public static let folderName = "spritty"
+
+    /// `parent/name`, unless only the folder under the previous name exists.
+    public static func folder(in parent: URL, named name: String) -> URL {
+        let current = parent.appendingPathComponent(name, isDirectory: true)
+        let previous = parent.appendingPathComponent(folderName, isDirectory: true)
+        let manager = FileManager.default
+        if !manager.fileExists(atPath: current.path), manager.fileExists(atPath: previous.path) {
+            return previous
+        }
+        return current
     }
 }
 

@@ -1,4 +1,4 @@
-# Spritty
+# Scry
 
 **A macOS terminal with a personality.** Every theme restyles the whole
 window -- frame, tab bar, dividers, paper, fonts -- and a small cast of
@@ -7,7 +7,7 @@ kitten that chases its yarn beneath whichever pane is busy, a dragon whelp
 that breathes fire when something waits on you, an owl that droops when a
 command fails.
 
-![Spritty's fantasy theme: a parchment page with a margin ledger of tabs](site/images/fantasy.jpg)
+![Scry's fantasy theme: a parchment page with a margin ledger of tabs](site/images/fantasy.jpg)
 
 | | |
 | --- | --- |
@@ -42,8 +42,8 @@ reasoning and what each layer costs.
   scrollback come back.
 - **Attention for background panes**: a badge, a bounce and a desktop
   notification when a pane needs you, and nothing when it doesn't.
-- **Made for coding agents.** Spritty follows Claude Code's, Codex's and
-  OpenCode's turns, and `spritty-ctl` lets an agent open a pane beside
+- **Made for coding agents.** Scry follows Claude Code's, Codex's and
+  OpenCode's turns, and `scry-ctl` lets an agent open a pane beside
   itself, run a dev server there and read it back
   ([docs/agents.md](docs/agents.md)).
 - **Themes chosen by where you are**: a red pane on a production host, a
@@ -53,9 +53,9 @@ reasoning and what each layer costs.
 
 ## Install
 
-Spritty runs on **macOS 14 or later, on Apple Silicon**. Download the
-latest `Spritty-<version>.zip` from the Releases page, unzip it and move
-`Spritty.app` to Applications.
+Scry runs on **macOS 14 or later, on Apple Silicon**. Download the
+latest `Scry-<version>.zip` from the Releases page, unzip it and move
+`Scry.app` to Applications.
 
 Or build it yourself -- a pinned Zig toolchain and the pinned ghostty commit
 are fetched for you, so nothing needs installing first:
@@ -65,12 +65,12 @@ are fetched for you, so nothing needs installing first:
 ./scripts/bundle-app.sh --install
 ```
 
-That builds `Spritty.app`, with its themes and icon, into `~/Applications`.
+That builds `Scry.app`, with its themes and icon, into `~/Applications`.
 Pick a theme with ⌘, or the command palette.
 
 ## Configuration
 
-Settings live in `~/.config/spritty/config`, as `key = value` lines, and the
+Settings live in `~/.config/scry/config`, as `key = value` lines, and the
 settings window (⌘,) edits the same file -- change either and the other
 follows. A few to start with:
 
@@ -81,7 +81,7 @@ desktop-notifications = false   # no notifications from background panes
 restore-scrollback = false      # reopen windows, but write no scrollback to disk
 quick-terminal-hotkey = ctrl+grave  # a terminal from the top of the screen
 theme-rule = host prod-* -> red-alert   # a red pane while on production
-control = off                   # no spritty-ctl (by default, only programs in panes may)
+control = off                   # no scry-ctl (by default, only programs in panes may)
 ```
 
 Every setting is in [Settings](#settings) below, and how each feature works is
@@ -89,7 +89,7 @@ in [docs/explainers](docs/explainers/README.md).
 
 ## Status
 
-Spritty is new: version 0.1, used daily by its author, and still moving.
+Scry is new: version 0.1, used daily by its author, and still moving.
 [docs/features.md](docs/features.md) lists what is shipped, in progress and
 planned. Bug reports and ideas are welcome -- see
 [CONTRIBUTING.md](CONTRIBUTING.md).
@@ -97,7 +97,7 @@ planned. Bug reports and ideas are welcome -- see
 ## Building from source
 
 ```bash
-./scripts/bootstrap.sh && swift test && swift run spritty
+./scripts/bootstrap.sh && swift test && swift run scry
 ```
 
 `bootstrap.sh` downloads a pinned Zig, fetches the pinned ghostty commit, and
@@ -120,9 +120,9 @@ swift run ttyrun --rows 40 --columns 120 -- /bin/sh -c 'tty; tput cols'
 ## Running it
 
 ```bash
-swift run spritty                              # a terminal, in a window
-swift run spritty --font "SF Mono" --size 14
-swift run spritty --glow 1.2 -- vim
+swift run scry                              # a terminal, in a window
+swift run scry --font "SF Mono" --size 14
+swift run scry --glow 1.2 -- vim
 ```
 
 Input goes through libghostty-vt's key encoder rather than a table here. What a
@@ -156,17 +156,17 @@ pane redrawing at the display's rate while nothing changes is only battery
 drain. A frame is drawn when output arrives, when an effect is still animating,
 or when something structural changed.
 
-`spritty --capture out.png` makes the app photograph itself through the
+`scry --capture out.png` makes the app photograph itself through the
 renderer's own path. That works with no screen-recording permission and
 captures the surface rather than whatever is composited over it.
 
 ## Settings
 
-**Spritty → Settings…** (⌘,) edits `~/.config/spritty/config`, a plain
+**Scry → Settings…** (⌘,) edits `~/.config/scry/config`, a plain
 file of `key = value` lines that you can just as well edit by hand:
 
 ```
-# ~/.config/spritty/config
+# ~/.config/scry/config
 theme = fantasy            # a name from the themes folders, or a path
 font-size = 15             # overrides the theme
 tab-font-family = Palatino # tab labels, and the lines under them
@@ -179,16 +179,16 @@ The file is the source of truth. The window writes changes back into it,
 editing lines in place so your comments and order survive; an edit saved in
 an editor applies the moment it lands, and shows in the window. Problems are
 reported by line rather than refusing the file. Flags on the command line win
-over it (the window marks which), so `spritty --theme x.css` still means x.
+over it (the window marks which), so `scry --theme x.css` still means x.
 
 | Pane | |
 | --- | --- |
-| Appearance | the theme, from a gallery of everything in `~/.config/spritty/themes` and the shipped `themes/`; font and size; tab font, title and detail sizes; minimum contrast and recency glow; pixel-art grid |
+| Appearance | the theme, from a gallery of everything in `~/.config/scry/themes` and the shipped `themes/`; font and size; tab font, title and detail sizes; minimum contrast and recency glow; pixel-art grid |
 | Terminal | what a new pane runs; the size a window opens at; theme hot reload |
 | Config File | where it is, Open in Editor, and any problems |
 
 Settings that override the theme are off until ticked: unticked, the theme
-decides. `spritty --config <file>` uses another file, and **Reload
+decides. `scry --config <file>` uses another file, and **Reload
 Configuration** (⇧⌘,) rereads it.
 
 ## Rendering
@@ -356,13 +356,13 @@ A theme is a stylesheet: one file owns the palette, the typography, the chrome
 and the effect parameters. To someone designing a look these are one thing, so
 here they are one file, in a syntax designers already know.
 
-With no theme chosen, Spritty uses `themes/spritty.css` (and
-`spritty-day.css` for a light page): a calm charcoal page with a violet
+With no theme chosen, Scry uses `themes/scry.css` (and
+`scry-day.css` for a light page): a calm charcoal page with a violet
 accent, room round the text, and no sprites or ornament. It is the page the
 other themes are laid on.
 
 ```bash
-swift run spritty --theme themes/cyberpunk.css
+swift run scry --theme themes/cyberpunk.css
 swift run ttyshot --sample --theme themes/fantasy.css --out /tmp/f.png
 ```
 
@@ -404,7 +404,7 @@ Command-line flags (`--font`, `--size`, `--glow`, `--pixelize` …) are a sheet
 of their own, layered on top as `!important`, so a flag beats the theme and the
 theme still decides everything the flag does not.
 
-Themes hot-reload: `spritty --theme` watches the file *and everything it
+Themes hot-reload: `scry --theme` watches the file *and everything it
 imports*, and reapplies on save, including typography, which rebuilds the
 glyph atlas and re-derives the grid. A theme being edited is invalid a lot of
 the time, so a parse failure keeps the last good version and logs — a stray
@@ -442,7 +442,7 @@ it can learn from the terminal is what reaches it:
   the theme's background, and a program that opted in (mode 2031) is told
   when a theme change flips it.
 - OSC 4, 10 and 11 queries return the theme's colours.
-- `COLORTERM=truecolor` and `TERM_PROGRAM=spritty` are set for children.
+- `COLORTERM=truecolor` and `TERM_PROGRAM=scry` are set for children.
 
 What a program does with that is up to it. opencode's `system` theme and
 Claude Code's `dark-ansi`/`light-ansi` themes follow the terminal; their
@@ -794,7 +794,7 @@ bubble { background: #f7ecd0; color: #3a2818; border-color: #8a6216;
 ```
 
 Its edge is pixel art and its words are drawn sharp, like a pixel-art tab
-bar's. `spritty --capture out.png --capture-speech tab` (or `pane`,
+bar's. `scry --capture out.png --capture-speech tab` (or `pane`,
 `window`) clicks that sprite just before capturing.
 
 ## Ornaments
@@ -850,8 +850,8 @@ through `GlyphProvider`, so where they come from is not the renderer's
 business.
 
 ```bash
-swift run spritty --size 12 --pixelize --pixel-scale 2   # 1-bit from any font
-swift run spritty --bdf ~/fonts/cozette.bdf --pixel-scale 2
+swift run scry --size 12 --pixelize --pixel-scale 2   # 1-bit from any font
+swift run scry --bdf ~/fonts/cozette.bdf --pixel-scale 2
 swift run ttyshot --sample --size 12 --scale 1 --pixelize --pixel-scale 2 --out /tmp/pixel.png
 ```
 
@@ -888,7 +888,7 @@ Sources/ttyshot/           renders a frame to a PNG
 Sources/TTYPanes/          pane layout tree, pure value logic
 Sources/TTYTheme/          stylesheet parser, cascade, validation, hot reload
 Sources/TTYApp/            Metal-backed view, frame loop, key encoding, window
-Sources/spritty/           the terminal, in a window
+Sources/scry/              the terminal, in a window
 Sources/ttybench/          release-mode benchmark
 benchmarks/baseline.json   the numbers a change is compared against
 themes/                    example stylesheets
@@ -944,7 +944,7 @@ not the terminal emulation.
 
 ## License
 
-Spritty is released under the [MIT License](LICENSE). It includes
+Scry is released under the [MIT License](LICENSE). It includes
 libghostty-vt and the libraries it links, under their own licenses; see
 [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt), which the app also
 carries.

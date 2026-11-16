@@ -9,7 +9,7 @@ window-directory = true
 ```
 
 - **`directory-bar`** puts a strip along every pane: a folder glyph, the
-  path as folders (`~ › Projects › spritty`), and the git branch on the
+  path as folders (`~ › Projects › scry`), and the git branch on the
   right. Clicking a folder opens a Finder window there; right-clicking
   offers *Open in Finder* and *Copy Path*.
 - **`window-directory`** sets the window's `representedURL` to the focused

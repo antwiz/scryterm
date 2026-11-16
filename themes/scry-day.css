@@ -1,12 +1,12 @@
 /*
- * Spritty, by day
+ * Scry, by day
  *
  * The default on a light page: soft white with the same violet accent,
  * deepened to hold its contrast, and a palette mixed for paper rather than
  * for light. Nothing glows.
  */
-@import "spritty.css";
-@theme "Spritty (Day)";
+@import "scry.css";
+@theme "Scry (Day)";
 @description "The default on a light page: soft white, ink-dark text and the same violet accent.";
 
 :root {

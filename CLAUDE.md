@@ -1,11 +1,11 @@
-# Spritty
+# Scry
 
 A macOS terminal on libghostty-vt with its own renderer. Read
 `docs/architecture-analysis.md` first — it explains why we own the renderer
 instead of embedding libghostty, and what each layer costs.
 
 **`docs/vision.md` is what the project is for**: its principles, the
-state vocabulary every surface shares, and what Spritty will not be. Judge
+state vocabulary every surface shares, and what Scry will not be. Judge
 a change against it; one that goes against it starts as an edit there.
 
 **`docs/features.md` is the feature list: shipped, in progress, queued and
@@ -54,8 +54,8 @@ the detail.
   compared over time, laid out as a treemap. Foundation only.
 - `Sources/TTYApp` — everything AppKit: the view, the frame loop, key encoding,
   the window. Keeps `TTYRender` a pure drawing library with no UI framework.
-- `Sources/spritty` — the app.
-- `scripts/app` — what `scripts/bundle-app.sh` wraps round `spritty`: the
+- `Sources/scry` — the app.
+- `scripts/app` — what `scripts/bundle-app.sh` wraps round `scry`: the
   `Info.plist`, the entitlements and the generator of the icon.
 - `scripts/release.sh` — a signed, notarized zip to hand out;
   `scripts/notices.sh` writes `THIRD_PARTY_NOTICES.txt`.
@@ -235,7 +235,7 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   displays with different scale factors needs the font stack and renderer
   rebuilt, not a scaled bitmap.
 - **`screencapture` needs Screen Recording permission** and silently returns
-  just the wallpaper without it. Use `spritty --capture` instead: the app draws
+  just the wallpaper without it. Use `scry --capture` instead: the app draws
   itself through the renderer, which needs no permission and captures the
   surface rather than what is composited over it.
 - Typed input goes to the pty and never to the terminal. Command-key
@@ -476,9 +476,9 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   apart, and a later spinner, not the title going quiet, ends the wait.
 - **A report outranks a title.** Once a pane's agent has sent OSC 7501, its
   title is not read. That is why Codex's `notify` must not call
-  `spritty-status`: it reports only the end of a turn, and the spinner
+  `scry-status`: it reports only the end of a turn, and the spinner
   would never be read again.
-- Hooks run with their output captured, so `spritty-status` writes to
+- Hooks run with their output captured, so `scry-status` writes to
   `/dev/tty`. Claude's own hook-output `terminalSequence` allows OSC
   0/1/2/9/99/777 and BEL only; 7501 cannot go that way.
 - A pacing sprite paces only while there is work. Pacing in every looping
@@ -487,7 +487,7 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
 
 ## Working with themes
 
-- **With no theme chosen, the app loads `themes/spritty.css`**, in
+- **With no theme chosen, the app loads `themes/scry.css`**, in
   `Effective`. `ResolvedTheme.defaults` is the fallback for a missing
   themes folder, not a look anyone should see.
 - **`TTYTheme` depends on nothing.** A theme is a document; keeping it free of
@@ -771,7 +771,7 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   app's pane processes; anything that can connect can run commands in any
   pane.
 - `TTYControl` imports Foundation and nothing else: it is all
-  `spritty-ctl` links, and a CLI that loads Metal and AppKit to send a line
+  `scry-ctl` links, and a CLI that loads Metal and AppKit to send a line
   of JSON starts slowly.
 - Requests are answered on the main actor; the server only reads, decodes
   and writes. A split or tab made for a request leaves focus where it was.
@@ -797,7 +797,7 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
 - **Every key in `SettingsSchema` must reach `Settings`**;
   `everyKeyRoundTripsThroughSettings` fails for one that parses and does
   nothing. A setting with no effect yet does not go in the schema.
-- What wins is worked out once, in `Effective` (`spritty/Effective.swift`): flags,
+- What wins is worked out once, in `Effective` (`scry/Effective.swift`): flags,
   then the file, then defaults. `apply` compares the new `Effective` with
   the last and changes only what moved; reloading the theme for a toggled
   setting rebuilds glyph atlases for nothing.
@@ -827,7 +827,7 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
 - **A Finder launch is a different environment from a shell's, and tests run in
   the shell's.** The working directory is `/`, there is no `LANG`, and `PATH`
   is the bare system one. A child's shell puts `PATH` right as a login shell;
-  the other two are on us, in `spritty/main.swift` and `PtyProcess`.
+  the other two are on us, in `scry/main.swift` and `PtyProcess`.
 - **`open` passes the caller's environment to a new instance**, so launching
   from a terminal proves nothing about Finder. Scrub it: `env -i HOME="$HOME"
   USER="$USER" PATH=/usr/bin:/bin:/usr/sbin:/sbin open -n -W <app> --args …`.
@@ -855,10 +855,10 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   it. `scripts/notices.sh` writes the notices from the pinned sources;
   after a ghostty bump, rerun it and check the list against `nm`.
 - **Every purpose string in `Info.plist` needs its entitlement** in
-  `Spritty.entitlements`. Under the hardened runtime a notarized app is
+  `Scry.entitlements`. Under the hardened runtime a notarized app is
   refused anything it does not claim, and macOS charges a terminal's
-  programs to the terminal: drop one and no command in Spritty can use it.
-- Sign inside out -- `spritty-ctl`, then the app -- and zip with `ditto`,
+  programs to the terminal: drop one and no command in Scry can use it.
+- Sign inside out -- `scry-ctl`, then the app -- and zip with `ditto`,
   which keeps what a bundle needs. A signature covers what it contains.
 - The build is arm64 only, because libghostty-vt is built for the host.
 - Screenshots come from a scripted demo set as the `command` setting,

@@ -21,7 +21,7 @@ window would otherwise keep a terminal running with no terminals.
 **The dock badge** counts alerts in every window. Each window used to set it
 from its own count, so the last window to change hid the others'.
 
-**Where:** `Sources/spritty/AppDelegate.swift` (the list), `PaneCommands.swift`
+**Where:** `Sources/scry/AppDelegate.swift` (the list), `PaneCommands.swift`
 (routing), `MainMenu.swift` (the Shell menu).
 
 **Gotcha.** The old special case -- "the first shell exiting quits the app" --

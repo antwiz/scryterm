@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Builds the app: a release spritty, the themes it ships with and its icon, in
-# build/Spritty.app. With --install, moves it to ~/Applications, where
+# Builds the app: a release scry, the themes it ships with and its icon, in
+# build/Scry.app. With --install, moves it to ~/Applications, where
 # Launchpad finds it.
 #
 #   scripts/bundle-app.sh
@@ -12,8 +12,8 @@ set -euo pipefail
 
 # The name is here and nowhere else. The identifier is what macOS files this
 # app's permissions under, so changing it asks for all of them again.
-NAME="Spritty"
-IDENTIFIER="com.anantjoshi.spritty"
+NAME="Scry"
+IDENTIFIER="com.anantjoshi.scry"
 VERSION="0.1.0"
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -28,15 +28,15 @@ case "${1:-}" in
 esac
 
 cd "$root"
-swift build -c release --product spritty
-swift build -c release --product spritty-ctl
+swift build -c release --product scry
+swift build -c release --product scry-ctl
 
 rm -rf "$app"
 mkdir -p "$contents/MacOS" "$contents/Resources"
 bin="$(swift build -c release --show-bin-path)"
-cp "$bin/spritty" "$contents/MacOS/spritty"
+cp "$bin/scry" "$contents/MacOS/scry"
 # Beside the app, where its panes find it on PATH.
-cp "$bin/spritty-ctl" "$contents/MacOS/spritty-ctl"
+cp "$bin/scry-ctl" "$contents/MacOS/scry-ctl"
 # Sprites and ornaments resolve against the theme that names them, so the
 # folder goes whole.
 cp -R themes "$contents/Resources/themes"

@@ -172,7 +172,7 @@ private final class Locked<Value>: @unchecked Sendable {
     // show what it shipped with, wherever it is.
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
-    let contents = root.appendingPathComponent("build/Spritty.app/Contents")
+    let contents = root.appendingPathComponent("build/Scry.app/Contents")
     let bundled = contents.appendingPathComponent("Resources/themes")
     let checkout = root.appendingPathComponent("themes")
     try FileManager.default.createDirectory(at: bundled, withIntermediateDirectories: true)
@@ -180,7 +180,7 @@ private final class Locked<Value>: @unchecked Sendable {
 
     let catalog = ThemeCatalog.standard(
         configDirectory: root.appendingPathComponent("config"),
-        executable: contents.appendingPathComponent("MacOS/spritty")
+        executable: contents.appendingPathComponent("MacOS/scry")
     )
     #expect(catalog.directories.last?.standardizedFileURL == bundled.standardizedFileURL)
 }
@@ -193,7 +193,7 @@ private final class Locked<Value>: @unchecked Sendable {
 
     let catalog = ThemeCatalog.standard(
         configDirectory: root.appendingPathComponent("config"),
-        executable: root.appendingPathComponent(".build/debug/spritty")
+        executable: root.appendingPathComponent(".build/debug/scry")
     )
     #expect(catalog.directories.last?.standardizedFileURL == checkout.standardizedFileURL)
 }
@@ -201,12 +201,12 @@ private final class Locked<Value>: @unchecked Sendable {
 @Test func theShellIntegrationShipsBesideTheThemes() throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
-    let resources = root.appendingPathComponent("Spritty.app/Contents/Resources")
+    let resources = root.appendingPathComponent("Scry.app/Contents/Resources")
     try FileManager.default.createDirectory(
         at: resources.appendingPathComponent("shell-integration"), withIntermediateDirectories: true
     )
     let found = ShippedResources.directory(
-        "shell-integration", executable: root.appendingPathComponent("Spritty.app/Contents/MacOS/spritty")
+        "shell-integration", executable: root.appendingPathComponent("Scry.app/Contents/MacOS/scry")
     )
     #expect(found?.standardizedFileURL == resources.appendingPathComponent("shell-integration").standardizedFileURL)
     #expect(ShippedResources.directory("nothing-by-this-name", executable: root.appendingPathComponent("x")) == nil)
@@ -265,4 +265,21 @@ private final class Locked<Value>: @unchecked Sendable {
     let rules = [rule("host prod-* -> red"), rule("command * -> blue")]
     #expect(ThemeRule.theme(for: .init(host: "prod-1", command: "ssh"), in: rules) == "red", "the first match wins")
     #expect(ThemeRule.theme(for: .init(), in: rules) == nil)
+}
+
+@Test func aConfigFolderFromBeforeTheRenameIsUsedUntilANewOneExists() throws {
+    let parent = FileManager.default.temporaryDirectory
+        .appendingPathComponent("scry-rename-\(UUID().uuidString)", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: parent) }
+    let environment = ["XDG_CONFIG_HOME": parent.path]
+
+    #expect(ConfigLocation.directory(environment: environment).lastPathComponent == "scry")
+
+    try FileManager.default.createDirectory(
+        at: parent.appendingPathComponent("spritty"), withIntermediateDirectories: true)
+    #expect(ConfigLocation.directory(environment: environment).lastPathComponent == "spritty")
+
+    try FileManager.default.createDirectory(
+        at: parent.appendingPathComponent("scry"), withIntermediateDirectories: true)
+    #expect(ConfigLocation.directory(environment: environment).lastPathComponent == "scry")
 }

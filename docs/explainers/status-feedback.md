@@ -2,7 +2,7 @@
 
 A terminal mostly waits for programs, so most of what it can tell you is
 *which pane is busy, which finished, which broke, and which wants you*.
-Spritty shows that in three places, all driven by `PaneAttention`, which
+Scry shows that in three places, all driven by `PaneAttention`, which
 already knows each pane's mood from shell integration (OSC 133), program
 reports (OSC 7501, OSC 9;4) and the agents it recognises.
 

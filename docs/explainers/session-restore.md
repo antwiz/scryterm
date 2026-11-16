@@ -31,7 +31,7 @@ process's working directory. One that has gone since is skipped: a spawn
 into a missing directory fails outright. New splits, tabs and windows use
 the same answer, so they open where the focused pane is.
 
-**On disk.** `~/Library/Application Support/spritty/session`, 0700, files
+**On disk.** `~/Library/Application Support/scry/session`, 0700, files
 0600: scrollback holds whatever was on screen. Written to a staging folder
 and swapped in, so a crash mid-save keeps the last good session. Each pane
 keeps at most 4 MiB of history, cut at a line break.

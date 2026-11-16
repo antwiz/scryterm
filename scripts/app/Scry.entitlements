@@ -3,7 +3,7 @@
 <plist version="1.0">
 <!-- Under the hardened runtime a notarized app is refused these outright
      unless it claims them, and macOS holds the terminal responsible for its
-     programs: without them no command run in Spritty could use the camera,
+     programs: without them no command run in Scry could use the camera,
      the microphone or AppleScript, whatever the user answered. Each matches
      a purpose string in Info.plist. -->
 <dict>

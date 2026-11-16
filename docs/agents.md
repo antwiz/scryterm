@@ -3,7 +3,7 @@
 An agent runs as one long command, so to a terminal that only knows about
 commands, a Claude Code session is "working" from the moment it starts to
 the moment you quit it. What you want to know is different: is it working,
-is it waiting on you, or has it replied? Spritty reads that from the
+is it waiting on you, or has it replied? Scry reads that from the
 agent itself, and the sprites, badges and rings act it out.
 
 ## What each agent tells a terminal
@@ -20,12 +20,12 @@ Checked against each agent's own code (Claude Code 2.1.289, Codex's
 
 Claude Code sends desktop notifications and OSC 9;4 progress only to
 terminals it recognises by `TERM_PROGRAM` (iTerm2, kitty, Ghostty, Apple
-Terminal), and Spritty is honest about its name, so by default it gets
+Terminal), and Scry is honest about its name, so by default it gets
 neither. Its title is the one channel every terminal receives. The title
 alone cannot tell "waiting on a permission dialog" from "replied" -- both
 show `✳` -- which is what a notification or a hook settles.
 
-## How Spritty reads it
+## How Scry reads it
 
 Every pane's title is read on the same one-second beat that refreshes tab
 titles. The first sign of an agent starts tracking one for that pane, and
@@ -72,49 +72,49 @@ its title. For waiting, either:
 
 - tell it how to notify: set `preferredNotifChannel` to `iterm2` (OSC 9)
   or `terminal_bell` in `/config`, and its permission prompts arrive as
-  notifications Spritty reads; or
+  notifications Scry reads; or
 - install the hooks, which report every state exactly:
 
   ```sh
-  ln -s "$PWD/scripts/agents/spritty-status" ~/.local/bin/
+  ln -s "$PWD/scripts/agents/scry-status" ~/.local/bin/
   claude --settings scripts/agents/claude-hooks.json
   ```
 
   or merge `scripts/agents/claude-hooks.json` into `~/.claude/settings.json`.
 
 **Codex** needs nothing: its title says all three. Do not point its
-`notify` setting at `spritty-status` -- it fires only at the end of a turn,
+`notify` setting at `scry-status` -- it fires only at the end of a turn,
 and an agent that reports anything is believed over its title, so the
 spinner would never be read again.
 
-**OpenCode** needs the plugin: copy `scripts/agents/opencode-spritty.js`
+**OpenCode** needs the plugin: copy `scripts/agents/opencode-scry.js`
 into `~/.config/opencode/plugin/`. It is written against OpenCode's
 documented plugin events and has not yet been run against OpenCode itself.
 
-**Anything else** can report through `scripts/agents/spritty-status <state>
+**Anything else** can report through `scripts/agents/scry-status <state>
 [kind] [app] [message]`, which writes OSC 7501 to the controlling terminal.
 Hooks run with their output captured, so it writes to `/dev/tty` -- and
 never fails, since a failing hook can block the agent it reports on.
 
 ## Letting an agent drive the terminal
 
-`spritty-ctl` opens panes and tabs, runs commands in them, types into them
+`scry-ctl` opens panes and tabs, runs commands in them, types into them
 and reads them back, so an agent can start a dev server or a test watcher
 beside itself, where you can see it, and check on it without blocking its
 own shell:
 
 ```sh
-pane=$(spritty-ctl split right -- npm run dev)
-spritty-ctl read --pane "$pane" --lines 20
+pane=$(scry-ctl split right -- npm run dev)
+scry-ctl read --pane "$pane" --lines 20
 ```
 
 It is on PATH in every pane. To teach Claude Code to use it, install the
 skill:
 
 ```sh
-cp -R scripts/agents/skills/spritty ~/.claude/skills/
+cp -R scripts/agents/skills/scry ~/.claude/skills/
 ```
 
-Only programs running in Spritty's panes may use it -- an agent, the
+Only programs running in Scry's panes may use it -- an agent, the
 commands an agent runs -- unless `control = all`; `control = off` turns it
 off. How it works is in [explainers/control.md](explainers/control.md).

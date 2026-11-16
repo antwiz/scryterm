@@ -18,7 +18,7 @@ public final class ThemeWatcher: @unchecked Sendable {
     public let path: String
     public let overrides: ThemeOverrides
 
-    private let queue = DispatchQueue(label: "dev.spritty.theme-watch")
+    private let queue = DispatchQueue(label: "dev.scry.theme-watch")
     private let debounce: DispatchTimeInterval
     private let onChange: @Sendable (Result<Cascade, any Error>) -> Void
 

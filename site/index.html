@@ -3,9 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Spritty — a macOS terminal with a personality</title>
-  <meta name="description" content="Spritty is a macOS terminal built on libghostty-vt with its own Metal renderer. Every theme restyles the whole window, and a cast of pixel-art sprites acts out what your terminal is doing.">
-  <meta property="og:title" content="Spritty — a macOS terminal with a personality">
+  <title>Scry — a macOS terminal with a personality</title>
+  <meta name="description" content="Scry is a macOS terminal built on libghostty-vt with its own Metal renderer. Every theme restyles the whole window, and a cast of pixel-art sprites acts out what your terminal is doing.">
+  <meta property="og:title" content="Scry — a macOS terminal with a personality">
   <meta property="og:description" content="Themes that restyle the whole window, and pixel-art sprites that react to your commands and your coding agents.">
   <meta property="og:image" content="__SITE__/images/fantasy.jpg">
   <meta name="theme-color" content="#0d0a11">
@@ -30,9 +30,9 @@
   <div class="progress" aria-hidden="true"><span></span></div>
 
   <header class="bar">
-    <a class="brand" href="#top" aria-label="Spritty, back to top">
+    <a class="brand" href="#top" aria-label="Scry, back to top">
       <img src="icon.png" alt="" width="32" height="32">
-      <span>Spritty</span>
+      <span>Scry</span>
     </a>
     <nav aria-label="Sections">
       <a href="#themes">Themes</a>
@@ -223,16 +223,16 @@
           <p class="eyebrow">Coding agents</p>
           <h2 id="agents-title" class="reveal">Made for coding agents</h2>
           <ol class="steps">
-            <li><b>You ask for something.</b> Spritty follows Claude Code, Codex and OpenCode, so it knows when an agent is thinking.</li>
-            <li><b>It opens a pane beside itself.</b> <code>spritty-ctl split</code> starts a dev server or a test watcher without blocking the agent's shell.</li>
+            <li><b>You ask for something.</b> Scry follows Claude Code, Codex and OpenCode, so it knows when an agent is thinking.</li>
+            <li><b>It opens a pane beside itself.</b> <code>scry-ctl split</code> starts a dev server or a test watcher without blocking the agent's shell.</li>
             <li><b>You watch it run.</b> The output sits in a pane you can scroll, search and type into.</li>
-            <li><b>It reads the output back.</b> <code>spritty-ctl read</code> hands the pane's text to the agent. Only programs inside Spritty's panes can use it.</li>
+            <li><b>It reads the output back.</b> <code>scry-ctl read</code> hands the pane's text to the agent. Only programs inside Scry's panes can use it.</li>
             <li><b>It tells you when it's done.</b> The tab's sprite reacts, a badge appears, and a notification finds you if you've wandered off.</li>
           </ol>
         </div>
 
         <div class="win-wrap">
-          <div class="win" role="img" aria-label="A Spritty window: an agent splits off a pane running a dev server, reads its output, and a notification reports the work is done">
+          <div class="win" role="img" aria-label="A Scry window: an agent splits off a pane running a dev server, reads its output, and a notification reports the work is done">
             <div class="win-bar">
               <i></i><i></i><i></i>
               <div class="win-tab active">
@@ -246,10 +246,10 @@
               <div class="pane pane-agent">
                 <p class="ln user"><span class="type">› add a settings page</span></p>
                 <p class="ln say say-1">● Starting the dev server in a pane beside me.</p>
-                <p class="ln cmd cmd-1"><span class="type">$ spritty-ctl split right -- npm run dev</span></p>
+                <p class="ln cmd cmd-1"><span class="type">$ scry-ctl split right -- npm run dev</span></p>
                 <p class="ln out out-id">2</p>
                 <p class="ln say say-2">● Checking what it printed.</p>
-                <p class="ln cmd cmd-2"><span class="type">$ spritty-ctl read --pane 2 --lines 1</span></p>
+                <p class="ln cmd cmd-2"><span class="type">$ scry-ctl read --pane 2 --lines 1</span></p>
                 <p class="ln out out-read">  ➜  Local:   http://localhost:5173/</p>
                 <p class="ln say say-3">● The settings page renders. Done.</p>
               </div>
@@ -270,7 +270,7 @@
           </div>
           <div class="toast" aria-hidden="true">
             <img src="icon.png" alt="" width="36" height="36">
-            <div><b>Spritty</b><span>app — agent</span><span>The settings page renders. Done.</span></div>
+            <div><b>Scry</b><span>app — agent</span><span>The settings page renders. Done.</span></div>
           </div>
         </div>
       </div>
@@ -281,7 +281,7 @@
       <p class="eyebrow">Underneath</p>
       <h2 id="features-title" class="reveal">A real terminal underneath</h2>
       <p class="intro">
-        Spritty is built on <strong>libghostty-vt</strong>, the terminal emulator
+        Scry is built on <strong>libghostty-vt</strong>, the terminal emulator
         from <a href="https://ghostty.org">Ghostty</a>, and draws every frame
         with its own Metal renderer. That's what lets a theme reach individual
         cells: glow on new output, particles thrown from the cursor, pixel-art
@@ -346,15 +346,15 @@
     <!-- Install -------------------------------------------------------------->
     <section class="install" id="install" aria-labelledby="install-title">
       <p class="eyebrow">Install</p>
-      <h2 id="install-title" class="reveal">Get Spritty</h2>
+      <h2 id="install-title" class="reveal">Get Scry</h2>
       <div class="install-grid">
         <article class="tile">
           <h3>Download</h3>
           <p>
-            Get the latest <code>Spritty-&lt;version&gt;.zip</code> from the
+            Get the latest <code>Scry-&lt;version&gt;.zip</code> from the
             <a href="https://github.com/__REPO__/releases/latest">releases page</a>,
-            unzip it and move <code>Spritty.app</code> to Applications.
-            Spritty needs macOS 14 or later on Apple Silicon.
+            unzip it and move <code>Scry.app</code> to Applications.
+            Scry needs macOS 14 or later on Apple Silicon.
           </p>
           <a class="button primary magnetic" href="https://github.com/__REPO__/releases/latest">Download for Mac</a>
         </article>
@@ -383,9 +383,9 @@
       <picture><source srcset="sprites/drone.png" media="(prefers-reduced-motion: reduce)"><img src="sprites/drone.webp" alt="" style="--n: 40" width="160" height="144"></picture>
       <picture><source srcset="sprites/cat.png" media="(prefers-reduced-motion: reduce)"><img src="sprites/cat.webp" alt="" style="--n: 46" width="184" height="160"></picture>
     </div>
-    <p class="wordmark" aria-hidden="true">Spritty</p>
+    <p class="wordmark" aria-hidden="true">Scry</p>
     <p class="legal">
-      Spritty is open source under the
+      Scry is open source under the
       <a href="https://github.com/__REPO__/blob/main/LICENSE">MIT License</a>.
       It is built on <a href="https://github.com/ghostty-org/ghostty">libghostty-vt</a>
       and includes software under

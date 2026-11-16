@@ -9,9 +9,9 @@ import Testing
 @testable import TTYApp
 
 @Test func aPathUnderHomeStartsAtTilde() {
-    let segments = DirectoryPath.segments(of: "/Users/me/Projects/spritty", home: "/Users/me")
-    #expect(segments.map(\.title) == ["~", "Projects", "spritty"])
-    #expect(segments.map(\.path) == ["/Users/me", "/Users/me/Projects", "/Users/me/Projects/spritty"])
+    let segments = DirectoryPath.segments(of: "/Users/me/Projects/scry", home: "/Users/me")
+    #expect(segments.map(\.title) == ["~", "Projects", "scry"])
+    #expect(segments.map(\.path) == ["/Users/me", "/Users/me/Projects", "/Users/me/Projects/scry"])
 }
 
 @Test func aPathOutsideHomeStartsAtTheRoot() {

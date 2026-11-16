@@ -30,7 +30,7 @@ section() {
 }
 
 {
-    echo "Spritty includes the following third-party software."
+    echo "Scry includes the following third-party software."
     section "libghostty-vt (Ghostty)" "https://github.com/ghostty-org/ghostty -- MIT"
     cat "$ghostty/LICENSE"
     section "uucode" "https://github.com/jacobsandlund/uucode -- MIT"

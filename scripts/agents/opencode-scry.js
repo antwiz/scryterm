@@ -1,5 +1,5 @@
 // Tells the terminal what OpenCode is doing, as program status reports
-// (OSC 7501), so Spritty's sprites can act it out. OpenCode keeps its
+// (OSC 7501), so Scry's sprites can act it out. OpenCode keeps its
 // title fixed for a whole session, so without this the terminal can only
 // see that a program is running.
 //
@@ -17,7 +17,7 @@ function report(state, fields = {}) {
   } catch {}
 }
 
-export const SprittyStatus = async () => {
+export const ScryStatus = async () => {
   report("idle")
   return {
     event: async ({ event }) => {

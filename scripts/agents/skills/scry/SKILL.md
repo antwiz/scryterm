@@ -1,18 +1,18 @@
 ---
-name: spritty
-description: Open panes and tabs in the Spritty terminal you are running in, run commands in them, type into them and read what they show. Use when running inside Spritty (SPRITTY_PANE_ID is set) and a long-running process -- a dev server, a test watcher, a build, logs -- should run beside you where the user can see it, instead of blocking your own shell.
+name: scry
+description: Open panes and tabs in the Scry terminal you are running in, run commands in them, type into them and read what they show. Use when running inside Scry (SCRY_PANE_ID is set) and a long-running process -- a dev server, a test watcher, a build, logs -- should run beside you where the user can see it, instead of blocking your own shell.
 ---
 
-# Driving Spritty
+# Driving Scry
 
-You are in a Spritty pane when `SPRITTY_PANE_ID` is set. `spritty-ctl`
+You are in a Scry pane when `SCRY_PANE_ID` is set. `scry-ctl`
 is on PATH there and talks to the terminal you are in.
 
 ## Run something beside you
 
 ```bash
-pane=$(spritty-ctl split right -- npm run dev)   # or: split down
-pane=$(spritty-ctl split right -- './build.sh && ./serve.sh')
+pane=$(scry-ctl split right -- npm run dev)   # or: split down
+pane=$(scry-ctl split right -- './build.sh && ./serve.sh')
 ```
 
 The command is typed into a new shell in a new pane, in your directory,
@@ -26,22 +26,22 @@ not watch: it opens behind the current tab.
 ## Read what a pane shows
 
 ```bash
-spritty-ctl read --pane "$pane" --lines 40    # the last 40 lines
-spritty-ctl read --pane "$pane" --all         # all of its scrollback
+scry-ctl read --pane "$pane" --lines 40    # the last 40 lines
+scry-ctl read --pane "$pane" --all         # all of its scrollback
 ```
 
 Plain text, wrapped lines joined. Poll it to wait for something, rather
 than sleeping a fixed time:
 
 ```bash
-until spritty-ctl read --pane "$pane" --lines 20 | grep -q "ready on"; do sleep 1; done
+until scry-ctl read --pane "$pane" --lines 20 | grep -q "ready on"; do sleep 1; done
 ```
 
 ## Type into a pane
 
 ```bash
-spritty-ctl send --pane "$pane" --enter "npm test -- --watch"
-spritty-ctl send --pane "$pane" $'\x03'       # Ctrl-C
+scry-ctl send --pane "$pane" --enter "npm test -- --watch"
+scry-ctl send --pane "$pane" $'\x03'       # Ctrl-C
 ```
 
 `--enter` presses Return after the text. Without it the text is typed and
@@ -50,11 +50,11 @@ left on the line.
 ## Everything else
 
 ```bash
-spritty-ctl list              # every pane: id, window, tab, mood, program, directory
-spritty-ctl list --json
-spritty-ctl focus --pane 4    # bring a pane forward, when the user should look
-spritty-ctl close --pane 4    # close it, and whatever runs in it, without asking
-spritty-ctl id                # your own pane
+scry-ctl list              # every pane: id, window, tab, mood, program, directory
+scry-ctl list --json
+scry-ctl focus --pane 4    # bring a pane forward, when the user should look
+scry-ctl close --pane 4    # close it, and whatever runs in it, without asking
+scry-ctl id                # your own pane
 ```
 
 ## Manners
