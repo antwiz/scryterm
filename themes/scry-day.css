@@ -41,7 +41,6 @@ tab                 { color: #55525f; }
 tab:active          { color: var(--text); }
 tab-detail          { color: #8a8796; }
 tab-detail:active   { color: #6d6a7b; }
-tab-detail.status   { color: #ffffff; background: var(--warn); }
 badge:activity      { color: #b3b0c0; }
 
 particles.success { color: var(--good) #6fd28c #1f7a3c; }
