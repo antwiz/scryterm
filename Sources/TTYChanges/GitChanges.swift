@@ -5,14 +5,19 @@ public enum Repository {
     /// The nearest folder at or above `directory` holding a `.git`, which
     /// is a folder in a plain checkout and a file in a worktree or a
     /// submodule. Nil outside any repository.
+    ///
+    /// The walk is on path strings, not URLs: a URL's parent of `/` is
+    /// `/..`, then `/../..`, so a loop waiting for the parent to equal
+    /// itself never ends. Outside a repository that spun the main thread
+    /// and grew the app by gigabytes a minute.
     public static func root(containing directory: String) -> String? {
-        var current = URL(fileURLWithPath: directory).standardizedFileURL
+        var current = URL(fileURLWithPath: directory).standardizedFileURL.path as NSString
         while true {
-            if FileManager.default.fileExists(atPath: current.appendingPathComponent(".git").path) {
-                return current.path
+            if FileManager.default.fileExists(atPath: current.appendingPathComponent(".git")) {
+                return current as String
             }
-            let parent = current.deletingLastPathComponent()
-            if parent.path == current.path { return nil }
+            let parent = current.deletingLastPathComponent as NSString
+            if parent == current || parent.length == 0 { return nil }
             current = parent
         }
     }

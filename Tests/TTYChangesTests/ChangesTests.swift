@@ -298,6 +298,17 @@ private func change(_ path: String, _ added: Int, _ removed: Int = 0) -> FileCha
     #expect(Repository.root(containing: root + "/sub") == URL(fileURLWithPath: root).standardizedFileURL.path)
 }
 
+@Test func aFolderOutsideAnyRepositoryHasNoRoot() throws {
+    // A URL's parent of "/" is "/..", so a walk up by URL never reached a
+    // parent equal to itself and ran until the app ran out of memory.
+    let base = FileManager.default.temporaryDirectory.appendingPathComponent("scry-outside-\(UUID().uuidString)")
+    let outside = base.appendingPathComponent("a/b").path
+    try FileManager.default.createDirectory(atPath: outside, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: base) }
+    #expect(Repository.root(containing: outside) == nil)
+    #expect(Repository.root(containing: "/") == nil)
+}
+
 @Test func aWatcherHearsAWriteUnderARootSpelledThroughASymlink() async throws {
     // `/tmp` is a link to `/private/tmp`, and FSEvents reports the latter.
     let name = "scry-watch-\(UUID().uuidString)"
