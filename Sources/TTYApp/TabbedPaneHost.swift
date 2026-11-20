@@ -25,9 +25,15 @@ public final class TabbedPaneHost: NSView {
 
     private var tabs: [Tab] = []
     private var activeIndex = 0
+    var activeTabIndex: Int { activeIndex }
+    var tabIDs: [TabID] { tabs.map(\.id) }
+    func tabID(at index: Int) -> TabID? { tabs.indices.contains(index) ? tabs[index].id : nil }
+    /// Branches for the activity card, kept apart from the bar's so the two
+    /// never race each other's cache lifetimes.
+    var activityBranches = BranchCache()
     /// Exposed so a window capture can include it.
     public let tabBar = TabBarView()
-    private var theme: ResolvedTheme?
+    private(set) var theme: ResolvedTheme?
 
     private let makePane: @MainActor (_ directory: String?) throws -> TerminalView
 
@@ -119,7 +125,14 @@ public final class TabbedPaneHost: NSView {
         barEdge.onEnd = { [weak self] in self?.reportTabBarSize() }
         barEdge.onReset = { [weak self] in self?.resetTabBarSize() }
 
-        tabBar.onSelect = { [weak self] index in self?.select(index) }
+        tabBar.onSelect = { [weak self] index in
+            self?.dismissHoveredActivity()
+            self?.select(index)
+        }
+        tabBar.onHover = { [weak self] index in self?.hoverTab(index) }
+        activityCard.onHover = { [weak self] inside in self?.hoverActivityCard(inside) }
+        activityCard.onPick = { [weak self] index in self?.pickActivityPane(index) }
+        activityCard.isHidden = true
         tabBar.onClose = { [weak self] index in self?.requestClose(tabAt: index) }
         tabBar.spriteFacts = { [weak self] index in
             guard let self, self.tabs.indices.contains(index) else { return [:] }
@@ -166,8 +179,13 @@ public final class TabbedPaneHost: NSView {
         panes.onFocusChanged = { [weak self] _ in
             self?.refreshTitles()
             self?.homeWindowSprite()
+            self?.refreshActivity()
         }
-        panes.onLayout = { [weak self] in self?.homeWindowSprite() }
+        panes.onLayout = { [weak self] in
+            self?.homeWindowSprite()
+            // A split or a closed pane changes the card's map.
+            self?.refreshActivity()
+        }
         panes.onAttentionChanged = { [weak self] pane, raised in
             self?.updateBar()
             self?.onAttentionChanged?(pane, raised)
@@ -268,6 +286,9 @@ public final class TabbedPaneHost: NSView {
         onActiveChanged?(activeTitle)
         needsLayout = true
         layoutContents()
+        // A pinned card follows the tab in front, so stepping through tabs
+        // with it open reads each one in turn.
+        refreshActivity()
     }
 
     public func selectNext() {
@@ -362,6 +383,7 @@ public final class TabbedPaneHost: NSView {
         // Assigning redraws the bar; on the one-second beat nothing has
         // usually changed, and an unchanged bar should cost nothing.
         if updated != tabBar.tabs { tabBar.tabs = updated }
+        refreshActivity()
     }
 
     /// Homes the window's sprite on the pane whose state it is acting out,
@@ -537,6 +559,7 @@ public final class TabbedPaneHost: NSView {
         homeWindowSprite()
         // The cloud over everything, the window's sprite included.
         addSubview(speechBubble, positioned: .above, relativeTo: nil)
+        placeActivityCard()
         placePalette()
     }
 
@@ -656,6 +679,10 @@ public final class TabbedPaneHost: NSView {
         onTabBarResized?(isWidth, nil)
     }
 
+    /// What a tab is doing, on request: hovering its tab, or the menu.
+    public let activityCard = TabActivityView()
+    var activityState = ActivityState()
+
     /// The cloud sprites speak in: one for the window, so a tab's sprite can
     /// speak past its tab.
     public let speechBubble = SpeechBubbleView()
@@ -708,6 +735,7 @@ public final class TabbedPaneHost: NSView {
         for tab in tabs { tab.panes.apply(theme) }
         changesPanel.apply(theme)
         filesPanel.apply(theme)
+        activityCard.apply(theme)
         layoutContents()
         needsDisplay = true
     }

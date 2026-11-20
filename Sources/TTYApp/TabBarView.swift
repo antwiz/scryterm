@@ -116,6 +116,8 @@ public final class TabBarView: NSView {
     public var onSelect: ((Int) -> Void)?
     /// Called when a tab's close affordance is clicked.
     public var onClose: ((Int) -> Void)?
+    /// The pointer moved onto a tab, or off the last one.
+    var onHover: ((Int?) -> Void)?
 
     public override var isFlipped: Bool { true }
 
@@ -902,6 +904,7 @@ public final class TabBarView: NSView {
             index.map { tabs.count > 1 && closeRect(in: tabFrames[$0]).insetBy(dx: -2, dy: -2).contains(point!) }
             ?? false
         guard index != hovered || onClose != hoveringClose else { return }
+        if index != hovered { onHover?(index) }
         hovered = index
         hoveringClose = onClose
         needsDisplay = true
@@ -921,6 +924,13 @@ public final class TabBarView: NSView {
         } else {
             onSelect?(index)
         }
+    }
+
+    /// Where a tab is drawn, in the bar's coordinates.
+    func frame(ofTab index: Int) -> CGRect? {
+        // Laid out afresh: the drawn frames lag a resize until the next draw.
+        let frames = layoutTabs()
+        return frames.indices.contains(index) ? frames[index] : nil
     }
 
     /// The tab at a point, for tests and hit-testing callers.

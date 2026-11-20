@@ -346,6 +346,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         activeWindow?.toggleFiles()
     }
 
+    @objc func toggleTabActivity(_ sender: Any?) {
+        activeWindow?.host.toggleTabActivity()
+    }
+
     @objc func validateMenuItem(_ item: NSMenuItem) -> Bool {
         if item.action == #selector(toggleChanges(_:)) {
             item.title = activeWindow?.showsChanges == true ? "Hide Changes" : "Show Changes"
@@ -353,6 +357,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         if item.action == #selector(toggleFiles(_:)) {
             item.title = activeWindow?.showsFiles == true ? "Hide Files" : "Show Files"
+            return activeWindow != nil
+        }
+        if item.action == #selector(toggleTabActivity(_:)) {
+            item.title = activeWindow?.host.showsTabActivity == true ? "Hide Tab Activity" : "Show Tab Activity"
             return activeWindow != nil
         }
         return true
@@ -565,6 +573,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     self.toggleCommandPalette(nil)
                     window.host.palette?.type(query)
                     try? await Task.sleep(for: .milliseconds(200))
+                }
+                if self.options.captureActivity {
+                    window.host.toggleTabActivity()
                 }
                 if let needle = self.options.captureFind {
                     window.view.showFind(nil)

@@ -624,3 +624,59 @@ private func mouse(_ type: NSEvent.EventType, at point: CGPoint, clicks: Int = 1
     #expect(view.controller.tree?.rows.count == 3)
     view.isActive = false
 }
+
+@MainActor
+@Test func theActivityCardIsShutAtRestAndPinsToTheTabInFront() throws {
+    let host = try makeHost()
+    defer { teardown(host) }
+    host.layoutSubtreeIfNeeded()
+    #expect(host.activityCard.isHidden, "nothing at rest")
+    host.updateBar()
+    #expect(host.activityCard.isHidden, "a beat opens nothing")
+
+    host.toggleTabActivity()
+    #expect(host.showsTabActivity)
+    #expect(!host.activityCard.isHidden)
+    #expect(host.subviews.last === host.activityCard, "over everything")
+    #expect(host.activityCard.activity?.panes.count == 1)
+
+    let panes = try #require(host.activePanes)
+    #expect(panes.splitFocused(axis: .horizontal))
+    #expect(host.activityCard.activity?.panes.count == 2, "it follows the panes")
+
+    let pane = try #require(panes.focusedView)
+    pane.receive([.programStatus(.init(state: .blocked, need: .permission, app: "claude-code"))], visible: false)
+    #expect(host.activityCard.activity?.mood == .waiting, "and their state, as it changes")
+    #expect(host.activityCard.activity?.panes.last?.why?.contains("permission") == true)
+
+    host.openTab()
+    #expect(host.activityCard.activity?.panes.count == 1, "a pinned card follows the tab in front")
+
+    host.toggleTabActivity()
+    #expect(host.activityCard.isHidden)
+    #expect(!host.showsTabActivity)
+}
+
+@MainActor
+@Test func pickingAPaneOnTheCardBringsItForward() throws {
+    let host = try makeHost()
+    defer { teardown(host) }
+    host.layoutSubtreeIfNeeded()
+    let panes = try #require(host.activePanes)
+    let first = try #require(panes.focusedView)
+    #expect(panes.splitFocused(axis: .horizontal))
+    host.openTab()
+    host.select(0)
+    host.select(1)
+
+    host.hoverTab(0)
+    #expect(host.activityCard.isHidden, "a pointer passing over opens nothing at once")
+    RunLoop.main.run(until: Date().addingTimeInterval(ActivityState.hoverDelay + 0.2))
+    #expect(!host.activityCard.isHidden, "resting on a tab opens its card")
+    #expect(host.activityCard.activity?.panes.count == 2, "the hovered tab's, not the one in front")
+
+    host.pickActivityPane(0)
+    #expect(host.activePanes === panes)
+    #expect(panes.focusedView === first)
+    #expect(host.activityCard.isHidden, "it has done its job")
+}

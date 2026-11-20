@@ -377,6 +377,10 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
 - Tests of drawn chrome cannot compare against the theme's exact colours:
   colour management shifts them (pure blue reads back as 0.02, 0.20, 1.0).
   Count colours, or match loosely.
+- **A tab's words live on its activity card, built only while open.**
+  `refreshActivity` runs on every beat and attention change and must stay
+  a no-op while the card is shut; anything it reads is program text and
+  goes through `Untrusted.text`.
 - **The bar's size is the user's by axis.** `tab-bar-width` and `tab-bar-height`
   are separate settings, and neither is a theme override: an override cannot
   know which way the theme points the bar, and a 260pt sidebar must not come

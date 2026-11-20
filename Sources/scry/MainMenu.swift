@@ -85,6 +85,8 @@ enum MainMenu {
         menu.addItem(item("Show Changes", #selector(AppDelegate.toggleChanges(_:)), "e", [.command, .shift]))
         // The key people already reach for to show a sidebar.
         menu.addItem(item("Show Files", #selector(AppDelegate.toggleFiles(_:)), "b"))
+        // For info: what the tab is doing, in words.
+        menu.addItem(item("Show Tab Activity", #selector(AppDelegate.toggleTabActivity(_:)), "i"))
         menu.addItem(.separator())
         // The key people already reach for.
         menu.addItem(item("Command Palette", #selector(AppDelegate.toggleCommandPalette(_:)), "p", [.command, .shift]))
