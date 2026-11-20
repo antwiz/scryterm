@@ -1,4 +1,8 @@
-"""Draws the app's icon: a hachiware kitten hanging over a terminal's edge.
+"""Draws the app's icon: a prompt seen through an amber lens.
+
+The app is for seeing what is going on without reading it all, so the icon
+is a lens held over a terminal. No letter in it: the name may change and
+the mark should not have to.
 
 Pixel art like everything else here, drawn with the kit the cast is drawn
 with. The art is forty pixels across, each enlarged twenty times and centred
@@ -17,68 +21,100 @@ import zlib
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "sprites"))
 
-from cozy import GREY_FUR, INK, PINK, WHITE_FUR, neko_head  # noqa: E402
-from pixel import Canvas, ellipse, poly, rect  # noqa: E402
+from pixel import Canvas, Mask, ellipse, rect  # noqa: E402
 
 GRID = 40
 ENLARGE = 20
 SIZE = 1024
 
-OUTLINE = "#2a1c18"
-PAGE = "#33251f"
-PAGE_LIT = "#46342c"
-PROMPT = "#f0a4ae"
-CURSOR = "#f1e4cf"
+# The tile, and the light along its top edge.
+NIGHT = ("#2a3247", "#141926")
+# Amber light spilling from the rim onto the tile.
+HALO = "#1e1e26"
+# The rim, dark to lit, plus its glint.
+RIM = ("#7a3f10", "#c56f1c", "#f29d2f", "#ffc764")
+GLINT = "#fff1c9"
+# The glass, and the sheen across its top left.
+GLASS = "#0c111c"
+SHEEN = "#16203a"
+PROMPT = ("#1c8a80", "#45dcc8")
+CURSOR = ("#b9ab95", "#f4e8d3")
+
+CX = CY = 19.5
 
 
-def rounded(x, y, w, h, r):
-    """A rectangle with its corners cut to radius `r`."""
-    body = rect(x + r, y, w - 2 * r, h) | rect(x, y + r, w, h - 2 * r)
-    for cx in (x + r, x + w - r - 1):
-        for cy in (y + r, y + h - r - 1):
-            body |= ellipse(cx, cy, r, r)
-    return body
+def tile():
+    """A squircle filling the grid: a superellipse, as macOS's icons are."""
+    r = GRID / 2
+    return Mask(
+        (x, y) for x in range(GRID) for y in range(GRID)
+        if abs((x + 0.5 - r) / r) ** 5 + abs((y + 0.5 - r) / r) ** 5 <= 1.0
+    )
+
+
+def ring(r_out, r_in):
+    return ellipse(CX, CY, r_out, r_out) - ellipse(CX, CY, r_in, r_in)
+
+
+def lit(points, threshold):
+    """The pixels of a shape facing the light, which comes from the top left."""
+    return Mask((x, y) for x, y in points if (x - CX) + (y - CY) < -threshold)
+
+
+def chevron(c, x, y, size, color):
+    """A `>` two pixels thick, its point `size` pixels right of `x`."""
+    for i in range(size + 1):
+        for t in range(2):
+            c.native(x + i + t, y + i, color)
+            c.native(x + i + t, y + 2 * size - i, color)
 
 
 def draw():
     c = Canvas(GRID, GRID)
 
-    window = rounded(1, 14, 38, 25, 5)
-    c.fill(window, OUTLINE)
-    inner = rounded(2, 15, 36, 23, 4)
-    c.fill(inner, PAGE)
-    # The light on the page falls from the top left, as it does on the cast.
-    c.fill(inner & rect(0, 15, GRID, 2), PAGE_LIT)
+    square = tile()
+    c.fill(square, NIGHT[1])
+    # A lip of light along the tile's top edge, as on a lit card.
+    c.fill((square - square.shifted(0, 1)) & rect(0, 0, GRID, 3), NIGHT[0])
 
-    # The prompt, and a cursor waiting for you.
-    c.fill(poly((7, 21), (15, 26.5), (7, 32), (7, 29), (11, 26.5), (7, 24)), PROMPT)
-    c.fill(rect(19, 28, 9, 4), CURSOR)
+    c.fill(ellipse(CX, CY, 15.5, 15.5), HALO)
 
-    # The kitten, head over the edge of the window and paws hooked on it.
-    x, y = 20, 9
-    rx, ry = 9.0, 6.6
-    # The cap stops above the eyes, as the window's kitten does: beads on
-    # grey disappear.
-    cap = ellipse(x, y - ry, rx + 1, ry * 0.62) - poly((x, y - ry * 0.9), (x - 3, y + ry), (x + 3, y + ry))
-    neko_head(c, x, y, WHITE_FUR, rx=rx, ry=ry, ear_coats=(GREY_FUR, GREY_FUR), patches=[(cap, GREY_FUR)],
-              eyes="wide", whiskers=False)
-    for px in (x - 8, x + 8):
-        c.fill(rounded(px - 2, 13, 5, 4, 1), INK)
-        c.fill(rect(px - 1, 14, 3, 2), WHITE_FUR[2])
-        c.native(px, 15, PINK[1])
+    # The rim: lit from the top left, edged a pixel thick inside and out.
+    disc = ellipse(CX, CY, 13, 13)
+    hole = ellipse(CX, CY, 9.5, 9.5)
+    rim = disc - hole
+    edge = Mask(p for p in rim if any(
+        (p[0] + dx, p[1] + dy) not in rim for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))))
+    body = rim - edge
+    c.fill(edge, RIM[0])
+    c.fill(body, RIM[2])
+    c.fill(Mask(p for p in body if (p[0] - CX) + (p[1] - CY) > 8), RIM[1])
+    c.fill(lit(body, 6), RIM[3])
+    c.fill(Mask({(10, 10), (11, 10), (10, 11)}), GLINT)
+
+    glass = hole
+    c.fill(glass, GLASS)
+    # A crescent of sheen across the glass's top left.
+    c.fill(glass - ellipse(CX + 1.5, CY + 1.5, 9.5, 9.5), SHEEN)
+
+    # The prompt, its shadow a pixel down, and a cursor waiting for you.
+    chevron(c, 13, 16, 4, PROMPT[0])
+    chevron(c, 13, 15, 4, PROMPT[1])
+    c.fill(rect(21, 21, 6, 3), CURSOR[0])
+    c.fill(rect(21, 20, 6, 3), CURSOR[1])
     return c
 
 
-def png(pixels):
-    """A 1024-square RGBA PNG of `pixels`, a dict of (x, y) to "#rrggbb"."""
-    margin = (SIZE - GRID * ENLARGE) // 2
+def png(pixels, size=SIZE, enlarge=ENLARGE):
+    """A square RGBA PNG of `pixels`, a dict of (x, y) to "#rrggbb"."""
+    margin = (size - GRID * enlarge) // 2
     rows = bytearray()
     clear = b"\0\0\0\0"
-    for y in range(SIZE):
+    for y in range(size):
         rows.append(0)
-        ay = (y - margin) // ENLARGE if margin <= y < SIZE - margin else None
-        for x in range(SIZE):
-            ax = (x - margin) // ENLARGE if margin <= x < SIZE - margin else None
+        ay = (y - margin) // enlarge if margin <= y < size - margin else None
+        for x in range(size):
+            ax = (x - margin) // enlarge if margin <= x < size - margin else None
             color = pixels.get((ax, ay)) if ax is not None and ay is not None else None
             rows += bytes.fromhex(color[1:]) + b"\xff" if color else clear
 
@@ -86,7 +122,7 @@ def png(pixels):
         return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
 
     return (b"\x89PNG\r\n\x1a\n"
-            + chunk(b"IHDR", struct.pack(">IIBBBBB", SIZE, SIZE, 8, 6, 0, 0, 0))
+            + chunk(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 6, 0, 0, 0))
             + chunk(b"IDAT", zlib.compress(bytes(rows), 9))
             + chunk(b"IEND", b""))
 
