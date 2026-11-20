@@ -342,9 +342,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         activeWindow?.toggleChanges()
     }
 
+    @objc func toggleFiles(_ sender: Any?) {
+        activeWindow?.toggleFiles()
+    }
+
     @objc func validateMenuItem(_ item: NSMenuItem) -> Bool {
         if item.action == #selector(toggleChanges(_:)) {
             item.title = activeWindow?.showsChanges == true ? "Hide Changes" : "Show Changes"
+            return activeWindow != nil
+        }
+        if item.action == #selector(toggleFiles(_:)) {
+            item.title = activeWindow?.showsFiles == true ? "Hide Files" : "Show Files"
             return activeWindow != nil
         }
         return true
@@ -517,6 +525,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func runCaptureHooks(_ window: TerminalWindow) {
         if options.showChanges { window.toggleChanges() }
+        if options.showFiles { window.toggleFiles() }
         if !options.splits.isEmpty || options.extraTabs > 0 {
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(600))

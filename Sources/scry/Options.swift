@@ -38,6 +38,8 @@ struct Options {
     var extraTabs = 0
     /// Open the changes panel at launch.
     var showChanges = false
+    /// Open the directory viewer at launch.
+    var showFiles = false
     /// Write a PNG of the settings window, on this pane, and exit.
     var captureSettings: String?
     var captureSettingsPane = 0
@@ -139,6 +141,7 @@ func parseOptions() -> Options {
         case "--split": options.splits = value().split(separator: ",").map(String.init)
         case "--tabs": options.extraTabs = Int(number())
         case "--changes": options.showChanges = true
+        case "--files": options.showFiles = true
         default:
             FileHandle.standardError.write(Data("unknown option \(first)\n".utf8))
             exit(2)

@@ -51,7 +51,8 @@ the detail.
 - `Sources/TTYPanes` — the pane layout tree. Pure value logic, no AppKit, so
   the interesting parts are testable without a window or a process.
 - `Sources/TTYChanges` — what changed in a repository: git's diff parsed,
-  compared over time, laid out as a treemap. Foundation only.
+  compared over time, laid out as a treemap; and the directory viewer's
+  folder listings and watcher. Foundation only.
 - `Sources/TTYApp` — everything AppKit: the view, the frame loop, key encoding,
   the window. Keeps `TTYRender` a pure drawing library with no UI framework.
 - `Sources/scry` — the app.
@@ -708,6 +709,20 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   back.
 - Sprites are off unless the `sprites` setting is on: `AppDelegate.shown`
   strips them from every theme the windows get, rule themes included.
+
+## Working with the directory viewer
+
+- **Folders are keyed by their real path.** FSEvents reports
+  `/private/tmp`, not `/tmp`; a tree keyed by the pane's spelling never
+  hears a change. The controller resolves the root with `realpath` once.
+- **A folder is read when opened and re-read only when FSEvents names
+  it**, off the main thread: drawing never touches the disk, and a slow
+  mount never stalls typing. The watch is folder-level, not per file:
+  the viewer shows names, and a write in place changes none.
+- It types into the pane only from its context menu, quoted, with no
+  return, and refuses a path with a control character, as the diff does.
+- It sits inside the changes panel when both are open, so the changes
+  panel opening for an agent never moves it to the edge and back.
 
 ## Working with the command palette
 

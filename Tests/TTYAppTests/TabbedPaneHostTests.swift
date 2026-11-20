@@ -572,3 +572,55 @@ private func mouse(_ type: NSEvent.EventType, at point: CGPoint, clicks: Int = 1
     #expect(host.changesPanel.isHidden && !host.changesPanel.isActive)
     #expect(host.activePanes!.frame.width == 420)
 }
+
+@MainActor
+@Test func theDirectoryViewerSitsInsideTheChangesPanelAndOnlyWatchesWhileOpen() throws {
+    let host = try makeHost()
+    defer { teardown(host) }
+    host.frame = NSRect(x: 0, y: 0, width: 1200, height: 400)
+    let before = host.activePanes!.frame
+    #expect(!host.filesPanel.isActive)
+
+    host.showsFiles = true
+    #expect(!host.filesPanel.isHidden && host.filesPanel.isActive)
+    #expect(host.filesPanel.frame.width == DirectoryView.width)
+    #expect(host.filesPanel.frame.maxX == before.maxX)
+    #expect(host.activePanes!.frame.maxX == host.filesPanel.frame.minX)
+
+    // The changes panel takes the edge; the viewer moves in beside it.
+    host.showsChanges = true
+    #expect(host.changesPanel.frame.maxX == before.maxX)
+    #expect(host.filesPanel.frame.maxX == host.changesPanel.frame.minX)
+    #expect(host.activePanes!.frame.maxX == host.filesPanel.frame.minX)
+    #expect(host.activePanes!.frame.width == before.width - ChangesView.width - DirectoryView.width)
+
+    host.showsChanges = false
+    host.showsFiles = false
+    #expect(host.filesPanel.isHidden && !host.filesPanel.isActive)
+    #expect(host.activePanes!.frame == before)
+}
+
+@MainActor
+@Test func theDirectoryViewerListsTheFolderItFollows() async throws {
+    let folder = "/private/tmp/scry-viewer-\(UUID().uuidString)"
+    try FileManager.default.createDirectory(atPath: folder + "/sub", withIntermediateDirectories: true)
+    try "x".write(toFile: folder + "/a.txt", atomically: false, encoding: .utf8)
+    defer { try? FileManager.default.removeItem(atPath: folder) }
+
+    let view = DirectoryView(frame: NSRect(x: 0, y: 0, width: 260, height: 400))
+    view.isActive = true
+    view.follow(directory: folder.replacingOccurrences(of: "/private/tmp", with: "/tmp"))
+    #expect(view.root == folder, "keyed by the real path FSEvents reports")
+    for _ in 0..<40 where view.controller.tree?.listings[folder] == nil {
+        try await Task.sleep(for: .milliseconds(25))
+    }
+    #expect(view.controller.tree?.rows.count == 2)
+
+    // A file added while open shows up without being asked.
+    try "y".write(toFile: folder + "/b.txt", atomically: false, encoding: .utf8)
+    for _ in 0..<60 where view.controller.tree?.rows.count != 3 {
+        try await Task.sleep(for: .milliseconds(50))
+    }
+    #expect(view.controller.tree?.rows.count == 3)
+    view.isActive = false
+}

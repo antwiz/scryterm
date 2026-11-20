@@ -83,6 +83,8 @@ enum MainMenu {
         menu.addItem(item("Actual Size", #selector(AppDelegate.makeTextStandardSize(_:)), "0"))
         menu.addItem(.separator())
         menu.addItem(item("Show Changes", #selector(AppDelegate.toggleChanges(_:)), "e", [.command, .shift]))
+        // The key people already reach for to show a sidebar.
+        menu.addItem(item("Show Files", #selector(AppDelegate.toggleFiles(_:)), "b"))
         menu.addItem(.separator())
         // The key people already reach for.
         menu.addItem(item("Command Palette", #selector(AppDelegate.toggleCommandPalette(_:)), "p", [.command, .shift]))

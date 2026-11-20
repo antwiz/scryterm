@@ -74,10 +74,25 @@ public final class TabbedPaneHost: NSView {
         }
     }
 
-    /// Points the changes panel at the focused pane's directory.
+    /// The directory viewer: the focused pane's folder as a file tree.
+    public let filesPanel = DirectoryView()
+
+    /// Whether the directory viewer is open. Like the changes panel, it
+    /// takes its width from the panes; beside it when both are open.
+    public var showsFiles = false {
+        didSet {
+            guard showsFiles != oldValue else { return }
+            filesPanel.isActive = showsFiles
+            if showsFiles { followFocusedPane() }
+            layoutContents()
+        }
+    }
+
+    /// Points the open panels at the focused pane's directory.
     func followFocusedPane() {
-        guard showsChanges else { return }
-        changesPanel.follow(directory: activePanes?.focusedView?.currentDirectory)
+        let directory = activePanes?.focusedView?.currentDirectory
+        if showsChanges { changesPanel.follow(directory: directory) }
+        if showsFiles { filesPanel.follow(directory: directory) }
     }
     /// Called when a drag of the bar's edge ends, or a double click resets it:
     /// whether the size is a width, and the size. The drag itself moves the
@@ -486,21 +501,25 @@ public final class TabbedPaneHost: NSView {
             contentFrame = inner
         }
 
-        // The changes panel takes the right of the content, while that
-        // leaves the panes room to be worth having.
+        // The panels take the right of the content, while that leaves the
+        // panes room to be worth having: the changes panel at the edge, the
+        // directory viewer inside it, so opening one never moves the other.
         var panesFrame = contentFrame
-        let panelWidth = min(ChangesView.width, contentFrame.width - 320)
-        if showsChanges, panelWidth >= 220 {
-            panesFrame.size.width -= panelWidth
-            changesPanel.frame = CGRect(
-                x: panesFrame.maxX, y: contentFrame.minY,
-                width: panelWidth, height: contentFrame.height)
-            changesPanel.isHidden = false
-            if changesPanel.superview == nil { addSubview(changesPanel) }
-        } else {
-            changesPanel.isHidden = true
+        func place(_ panel: NSView, width: CGFloat, minimum: CGFloat, if shown: Bool) {
+            let width = min(width, panesFrame.width - 320)
+            guard shown, width >= minimum else {
+                panel.isHidden = true
+                return
+            }
+            panesFrame.size.width -= width
+            panel.frame = CGRect(x: panesFrame.maxX, y: contentFrame.minY, width: width, height: contentFrame.height)
+            panel.isHidden = false
+            if panel.superview == nil { addSubview(panel) }
         }
+        place(changesPanel, width: ChangesView.width, minimum: 220, if: showsChanges)
+        place(filesPanel, width: DirectoryView.width, minimum: 200, if: showsFiles)
         changesPanel.isActive = showsChanges && !changesPanel.isHidden
+        filesPanel.isActive = showsFiles && !filesPanel.isHidden
 
         tabBar.frame = barFrame
         for tab in tabs { tab.panes.frame = panesFrame }
@@ -688,6 +707,7 @@ public final class TabbedPaneHost: NSView {
 
         for tab in tabs { tab.panes.apply(theme) }
         changesPanel.apply(theme)
+        filesPanel.apply(theme)
         layoutContents()
         needsDisplay = true
     }

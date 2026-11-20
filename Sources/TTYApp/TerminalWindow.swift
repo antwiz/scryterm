@@ -146,6 +146,8 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
             self?.followAgents()
         }
         host.changesPanel.onOpen = { [weak self] root, file in self?.openDiff(root: root, file: file) }
+        host.filesPanel.onInsert = { [weak self] path in self?.insert(path: path) }
+        if kind == .standard { addFilesButton() }
         host.onAttentionChanged = { [weak self] pane, raised in
             self?.attentionChanged(raised: raised)
             self?.notifier?.attentionChanged(in: pane, raised: raised)
@@ -255,7 +257,7 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
     /// whole cell in one pane is not a whole cell in another, and a tab bar
     /// takes a non-cell slice of the window besides.
     private func updateResizeIncrements() {
-        let single = host.tabCount == 1 && panes.paneCount == 1 && !host.showsChanges
+        let single = host.tabCount == 1 && panes.paneCount == 1 && !host.showsChanges && !host.showsFiles
         window.contentResizeIncrements =
             single
             ? view.cellSizeInPoints
@@ -290,22 +292,88 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
         let opening = !host.showsChanges
         openedForAgent = false
         if !opening, agentRunning { closedDuringAgent = true }
+        grownForChanges = resize(opening: opening, width: ChangesView.width, grown: grownForChanges) {
+            host.showsChanges = opening
+        }
+    }
+
+    /// Grows the window by up to `width` for a panel opening, or gives back
+    /// what it grew for one closing; returns what it grew by now.
+    private func resize(opening: Bool, width: CGFloat, grown: CGFloat, apply: () -> Void) -> CGFloat {
         var frame = window.frame
+        var nowGrown: CGFloat = 0
         if let screen = window.screen?.visibleFrame, !window.styleMask.contains(.fullScreen) {
             if opening {
                 let room = screen.maxX - frame.maxX
-                let grow = min(ChangesView.width, max(0, room) + max(0, frame.minX - screen.minX))
+                let grow = min(width, max(0, room) + max(0, frame.minX - screen.minX))
                 frame.size.width += grow
-                grownForChanges = grow
+                nowGrown = grow
                 if frame.maxX > screen.maxX { frame.origin.x = screen.maxX - frame.width }
             } else {
-                frame.size.width = max(window.minSize.width, frame.width - grownForChanges)
-                grownForChanges = 0
+                frame.size.width = max(window.minSize.width, frame.width - grown)
             }
         }
-        host.showsChanges = opening
+        apply()
         window.setFrame(frame, display: true, animate: false)
         updateResizeIncrements()
+        return nowGrown
+    }
+
+    // MARK: - Files
+
+    public var showsFiles: Bool { host.showsFiles }
+    private var grownForFiles: CGFloat = 0
+    private var filesButton: NSButton?
+
+    /// Opens or closes the directory viewer, growing the window for it as
+    /// the changes panel does.
+    public func toggleFiles() {
+        let opening = !host.showsFiles
+        grownForFiles = resize(opening: opening, width: DirectoryView.width, grown: grownForFiles) {
+            host.showsFiles = opening
+        }
+        filesButton?.state = opening ? .on : .off
+    }
+
+    /// The viewer's button, at the right of the title bar: a titlebar
+    /// accessory, so it sits where the system puts a window's own controls
+    /// and costs the panes nothing.
+    private func addFilesButton() {
+        let image =
+            NSImage(systemSymbolName: "sidebar.right", accessibilityDescription: "Files")
+            ?? NSImage(named: NSImage.folderName)!
+        let button = NSButton(image: image, target: self, action: #selector(filesButtonPressed(_:)))
+        button.bezelStyle = .accessoryBarAction
+        button.isBordered = false
+        button.setButtonType(.pushOnPushOff)
+        button.imagePosition = .imageOnly
+        button.contentTintColor = .secondaryLabelColor
+        button.toolTip = "Show or hide files (⌘B)"
+        button.setAccessibilityLabel("Files")
+        let holder = NSView(frame: NSRect(x: 0, y: 0, width: 34, height: 28))
+        button.frame = NSRect(x: 4, y: 2, width: 24, height: 24)
+        button.autoresizingMask = [.minYMargin, .maxYMargin]
+        holder.addSubview(button)
+        let accessory = NSTitlebarAccessoryViewController()
+        accessory.view = holder
+        accessory.layoutAttribute = .trailing
+        window.addTitlebarAccessoryViewController(accessory)
+        filesButton = button
+    }
+
+    @objc private func filesButtonPressed(_ sender: NSButton) {
+        toggleFiles()
+    }
+
+    /// Types a path from the viewer into the focused pane, quoted, with a
+    /// space after it and no return: it lands on the command line for the
+    /// user to finish, as a file dropped on Terminal does. A path with a
+    /// control character is not typed at all.
+    func insert(path: String) {
+        guard !path.unicodeScalars.contains(where: { $0.value < 0x20 || $0.value == 0x7f }) else { return }
+        let quoted = "'" + path.replacingOccurrences(of: "'", with: "'\\''") + "' "
+        _ = try? view.session.paste(quoted)
+        window.makeFirstResponder(view)
     }
 
     /// Whether a coding agent has shown itself in any pane of the tab on
@@ -469,8 +537,8 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
             guard let pane = panes.view(for: leaf), let bar = pane.findBar else { continue }
             overlays.append((bar, host.convert(bar.frame, from: pane)))
         }
-        if !host.changesPanel.isHidden, host.changesPanel.superview != nil {
-            overlays.append((host.changesPanel, host.changesPanel.frame))
+        for panel in [host.changesPanel, host.filesPanel] as [NSView] where !panel.isHidden && panel.superview != nil {
+            overlays.append((panel, panel.frame))
         }
         if !host.ornamentFrame.isHidden { overlays.append((host.ornamentFrame, host.ornamentFrame.frame)) }
         if !host.windowSprite.isHidden { overlays.append((host.windowSprite, host.windowSprite.frame)) }
