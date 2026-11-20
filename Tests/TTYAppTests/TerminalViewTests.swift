@@ -657,7 +657,7 @@ private func makeFocusedWindow() throws -> (TerminalWindow, TerminalView) {
     let window = try TerminalWindow(
         title: "focus", session: session, glyphs: glyphs,
         options: TerminalRenderer.Options(),
-        makePane: { throw CocoaError(.featureUnsupported) }
+        makePane: { _ in throw CocoaError(.featureUnsupported) }
     )
     let view = window.view
     #expect(window.window.firstResponder === view)
