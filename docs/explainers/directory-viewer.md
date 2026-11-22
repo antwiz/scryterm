@@ -1,10 +1,14 @@
-# The pane's folder: the directory viewer
+# The panel's tree: the files on disk
 
 A shell says where it is in one word of a prompt, and `ls` says what is
-there in a wall of names that scrolls away. The directory viewer keeps
-both on screen: the focused pane's folder as a file tree beside the panes,
-following the shell as it moves. View › Show Files (⌘B) or the button at
-the right of the title bar opens and closes it.
+there in a wall of names that scrolls away. The changes panel's tree view
+keeps both on screen: the focused pane's repository -- or its folder,
+outside one -- as a file tree beside the panes, with the pane's folder
+opened and following the shell as it moves. View › Show Files (⌘B) or the
+button at the right of the title bar opens it. It began as a directory
+viewer of its own, beside the changes panel; the two showed the same
+files twice, so the viewer became the panel's tree, and git's changes are
+laid over it (`changes-panel.md`).
 
 ## What it shows
 
@@ -44,15 +48,19 @@ It moves, renames and deletes nothing: Scry is not a file manager.
   - `DirectoryWatcher` is one FSEvents stream at folder granularity,
     reporting which folders' names changed, or that everything must be
     re-read when events were dropped.
-- `DirectoryController` (TTYApp) follows the focused pane's directory on
-  the one-second beat, reads folders on a queue and re-reads only the
-  open ones FSEvents names. It keeps the last few trees by root, so going
+- `DirectoryController` (TTYApp) follows the focused pane on the
+  one-second beat -- the repository as root, the pane's folder revealed
+  in it -- reads folders on a queue and re-reads only the open ones
+  FSEvents names. A change reveals the folders above it
+  (`DirectoryTree.reveal`) except one the user closed, and re-reads any
+  folder whose listing lacks the next step to it: a file an agent just
+  created, in a folder it just created, is in git's snapshot before
+  FSEvents has said a word. It keeps the last few trees by root, so going
   back to a folder finds what was open in it. Nothing is watched while
   the panel is closed, and opening it re-reads what is shown.
-- `DirectoryView` draws it with CoreGraphics in the theme's colours.
-- `TabbedPaneHost` lays it out at the right of the content, inside the
-  changes panel when both are open; `TerminalWindow` grows the window for
-  it as for the changes panel, and owns the title-bar button, a
+- `DirectoryView` draws it with CoreGraphics in the theme's colours, as
+  a subview of `ChangesView`, which draws the header, the map and the
+  activity chart around it; `TerminalWindow` owns the title-bar button, a
   `NSTitlebarAccessoryViewController` on the trailing side.
 
 ## What bit us
@@ -61,3 +69,27 @@ It moves, renames and deletes nothing: Scry is not a file manager.
   an event for `/private/tmp/x`, so every folder is keyed by its
   `realpath`.
 - **Folder events end in a slash.** Listings are keyed without one.
+
+## Where the agents are
+
+While a coding agent works, the tree shows where, so the tab does not
+have to. Each agent has a colour of its own (`AgentRoster`): a swatch
+of it sits on its tab beside the state mark, and that is the whole link
+between a tab and the tree.
+
+- A file being written lights its row with the changes panel's light --
+  the fill out to the square root of the share changed, the pixel wave,
+  the sparks, fading over twelve seconds (`RowLight`) -- in the colour
+  of the agent that wrote it. A closed folder lights for what it hides.
+- While the agent is mid-turn its mark (Claude's ✳, Codex's `>_`) sits
+  at the right of the row it wrote last and glides to the next, and a
+  line in its colour runs down the indent guides to that row, tinting
+  the folders on the way. It stops at a closed folder, which stands in
+  for the file. The panel's header names the path while the write glows. At rest, none of it shows.
+
+The changes come from the panel's own git snapshots. Git never says who
+made a change, so a snapshot's files go to the one agent working in the
+repository at the time, in any window (`AgentTrails.author`); with two
+at once, or none, they light in the accent instead of a guessed colour.
+An agent's hooks could say exactly which files it wrote, and would be
+the way to tell two agents in one repository apart.

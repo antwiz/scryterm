@@ -111,3 +111,35 @@ private final class Folders: @unchecked Sendable {
     }
     func contains(_ path: String) -> Bool { lock.withLock { everything || seen.contains(path) } }
 }
+
+@Test func revealingAChangeOpensTheFoldersAboveItButNotOneTheUserClosed() {
+    var tree = DirectoryTree(root: "/r")
+    tree.set(
+        DirectoryListing(entries: [DirectoryEntry(name: "a", path: "/r/a", isDirectory: true, isHidden: false)]),
+        for: "/r")
+    let unread = tree.reveal(["/r/a/b/file.swift"])
+    #expect(unread == ["/r/a", "/r/a/b"])
+    #expect(tree.isExpanded("/r/a") && tree.isExpanded("/r/a/b"))
+
+    tree.toggle("/r/a")
+    #expect(tree.reveal(["/r/a/b/other.swift"]).isEmpty)
+    #expect(!tree.isExpanded("/r/a"))
+    // Opened by hand again, it is the user's to close once more.
+    tree.toggle("/r/a")
+    #expect(tree.closedByUser.isEmpty)
+}
+
+@Test func aDeletedFileIsListedAmongTheFilesStillThere() {
+    var tree = DirectoryTree(root: "/r")
+    tree.set(
+        DirectoryListing(entries: [
+            DirectoryEntry(name: "a.swift", path: "/r/a.swift", isDirectory: false, isHidden: false),
+            DirectoryEntry(name: "c.swift", path: "/r/c.swift", isDirectory: false, isHidden: false),
+        ]), for: "/r")
+    tree.ghosts = ["/r": [DirectoryEntry(name: "b.swift", path: "/r/b.swift", isDirectory: false, isHidden: false)]]
+    let names = tree.rows.compactMap { row -> String? in
+        if case .entry(let entry, _) = row { return entry.name }
+        return nil
+    }
+    #expect(names == ["a.swift", "b.swift", "c.swift"])
+}

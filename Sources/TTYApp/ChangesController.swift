@@ -22,9 +22,10 @@ final class ChangesController {
     private(set) var root: String?
     private(set) var state: State = .outside
     var history: ChangeHistory { root.flatMap { histories[$0] } ?? ChangeHistory() }
-    /// The repository's files, changed or not, for the tree.
-    private(set) var tree = FileTree(paths: [])
     var onUpdate: (() -> Void)?
+    /// Called with the files a snapshot found changed since the last, in
+    /// which repository and when: the moment to say which agent did it.
+    var onChanged: ((_ root: String, _ paths: [String], _ at: Date) -> Void)?
 
     var isActive = false {
         didSet {
@@ -44,7 +45,6 @@ final class ChangesController {
     private var watcher: RepositoryWatcher?
     private let git = GitChanges.locate()
     private let queue = DispatchQueue(label: "scry.changes", qos: .utility)
-    private let trees = TreeCache()
     private var running = false
     private var pending = false
     private var lastRun = Date.distantPast
@@ -68,7 +68,6 @@ final class ChangesController {
         }
         guard found != root else { return }
         root = found
-        tree = FileTree(paths: [])
         watcher?.stop()
         watcher = nil
         state = found == nil ? .outside : git == nil ? .noGit : .ready
@@ -106,23 +105,22 @@ final class ChangesController {
         }
         running = true
         lastRun = Date()
-        let trees = self.trees
         queue.async { [weak self] in
             let result = Result { try git.snapshot(root: root) }
-            let tree = (try? result.get()).map { trees.tree(root: root, changes: $0, git: git) }
-            Task { @MainActor in self?.finish(result, tree: tree, root: root) }
+            Task { @MainActor in self?.finish(result, root: root) }
         }
     }
 
-    private func finish(_ result: Result<[FileChange], Error>, tree: FileTree?, root: String) {
+    private func finish(_ result: Result<[FileChange], Error>, root: String) {
         running = false
         // The panel moved to another repository while git ran.
         if root == self.root {
-            if let tree, tree != self.tree { self.tree = tree }
             switch result {
             case .success(let files):
-                histories[root, default: ChangeHistory()].update(files, at: Date())
+                let now = Date()
+                let changed = histories[root, default: ChangeHistory()].update(files, at: now)
                 state = .ready
+                if !changed.isEmpty { onChanged?(root, changed, now) }
             case .failure:
                 state = .failed
             }
@@ -132,34 +130,5 @@ final class ChangesController {
             pending = false
             refresh()
         }
-    }
-}
-
-/// The tree, rebuilt only when what it is built from changed: the tracked
-/// files, which change with the index, and the changed ones, which may
-/// not be tracked. Touched only on the queue git runs on.
-private final class TreeCache: @unchecked Sendable {
-    private var root: String?
-    private var stamp: Date?
-    private var tracked: [String] = []
-    private var extra: [String] = []
-    private var tree = FileTree(paths: [])
-
-    func tree(root: String, changes: [FileChange], git: GitChanges) -> FileTree {
-        let stamp = GitChanges.indexStamp(root: root)
-        var rebuild = false
-        if root != self.root || stamp == nil || stamp != self.stamp {
-            tracked = (try? git.tracked(root: root)) ?? []
-            self.root = root
-            self.stamp = stamp
-            rebuild = true
-        }
-        let extra = changes.map(\.path).sorted()
-        if extra != self.extra {
-            self.extra = extra
-            rebuild = true
-        }
-        if rebuild { tree = FileTree(paths: tracked + extra) }
-        return tree
     }
 }

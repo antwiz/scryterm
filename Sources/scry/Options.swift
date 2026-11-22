@@ -40,7 +40,7 @@ struct Options {
     var extraTabs = 0
     /// Open the changes panel at launch.
     var showChanges = false
-    /// Open the directory viewer at launch.
+    /// Open the panel on its tree at launch.
     var showFiles = false
     /// Write a PNG of the settings window, on this pane, and exit.
     var captureSettings: String?

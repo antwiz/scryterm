@@ -216,31 +216,6 @@ private func change(_ path: String, _ added: Int, _ removed: Int = 0) -> FileCha
     #expect(readme.width > 10 && readme.height > 10)
 }
 
-// MARK: - File tree
-
-@Test func aTreeListsFoldersFirstAndOpensOnlyWhatIsAsked() {
-    let tree = FileTree(paths: [
-        "README.md", "Sources/App/View.swift", "Sources/App/Model.swift",
-        "Sources/Lib/a.swift", "docs/guide.md", "Package.swift",
-    ])
-    func names(_ rows: [FileTree.Row]) -> [String] {
-        rows.map { String(repeating: " ", count: $0.depth) + tree.nodes[$0.node].name }
-    }
-    #expect(names(tree.rows { _ in false }) == ["docs", "Sources", "Package.swift", "README.md"])
-    #expect(
-        names(tree.rows { $0.path == "Sources" || $0.path == "Sources/App" })
-            == ["docs", "Sources", " App", "  Model.swift", "  View.swift", " Lib", "Package.swift", "README.md"])
-    #expect(FileTree.ancestors(of: "Sources/App/View.swift") == ["Sources", "Sources/App"])
-    #expect(FileTree.ancestors(of: "README.md").isEmpty)
-}
-
-@Test func aTreeTakesAPathTwiceAndAFileThatBecameAFolder() {
-    let tree = FileTree(paths: ["a", "b/c", "b/c", "a/d"])
-    #expect(tree.nodes.count == 5)
-    let a = tree.nodes.first { $0.path == "a" }!
-    #expect(a.isDirectory && a.children.count == 1)
-}
-
 // MARK: - Watching
 
 @Test func onlyTheIndexHeadAndRefsMatterInsideGit() {

@@ -110,6 +110,13 @@ public struct DirectoryTree: Sendable, Equatable {
     /// Open folders, by absolute path. A folder stays open while its parent
     /// is closed, so opening the parent again finds it as it was.
     public private(set) var expanded: Set<String> = []
+    /// Folders the user closed. A change inside one does not open it
+    /// again: they put it away.
+    public private(set) var closedByUser: Set<String> = []
+    /// Files that are gone from the disk but not from git -- deleted, not
+    /// yet committed -- by folder, listed among the rest so a deletion
+    /// shows where it happened.
+    public var ghosts: [String: [DirectoryEntry]] = [:]
 
     public init(root: String) {
         self.root = root
@@ -120,9 +127,34 @@ public struct DirectoryTree: Sendable, Equatable {
     /// Opens or closes a folder. Returns whether it now needs reading.
     @discardableResult
     public mutating func toggle(_ path: String) -> Bool {
-        if expanded.remove(path) != nil { return false }
+        if expanded.remove(path) != nil {
+            closedByUser.insert(path)
+            return false
+        }
+        closedByUser.remove(path)
         expanded.insert(path)
         return listings[path] == nil
+    }
+
+    /// Opens the folders between the root and each path, and the path
+    /// itself when `including` -- for a change, or the pane's own folder --
+    /// except where the user closed one on the way. Returns the folders
+    /// that now need reading.
+    public mutating func reveal(_ paths: [String], including: Bool = false) -> [String] {
+        var unread: [String] = []
+        for path in paths where path.hasPrefix(root + "/") {
+            var folders: [String] = []
+            var folder = including ? path : (path as NSString).deletingLastPathComponent
+            while folder.count > root.count, folder.hasPrefix(root + "/") {
+                folders.append(folder)
+                folder = (folder as NSString).deletingLastPathComponent
+            }
+            for folder in folders.reversed() {
+                guard !closedByUser.contains(folder) else { break }
+                if expanded.insert(folder).inserted, listings[folder] == nil { unread.append(folder) }
+            }
+        }
+        return unread
     }
 
     public mutating func set(_ listing: DirectoryListing, for path: String) {
@@ -157,7 +189,13 @@ public struct DirectoryTree: Sendable, Equatable {
         var rows: [Row] = []
         func visit(_ path: String, depth: Int) {
             guard let listing = listings[path] else { return }
-            for entry in listing.entries {
+            var entries = listing.entries
+            if let ghosts = ghosts[path] {
+                let present = Set(entries.map(\.path))
+                entries += ghosts.filter { !present.contains($0.path) }
+                entries.sort(by: DirectoryListing.ordered)
+            }
+            for entry in entries {
                 rows.append(.entry(entry, depth: depth))
                 if entry.isDirectory, expanded.contains(entry.path) { visit(entry.path, depth: depth + 1) }
             }

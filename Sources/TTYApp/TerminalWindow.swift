@@ -146,7 +146,7 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
             self?.followAgents()
         }
         host.changesPanel.onOpen = { [weak self] root, file in self?.openDiff(root: root, file: file) }
-        host.filesPanel.onInsert = { [weak self] path in self?.insert(path: path) }
+        host.changesPanel.files.onInsert = { [weak self] path in self?.insert(path: path) }
         if kind == .standard { addFilesButton() }
         host.onAttentionChanged = { [weak self] pane, raised in
             self?.attentionChanged(raised: raised)
@@ -192,7 +192,8 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
 
     private func userReturned() {
         guard window.isKeyWindow, NSApp.isActive,
-              let pane = window.firstResponder as? TerminalView else { return }
+            let pane = window.firstResponder as? TerminalView
+        else { return }
         pane.markAttentionSeen()
         pane.reportFocus(true)
     }
@@ -273,7 +274,7 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
     /// whole cell in one pane is not a whole cell in another, and a tab bar
     /// takes a non-cell slice of the window besides.
     private func updateResizeIncrements() {
-        let single = host.tabCount == 1 && panes.paneCount == 1 && !host.showsChanges && !host.showsFiles
+        let single = host.tabCount == 1 && panes.paneCount == 1 && !host.showsChanges
         window.contentResizeIncrements =
             single
             ? view.cellSizeInPoints
@@ -282,7 +283,10 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
 
     // MARK: - Changes
 
-    public var showsChanges: Bool { host.showsChanges }
+    /// The panel is open on its map of what changed.
+    public var showsChanges: Bool { host.showsChanges && host.changesPanel.mode == .map }
+    /// The panel is open on its tree.
+    public var showsFiles: Bool { host.showsChanges && host.changesPanel.mode == .tree }
 
     /// Whether the panel opens by itself while an agent runs in the
     /// window's tab, and closes when it leaves: the `changes-panel`
@@ -301,16 +305,29 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
     /// that agent has gone.
     private var closedDuringAgent = false
 
-    /// Opens or closes the changes panel. The window grows to make room
-    /// where the screen has it, so opening the panel does not cost the
-    /// panes their width, and gives it back on closing.
-    public func toggleChanges() {
+    /// Opens the panel on its map, switches it there, or closes it.
+    public func toggleChanges() { togglePanel(.map) }
+
+    /// Opens the panel on its tree, switches it there, or closes it.
+    public func toggleFiles() { togglePanel(.tree) }
+
+    /// One panel, two views: a command for the view already showing
+    /// closes it, one for the other view switches to it. The window grows
+    /// to make room where the screen has it, so opening the panel does not
+    /// cost the panes their width, and gives it back on closing.
+    private func togglePanel(_ mode: ChangesView.Mode) {
+        if host.showsChanges, host.changesPanel.mode != mode {
+            host.changesPanel.mode = mode
+            return
+        }
         let opening = !host.showsChanges
+        if opening { host.changesPanel.mode = mode }
         openedForAgent = false
         if !opening, agentRunning { closedDuringAgent = true }
         grownForChanges = resize(opening: opening, width: ChangesView.width, grown: grownForChanges) {
             host.showsChanges = opening
         }
+        panelButton?.state = host.showsChanges ? .on : .off
     }
 
     /// Grows the window by up to `width` for a panel opening, or gives back
@@ -337,21 +354,9 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
 
     // MARK: - Files
 
-    public var showsFiles: Bool { host.showsFiles }
-    private var grownForFiles: CGFloat = 0
-    private var filesButton: NSButton?
+    private var panelButton: NSButton?
 
-    /// Opens or closes the directory viewer, growing the window for it as
-    /// the changes panel does.
-    public func toggleFiles() {
-        let opening = !host.showsFiles
-        grownForFiles = resize(opening: opening, width: DirectoryView.width, grown: grownForFiles) {
-            host.showsFiles = opening
-        }
-        filesButton?.state = opening ? .on : .off
-    }
-
-    /// The viewer's button, at the right of the title bar: a titlebar
+    /// The panel's button, at the right of the title bar: a titlebar
     /// accessory, so it sits where the system puts a window's own controls
     /// and costs the panes nothing.
     private func addFilesButton() {
@@ -374,11 +379,12 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
         accessory.view = holder
         accessory.layoutAttribute = .trailing
         window.addTitlebarAccessoryViewController(accessory)
-        filesButton = button
+        panelButton = button
     }
 
     @objc private func filesButtonPressed(_ sender: NSButton) {
-        toggleFiles()
+        // The button opens and closes the panel in whichever view it was.
+        togglePanel(host.showsChanges ? host.changesPanel.mode : .tree)
     }
 
     /// Types a path from the viewer into the focused pane, quoted, with a
@@ -407,6 +413,7 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
             guard !host.showsChanges, !closedDuringAgent else { return }
             host.showsChanges = true
             openedForAgent = true
+            panelButton?.state = .on
             updateResizeIncrements()
         } else {
             closedDuringAgent = false
@@ -414,6 +421,7 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
             openedForAgent = false
             if host.showsChanges {
                 host.showsChanges = false
+                panelButton?.state = .off
                 updateResizeIncrements()
             }
         }
@@ -553,7 +561,7 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
             guard let pane = panes.view(for: leaf), let bar = pane.findBar else { continue }
             overlays.append((bar, host.convert(bar.frame, from: pane)))
         }
-        for panel in [host.changesPanel, host.filesPanel] as [NSView] where !panel.isHidden && panel.superview != nil {
+        for panel in [host.changesPanel] as [NSView] where !panel.isHidden && panel.superview != nil {
             overlays.append((panel, panel.frame))
         }
         if !host.ornamentFrame.isHidden { overlays.append((host.ornamentFrame, host.ornamentFrame.frame)) }

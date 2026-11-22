@@ -4,15 +4,24 @@ An agent's account of its work is paragraphs. The work itself is a set of
 changed files, and the shape of that set says most of what a reviewer
 wants first: how much, where, and whether it is still going. The panel
 draws that shape for the focused pane's repository, beside the panes. It
-opens by itself while a coding agent runs in the tab, and from View › Show
-Changes (⇧⌘E) any time.
+opens by itself while a coding agent runs in the tab, and from the title
+bar's button, View › Show Files (⌘B, the tree) or View › Show Changes
+(⇧⌘E, the map) any time.
+
+It is one panel with two views of the same files. There used to be a
+directory viewer beside it with a tree of its own, which showed every
+change's file twice; now the tree view *is* that viewer.
 
 ## The tree
 
-The default view is the repository as an editor's file tree, every
-tracked file in it, so a change shows *where it is* among the files that
-did not change. Unchanged files are faint. A folder holding a change opens
-by itself; one the user opened or closed stays as they left it. A file
+The default view is the repository as it is on disk -- the pane's folder
+outside one -- as an editor's file tree, so a change shows *where it is*
+among the files that did not change (`directory-viewer.md` has how the
+tree is read and kept). Each changed file carries its mark and its
+counts, a folder the number of changes inside, and a deleted file stays
+listed, struck through, until committed. A folder holding a change opens
+by itself, unless the user closed it. A click on a changed file shows its
+diff; a double click opens the file. A file
 being written lights its row from the left with its colour, as far as the
 change reaches through the file. The light is strongest at the left and
 thins toward its edge, which is not a line but a pixelated wave running
@@ -22,7 +31,8 @@ it ends. Each edit grows the fill from where it was, with a sheen crossing
 it, and the light fades over twelve seconds. A closed
 folder lights for the files it hides; an open one only tints its name,
 since its file is in view below it. The tree scrolls to the file changed
-last, unless the user scrolled in the last few seconds.
+last, unless the user scrolled in the last few seconds. A write by a
+known agent lights in that agent's colour (see `directory-viewer.md`).
 
 The fill is the square root of the share of the file the change has
 touched, as tile area is of the lines: linear, a three-line fix in a long
@@ -89,9 +99,6 @@ a change is the part that needs the agent; the research for that is in
     square and their areas compare by eye. Area goes as the square root
     of the lines changed: linear, a big new file leaves a three-line fix
     a hairline.
-  - `FileTree` is the tracked files (`git ls-files`, re-asked only when
-    the index changes) plus the changed ones, as nodes in one array.
-    Capped at 50,000 paths; a changed file is always in.
   - `RepositoryWatcher` is one FSEvents stream for the tree. Inside
     `.git` only the index, `HEAD` and refs count; objects and lock files
     are git working, not git done.

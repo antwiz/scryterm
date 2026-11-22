@@ -89,21 +89,6 @@ public struct GitChanges: Sendable {
         return files
     }
 
-    /// Every file git tracks, up to `FileTree.limit`: the rest of the tree
-    /// a change is shown in. It comes from the index, so it changes only
-    /// when the index does, and `indexStamp` says when that was.
-    public func tracked(root: String) throws -> [String] {
-        let listed = try run(["ls-files", "-z"], in: root)
-        return listed.split(separator: 0).prefix(FileTree.limit).map { String(decoding: $0, as: UTF8.self) }
-    }
-
-    /// When the index last changed, to tell whether `tracked` needs asking
-    /// again. Nil when there is no index to look at -- a worktree's lives
-    /// elsewhere -- and then it is asked every time.
-    public static func indexStamp(root: String) -> Date? {
-        (try? FileManager.default.attributesOfItem(atPath: root + "/.git/index"))?[.modificationDate] as? Date
-    }
-
     /// The well-known hash of a tree with nothing in it.
     static let emptyTree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 

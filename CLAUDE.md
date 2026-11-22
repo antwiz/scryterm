@@ -51,7 +51,7 @@ the detail.
 - `Sources/TTYPanes` — the pane layout tree. Pure value logic, no AppKit, so
   the interesting parts are testable without a window or a process.
 - `Sources/TTYChanges` — what changed in a repository: git's diff parsed,
-  compared over time, laid out as a treemap; and the directory viewer's
+  compared over time, laid out as a treemap; and the panel tree's
   folder listings and watcher. Foundation only.
 - `Sources/TTYApp` — everything AppKit: the view, the frame loop, key encoding,
   the window. Keeps `TTYRender` a pure drawing library with no UI framework.
@@ -701,6 +701,10 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
 
 ## Working with the changes panel
 
+- **It is one panel with two views**: the tree (`DirectoryView`, embedded
+  in `ChangesView`) and the map. The tree is the disk -- the repository
+  when the pane is in one, else the pane's folder -- with git's changes
+  laid over it. Do not grow a second panel that shows the same files.
 - **It reads the repository, never an agent.** That is what makes it work
   for every harness with no setup; which agent made a change is a separate
   question, and needs the agent.
@@ -716,10 +720,6 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   `/tmp` and nothing matches.
 - The first snapshot of a repository is settled, not changed, like a
   first-seen cell: no glow, no burst.
-- **The tracked-file list is re-asked only when `.git/index` changes**,
-  and the tree rebuilt only when that or the set of changed paths does.
-  A repository of a hundred thousand files would otherwise be listed and
-  rebuilt on every save an agent makes.
 - **The panel opens for an agent in any pane of the tab, not the focused
   one**: a diff opened from it moves focus to a split, and the panel
   would close under the click. It takes its room from the panes; only a
@@ -728,7 +728,7 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
 - Sprites are off unless the `sprites` setting is on: `AppDelegate.shown`
   strips them from every theme the windows get, rule themes included.
 
-## Working with the directory viewer
+## Working with the panel's tree
 
 - **Folders are keyed by their real path.** FSEvents reports
   `/private/tmp`, not `/tmp`; a tree keyed by the pane's spelling never
@@ -739,8 +739,22 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   the viewer shows names, and a write in place changes none.
 - It types into the pane only from its context menu, quoted, with no
   return, and refuses a path with a control character, as the diff does.
-- It sits inside the changes panel when both are open, so the changes
-  panel opening for an agent never moves it to the edge and back.
+- **A change opens the folders above it, except one the user closed**
+  (`DirectoryTree.reveal`, `closedByUser`). A new file can be newer than
+  its folder's listing, so revealing re-reads a folder that lacks the
+  next step to it rather than wait for FSEvents. A deleted file is listed
+  as a ghost in its folder until committed.
+- **A write is an agent's only when exactly one agent was working in its
+  repository** as the snapshot landed (`AgentTrails.author`), counting
+  every window and a turn ended in the last three seconds, since git runs
+  behind the writes. Two at once, or none, and it lights in the accent: a
+  guessed colour sends the user to the wrong tab.
+- **An agent's colour belongs to the agent, not its kind**
+  (`AgentRoster`), so two Claude sessions are told apart; the lowest free
+  colour goes first, and a serial that is never reused keeps a gone
+  agent's writes out of its successor's colour.
+- The agent's mark and its path show only mid-turn (working or waiting).
+  At rest the tree is plain, as the vision's first principle asks.
 
 ## Working with the command palette
 

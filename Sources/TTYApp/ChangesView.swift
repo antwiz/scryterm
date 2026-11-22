@@ -38,46 +38,56 @@ public final class ChangesView: NSView {
     /// project an agent is working; the map says how big each change is.
     public enum Mode: Sendable { case tree, map }
     public var mode: Mode = .tree {
-        didSet { if mode != oldValue { needsDisplay = true } }
+        didSet {
+            guard mode != oldValue else { return }
+            needsDisplay = true
+            needsLayout = true
+        }
     }
-    /// Folders the user opened or closed; the rest open when they hold a
-    /// change.
-    private var expanded: [String: Bool] = [:]
-    private var expandedRoot: String?
-    private var treeRows: [(rect: CGRect, node: FileTree.Node)] = []
-    private var firstTreeRow = 0
-    /// The newest change the tree has already scrolled to.
-    private var followed: Date?
-    /// The tree stops following the agent for a while after the user
-    /// scrolls it: they are looking at something.
-    private var lastScroll = Date.distantPast
+
+    /// The tree: the repository, or the pane's folder outside one, as it
+    /// is on disk, with each change marked and lit where it happened.
+    let files = DirectoryView()
     private var modeButtons: [(rect: CGRect, mode: Mode)] = []
     private var glowTimer: Timer?
     private var tracking: NSTrackingArea?
     /// The time drawing uses; fixed by a capture so a screenshot is the same
     /// frame however long the capture took.
-    var now: () -> Date = Date.init
+    var now: () -> Date = Date.init {
+        didSet { files.now = now }
+    }
 
     public override init(frame: NSRect) {
         super.init(frame: frame)
         controller.onUpdate = { [weak self] in self?.changed() }
+        addSubview(files)
+        files.onOpenDiff = { [weak self] file in
+            guard let self, let root = self.controller.root else { return }
+            self.onOpen?(root, file)
+        }
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
     public override var isFlipped: Bool { true }
 
-    /// Whether the panel is on screen, which is the only time git runs.
-    var isActive: Bool {
-        get { controller.isActive }
-        set {
-            controller.isActive = newValue
-            if !newValue { stopGlow() }
+    /// Whether the panel is on screen, which is the only time git runs or
+    /// its tree watches the disk.
+    var isActive = false {
+        didSet {
+            controller.isActive = isActive
+            files.isActive = isActive
+            if !isActive { stopGlow() }
         }
     }
 
+    /// Called whenever the changes are re-read, so the tree's light can
+    /// be rebuilt with who made them.
+    var onChanges: (() -> Void)?
+
     func apply(_ theme: ResolvedTheme) {
         self.theme = theme
+        files.apply(theme)
         needsDisplay = true
     }
 
@@ -85,6 +95,7 @@ public final class ChangesView: NSView {
     /// when focus moves, and cheap when nothing changed.
     func follow(directory: String?) {
         controller.follow(directory: directory)
+        files.follow(root: controller.root ?? directory, here: directory)
         let branch = controller.root.flatMap(BranchCache.read(from:))
         if branch != self.branch {
             self.branch = branch
@@ -96,7 +107,8 @@ public final class ChangesView: NSView {
         let paths = Set(controller.history.files.map(\.path))
         if let hovered, !paths.contains(hovered) { self.hovered = nil }
         needsDisplay = true
-        startGlowIfNeeded()
+        if isActive { startGlowIfNeeded() }
+        onChanges?()
     }
 
     // MARK: - Glow
@@ -137,6 +149,10 @@ public final class ChangesView: NSView {
         var removed: NSColor
         var mixed: NSColor
         var accent: NSColor
+        /// One colour per agent, from the theme's palette so each holds up
+        /// on its day page and its night one. Green and red come last: they
+        /// already mean done and failed.
+        var agents: [NSColor]
 
         init(_ theme: ResolvedTheme) {
             func colour(_ c: ThemeColor) -> NSColor {
@@ -155,7 +171,15 @@ public final class ChangesView: NSView {
             // "Changed just now" has to be seen at a glance, and a theme's
             // focus colour is often deliberately quiet.
             accent = base.blended(withFraction: 0.35, of: ink) ?? base
+            agents = [
+                (6, NSColor.systemTeal), (5, .systemPurple), (3, .systemOrange), (4, .systemBlue),
+                (2, .systemGreen), (1, .systemRed),
+            ].map { slot($0.0, $0.1) }
         }
+
+        /// An agent's colour, by its roster slot; past the palette they
+        /// repeat, which only a seventh agent at once would notice.
+        func agent(_ slot: Int) -> NSColor { agents[slot % agents.count] }
 
         /// Green for a file that only grew, red for one that only shrank,
         /// amber between: a rewrite reads as neither.
@@ -173,9 +197,28 @@ public final class ChangesView: NSView {
     // MARK: - Layout
 
     private let pad: CGFloat = 14
-    private let headerHeight: CGFloat = 60
-    private let activityHeight: CGFloat = 46
     private let rowHeight: CGFloat = 32
+
+    /// In a repository the header has the branch, the bar of what changed
+    /// and where the agent is; outside one, the folder and its parent.
+    private var inRepository: Bool { controller.root != nil }
+    private var headerHeight: CGFloat { inRepository ? 70 : 48 }
+    private var activityHeight: CGFloat { inRepository ? 46 : 0 }
+    /// The map needs git's answer; anything else shows the tree.
+    private var showsMap: Bool { mode == .map && controller.state == .ready }
+
+    public override func layout() {
+        super.layout()
+        files.frame = CGRect(
+            x: 0, y: headerHeight + 2, width: bounds.width,
+            height: max(0, bounds.height - headerHeight - activityHeight - 4))
+        files.isHidden = showsMap
+    }
+
+    public override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        needsLayout = true
+    }
 
     private struct Areas {
         var map: CGRect
@@ -259,34 +302,29 @@ public final class ChangesView: NSView {
         tiles = []
         groups = []
         rows = []
-        treeRows = []
         drawModeButtons(p)
-        switch controller.state {
-        case .outside:
-            drawEmpty(symbol: .folder, line: "Not in a git repository", p)
-        case .noGit:
-            drawEmpty(symbol: .folder, line: "git was not found", p)
-        case .failed:
-            drawEmpty(symbol: .warning, line: "git could not read this repository", p)
-        case .ready where !history.hasBaseline:
-            break
-        case .ready where mode == .tree && controller.tree.nodes.count > 1:
-            drawTree(
-                files,
-                in: CGRect(
-                    x: pad, y: headerHeight + 8, width: bounds.width - pad * 2,
-                    height: bounds.height - headerHeight - activityHeight - 12),
-                history: history, p)
-        case .ready where files.isEmpty:
-            drawEmpty(symbol: .check, line: "No changes since the last commit", p)
-        case .ready:
-            drawMap(files, in: areas.map, history: history, p)
-            drawList(files, in: areas.list, history: history, p)
+        if self.files.isHidden == showsMap { needsLayout = true }
+        guard inRepository else { return }
+        if showsMap {
+            if !history.hasBaseline {
+                // Nothing to say until git has answered once.
+            } else if files.isEmpty {
+                drawEmpty(symbol: .check, line: "No changes since the last commit", p)
+            } else {
+                drawMap(files, in: areas.map, history: history, p)
+                drawList(files, in: areas.list, history: history, p)
+            }
         }
         drawActivity(history, in: areas.activity, p)
     }
 
     private func drawHeader(_ files: [FileChange], _ p: Palette) {
+        defer {
+            p.ink(0.08).setFill()
+            CGRect(x: pad, y: headerHeight - 1, width: bounds.width - pad * 2, height: 1).fill()
+        }
+        guard inRepository else { return drawFolderHeader(p) }
+        drawWhere(p)
         let name = controller.root.map { ($0 as NSString).lastPathComponent } ?? "Changes"
         let title = font(12.5, .semibold)
         var x = pad
@@ -330,9 +368,56 @@ public final class ChangesView: NSView {
         let right = bounds.width - pad
         let minusWidth = text(minus, numbers, p.removed, at: CGPoint(x: right, y: 34.5), right: true)
         text(plus, numbers, p.added, at: CGPoint(x: right - minusWidth - 8, y: 34.5), right: true)
+    }
 
-        p.ink(0.08).setFill()
-        CGRect(x: pad, y: headerHeight - 1, width: bounds.width - pad * 2, height: 1).fill()
+    /// Outside a repository: the folder, and the one it is in.
+    private func drawFolderHeader(_ p: Palette) {
+        guard let root = files.root else {
+            text("No folder to show", font(11.5), p.ink(0.45), at: CGPoint(x: pad, y: 15))
+            return
+        }
+        let name = root == "/" ? "/" : (root as NSString).lastPathComponent
+        text(
+            Untrusted.text(name, limit: 80), font(12.5, .semibold), p.ink(0.92), at: CGPoint(x: pad, y: 9),
+            width: bounds.width - pad * 2 - 4)
+        if root != "/" {
+            text(
+                Untrusted.text(TabDetails.abbreviate((root as NSString).deletingLastPathComponent), limit: 200),
+                font(10.5), p.ink(0.45), at: CGPoint(x: pad, y: 26), width: bounds.width - pad * 2,
+                truncation: .byTruncatingHead)
+        }
+    }
+
+    /// The header's last line: where the agent is writing while its write
+    /// glows, in its colour, so no tab has to say; at rest, the pane's own
+    /// folder within the repository.
+    private func drawWhere(_ p: Palette) {
+        guard let root = files.root else { return }
+        let line = NSMutableAttributedString()
+        func add(_ string: String, _ font: NSFont, _ colour: NSColor) {
+            line.append(NSAttributedString(string: string, attributes: [.font: font, .foregroundColor: colour]))
+        }
+        if let latest = Lighting.latest(files.light, under: root, at: now()) {
+            for folder in (latest.path as NSString).deletingLastPathComponent.split(separator: "/") {
+                // The separators are ours; only the names are untrusted.
+                add(Untrusted.text(String(folder), limit: 60) + " › ", font(10.5), p.ink(0.45))
+            }
+            add(
+                Untrusted.text((latest.path as NSString).lastPathComponent, limit: 120), font(10.5, .semibold),
+                latest.colour)
+        } else if let here = files.controller.here, here.hasPrefix(root + "/") {
+            let folders = here.dropFirst(root.count + 1).split(separator: "/")
+            add("in ", font(10.5), p.ink(0.32))
+            add(folders.map { Untrusted.text(String($0), limit: 60) }.joined(separator: " › "), font(10.5), p.ink(0.45))
+        } else {
+            return
+        }
+        let style = NSMutableParagraphStyle()
+        style.lineBreakMode = .byTruncatingHead
+        line.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: line.length))
+        line.draw(
+            with: CGRect(x: pad, y: 50, width: bounds.width - pad * 2, height: 16),
+            options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
     }
 
     private enum EmptySymbol { case folder, check, warning }
@@ -566,9 +651,10 @@ public final class ChangesView: NSView {
         let nameWidth = text(
             name, nameFont, p.ink(file.status == .deleted ? 0.5 : 0.9), at: nameOrigin,
             width: available, truncation: .byTruncatingMiddle)
-        drawNameFill(
-            name, nameFont, at: nameOrigin, width: nameWidth, colour: colour, fill: fill, sweep: sweep,
-            glow: glow, p)
+        RowLight.name(
+            at: nameOrigin, width: nameWidth, font: nameFont, colour: colour, fill: fill, sweep: sweep,
+            glow: glow, ink: p.ink
+        ) { self.text(name, nameFont, .white, at: nameOrigin, width: nameWidth + 0.5, truncation: .byTruncatingMiddle) }
         x += nameWidth
         // Edited again and again while watched: one dot a time, up to five.
         if edits > 1, x + 8 < left + available {
@@ -604,367 +690,6 @@ public final class ChangesView: NSView {
         }
 
         drawStrip(file, in: CGRect(x: left, y: rect.minY + 21, width: rect.maxX - left, height: 4), p)
-    }
-
-    /// While a file is being worked on, its name fills from the left with
-    /// its colour, strongest at the left and fading into the plain text
-    /// toward the edge the change has reached, so the fill has no seam.
-    /// Each edit grows it from where it was, with a sheen running across,
-    /// and it fades with the file's glow: a coloured name is a file being
-    /// written now. At rest the name is plain.
-    ///
-    /// In the tree, `span` is the row's light, so the name is coloured
-    /// exactly where its row is lit; in the list the fill is the name's
-    /// own. The extent is the square root of the coverage, as tile area is
-    /// of the lines: linear, a three-line fix in a long file fills nothing.
-    private func drawNameFill(
-        _ name: String, _ font: NSFont, at origin: CGPoint, width: CGFloat,
-        colour: NSColor, fill: CGFloat, sweep: CGFloat?, glow: CGFloat, _ p: Palette,
-        span: ClosedRange<CGFloat>? = nil
-    ) {
-        guard glow > 0, fill > 0, width > 0, let context = NSGraphicsContext.current?.cgContext else { return }
-        let height = ceil(font.ascender - font.descender + font.leading) + 2
-        let lit = span ?? origin.x...(origin.x + max(2, (width * fill.squareRoot()).rounded()))
-        let band = CGRect(x: origin.x, y: origin.y, width: min(width, lit.upperBound - origin.x), height: height)
-        guard band.width > 0 else { return }
-        // Full strength for the first few seconds, then fading out with
-        // the glow, so a file edited every few seconds stays filled.
-        let strength = min(1, glow * 1.6)
-        // Lifted toward the text so a dark red or green name still reads.
-        let base = (colour.blended(withFraction: 0.12, of: p.ink) ?? colour).withAlphaComponent(strength)
-        let middle = (colour.blended(withFraction: 0.45, of: p.ink) ?? colour).withAlphaComponent(strength)
-        let plain = p.ink.withAlphaComponent(0)
-
-        context.saveGState()
-        context.clip(to: band)
-        context.beginTransparencyLayer(auxiliaryInfo: nil)
-        text(name, font, .white, at: origin, width: width + 0.5, truncation: .byTruncatingMiddle)
-        // Only the glyphs just drawn take the colour.
-        context.setBlendMode(.sourceIn)
-        let colours = [base.cgColor, middle.cgColor, plain.cgColor] as CFArray
-        if let gradient = CGGradient(
-            colorsSpace: CGColorSpace(name: CGColorSpace.sRGB), colors: colours,
-            locations: [0, 0.6, 1])
-        {
-            context.drawLinearGradient(
-                gradient, start: CGPoint(x: lit.lowerBound, y: 0),
-                end: CGPoint(x: lit.upperBound, y: 0),
-                options: [.drawsBeforeStartLocation])
-        }
-        if let sweep {
-            // A sheen crossing the fill once per edit: the same lines
-            // rewritten move no edge, and still happened.
-            context.setBlendMode(.sourceAtop)
-            let centre = band.minX + (band.width + 40) * sweep - 20
-            let shine = p.ink.withAlphaComponent(0.9 * (1 - sweep * sweep))
-            let clear = p.ink.withAlphaComponent(0)
-            if let gradient = CGGradient(
-                colorsSpace: CGColorSpace(name: CGColorSpace.sRGB),
-                colors: [clear.cgColor, shine.cgColor, clear.cgColor] as CFArray,
-                locations: [0, 0.5, 1])
-            {
-                context.drawLinearGradient(
-                    gradient, start: CGPoint(x: centre - 18, y: 0),
-                    end: CGPoint(x: centre + 18, y: 0), options: [])
-            }
-        }
-        context.endTransparencyLayer()
-        context.restoreGState()
-    }
-
-    // MARK: - Tree
-
-    private let treeRowHeight: CGFloat = 22
-    private let indentStep: CGFloat = 12
-
-    /// What a folder holds: how many changed files, and the liveliest one.
-    private struct Held {
-        var count = 0
-        var glow: Double = 0
-        var file: FileChange?
-    }
-
-    private func isOpen(_ node: FileTree.Node, _ held: [String: Held]) -> Bool {
-        expanded[node.path] ?? (held[node.path] != nil)
-    }
-
-    private func drawTree(_ files: [FileChange], in area: CGRect, history: ChangeHistory, _ p: Palette) {
-        let tree = controller.tree
-        if expandedRoot != controller.root {
-            expanded = [:]
-            expandedRoot = controller.root
-            firstTreeRow = 0
-        }
-        let date = now()
-        let byPath = Dictionary(files.map { ($0.path, $0) }, uniquingKeysWith: { a, _ in a })
-        var held: [String: Held] = [:]
-        for file in files {
-            let glow = history.recency(of: file.path, at: date)
-            for folder in FileTree.ancestors(of: file.path) {
-                held[folder, default: Held()].count += 1
-                if glow > (held[folder]?.glow ?? 0) {
-                    held[folder]?.glow = glow
-                    held[folder]?.file = file
-                }
-            }
-        }
-        let rows = tree.rows { isOpen($0, held) }
-        let fitting = max(1, Int(area.height / treeRowHeight))
-
-        // Follow the agent: bring the file changed last into view, unless
-        // the user scrolled lately, or it is inside a folder they closed --
-        // then the folder lights up instead.
-        if let newest = history.changedAt.max(by: { $0.value < $1.value }), newest.value != followed {
-            followed = newest.value
-            if date.timeIntervalSince(lastScroll) > 4,
-                let index = rows.firstIndex(where: { tree.nodes[$0.node].path == newest.key }),
-                index < firstTreeRow || index >= firstTreeRow + fitting
-            {
-                firstTreeRow = index - fitting / 3
-            }
-        }
-        firstTreeRow = min(max(0, firstTreeRow), max(0, rows.count - fitting))
-
-        for (offset, row) in rows.dropFirst(firstTreeRow).prefix(fitting).enumerated() {
-            let node = tree.nodes[row.node]
-            let rect = CGRect(
-                x: area.minX, y: area.minY + CGFloat(offset) * treeRowHeight,
-                width: area.width, height: treeRowHeight)
-            treeRows.append((rect, node))
-            drawTreeRow(
-                node, depth: row.depth, open: node.isDirectory && isOpen(node, held), in: rect,
-                file: byPath[node.path], held: held[node.path], history: history, at: date, p)
-        }
-
-        if rows.count > fitting {
-            // Where the window onto the tree sits, as a thin bar at the edge.
-            let track = CGRect(x: bounds.width - 5, y: area.minY, width: 2, height: CGFloat(fitting) * treeRowHeight)
-            let thumbHeight = max(16, track.height * CGFloat(fitting) / CGFloat(rows.count))
-            let thumbY =
-                track.minY + (track.height - thumbHeight) * CGFloat(firstTreeRow) / CGFloat(rows.count - fitting)
-            p.ink(0.16).setFill()
-            NSBezierPath(
-                roundedRect: CGRect(x: track.minX, y: thumbY, width: track.width, height: thumbHeight),
-                xRadius: 1, yRadius: 1
-            ).fill()
-        }
-    }
-
-    private func drawTreeRow(
-        _ node: FileTree.Node, depth: Int, open: Bool, in rect: CGRect, file: FileChange?,
-        held: Held?, history: ChangeHistory, at date: Date, _ p: Palette
-    ) {
-        if hovered == node.path {
-            p.ink(0.06).setFill()
-            NSBezierPath(roundedRect: rect.insetBy(dx: -6, dy: 0.5), xRadius: 4, yRadius: 4).fill()
-        }
-        let indent = min(CGFloat(depth) * indentStep, rect.width * 0.5)
-        for level in 0..<depth where CGFloat(level) * indentStep < indent {
-            p.ink(0.07).setFill()
-            CGRect(x: rect.minX + CGFloat(level) * indentStep + 4, y: rect.minY, width: 1, height: rect.height).fill()
-        }
-        let x0 = rect.minX + indent
-        let mid = rect.midY
-
-        var glow: CGFloat = 0
-        var fill: CGFloat = 1
-        var sweep: CGFloat?
-        var colour = p.accent
-        var nameFont = font(11.5)
-        var alpha: CGFloat = 0.5
-        var trailing: [(String, NSColor)] = []
-
-        if node.isDirectory {
-            // A chevron, turned down when open.
-            let chevron = NSBezierPath()
-            chevron.lineWidth = 1.3
-            chevron.lineCapStyle = .round
-            chevron.lineJoinStyle = .round
-            if open {
-                chevron.move(to: CGPoint(x: x0 + 1.5, y: mid - 1.5))
-                chevron.line(to: CGPoint(x: x0 + 4.5, y: mid + 1.5))
-                chevron.line(to: CGPoint(x: x0 + 7.5, y: mid - 1.5))
-            } else {
-                chevron.move(to: CGPoint(x: x0 + 3, y: mid - 3))
-                chevron.line(to: CGPoint(x: x0 + 6, y: mid))
-                chevron.line(to: CGPoint(x: x0 + 3, y: mid + 3))
-            }
-            p.ink(held == nil ? 0.35 : 0.6).setStroke()
-            chevron.stroke()
-            nameFont = font(11.5, .medium)
-            alpha = held == nil ? 0.62 : 0.85
-            if let held {
-                // An open folder lights more softly than a closed one: its
-                // file is in view below it, and the path to it is context.
-                glow = CGFloat(held.glow) * (open ? 0.5 : 1)
-                if let file = held.file { colour = p.colour(for: file) }
-                trailing = [("\(held.count)", p.ink(0.42))]
-            }
-        } else if let file {
-            colour = p.colour(for: file)
-            colour.setFill()
-            colour.setStroke()
-            let mark = CGPoint(x: x0 + 4.5, y: mid)
-            switch file.status {
-            case .modified:
-                NSBezierPath(ovalIn: CGRect(x: mark.x - 3, y: mark.y - 3, width: 6, height: 6)).fill()
-            case .added, .untracked:
-                let plus = NSBezierPath()
-                plus.lineWidth = 1.6
-                plus.lineCapStyle = .round
-                plus.move(to: CGPoint(x: mark.x - 3, y: mark.y))
-                plus.line(to: CGPoint(x: mark.x + 3, y: mark.y))
-                plus.move(to: CGPoint(x: mark.x, y: mark.y - 3))
-                plus.line(to: CGPoint(x: mark.x, y: mark.y + 3))
-                plus.stroke()
-            case .deleted:
-                NSBezierPath(
-                    roundedRect: CGRect(x: mark.x - 3.5, y: mark.y - 0.8, width: 7, height: 1.6),
-                    xRadius: 0.8, yRadius: 0.8
-                ).fill()
-            }
-            nameFont = font(11.5, .medium)
-            alpha = file.status == .deleted ? 0.45 : 0.92
-            glow = CGFloat(history.recency(of: file.path, at: date))
-            fill = CGFloat(history.fill(of: file, at: date))
-            sweep = history.filling(file.path, at: date).map { CGFloat($0) }
-            if file.isBinary {
-                trailing = [("bin", p.ink(0.4))]
-            } else {
-                if file.added > 0 { trailing.append(("+\(file.added)", p.added)) }
-                if file.removed > 0 { trailing.append(("−\(file.removed)", p.removed)) }
-            }
-        } else {
-            // Unchanged: a faint dot, so the column of marks stays a column.
-            p.ink(0.18).setFill()
-            NSBezierPath(ovalIn: CGRect(x: x0 + 3.5, y: mid - 1, width: 2, height: 2)).fill()
-        }
-
-        let numbers = mono(9.5)
-        let trailingWidth = trailing.reduce(0) { $0 + width(of: $1.0, numbers) + 5 }
-        var fillRect: CGRect?
-        if !(node.isDirectory && open) {
-            // An open folder's change is in view below it; only a closed
-            // one lights its row, standing in for the files it hides. The
-            // fill stops short of the counts, so a whole file is a full bar
-            // and the numbers stay clear.
-            let end = rect.maxX - trailingWidth - 2
-            fillRect = CGRect(x: x0 - 3, y: rect.minY + 1, width: max(0, end - (x0 - 3)), height: rect.height - 2)
-            drawRowFill(
-                fillRect!, colour: colour, fill: fill, sweep: sweep, glow: glow,
-                seed: node.path, at: date, p)
-        }
-        if glow > 0, !(node.isDirectory && open) {
-            p.accent.withAlphaComponent(glow).setFill()
-            NSBezierPath(
-                roundedRect: CGRect(x: rect.minX - 9, y: rect.minY + 4, width: 2.5, height: rect.height - 8),
-                xRadius: 1.25, yRadius: 1.25
-            ).fill()
-        }
-
-        var right = rect.maxX
-        for (label, tint) in trailing.reversed() {
-            right -= text(label, numbers, tint, at: CGPoint(x: right, y: rect.minY + 5), right: true) + 5
-        }
-        let nameX = x0 + 14
-        let origin = CGPoint(x: nameX, y: rect.minY + 3.5)
-        let name = Untrusted.text(node.name, limit: 120)
-        let shown = text(
-            name, nameFont, p.ink(alpha), at: origin, width: max(0, right - nameX - 4),
-            truncation: .byTruncatingMiddle)
-        if file?.status == .deleted {
-            p.ink(0.4).setFill()
-            CGRect(x: nameX, y: mid, width: shown, height: 1).fill()
-        }
-        drawNameFill(
-            name, nameFont, at: origin, width: shown, colour: colour, fill: fill, sweep: sweep,
-            glow: glow, p,
-            span: fillRect.map { $0.minX...RowWave(rect: $0, fill: fill, time: 0).base })
-    }
-
-    /// The row lit from the left, as far as the change reaches through the
-    /// file: strongest at the left and fading toward the edge, which is a
-    /// pixelated wave running down the row and shedding sparks. It is what
-    /// makes the part of the tree being written visible from across the
-    /// room; the name's own fill is what reads up close.
-    ///
-    /// Everything moving here is a function of the time, never stepped,
-    /// so it costs nothing between frames and a capture draws one frame.
-    /// It moves only while the file glows, which is while the glow timer
-    /// already runs.
-    private func drawRowFill(
-        _ rect: CGRect, colour: NSColor, fill: CGFloat, sweep: CGFloat?, glow: CGFloat,
-        seed: String, at date: Date, _ p: Palette
-    ) {
-        guard glow > 0, fill > 0, rect.width > 0, let context = NSGraphicsContext.current?.cgContext else { return }
-        let strength = min(1, glow * 1.6)
-        let wave = RowWave(rect: rect, fill: fill, time: date.timeIntervalSinceReferenceDate)
-        let space = CGColorSpace(name: CGColorSpace.sRGB)
-
-        // The body: solid colour at the left, thinning toward the wave.
-        context.saveGState()
-        let body = CGRect(x: rect.minX, y: rect.minY, width: wave.base - rect.minX, height: rect.height)
-        context.clip(to: body)
-        NSBezierPath(
-            roundedRect: CGRect(x: body.minX, y: body.minY, width: body.width + 8, height: body.height),
-            xRadius: 4, yRadius: 4
-        ).addClip()
-        let colours =
-            [
-                colour.withAlphaComponent(0.62 * strength), colour.withAlphaComponent(0.4 * strength),
-                colour.withAlphaComponent(RowWave.tail * strength),
-            ].map(\.cgColor) as CFArray
-        if let gradient = CGGradient(colorsSpace: space, colors: colours, locations: [0, 0.45, 1]) {
-            context.drawLinearGradient(
-                gradient, start: CGPoint(x: rect.minX, y: 0), end: CGPoint(x: wave.base, y: 0),
-                options: [.drawsAfterEndLocation])
-        }
-        if let sweep {
-            // A sheen crossing the fill once per edit: the same lines
-            // rewritten move no edge, and still happened.
-            let centre = rect.minX + (wave.base - rect.minX + 60) * sweep - 30
-            let shine = colour.withAlphaComponent(0.35 * (1 - sweep * sweep))
-            if let gradient = CGGradient(
-                colorsSpace: space,
-                colors: [
-                    shine.withAlphaComponent(0).cgColor, shine.cgColor,
-                    shine.withAlphaComponent(0).cgColor,
-                ] as CFArray,
-                locations: [0, 0.5, 1])
-            {
-                context.drawLinearGradient(
-                    gradient, start: CGPoint(x: centre - 30, y: 0),
-                    end: CGPoint(x: centre + 30, y: 0), options: [])
-            }
-        }
-        context.restoreGState()
-
-        // The edge: a column of blocks per art row, as long as the wave is
-        // there, its crest lifted toward the text like foam, and a stray
-        // block past it now and then where the edge is breaking up.
-        let px = RowWave.pixel
-        let foam = colour.blended(withFraction: 0.3, of: p.ink) ?? colour
-        let frame = UInt64(max(0, (wave.time * 8).rounded(.down)))
-        for row in 0..<wave.rows {
-            let y = rect.minY + CGFloat(row) * px
-            let blocks = wave.blocks(row: row, at: wave.time)
-            for column in 0..<blocks {
-                let crest = column == blocks - 1
-                (crest ? foam : colour).withAlphaComponent((crest ? 0.7 : RowWave.tail) * strength).setFill()
-                CGRect(x: wave.base + CGFloat(column) * px, y: y, width: px, height: px).fill()
-            }
-            var spray = Spark.Random(Spark.hash(seed) ^ UInt64(row) &* 0x9E37_79B9 ^ frame &* 0xC2B2_AE3D)
-            if spray.unit() < 0.3 {
-                foam.withAlphaComponent(0.5 * strength).setFill()
-                CGRect(x: wave.base + CGFloat(blocks + 1) * px, y: y, width: px, height: px).fill()
-            }
-        }
-
-        // Sparks thrown off the edge, drifting right and fading.
-        for spark in Spark.live(seed: seed, wave: wave) {
-            foam.withAlphaComponent(spark.alpha * strength).setFill()
-            CGRect(x: spark.origin.x, y: spark.origin.y, width: spark.size, height: spark.size).fill()
-        }
     }
 
     /// Two small buttons at the header's right: the tree, and the map.
@@ -1119,11 +844,6 @@ public final class ChangesView: NSView {
 
     private func hit(at point: CGPoint) -> Hit? {
         if let button = modeButtons.first(where: { $0.rect.contains(point) }) { return .mode(button.mode) }
-        if let row = treeRows.first(where: { $0.rect.insetBy(dx: -6, dy: 0).contains(point) }) {
-            if row.node.isDirectory { return .folder(row.node.path) }
-            if let file = controller.history.files.first(where: { $0.path == row.node.path }) { return .file(file) }
-            return .unchanged(row.node.path)
-        }
         return file(at: point).map(Hit.file)
     }
 
@@ -1167,10 +887,8 @@ public final class ChangesView: NSView {
         switch hit(at: convert(event.locationInWindow, from: nil)) {
         case .mode(let mode):
             self.mode = mode
-        case .folder(let path):
-            let held = controller.history.files.contains { $0.path.hasPrefix(path + "/") }
-            expanded[path] = !(expanded[path] ?? held)
-            needsDisplay = true
+        case .folder:
+            break
         case .file(let file):
             if let root = controller.root { onOpen?(root, file) }
         case .unchanged, nil:
@@ -1179,21 +897,21 @@ public final class ChangesView: NSView {
     }
 
     public override func scrollWheel(with event: NSEvent) {
-        let height = mode == .tree ? treeRowHeight : rowHeight
+        let height = rowHeight
         wheel -= event.scrollingDeltaY * (event.hasPreciseScrollingDeltas ? 1 : height / 3)
         let rows = Int(wheel / height)
         guard rows != 0 else { return }
         wheel -= CGFloat(rows) * height
-        if mode == .tree {
-            firstTreeRow += rows
-            lastScroll = now()
-        } else {
-            firstRow += rows
-        }
+        firstRow += rows
         needsDisplay = true
     }
 
     private func describe(_ file: FileChange) -> String {
+        Self.describe(file, history: controller.history)
+    }
+
+    /// A changed file in words, for a tooltip.
+    static func describe(_ file: FileChange, history: ChangeHistory) -> String {
         var parts = [Untrusted.text(file.path, limit: 200)]
         var line: [String] = []
         switch file.status {
@@ -1203,107 +921,9 @@ public final class ChangesView: NSView {
         }
         if file.isBinary { line.append("binary") } else if !Self.counts(file).isEmpty { line.append(Self.counts(file)) }
         if let lines = file.lineCount { line.append("\(lines) lines") }
-        let edits = controller.history.edits[file.path] ?? 0
+        let edits = history.edits[file.path] ?? 0
         if edits > 1 { line.append("changed \(edits) times since watching began") }
         if !line.isEmpty { parts.append(line.joined(separator: " · ")) }
         return parts.joined(separator: "\n")
-    }
-}
-
-/// The leading edge of a lit row: a wave of art pixels running down it.
-/// Each art row of blocks reaches out from `base` by as many blocks as
-/// the wave is high there, so the edge is a stair-stepped curve rather
-/// than a line, and it moves down the row as time passes.
-struct RowWave {
-    /// One art pixel, in points: two device pixels on a Retina display.
-    static let pixel: CGFloat = 2
-    /// How far the wave reaches past its base at its crest, in blocks.
-    static let reach = 5
-    /// The body's alpha where it meets the wave, which the blocks carry on.
-    static let tail: CGFloat = 0.24
-
-    let rect: CGRect
-    let time: TimeInterval
-    /// Where the solid body ends and the blocks begin: the change's extent
-    /// less the wave, so the crests land on the extent itself.
-    let base: CGFloat
-    let rows: Int
-
-    init(rect: CGRect, fill: CGFloat, time: TimeInterval) {
-        self.rect = rect
-        self.time = time
-        let extent = max(CGFloat(Self.reach + 3) * Self.pixel, rect.width * fill.squareRoot())
-        base = (rect.minX + extent - CGFloat(Self.reach) * Self.pixel).rounded()
-        rows = max(1, Int(rect.height / Self.pixel))
-    }
-
-    /// The wave's height at an art row: two sines at different speeds, so
-    /// it does not visibly repeat, rounded to whole blocks.
-    func blocks(row: Int, at time: TimeInterval) -> Int {
-        let y = Double(row)
-        let swell = sin(y * 0.85 - time * 5.2) * 0.65 + sin(y * 0.37 + time * 2.3) * 0.35
-        return max(1, Int(((swell + 1) / 2 * Double(Self.reach)).rounded()) + 1)
-    }
-}
-
-/// A spark thrown off a lit row's edge. Each is a function of its seed
-/// and age, born on a fixed schedule, so nothing is stored or stepped: the
-/// sparks alive at a moment are the ones born in the lifetime before it.
-struct Spark {
-    var origin: CGPoint
-    var size: CGFloat
-    var alpha: CGFloat
-
-    static let lifetime: TimeInterval = 0.9
-    static let interval: TimeInterval = 0.07
-
-    static func live(seed: String, wave: RowWave) -> [Spark] {
-        let key = hash(seed)
-        let now = wave.time
-        let newest = Int64((now / interval).rounded(.down))
-        let span = Int64((lifetime / interval).rounded(.up))
-        var sparks: [Spark] = []
-        for born in (newest - span)...newest {
-            let age = now - Double(born) * interval
-            guard age >= 0, age < lifetime else { continue }
-            var random = Random(key ^ UInt64(bitPattern: born) &* 0xBF58_476D_1CE4_E5B9)
-            let row = Int(random.unit() * Double(wave.rows))
-            let birth = Double(born) * interval
-            let start = CGPoint(
-                x: wave.base + CGFloat(wave.blocks(row: row, at: birth)) * RowWave.pixel,
-                y: wave.rect.minY + CGFloat(row) * RowWave.pixel)
-            let speed = 12 + random.unit() * 16
-            let rise = (random.unit() - 0.65) * 14
-            let t = CGFloat(age)
-            let size: CGFloat = random.unit() < 0.7 ? RowWave.pixel : RowWave.pixel / 2
-            // Snapped to whole points, so a spark moves as pixel art does.
-            let x = (start.x + CGFloat(speed) * t).rounded()
-            let y = (start.y + CGFloat(rise) * t).rounded()
-            guard y >= wave.rect.minY - 3, y + size <= wave.rect.maxY + 3 else { continue }
-            let fade = 1 - age / lifetime
-            sparks.append(Spark(origin: CGPoint(x: x, y: y), size: size, alpha: CGFloat(fade * fade)))
-        }
-        return sparks
-    }
-
-    /// FNV-1a: stable across launches, unlike `Hasher`, so a capture of
-    /// the same moment throws the same sparks.
-    static func hash(_ string: String) -> UInt64 {
-        var h: UInt64 = 0xCBF2_9CE4_8422_2325
-        for byte in string.utf8 { h = (h ^ UInt64(byte)) &* 0x100_0000_01B3 }
-        return h
-    }
-
-    struct Random {
-        var state: UInt64
-        init(_ seed: UInt64) { state = seed }
-        mutating func next() -> UInt64 {
-            state &+= 0x9E37_79B9_7F4A_7C15
-            var z = state
-            z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
-            z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
-            return z ^ (z >> 31)
-        }
-        mutating func unit() -> Double { Double(next() >> 11) / Double(1 << 53) }
     }
 }

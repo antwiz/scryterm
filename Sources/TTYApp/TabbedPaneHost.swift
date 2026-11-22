@@ -1,5 +1,6 @@
 import AppKit
 import TTYAttention
+import TTYChanges
 import TTYPanes
 import TTYTheme
 
@@ -66,11 +67,13 @@ public final class TabbedPaneHost: NSView {
     /// directory changes without telling anyone.
     public var onBeat: (() -> Void)?
 
-    /// The panel of what has changed in the focused pane's repository.
+    /// The panel beside the panes: the focused pane's repository -- or its
+    /// folder, outside one -- as a tree with each change lit where it
+    /// happened, or as a map of what changed.
     public let changesPanel = ChangesView()
 
-    /// Whether the changes panel is open. It takes its width from the
-    /// panes, which reflow; it is the user's to open, so that is expected.
+    /// Whether the panel is open. It takes its width from the panes, which
+    /// reflow; it is the user's to open, so that is expected.
     public var showsChanges = false {
         didSet {
             guard showsChanges != oldValue else { return }
@@ -80,25 +83,16 @@ public final class TabbedPaneHost: NSView {
         }
     }
 
-    /// The directory viewer: the focused pane's folder as a file tree.
-    public let filesPanel = DirectoryView()
+    /// Who wrote what, by repository, as the changes panel's controller
+    /// reports changes (`TabbedPaneHost+Agents`).
+    var agentTrails: [String: AgentTrails] = [:]
+    /// Repository roots as FSEvents and the panel's tree spell them.
+    var realRoots: [String: String] = [:]
 
-    /// Whether the directory viewer is open. Like the changes panel, it
-    /// takes its width from the panes; beside it when both are open.
-    public var showsFiles = false {
-        didSet {
-            guard showsFiles != oldValue else { return }
-            filesPanel.isActive = showsFiles
-            if showsFiles { followFocusedPane() }
-            layoutContents()
-        }
-    }
-
-    /// Points the open panels at the focused pane's directory.
+    /// Points the panel at the focused pane's directory.
     func followFocusedPane() {
-        let directory = activePanes?.focusedView?.currentDirectory
-        if showsChanges { changesPanel.follow(directory: directory) }
-        if showsFiles { filesPanel.follow(directory: directory) }
+        guard showsChanges else { return }
+        changesPanel.follow(directory: activePanes?.focusedView?.currentDirectory)
     }
     /// Called when a drag of the bar's edge ends, or a double click resets it:
     /// whether the size is a width, and the size. The drag itself moves the
@@ -144,6 +138,10 @@ public final class TabbedPaneHost: NSView {
             return TabDetails.facts(for: panes.focusedView, in: panes)
         }
         speechBubble.isHidden = true
+        changesPanel.controller.onChanged = { [weak self] root, paths, at in
+            self?.attribute(paths, in: root, at: at)
+        }
+        changesPanel.onChanges = { [weak self] in self?.refreshFilesLight() }
     }
 
     @available(*, unavailable)
@@ -366,6 +364,7 @@ public final class TabbedPaneHost: NSView {
 
     func updateBar() {
         let lines = theme?.tabs.lines ?? [.title]
+        let palette = ChangesView.Palette(theme ?? .defaults)
         let updated = tabs.enumerated().map { index, tab in
             let details = TabDetails.gather(lines, panes: tab.panes, branches: &branches)
             return TabBarView.Tab(
@@ -374,7 +373,8 @@ public final class TabbedPaneHost: NSView {
                 attention: tab.panes.attentionLevel,
                 progress: tab.panes.attentionProgress,
                 details: details,
-                mood: SpriteMood(tab.panes.mood)
+                mood: SpriteMood(tab.panes.mood),
+                agents: agentColours(in: tab.panes, palette)
             )
         }
         windowSprite.mood = SpriteMood(.mostPressing(tabs.map(\.panes.mood)))
@@ -384,6 +384,8 @@ public final class TabbedPaneHost: NSView {
         // usually changed, and an unchanged bar should cost nothing.
         if updated != tabBar.tabs { tabBar.tabs = updated }
         refreshActivity()
+        // An agent starting or ending its turn shows or hides its mark.
+        refreshFilesLight()
     }
 
     /// Homes the window's sprite on the pane whose state it is acting out,
@@ -523,9 +525,8 @@ public final class TabbedPaneHost: NSView {
             contentFrame = inner
         }
 
-        // The panels take the right of the content, while that leaves the
-        // panes room to be worth having: the changes panel at the edge, the
-        // directory viewer inside it, so opening one never moves the other.
+        // The panel takes the right of the content, while that leaves the
+        // panes room to be worth having.
         var panesFrame = contentFrame
         func place(_ panel: NSView, width: CGFloat, minimum: CGFloat, if shown: Bool) {
             let width = min(width, panesFrame.width - 320)
@@ -539,9 +540,8 @@ public final class TabbedPaneHost: NSView {
             if panel.superview == nil { addSubview(panel) }
         }
         place(changesPanel, width: ChangesView.width, minimum: 220, if: showsChanges)
-        place(filesPanel, width: DirectoryView.width, minimum: 200, if: showsFiles)
         changesPanel.isActive = showsChanges && !changesPanel.isHidden
-        filesPanel.isActive = showsFiles && !filesPanel.isHidden
+        refreshFilesLight()
 
         tabBar.frame = barFrame
         for tab in tabs { tab.panes.frame = panesFrame }
@@ -734,7 +734,6 @@ public final class TabbedPaneHost: NSView {
 
         for tab in tabs { tab.panes.apply(theme) }
         changesPanel.apply(theme)
-        filesPanel.apply(theme)
         activityCard.apply(theme)
         layoutContents()
         needsDisplay = true

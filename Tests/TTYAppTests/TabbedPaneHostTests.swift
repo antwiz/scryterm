@@ -574,29 +574,22 @@ private func mouse(_ type: NSEvent.EventType, at point: CGPoint, clicks: Int = 1
 }
 
 @MainActor
-@Test func theDirectoryViewerSitsInsideTheChangesPanelAndOnlyWatchesWhileOpen() throws {
+@Test func theTreeAndTheMapAreOnePanelThatOnlyWatchesWhileOpen() throws {
     let host = try makeHost()
     defer { teardown(host) }
     host.frame = NSRect(x: 0, y: 0, width: 1200, height: 400)
     let before = host.activePanes!.frame
-    #expect(!host.filesPanel.isActive)
+    #expect(!host.changesPanel.files.isActive)
 
-    host.showsFiles = true
-    #expect(!host.filesPanel.isHidden && host.filesPanel.isActive)
-    #expect(host.filesPanel.frame.width == DirectoryView.width)
-    #expect(host.filesPanel.frame.maxX == before.maxX)
-    #expect(host.activePanes!.frame.maxX == host.filesPanel.frame.minX)
-
-    // The changes panel takes the edge; the viewer moves in beside it.
     host.showsChanges = true
-    #expect(host.changesPanel.frame.maxX == before.maxX)
-    #expect(host.filesPanel.frame.maxX == host.changesPanel.frame.minX)
-    #expect(host.activePanes!.frame.maxX == host.filesPanel.frame.minX)
-    #expect(host.activePanes!.frame.width == before.width - ChangesView.width - DirectoryView.width)
+    host.changesPanel.layoutSubtreeIfNeeded()
+    #expect(host.changesPanel.files.isActive)
+    #expect(host.changesPanel.files.superview === host.changesPanel)
+    #expect(!host.changesPanel.files.isHidden, "the tree is the panel's first view")
+    #expect(host.activePanes!.frame.width == before.width - ChangesView.width)
 
     host.showsChanges = false
-    host.showsFiles = false
-    #expect(host.filesPanel.isHidden && !host.filesPanel.isActive)
+    #expect(!host.changesPanel.files.isActive)
     #expect(host.activePanes!.frame == before)
 }
 
@@ -609,7 +602,7 @@ private func mouse(_ type: NSEvent.EventType, at point: CGPoint, clicks: Int = 1
 
     let view = DirectoryView(frame: NSRect(x: 0, y: 0, width: 260, height: 400))
     view.isActive = true
-    view.follow(directory: folder.replacingOccurrences(of: "/private/tmp", with: "/tmp"))
+    view.follow(root: folder.replacingOccurrences(of: "/private/tmp", with: "/tmp"), here: nil)
     #expect(view.root == folder, "keyed by the real path FSEvents reports")
     for _ in 0..<40 where view.controller.tree?.listings[folder] == nil {
         try await Task.sleep(for: .milliseconds(25))

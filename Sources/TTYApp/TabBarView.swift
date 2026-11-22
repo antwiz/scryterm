@@ -21,11 +21,14 @@ public final class TabBarView: NSView {
         public let details: [TabLine: String]
         /// What the tab's panes are doing together, for its sprite.
         public let mood: SpriteMood
+        /// The colour of each agent in the tab's panes: a swatch each, the
+        /// same colour its writes light in the changes panel's tree.
+        public let agents: [NSColor]
 
         public init(
             title: String, isActive: Bool,
             attention: PaneAttention.Level = .none, progress: PaneAttention.Progress? = nil,
-            details: [TabLine: String] = [:], mood: SpriteMood = .idle
+            details: [TabLine: String] = [:], mood: SpriteMood = .idle, agents: [NSColor] = []
         ) {
             self.title = title
             self.isActive = isActive
@@ -33,6 +36,7 @@ public final class TabBarView: NSView {
             self.progress = progress
             self.details = details
             self.mood = mood
+            self.agents = agents
         }
     }
 
@@ -314,11 +318,14 @@ public final class TabBarView: NSView {
             let showsClose = index == hovered && tabs.count > 1
             // A working tab shows a spinner where its badge would go: the
             // badge's quieter states say less than "this is running".
-            let leading: CGFloat = max(
+            let marks: CGFloat = max(
                 column,
                 working
                     ? Self.spinnerSize + 9
                     : badge?.position == .leading ? badge.map { CGFloat($0.size + $0.glow * 4) + 7 } ?? 0 : 0)
+            // Each agent's swatch after the mark: who, beside how it is.
+            let swatches = Array(tab.agents.prefix(Self.swatchLimit))
+            let leading = marks + Self.swatchesWidth(swatches.count)
             var trailing: CGFloat =
                 !working && badge?.position == .trailing
                 ? badge.map { CGFloat($0.size + $0.glow * 4) + 7 } ?? 0 : 0
@@ -341,6 +348,15 @@ public final class TabBarView: NSView {
                 drawBadge(
                     badge, in: frame, centreY: markY, fade: tab.mood == .failed ? failureColour : color,
                     painter: painter, failed: tab.mood == .failed)
+            }
+            let inset = max(6, CGFloat(style.padding) / 2)
+            for (i, swatch) in swatches.enumerated() {
+                let x = frame.minX + inset + marks + CGFloat(i) * (Self.swatchSize + 3)
+                painter.fill(
+                    .rect(
+                        CGRect(
+                            x: x.rounded(), y: (markY - Self.swatchSize / 2).rounded(), width: Self.swatchSize,
+                            height: Self.swatchSize), radius: 2), swatch)
             }
             if showsClose {
                 drawClose(in: frame, color: color, lit: hoveringClose, painter: painter)
@@ -512,6 +528,14 @@ public final class TabBarView: NSView {
     }
 
     static let spinnerSize: CGFloat = 10
+    static let swatchSize: CGFloat = 8
+    /// More agents than this in one tab and the rest go unswatched: a row
+    /// of colours stops saying who.
+    static let swatchLimit = 3
+
+    static func swatchesWidth(_ count: Int) -> CGFloat {
+        count == 0 ? 0 : CGFloat(count) * (swatchSize + 3) + 4
+    }
     static let closeSize: CGFloat = 16
 
     /// Red for a failed command: the palette's, when the bar is given one.

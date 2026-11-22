@@ -22,5 +22,5 @@ code is, and what bit us. Read one before changing what it covers.
 | Where a pane is: a directory bar, and the folder in the title bar | [directory-bar.md](directory-bar.md) |
 | Seeing what is happening: status strips, tab spinners, hover | [status-feedback.md](status-feedback.md) |
 | What a tab is doing, on hover or ⌘I: the activity card | [tab-activity.md](tab-activity.md) |
-| What an agent changed: the changes panel | [changes-panel.md](changes-panel.md) |
-| The pane's folder as a file tree: the directory viewer | [directory-viewer.md](directory-viewer.md) |
+| What an agent changed, and the files it is in: the changes panel | [changes-panel.md](changes-panel.md) |
+| The panel's tree: the files on disk, and where agents are | [directory-viewer.md](directory-viewer.md) |

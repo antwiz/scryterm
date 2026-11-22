@@ -2,7 +2,7 @@ import CoreServices
 import Foundation
 
 /// Says which folders under a root had something added, removed or renamed,
-/// for the directory viewer to re-read just those.
+/// for the panel's tree to re-read just those.
 ///
 /// FSEvents at folder granularity, not per file: the viewer lists names, so
 /// a file written in place changes nothing it shows, and a folder-level
