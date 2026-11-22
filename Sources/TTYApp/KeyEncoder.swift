@@ -85,11 +85,8 @@ public final class KeyEncoder {
         // ordinary typing. AppKit has already applied the keyboard layout and
         // any dead-key composition, so this is the right source rather than
         // deriving text from the physical key.
-        let text = text ?? nsEvent.characters ?? ""
-        // Control-modified keys report control characters here; the encoder
-        // wants the plain text and derives the control code itself.
-        let insertable = text.unicodeScalars.contains { $0.value >= 0x20 && $0.value != 0x7F }
-        if insertable {
+        let text = text ?? Self.text(of: nsEvent) ?? ""
+        if !text.isEmpty {
             let utf8 = Array(text.utf8)
             let count = min(utf8.count, textBuffer.count)
             for index in 0..<count {
@@ -118,6 +115,28 @@ public final class KeyEncoder {
         }
         guard result == GHOSTTY_SUCCESS, length > 0 else { return nil }
         return buffer[0..<length].map { UInt8(bitPattern: $0) }
+    }
+
+    /// The text to give the encoder for a key, by the rule in libghostty-vt's source (`NSEvent.ghosttyCharacters`, in its macOS app), which is what the
+    /// encoder expects of an embedder:
+    ///
+    /// - A lone control character -- Return, Tab, Control-A -- becomes what
+    ///   the key types without Control. The encoder makes control codes
+    ///   itself, and Return still needs its `\r` to encode at all once a
+    ///   program turns on the Kitty protocol.
+    /// - A lone character in U+F700-U+F8FF is AppKit's name for a function
+    ///   key -- an arrow, Home, F1 -- not text. Handed over as text, it
+    ///   made every arrow encode to nothing under the Kitty protocol, which
+    ///   Claude Code turns on: its menus would not move.
+    static func text(of event: NSEvent) -> String? {
+        guard let characters = event.characters else { return nil }
+        if characters.unicodeScalars.count == 1, let scalar = characters.unicodeScalars.first {
+            if scalar.value < 0x20 {
+                return event.characters(byApplyingModifiers: event.modifierFlags.subtracting(.control))
+            }
+            if (0xF700...0xF8FF).contains(scalar.value) { return nil }
+        }
+        return characters
     }
 
     public enum Action: Sendable {

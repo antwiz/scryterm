@@ -191,3 +191,27 @@ private func text(_ bytes: [UInt8]?) -> String {
         #expect(KeyEncoder.key(forVirtualKeyCode: UInt16(code)) != nil, "unmapped digit \(code)")
     }
 }
+
+@Test func arrowKeysStillEncodeUnderTheKittyProtocol() throws {
+    // AppKit names an arrow with a private-use character (U+F700 for up).
+    // Handed to the encoder as text, it made every arrow encode to nothing
+    // once a program turned the Kitty protocol on -- Claude Code does, and
+    // its menus would not move.
+    let up = keyEvent(keyCode: kVK_UpArrow, characters: "\u{F700}", modifiers: [.numericPad, .function])
+    let down = keyEvent(keyCode: kVK_DownArrow, characters: "\u{F701}", modifiers: [.numericPad, .function])
+    let terminal = try Terminal(columns: 20, rows: 5)
+    terminal.write("\u{1b}[>1u")
+    #expect(text(try encode(up, terminal: terminal)) == "\u{1b}[A")
+    #expect(text(try encode(down, terminal: terminal)) == "\u{1b}[B")
+
+    // With event types reported, a press says so and a release follows.
+    terminal.write("\u{1b}[=3u")
+    #expect(text(try encode(up, terminal: terminal)) == "\u{1b}[1;1:1A")
+    #expect(text(try encode(up, terminal: terminal, action: .release)) == "\u{1b}[1;1:3A")
+}
+
+@Test func returnKeepsItsTextUnderTheKittyProtocol() throws {
+    let terminal = try Terminal(columns: 20, rows: 5)
+    terminal.write("\u{1b}[>1u")
+    #expect(try encode(keyEvent(keyCode: kVK_Return, characters: "\r"), terminal: terminal) == [0x0D])
+}

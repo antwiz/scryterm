@@ -217,6 +217,12 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   protocol, `modifyOtherKeys` — and only the terminal knows them. Re-sync the
   encoder on every keystroke: a program can change modes between one and the
   next.
+- **A key's text is ghostty's `ghosttyCharacters`, not `characters`**
+  (`KeyEncoder.text(of:)`). AppKit names an arrow or F-key with a
+  private-use character (U+F700-U+F8FF); passed as text, every arrow
+  encoded to nothing under the Kitty protocol, and Claude Code's menus
+  would not move. A lone control character goes over as the key without
+  Control. Legacy mode hides both mistakes: test a key with `CSI > 1 u`.
 - **`ghostty_key_event_set_utf8` borrows its pointer, it does not copy.** The
   bytes must outlive the `encode` call. A buffer scoped to the setter dangles,
   and the symptom is oddly specific: every non-text key works and typed
