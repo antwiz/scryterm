@@ -131,6 +131,21 @@ public enum SettingsSchema {
                 "When the changes panel opens: by itself while a coding agent runs in the tab (the default), or only from View › Show Changes."
         ),
         SettingKey(
+            name: "ci", kind: .keyword(["auto", "off"]),
+            summary:
+                "Show the branch's CI in the side panel and beside the branch, detected from the repository and read with the gh or glab login (the default), or never ask."
+        ),
+        SettingKey(
+            name: "ports", kind: .keyword(["auto", "off"]),
+            summary:
+                "Show what each pane's programs serve and connect to, with a link to a dev server (the default), or never read them."
+        ),
+        SettingKey(
+            name: "containers", kind: .keyword(["auto", "off"]),
+            summary:
+                "Show the container engine's containers and images in the side panel when Docker, OrbStack, Colima or Podman answers (the default), or never ask."
+        ),
+        SettingKey(
             name: "window-directory", kind: .boolean,
             summary: "Put the focused pane's folder in the title bar, to drag from or Command-click for its parents."),
     ]
@@ -185,6 +200,9 @@ public struct Settings: Sendable, Equatable {
     public var directoryBar: String?
     public var windowDirectory: Bool?
     public var changesPanel: String?
+    public var ci: String?
+    public var ports: String?
+    public var containers: String?
 
     public init() {}
 
@@ -341,6 +359,9 @@ public struct Settings: Sendable, Equatable {
         case "directory-bar": directoryBar = text()
         case "window-directory": windowDirectory = boolean()
         case "changes-panel": changesPanel = text()
+        case "ci": ci = text()
+        case "ports": ports = text()
+        case "containers": containers = text()
         default: break
         }
     }
@@ -382,6 +403,9 @@ public struct Settings: Sendable, Equatable {
         case "directory-bar": directoryBar
         case "window-directory": windowDirectory.map { $0 ? "true" : "false" }
         case "changes-panel": changesPanel
+        case "ci": ci
+        case "ports": ports
+        case "containers": containers
         default: nil
         }
     }

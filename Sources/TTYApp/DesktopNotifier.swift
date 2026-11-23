@@ -55,6 +55,13 @@ public final class DesktopNotifier {
         SystemNotifications.isAvailable ? DesktopNotifier(poster: SystemNotifications()) : nil
     }
 
+    /// A notice about something no pane owns -- a build that failed while
+    /// the user was away. Grouped on its own thread.
+    func announce(id: String, title: String, subtitle: String) {
+        guard isEnabled else { return }
+        poster.post(DesktopNotice(id: id, title: title, subtitle: subtitle, thread: "scry.ci"))
+    }
+
     public func attentionChanged(in pane: TerminalView, raised: Bool) {
         let key = ObjectIdentifier(pane)
         var record = posted[key] ?? Posted(pane: pane)

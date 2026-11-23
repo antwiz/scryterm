@@ -80,6 +80,11 @@ final class DirectoryBarView: NSView {
 
     private(set) var path: String?
     private var branch: String?
+    /// The branch's CI, drawn beside it with the shared state marks.
+    private var ci: PaneAttention.Mood = .idle
+    /// The pane's dev server, as a link: `:5173`, opened in the browser.
+    private var link: (port: Int, url: URL)?
+    private var linkRect: CGRect?
     private var theme: ResolvedTheme?
     private var isFocused = false
     /// Where each shown segment was drawn, for clicks and hover.
@@ -91,12 +96,20 @@ final class DirectoryBarView: NSView {
 
     /// Sets what the bar shows, redrawing only when something changed: it
     /// is updated on the one-second beat, which usually changes nothing.
-    func show(path: String?, branch: String?, theme: ResolvedTheme?, focused: Bool) {
-        guard path != self.path || branch != self.branch || theme != self.theme || focused != isFocused else {
+    func show(
+        path: String?, branch: String?, theme: ResolvedTheme?, focused: Bool, ci: PaneAttention.Mood = .idle,
+        link: (port: Int, url: URL)? = nil
+    ) {
+        guard
+            path != self.path || branch != self.branch || theme != self.theme || focused != isFocused || ci != self.ci
+                || link?.url != self.link?.url
+        else {
             return
         }
         self.path = path
         self.branch = branch
+        self.ci = ci
+        self.link = link
         self.theme = theme
         isFocused = focused
         toolTip = path.map(TabDetails.abbreviate)
@@ -140,6 +153,7 @@ final class DirectoryBarView: NSView {
         CGRect(x: 0, y: edgeY, width: bounds.width, height: 1).fill()
 
         hitAreas = []
+        linkRect = nil
         guard let path else { return }
         let alpha: CGFloat = isFocused ? 1 : 0.7
         let inset: CGFloat = 10
@@ -158,6 +172,23 @@ final class DirectoryBarView: NSView {
             right = textRect.minX - 5
             drawBranchGlyph(at: CGPoint(x: right - 8, y: bounds.midY), color: ink.withAlphaComponent(0.5 * alpha))
             right -= 8 + 16
+            // Is the branch green? The cheapest place to say, and it
+            // needs no panel open.
+            if drawCIMark(right: right + 2) { right -= 14 }
+        }
+
+        // The dev server, as a link left of the branch: one click to the
+        // browser, no URL to read off the screen.
+        if let link {
+            let text = NSAttributedString(
+                string: ":\(link.port)",
+                attributes: [.font: font(), .foregroundColor: accent.withAlphaComponent(0.95 * alpha)])
+            let width = ceil(text.size().width)
+            let rect = CGRect(x: right - width, y: textY(text), width: width, height: ceil(text.size().height))
+            text.draw(with: rect, options: [.usesLineFragmentOrigin])
+            drawGlobe(at: CGPoint(x: rect.minX - 8, y: bounds.midY), color: accent.withAlphaComponent(0.8 * alpha))
+            linkRect = CGRect(x: rect.minX - 15, y: 0, width: width + 17, height: bounds.height)
+            right = rect.minX - 22
         }
 
         // A folder glyph, then the path.
@@ -242,6 +273,52 @@ final class DirectoryBarView: NSView {
         path.stroke()
     }
 
+    private func drawGlobe(at centre: CGPoint, color: NSColor) {
+        color.setStroke()
+        let circle = NSBezierPath(ovalIn: CGRect(x: centre.x - 5, y: centre.y - 5, width: 10, height: 10))
+        circle.lineWidth = 1
+        circle.stroke()
+        let lines = NSBezierPath()
+        lines.lineWidth = 0.9
+        lines.move(to: CGPoint(x: centre.x - 5, y: centre.y))
+        lines.line(to: CGPoint(x: centre.x + 5, y: centre.y))
+        lines.appendOval(in: CGRect(x: centre.x - 2.2, y: centre.y - 5, width: 4.4, height: 10))
+        lines.stroke()
+    }
+
+    /// The branch's build: a ring for passed or failed, a dot while it
+    /// waits on someone, three dots while it runs. Nothing when idle.
+    private func drawCIMark(right: CGFloat) -> Bool {
+        let centre = CGPoint(x: right - 5, y: bounds.midY)
+        let colour: NSColor
+        switch ci {
+        case .idle: return false
+        case .working: colour = accent
+        case .waiting: colour = look.ansi.indices.contains(11) ? Self.color(look.ansi[11]) : .systemOrange
+        case .done: colour = look.ansi.indices.contains(10) ? Self.color(look.ansi[10]) : .systemGreen
+        case .failed: colour = look.ansi.indices.contains(9) ? Self.color(look.ansi[9]) : .systemRed
+        }
+        switch ci {
+        case .working:
+            colour.setFill()
+            for i in -1...1 {
+                NSBezierPath(
+                    ovalIn: CGRect(x: centre.x + CGFloat(i) * 3.5 - 1.2, y: centre.y - 1.2, width: 2.4, height: 2.4)
+                )
+                .fill()
+            }
+        case .waiting:
+            colour.setFill()
+            NSBezierPath(ovalIn: CGRect(x: centre.x - 3.5, y: centre.y - 3.5, width: 7, height: 7)).fill()
+        default:
+            colour.setStroke()
+            let ring = NSBezierPath(ovalIn: CGRect(x: centre.x - 4, y: centre.y - 4, width: 8, height: 8))
+            ring.lineWidth = 1.8
+            ring.stroke()
+        }
+        return true
+    }
+
     /// A branch: two commits on a line and one forking off to the right.
     private func drawBranchGlyph(at centre: CGPoint, color: NSColor) {
         color.setStroke()
@@ -296,6 +373,10 @@ final class DirectoryBarView: NSView {
     }
 
     override func mouseUp(with event: NSEvent) {
+        if let link, let linkRect, linkRect.contains(convert(event.locationInWindow, from: nil)) {
+            if case .open = Links.opening(link.url) { NSWorkspace.shared.open(link.url) }
+            return
+        }
         guard let index = segmentIndex(at: event) else { return }
         reveal(hitAreas[index].segment.path)
     }

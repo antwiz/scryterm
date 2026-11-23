@@ -1,0 +1,147 @@
+# The side panel: sections, CI, ports and containers
+
+An IDE knows what the build is doing, what is listening on localhost and
+which containers are up. Scry learns the same things without an editor,
+and shows them in one column beside the panes. ⌘B or the title-bar button
+opens it, and ⇧⌘E opens it on Changes. ⌥⌘B lays it over the whole window
+as a dashboard.
+
+## Sections
+
+The panel is a stack of sections: Files, CI, Running, Containers and
+Changes. Each has a header that opens and closes it, and a mark at the
+header's right drawn from the shared state vocabulary. While CI runs its
+header shows the spinner, a failure shows a red ring, and Running shows
+the port it serves. Collapsing a section hides its detail, never its
+status.
+
+- **A section with nothing to say is not drawn.** CI needs a CI file and a
+  forge, Running needs a pane that serves or connects to something, and
+  Containers needs an engine that answers and holds containers.
+- **A collapsed section stops its source.** Each body is told two things
+  (`PanelBody`). `isActive` means the panel is on screen, and only cheap
+  detection may run. `isExpanded` means the section is open, and only
+  then does it poll or stream.
+- The panel splits its height between the sections that are open. A body
+  gets what it asks for, up to a share; Files and Changes fill the rest.
+- As a **dashboard** the sections stand in three columns, all open, over
+  the panes. The panes keep their frames, so nothing reflows and closing
+  the dashboard finds every program as it was. The same views and sources
+  serve both layouts, so nothing polls twice.
+
+## CI
+
+**Detection.** Which CI comes from the files a repository carries,
+checked for presence and never parsed: `.github/workflows`,
+`.gitlab-ci.yml`, `.circleci/config.yml`, `Jenkinsfile` and seven more.
+Where its API lives comes from the remote in `.git/config`. That file is
+read directly, like the branch from `HEAD` and the commit from the refs
+or `packed-refs`. A worktree's `gitdir:` and `commondir` are followed.
+
+github.com and gitlab.com are what they say. A self-hosted host is told by
+the CI file it carries: a `.gitlab-ci.yml` means GitLab, `.github/workflows`
+means GitHub Enterprise. Nothing is probed, and no token is sent anywhere
+until the CLI says it has a login for that exact host.
+
+**Fetching.** `CISource` asks the forge's API with the token `gh auth
+token --hostname` or `glab config get token --host` gives it.
+
+- On GitHub it reads Actions' runs for the commit and their jobs. It
+  also reads the commit's check runs and statuses, which is how CircleCI,
+  Buildkite or Jenkins show up with no provider of their own.
+- On GitLab it reads the commit's newest pipeline and its jobs, in stage
+  order.
+- Each request carries the last `ETag`. An unchanged answer comes back as
+  a 304, served from memory, which on GitHub costs no rate limit.
+
+**When it fetches.** `PollSchedule.ci` sets the rhythm: every 5 seconds
+while a build runs and the section is open, every minute once it has
+settled, and every 30 seconds with the panel closed while something
+still runs. Errors back off. A commit or a push is always asked about at
+once, because the beat sees `HEAD` and `refs/remotes/<remote>/<branch>`
+move. That is also when the agent working in the repository, if exactly
+one is, is noted as the push's author.
+
+**What it shows.**
+- Each pipeline is a bar of its jobs, sized by how long each ran. A running
+  job is striped, and a job that just changed glows.
+- A failed job's log opens in a split through the CLI. Rerunning failed
+  jobs is confirmed first.
+- The open pull or merge request gets a line of its own.
+- The directory bar shows the build's mark beside the branch.
+- A build that fails, or waits for approval, while the window is not in
+  front posts a notice. Success does not.
+
+## Running
+
+`ProcessInspector` reads a pane's process tree and each process's TCP
+sockets with libproc: `proc_listchildpids`, `PROC_PIDLISTFDS`, and then
+`PROC_PIDFDSOCKETINFO` on each socket descriptor. Swift reaches all of it
+without a shim. `PaneNetwork.build` turns that into what the section
+draws:
+
+- **Servers.** A listening socket is a server, one per port, however many
+  addresses it holds. It counts as a dev server when it, or a process
+  above it in the pane, is a package manager or a known dev server. It is
+  then named after what was typed (`pnpm dev`): a package manager runs as
+  `node /path/to/pnpm`, so the interpreter is looked through.
+- **The URL** is the one the server printed, when its host is a loopback
+  name and its port is one this pane listens on. A program cannot print
+  a link that sends the click elsewhere. Otherwise the URL is
+  `http://localhost:<port>/` for something likely to be HTTP. A printed
+  URL is remembered after it scrolls away.
+- **The configured port** comes from the command line (`--port`, `-p`,
+  `PORT=`), and marks a dev server that is still starting. It cannot come
+  from the environment: macOS withholds another process's environment
+  even from the same user.
+- **Connections.** A server's accepted connections are counted from its
+  own descriptors. Naming who is on the other end means reading every
+  process the user owns, so it runs once per hover, never on the beat.
+  Connections out of the pane to a port on this machine are named after
+  the pane or container that serves it. Other hosts are folded by
+  address, shown as numbers, and collapsed.
+- **A port in use.** The pane's output can say a program could not take a
+  port (`EADDRINUSE`, uvicorn's "address already in use"). The section
+  then shows a red ring and the pane that holds the port.
+
+Scans run off the main thread: every second while the section is open,
+and every five while the panel or a directory bar needs the links. The
+directory bar's `:5173` link and View › Open Dev Server (⇧⌘O) open the
+focused pane's dev server, or the tab's only one.
+
+## Containers
+
+`DockerEngine.locate` finds the engine the way the Docker CLI does, without
+running it:
+
+1. `DOCKER_HOST`, when it is a `unix://` socket.
+2. The current context from `~/.docker/config.json`, whose `meta.json` is
+   found by its `Name`.
+3. The sockets Docker Desktop, OrbStack, Colima, Rancher Desktop and
+   Podman put in known places.
+
+`UnixSocketTransport` speaks HTTP/1.1 over the socket, chunked bodies
+included, since `URLSession` cannot open a socket file. `DockerClient`
+negotiates the API version from `/version`, reads `/containers/json` and
+`/images/json`, and follows `/events`. Every event is a cue to read the
+snapshot again, a burst of them a moment later as one read. When the
+engine is not running, the section tries again on a backoff, so starting
+Docker brings it back.
+
+Containers are grouped by Compose project, this repository's first by
+its `working_dir` label. A click shows a container's logs in a split.
+Its menu opens a shell, opens a published port, and restarts, stops or
+removes it, each confirmed. Remove is refused for a container holding a
+named volume.
+
+## What bit us
+
+- **A remote ending in `.git/`** kept its `.git` until the slash was
+  trimmed first.
+- **`/tmp` and `/private/tmp`.** The repository was found as one and the
+  pane reported the other, so the directory bar never showed the build.
+  Both are compared in standardized form.
+- **`KERN_PROCARGS2` returns arguments only.** The environment a server's
+  `PORT` would come from is withheld, even for the same user.
+- **A printed URL keeps the punctuation around it** unless it is trimmed:
+  Python prints `(http://127.0.0.1:5180/)`.

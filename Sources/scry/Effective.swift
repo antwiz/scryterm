@@ -32,6 +32,10 @@ struct Effective: Equatable {
     var windowDirectory: Bool
     /// Whether the changes panel opens by itself while an agent runs.
     var changesFollowAgents: Bool
+    /// Which of the side panel's integrations run at all.
+    var ci: Bool
+    var ports: Bool
+    var containers: Bool
     var desktopNotifications: Bool
     var restoreSession: Bool
     var restoreScrollback: Bool
@@ -70,6 +74,9 @@ struct Effective: Equatable {
         directoryBar = settings.directoryBar.flatMap(DirectoryBarPlacement.init(rawValue:)) ?? .top
         windowDirectory = settings.windowDirectory ?? false
         changesFollowAgents = settings.changesPanel != "manual"
+        ci = settings.ci != "off"
+        ports = settings.ports != "off"
+        containers = settings.containers != "off"
         desktopNotifications = settings.desktopNotifications ?? true
         restoreSession = settings.restoreSession ?? true
         restoreScrollback = settings.restoreScrollback ?? true

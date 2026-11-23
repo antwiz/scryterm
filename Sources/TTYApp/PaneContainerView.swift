@@ -333,6 +333,13 @@ public final class PaneContainerView: NSView {
     /// Polled on the title timer's beat, like a tab's details: a directory
     /// changes without telling anyone. Bars that show the same thing do
     /// not redraw.
+    /// The build's state for a directory's repository, when CI is known
+    /// for it; the window's host answers from its CI section.
+    var ciMood: ((String) -> PaneAttention.Mood?)?
+    /// The pane's dev server -- its port and where to open it -- for a
+    /// link on its directory bar.
+    var devLink: ((TerminalView) -> (port: Int, url: URL)?)?
+
     public func refreshDirectoryBars() {
         for (id, bar) in directoryBars {
             guard let view = views[id] else { continue }
@@ -341,7 +348,9 @@ public final class PaneContainerView: NSView {
                 path: path,
                 branch: path.flatMap { branches.branch(for: $0) },
                 theme: view.theme,
-                focused: id == focused || tree.count == 1
+                focused: id == focused || tree.count == 1,
+                ci: path.flatMap { ciMood?($0) } ?? .idle,
+                link: devLink?(view)
             )
         }
     }

@@ -53,6 +53,10 @@ the detail.
 - `Sources/TTYChanges` — what changed in a repository: git's diff parsed,
   compared over time, laid out as a treemap; and the panel tree's
   folder listings and watcher. Foundation only.
+- `Sources/TTYIntegrations` — what the side panel learns from outside the
+  terminal: CI from GitHub and GitLab, container engines over their unix
+  socket, the shared HTTP client, poll schedule and borrowed credentials.
+  Foundation only; every source is tested against stubs.
 - `Sources/TTYApp` — everything AppKit: the view, the frame loop, key encoding,
   the window. Keeps `TTYRender` a pure drawing library with no UI framework.
 - `Sources/scry` — the app.
@@ -761,6 +765,40 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   agent's writes out of its successor's colour.
 - The agent's mark and its path show only mid-turn (working or waiting).
   At rest the tree is plain, as the vision's first principle asks.
+
+## Working with the side panel's integrations
+
+- **A section with nothing to say is not drawn, and a collapsed one stops
+  its source.** `PanelBody.isActive` (panel on screen) allows cheap
+  detection; `isExpanded` (section open) is the only time a body polls or
+  streams. CI is the one exception, and a narrow one: a new commit or a
+  push is asked about once with the panel shut, and a running build every
+  30 seconds, for the directory bar's mark and the failure notice.
+- **One `PollSchedule`, no timers of a source's own.** Servers'
+  `Retry-After` and rate-limit resets override it; errors back off.
+- **A token goes only to its own host.** `Credentials` asks `gh`/`glab`
+  for the remote's exact host, never reuses one host's token for another,
+  and `URLSessionTransport` refuses a redirect to another host, which
+  would carry the `Authorization` header with it.
+- **Nothing is probed.** A self-hosted forge is told by the repository's
+  CI file; a port is never sent a request to see whether it speaks HTTP.
+- **Everything a service or program says is untrusted.** Names go through
+  `Untrusted.text`; a link from an API opens only on the forge's own host
+  (`forgeURL`); a printed URL is taken only for a loopback host and a
+  port the pane itself holds; an id or container name is typed into a
+  shell only when it is digits or a name Docker would accept.
+- **Commands go into a split, typed** (`TerminalWindow.run`), so it is
+  plain what ran: CI logs and reruns through the forge's CLI, container
+  logs and shells through the engine's. Anything that changes something
+  -- a rerun, stop, remove, prune -- is confirmed first.
+- **macOS withholds another process's environment**, even the same
+  user's: `KERN_PROCARGS2` returns the arguments alone. A dev server's port
+  comes from its command line, its output and its socket.
+- **Compare paths standardized.** A repository found from `/tmp/x` and a
+  pane reporting `/private/tmp/x` are the same folder; `CIView.mood` and
+  `ContainersView` standardize both sides.
+- The dashboard is the panel over the panes, not a tab: the panes keep
+  their frames underneath, and the same section views serve both layouts.
 
 ## Working with the command palette
 

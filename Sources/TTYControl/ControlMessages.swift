@@ -16,6 +16,12 @@ public struct ControlRequest: Codable, Sendable, Equatable {
         case read
         case focus
         case close
+        /// The branch's CI for `pane`'s repository, as JSON.
+        case ci
+        /// What `pane`'s programs serve: ports, dev server URLs, connections.
+        case ports
+        /// The container engine's containers, as JSON.
+        case containers
     }
 
     public var command: Command

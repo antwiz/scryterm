@@ -42,6 +42,8 @@ struct Options {
     var showChanges = false
     /// Open the panel on its tree at launch.
     var showFiles = false
+    /// Open the side panel as a dashboard at launch.
+    var showDashboard = false
     /// Write a PNG of the settings window, on this pane, and exit.
     var captureSettings: String?
     var captureSettingsPane = 0
@@ -145,6 +147,7 @@ func parseOptions() -> Options {
         case "--tabs": options.extraTabs = Int(number())
         case "--changes": options.showChanges = true
         case "--files": options.showFiles = true
+        case "--dashboard": options.showDashboard = true
         default:
             FileHandle.standardError.write(Data("unknown option \(first)\n".utf8))
             exit(2)

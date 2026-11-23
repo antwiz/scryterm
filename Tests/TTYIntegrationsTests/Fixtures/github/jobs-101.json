@@ -1,0 +1,5 @@
+{"total_count":3,"jobs":[
+ {"id":1,"name":"build","status":"completed","conclusion":"success","started_at":"2026-11-23T10:00:10Z","completed_at":"2026-11-23T10:00:58Z","html_url":"https://github.com/o/r/actions/runs/101/job/1","steps":[]},
+ {"id":2,"name":"test","status":"in_progress","conclusion":null,"started_at":"2026-11-23T10:01:00Z","completed_at":null,"html_url":"https://github.com/o/r/actions/runs/101/job/2","steps":[{"name":"Checkout","status":"completed","number":1},{"name":"Run tests","status":"in_progress","number":2}]},
+ {"id":3,"name":"bench","status":"queued","conclusion":null,"started_at":null,"completed_at":null,"steps":[]}
+]}

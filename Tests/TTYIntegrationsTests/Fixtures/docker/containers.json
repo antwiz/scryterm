@@ -1,0 +1,9 @@
+[
+ {"Id":"aaaaaaaaaaaa1111","Names":["/scry-dev-postgres-1"],"Image":"postgres:16-alpine","State":"running","Status":"Up 3 hours (healthy)",
+  "Ports":[{"IP":"0.0.0.0","PrivatePort":5432,"PublicPort":5432,"Type":"tcp"},{"IP":"::","PrivatePort":5432,"PublicPort":5432,"Type":"tcp"}],
+  "Labels":{"com.docker.compose.project":"scry-dev","com.docker.compose.service":"postgres","com.docker.compose.project.working_dir":"/Users/me/scry"},
+  "Mounts":[{"Type":"volume","Name":"pgdata"}]},
+ {"Id":"bbbbbbbbbbbb2222","Names":["/scry-dev-worker-1"],"Image":"scry-worker","State":"restarting","Status":"Restarting (1) 5 seconds ago","Ports":[],
+  "Labels":{"com.docker.compose.project":"scry-dev","com.docker.compose.service":"worker","com.docker.compose.project.working_dir":"/Users/me/scry"},"Mounts":[]},
+ {"Id":"cccccccccccc3333","Names":["/old-redis"],"Image":"redis:7","State":"exited","Status":"Exited (137) 2 days ago","Ports":[],"Labels":{},"Mounts":[]}
+]

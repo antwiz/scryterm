@@ -83,16 +83,41 @@ public final class TabbedPaneHost: NSView {
         }
     }
 
+    /// The panel's CI section. It follows the focused pane's repository on
+    /// the beat even while the panel is closed -- a few small reads of
+    /// `.git` -- so the directory bar's mark and a failure notice arrive.
+    let ciPanel = CIView()
+    /// The panel's Running section: every pane's servers and connections.
+    let runningPanel = RunningView()
+    /// The panel's Containers section: the engine's containers and images.
+    let containersPanel = ContainersView()
+    /// Repository roots by directory, for following CI with the panel shut.
+    var repositoryRoots: [String: String?] = [:]
+
     /// Who wrote what, by repository, as the changes panel's controller
     /// reports changes (`TabbedPaneHost+Agents`).
     var agentTrails: [String: AgentTrails] = [:]
     /// Repository roots as FSEvents and the panel's tree spell them.
     var realRoots: [String: String] = [:]
 
+    /// The panel laid over the whole content as a dashboard: the tree, the
+    /// build, the servers and the containers side by side. The panes stay
+    /// alive underneath, as a hidden tab's do.
+    public var showsDashboard = false {
+        didSet {
+            guard showsDashboard != oldValue else { return }
+            if showsDashboard { showsChanges = true }
+            changesPanel.isDashboard = showsDashboard
+            layoutContents()
+        }
+    }
+
     /// Points the panel at the focused pane's directory.
     func followFocusedPane() {
+        let directory = activePanes?.focusedView?.currentDirectory
+        followIntegrations(directory: directory)
         guard showsChanges else { return }
-        changesPanel.follow(directory: activePanes?.focusedView?.currentDirectory)
+        changesPanel.follow(directory: directory)
     }
     /// Called when a drag of the bar's edge ends, or a double click resets it:
     /// whether the size is a width, and the size. The drag itself moves the
@@ -142,6 +167,12 @@ public final class TabbedPaneHost: NSView {
             self?.attribute(paths, in: root, at: at)
         }
         changesPanel.onChanges = { [weak self] in self?.refreshFilesLight() }
+        changesPanel.install(ciPanel, as: .ci)
+        changesPanel.install(runningPanel, as: .running)
+        changesPanel.install(containersPanel, as: .containers)
+        runningPanel.containerForPort = { [weak self] port in self?.containersPanel.container(publishing: port) }
+        runningPanel.panes = { [weak self] in self?.runningPanes() ?? [] }
+        ciPanel.agentForPush = { [weak self] root in self?.agentWorking(in: root) }
     }
 
     @available(*, unavailable)
@@ -183,6 +214,13 @@ public final class TabbedPaneHost: NSView {
             self?.homeWindowSprite()
             // A split or a closed pane changes the card's map.
             self?.refreshActivity()
+        }
+        panes.ciMood = { [weak self] directory in self?.ciPanel.mood(forDirectory: directory) }
+        panes.devLink = { [weak self] view in
+            guard let server = self?.runningPanel.primary(for: view), let url = server.url, !server.starting else {
+                return nil
+            }
+            return (server.port, url)
         }
         panes.onAttentionChanged = { [weak self] pane, raised in
             self?.updateBar()
@@ -349,6 +387,7 @@ public final class TabbedPaneHost: NSView {
                 self?.updateBar()
                 self?.activePanes?.refreshDirectoryBars()
                 self?.followFocusedPane()
+                self?.runningPanel.tick(linksWanted: self?.directoryBar != .off)
                 self?.onBeat?()
             }
         }
@@ -539,7 +578,16 @@ public final class TabbedPaneHost: NSView {
             panel.isHidden = false
             if panel.superview == nil { addSubview(panel) }
         }
-        place(changesPanel, width: ChangesView.width, minimum: 220, if: showsChanges)
+        if showsDashboard, showsChanges {
+            // Over the panes, which keep their frames: nothing reflows,
+            // and closing the dashboard finds every program as it was.
+            changesPanel.frame = contentFrame
+            changesPanel.isHidden = false
+            if changesPanel.superview == nil { addSubview(changesPanel) }
+            addSubview(changesPanel, positioned: .above, relativeTo: nil)
+        } else {
+            place(changesPanel, width: ChangesView.width, minimum: 220, if: showsChanges)
+        }
         changesPanel.isActive = showsChanges && !changesPanel.isHidden
         refreshFilesLight()
 

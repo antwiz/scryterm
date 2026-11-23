@@ -75,6 +75,12 @@ extension AppDelegate {
             while lines.last?.isEmpty == true { lines.removeLast() }
             return ControlResponse(pane: view.controlID, text: lines.suffix(count).joined(separator: "\n"))
 
+        case .ci, .ports, .containers:
+            guard let report = window.report(request.command.rawValue, for: view) else {
+                return .failure("nothing known yet")
+            }
+            return ControlResponse(pane: view.controlID, text: report)
+
         case .focus:
             NSApp.activate(ignoringOtherApps: true)
             window.reveal(view)

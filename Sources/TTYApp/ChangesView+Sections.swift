@@ -1,0 +1,305 @@
+import AppKit
+import TTYAttention
+
+/// The side panel as a column of sections: Files, CI, Running, Containers
+/// and Changes, each with a header that opens and closes it and carries its
+/// state, so a collapsed section still says the build failed.
+extension ChangesView {
+    static let sectionHeaderHeight: CGFloat = 28
+
+    /// Installs a section's body. Its owner keeps the source; the panel
+    /// keeps where it goes and whether it runs.
+    func install(_ body: PanelBody, as section: Section) {
+        bodiesStorage[section] = body
+        addSubview(body.view)
+        body.onChange = { [weak self] in
+            self?.needsLayout = true
+            self?.needsDisplay = true
+            self?.updateSpinner()
+        }
+        if let theme = themeStorage { body.apply(theme) }
+        syncSections()
+        needsLayout = true
+    }
+
+    func toggle(_ section: Section) {
+        // As a dashboard every section is open; a header click does nothing.
+        guard !isDashboard else { return }
+        if expanded.contains(section) { expandedStorage.remove(section) } else { expandedStorage.insert(section) }
+        sectionsChanged()
+    }
+
+    func expand(_ section: Section) {
+        guard !expanded.contains(section) else { return }
+        expandedStorage.insert(section)
+        sectionsChanged()
+    }
+
+    private func sectionsChanged() {
+        syncSections()
+        needsLayout = true
+        needsDisplay = true
+        startGlowIfNeededFromSections()
+    }
+
+    /// The sections drawn, in order. Files always; Changes in a repository;
+    /// a body's only when it has something to say.
+    var shownSections: [Section] {
+        Section.allCases.filter { section in
+            switch section {
+            case .files: true
+            case .changes: controller.root != nil
+            default: bodies[section]?.hasContent == true
+            }
+        }
+    }
+
+    /// Tells each body whether the panel is on screen and its section is
+    /// open, which is all that decides what runs.
+    func syncSections() {
+        files.isActive = isActive && (isDashboard || expanded.contains(.files))
+        for (section, body) in bodies {
+            body.isActive = isActive
+            body.isExpanded = isActive && (isDashboard || expanded.contains(section))
+        }
+    }
+
+    /// Headers stacked down the column. An open body gets the height it
+    /// asks for, up to a share of the column; Files and Changes fill what
+    /// is left between them, the tree taking the larger part. As a
+    /// dashboard, the same sections stand in three columns, all open.
+    func layoutSections() {
+        let shown = shownSections
+        let top = headerHeightForSections
+        var rects: [(CGRect, Section)] = []
+        var changes = CGRect.zero
+        if isDashboard {
+            let columns = [[Section.files], [.ci, .changes], [.running, .containers]]
+                .map { $0.filter(shown.contains) }.filter { !$0.isEmpty }
+            let gap: CGFloat = 1
+            let width = ((bounds.width - gap * CGFloat(columns.count - 1)) / CGFloat(max(1, columns.count))).rounded(
+                .down)
+            for (index, column) in columns.enumerated() {
+                let frame = CGRect(
+                    x: CGFloat(index) * (width + gap), y: top, width: width, height: max(0, bounds.height - top))
+                layoutColumn(column, in: frame, open: Set(column), rects: &rects, changes: &changes)
+            }
+        } else {
+            let frame = CGRect(x: 0, y: top, width: bounds.width, height: max(0, bounds.height - top))
+            layoutColumn(shown, in: frame, open: expanded, rects: &rects, changes: &changes)
+        }
+        if !shown.contains(.files) { files.isHidden = true }
+        for (section, body) in bodies where !shown.contains(section) { body.view.isHidden = true }
+        headerRectsStorage = rects.map { ($0.0, $0.1) }
+        changesBodyStorage = changes
+        updateSpinner()
+    }
+
+    private func layoutColumn(
+        _ sections: [Section], in frame: CGRect, open: Set<Section>, rects: inout [(CGRect, Section)],
+        changes: inout CGRect
+    ) {
+        let header = Self.sectionHeaderHeight
+        let opened = sections.filter(open.contains)
+        let room = max(0, frame.height - CGFloat(sections.count) * header)
+        var heights: [Section: CGFloat] = [:]
+        // In a column of bodies alone, the last one takes what is left.
+        let flexible = opened.filter { bodies[$0] == nil }
+        for section in opened {
+            guard let body = bodies[section] else { continue }
+            let share = flexible.isEmpty && section == opened.last ? room : max(90, frame.height * 0.3)
+            heights[section] = min(flexible.isEmpty && section == opened.last ? room : body.preferredHeight, share)
+        }
+        let fixed = heights.values.reduce(0, +)
+        let weights: [Section: CGFloat] = [.files: 3, .changes: 2]
+        let total = flexible.reduce(0) { $0 + (weights[$1] ?? 1) }
+        let rest = max(0, room - fixed)
+        for section in flexible {
+            heights[section] = total > 0 ? (rest * (weights[section] ?? 1) / total).rounded() : 0
+        }
+        var y = frame.minY
+        for section in sections {
+            rects.append((CGRect(x: frame.minX, y: y, width: frame.width, height: header), section))
+            y += header
+            let height = open.contains(section) ? heights[section] ?? 0 : 0
+            let body = CGRect(x: frame.minX, y: y, width: frame.width, height: height)
+            switch section {
+            case .files:
+                files.frame = body
+                files.isHidden = height == 0
+            case .changes:
+                changes = body
+            default:
+                bodies[section]?.view.frame = body
+                bodies[section]?.view.isHidden = height == 0
+            }
+            y += height
+        }
+    }
+
+    // MARK: - Headers
+
+    func title(of section: Section) -> String {
+        switch section {
+        case .files: "Files"
+        case .changes: "Changes"
+        default: bodies[section]?.title ?? ""
+        }
+    }
+
+    func mark(of section: Section) -> SectionMark {
+        switch section {
+        case .files:
+            // The colour of the agent writing now, as on its tab.
+            guard let root = files.root, let latest = Lighting.latest(files.light, under: root, at: now()) else {
+                return .none
+            }
+            return SectionMark(swatch: latest.colour)
+        case .changes:
+            let files = controller.history.files
+            guard !files.isEmpty else { return .none }
+            return SectionMark(bar: (files.added, files.removed))
+        default:
+            return bodies[section]?.mark ?? .none
+        }
+    }
+
+    func drawSectionHeader(_ section: Section, in rect: CGRect, _ p: Palette) {
+        let open = isDashboard || expanded.contains(section)
+        p.ink(0.08).setFill()
+        CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: 1).fill()
+        if hoveredKey == "section:\(section)" {
+            p.ink(0.04).setFill()
+            rect.fill()
+        }
+        let mid = rect.midY
+        let chevron = NSBezierPath()
+        chevron.lineWidth = 1.3
+        chevron.lineCapStyle = .round
+        chevron.lineJoinStyle = .round
+        let x0: CGFloat = rect.minX + 14
+        if open {
+            chevron.move(to: CGPoint(x: x0, y: mid - 1.5))
+            chevron.line(to: CGPoint(x: x0 + 3, y: mid + 1.5))
+            chevron.line(to: CGPoint(x: x0 + 6, y: mid - 1.5))
+        } else {
+            chevron.move(to: CGPoint(x: x0 + 1.5, y: mid - 3))
+            chevron.line(to: CGPoint(x: x0 + 4.5, y: mid))
+            chevron.line(to: CGPoint(x: x0 + 1.5, y: mid + 3))
+        }
+        p.ink(0.45).setStroke()
+        chevron.stroke()
+
+        let label = NSAttributedString(
+            string: title(of: section).uppercased(),
+            attributes: [
+                .font: NSFont.systemFont(ofSize: 10.5, weight: .semibold), .foregroundColor: p.ink(0.62), .kern: 0.7,
+            ])
+        let size = label.size()
+        label.draw(at: CGPoint(x: x0 + 14, y: mid - size.height / 2))
+        var x = x0 + 14 + ceil(size.width) + 8
+
+        if let badge = bodies[section]?.badge, !badge.isEmpty {
+            let text = NSAttributedString(
+                string: badge,
+                attributes: [.font: NSFont.systemFont(ofSize: 9.5, weight: .medium), .foregroundColor: p.ink(0.5)])
+            let width = min(ceil(text.size().width), rect.width * 0.4)
+            let pill = CGRect(x: x, y: mid - 8, width: width + 10, height: 16)
+            p.ink(0.16).setStroke()
+            let outline = NSBezierPath(roundedRect: pill.insetBy(dx: 0.5, dy: 0.5), xRadius: 4, yRadius: 4)
+            outline.lineWidth = 1
+            outline.stroke()
+            text.draw(with: pill.insetBy(dx: 5, dy: 2), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+            x = pill.maxX + 8
+        }
+        drawMark(mark(of: section), right: rect.maxX - 14, mid: mid, p)
+    }
+
+    /// The mark at a header's right edge, drawn right to left: the state
+    /// last, at the edge, where every header's lines up.
+    private func drawMark(_ mark: SectionMark, right: CGFloat, mid: CGFloat, _ p: Palette) {
+        var x = right
+        switch mark.state {
+        case .idle: break
+        case .working:
+            drawSpinner(centre: CGPoint(x: x - 6, y: mid), colour: p.accent)
+            x -= 18
+        case .waiting:
+            p.mixed.setFill()
+            NSBezierPath(ovalIn: CGRect(x: x - 9, y: mid - 4, width: 8, height: 8)).fill()
+            x -= 18
+        case .done, .failed:
+            (mark.state == .done ? p.added : p.removed).setStroke()
+            let ring = NSBezierPath(ovalIn: CGRect(x: x - 11, y: mid - 5, width: 10, height: 10))
+            ring.lineWidth = 2
+            ring.stroke()
+            x -= 18
+        }
+        if let label = mark.label {
+            let text = NSAttributedString(
+                string: label,
+                attributes: [
+                    .font: NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .medium), .foregroundColor: p.ink(0.55),
+                ])
+            let width = ceil(text.size().width)
+            text.draw(at: CGPoint(x: x - width, y: mid - text.size().height / 2))
+            x -= width + 8
+        }
+        if let swatch = mark.swatch {
+            swatch.setFill()
+            NSBezierPath(roundedRect: CGRect(x: x - 9, y: mid - 4.5, width: 9, height: 9), xRadius: 2, yRadius: 2)
+                .fill()
+            x -= 17
+        }
+        if let bar = mark.bar {
+            let track = CGRect(x: x - 60, y: mid - 2.5, width: 60, height: 5)
+            let total = max(1, bar.added + bar.removed)
+            NSGraphicsContext.saveGraphicsState()
+            NSBezierPath(roundedRect: track, xRadius: 2.5, yRadius: 2.5).addClip()
+            let split = track.width * CGFloat(bar.added) / CGFloat(total)
+            p.added.setFill()
+            CGRect(x: track.minX, y: track.minY, width: split, height: track.height).fill()
+            p.removed.setFill()
+            CGRect(x: track.minX + split, y: track.minY, width: track.width - split, height: track.height).fill()
+            NSGraphicsContext.restoreGraphicsState()
+        }
+    }
+
+    /// The tab bar's spinner: eight dots, one bright, the rest fading.
+    private func drawSpinner(centre: CGPoint, colour: NSColor) {
+        let size: CGFloat = 11
+        let dot: CGFloat = 2.4
+        for i in 0..<8 {
+            let angle = CGFloat(i) / 8 * 2 * .pi - .pi / 2
+            let behind = (spinnerPhaseStorage - i + 8) % 8
+            colour.withAlphaComponent(max(0.15, 1 - CGFloat(behind) * 0.14)).setFill()
+            let point = CGPoint(
+                x: centre.x + cos(angle) * (size / 2 - dot / 2), y: centre.y + sin(angle) * (size / 2 - dot / 2))
+            NSBezierPath(ovalIn: CGRect(x: point.x - dot / 2, y: point.y - dot / 2, width: dot, height: dot)).fill()
+        }
+    }
+
+    /// Ticks only while some section's mark is working, and only its
+    /// headers are redrawn: a quiet panel runs no timer.
+    func updateSpinner() {
+        let working =
+            window != nil && !isHiddenOrHasHiddenAncestor
+            && shownSections.contains { mark(of: $0).state == .working }
+        if working, spinnerTimerStorage == nil {
+            let timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    self.spinnerPhaseStorage = (self.spinnerPhaseStorage + 1) % 8
+                    for (rect, section) in self.headerRects where self.mark(of: section).state == .working {
+                        self.setNeedsDisplay(rect)
+                    }
+                }
+            }
+            RunLoop.main.add(timer, forMode: .common)
+            spinnerTimerStorage = timer
+        } else if !working, let timer = spinnerTimerStorage {
+            timer.invalidate()
+            spinnerTimerStorage = nil
+        }
+    }
+}

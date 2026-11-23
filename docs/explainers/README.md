@@ -24,3 +24,4 @@ code is, and what bit us. Read one before changing what it covers.
 | What a tab is doing, on hover or ⌘I: the activity card | [tab-activity.md](tab-activity.md) |
 | What an agent changed, and the files it is in: the changes panel | [changes-panel.md](changes-panel.md) |
 | The panel's tree: the files on disk, and where agents are | [directory-viewer.md](directory-viewer.md) |
+| The side panel's sections: CI, ports and dev servers, containers, the dashboard | [side-panel.md](side-panel.md) |

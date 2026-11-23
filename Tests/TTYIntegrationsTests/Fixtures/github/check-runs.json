@@ -1,0 +1,4 @@
+{"total_count":2,"check_runs":[
+ {"id":7,"name":"build","status":"in_progress","conclusion":null,"app":{"slug":"github-actions","name":"GitHub Actions"}},
+ {"id":8,"name":"ci/circleci: test","status":"completed","conclusion":"success","app":{"slug":"circleci-checks","name":"CircleCI Checks"},"html_url":"https://github.com/o/r/runs/8"}
+]}

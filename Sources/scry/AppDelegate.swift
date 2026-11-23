@@ -320,6 +320,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.host.directoryBar = effective.directoryBar
         window.showsDirectory = effective.windowDirectory
         window.changesFollowAgents = effective.changesFollowAgents
+        window.setIntegrations(ci: effective.ci, ports: effective.ports, containers: effective.containers)
         window.notifier = notifier
         notifier?.isEnabled = effective.desktopNotifications
     }
@@ -346,6 +347,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         activeWindow?.toggleFiles()
     }
 
+    @objc func toggleDashboard(_ sender: Any?) {
+        activeWindow?.toggleDashboard()
+    }
+
+    @objc func openDevServer(_ sender: Any?) {
+        if activeWindow?.openDevServer() != true { NSSound.beep() }
+    }
+
     @objc func toggleTabActivity(_ sender: Any?) {
         activeWindow?.host.toggleTabActivity()
     }
@@ -354,6 +363,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if item.action == #selector(toggleChanges(_:)) {
             item.title = activeWindow?.showsChanges == true ? "Hide Changes" : "Show Changes"
             return activeWindow != nil
+        }
+        if item.action == #selector(toggleDashboard(_:)) {
+            item.title = activeWindow?.showsDashboard == true ? "Hide Dashboard" : "Show Dashboard"
         }
         if item.action == #selector(toggleFiles(_:)) {
             item.title = activeWindow?.showsFiles == true ? "Hide Files" : "Show Files"
@@ -534,6 +546,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func runCaptureHooks(_ window: TerminalWindow) {
         if options.showChanges { window.toggleChanges() }
         if options.showFiles { window.toggleFiles() }
+        if options.showDashboard { window.toggleDashboard() }
         if !options.splits.isEmpty || options.extraTabs > 0 {
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(600))

@@ -1,0 +1,5 @@
+{"total_count":3,"workflow_runs":[
+ {"id":101,"workflow_id":1,"name":"ci","status":"in_progress","conclusion":null,"html_url":"https://github.com/o/r/actions/runs/101","created_at":"2026-11-23T10:00:05Z"},
+ {"id":99,"workflow_id":1,"name":"ci","status":"completed","conclusion":"failure","html_url":"https://github.com/o/r/actions/runs/99","created_at":"2026-11-23T09:50:00Z"},
+ {"id":102,"workflow_id":2,"name":"pages","status":"completed","conclusion":"success","html_url":"https://evil.example/phish","created_at":"2026-11-23T10:00:06Z"}
+]}

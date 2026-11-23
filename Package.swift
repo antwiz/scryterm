@@ -21,6 +21,7 @@ let package = Package(
         .library(name: "TTYConfig", targets: ["TTYConfig"]),
         .library(name: "TTYControl", targets: ["TTYControl"]),
         .library(name: "TTYChanges", targets: ["TTYChanges"]),
+        .library(name: "TTYIntegrations", targets: ["TTYIntegrations"]),
         .executable(name: "ttyvt-dump", targets: ["ttyvt-dump"]),
         .executable(name: "ttyrun", targets: ["ttyrun"]),
         .executable(name: "ttyshot", targets: ["ttyshot"]),
@@ -135,6 +136,14 @@ let package = Package(
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),
 
+        // What the side panel learns from outside the terminal: CI, the
+        // panes' sockets, container engines. Foundation and Network only,
+        // so every source is tested against stubs without a window.
+        .target(
+            name: "TTYIntegrations",
+            swiftSettings: [.swiftLanguageMode(.v6)]
+        ),
+
         // AppKit surface: the Metal-backed view, the frame loop, key encoding,
         // and the window. Everything platform-specific lives here so the
         // renderer stays a pure drawing library.
@@ -142,6 +151,7 @@ let package = Package(
             name: "TTYApp",
             dependencies: [
                 "TTYRender", "TTYSession", "TTYTheme", "TTYPanes", "TTYAttention", "TTYConfig", "TTYChanges",
+                "TTYIntegrations",
             ],
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),
@@ -243,6 +253,13 @@ let package = Package(
         .testTarget(
             name: "TTYChangesTests",
             dependencies: ["TTYChanges"],
+            swiftSettings: [.swiftLanguageMode(.v6)]
+        ),
+
+        .testTarget(
+            name: "TTYIntegrationsTests",
+            dependencies: ["TTYIntegrations"],
+            resources: [.copy("Fixtures")],
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),
 

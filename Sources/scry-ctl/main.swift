@@ -25,6 +25,11 @@ let usage = """
       read [--pane ID] [--lines N | --all]
                                           what pane ID shows: its last N lines (default: a
                                           screenful), or all of its scrollback
+      ci [--pane ID]                      the branch's CI for ID's repository, as JSON:
+                                          state, commit, each pipeline and job
+      ports [--pane ID]                   what ID's programs serve, as JSON: each port,
+                                          a dev server's URL, open connections
+      containers                          the container engine's containers, as JSON
       focus --pane ID                     bring pane ID forward
       close --pane ID                     close pane ID, without asking
       id                                  this pane's id
@@ -117,7 +122,7 @@ case .send:
     request.text = enter ? text + "\r" : text
 case .focus, .close:
     guard paneGiven else { fail("\(word) needs --pane", code: 2) }
-case .list, .read:
+case .list, .read, .ci, .ports, .containers:
     break
 }
 
@@ -148,7 +153,7 @@ case .list:
     }
 case .split, .tab:
     print(response.pane ?? "")
-case .read:
+case .read, .ci, .ports, .containers:
     print(response.text ?? "", terminator: (response.text ?? "").hasSuffix("\n") ? "" : "\n")
 case .send, .focus, .close:
     break

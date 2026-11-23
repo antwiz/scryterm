@@ -147,6 +147,11 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
         }
         host.changesPanel.onOpen = { [weak self] root, file in self?.openDiff(root: root, file: file) }
         host.changesPanel.files.onInsert = { [weak self] path in self?.insert(path: path) }
+        host.ciPanel.onRunCommand = { [weak self] command, directory in self?.run(command, in: directory) }
+        host.containersPanel.onRunCommand = { [weak self] command, directory in self?.run(command, in: directory) }
+        host.ciPanel.onAnnounce = { [weak self] id, title, subtitle in
+            self?.notifier?.announce(id: id, title: title, subtitle: subtitle)
+        }
         if kind == .standard { addFilesButton() }
         host.onAttentionChanged = { [weak self] pane, raised in
             self?.attentionChanged(raised: raised)
@@ -283,10 +288,10 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
 
     // MARK: - Changes
 
-    /// The panel is open on its map of what changed.
-    public var showsChanges: Bool { host.showsChanges && host.changesPanel.mode == .map }
-    /// The panel is open on its tree.
-    public var showsFiles: Bool { host.showsChanges && host.changesPanel.mode == .tree }
+    /// The panel is open with its Changes section showing.
+    public var showsChanges: Bool { host.showsChanges && host.changesPanel.expanded.contains(.changes) }
+    /// The panel is open with its Files section showing.
+    public var showsFiles: Bool { host.showsChanges && host.changesPanel.expanded.contains(.files) }
 
     /// Whether the panel opens by itself while an agent runs in the
     /// window's tab, and closes when it leaves: the `changes-panel`
@@ -311,13 +316,122 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
     /// Opens the panel on its tree, switches it there, or closes it.
     public func toggleFiles() { togglePanel(.tree) }
 
-    /// One panel, two views: a command for the view already showing
-    /// closes it, one for the other view switches to it. The window grows
-    /// to make room where the screen has it, so opening the panel does not
-    /// cost the panes their width, and gives it back on closing.
+    public var showsDashboard: Bool { host.showsDashboard }
+
+    /// What the side panel knows about a pane, as JSON for `scry-ctl`: its
+    /// repository's CI, its programs' ports, the container engine's
+    /// containers. Nil when nothing is known yet.
+    public func report(_ kind: String, for view: TerminalView) -> String? {
+        var object: Any
+        switch kind {
+        case "ports":
+            let network =
+                host.runningPanel.networks.first { $0.pane.key == ObjectIdentifier(view) }?.network
+                ?? PaneNetwork.read(root: view.session.process.pid, output: view.recentText())
+            object = [
+                "servers": network.servers.map { server in
+                    [
+                        "label": server.label, "port": server.port, "url": server.url?.absoluteString as Any,
+                        "connections": server.connections, "starting": server.starting, "devServer": server.isDevServer,
+                    ] as [String: Any]
+                },
+                "localhost": network.localPeers.map { ["port": $0.port, "count": $0.count] },
+                "conflict": network.conflict as Any,
+            ]
+        case "ci":
+            guard let status = host.ciPanel.status, let repository = host.ciPanel.repository,
+                let directory = view.currentDirectory, host.ciPanel.mood(forDirectory: directory) != nil
+            else { return nil }
+            object = [
+                "repository": repository.root, "branch": repository.branch as Any, "commit": status.commit,
+                "state": status.state?.rawValue as Any,
+                "problem": status.problem.map { CIView.describe($0) } as Any,
+                "pipelines": status.pipelines.map { pipeline in
+                    [
+                        "name": pipeline.name, "state": pipeline.state.rawValue,
+                        "url": pipeline.url?.absoluteString as Any,
+                        "jobs": pipeline.jobs.map { ["name": $0.name, "state": $0.state.rawValue] },
+                    ] as [String: Any]
+                },
+                "review": status.review.map { ["number": $0.number, "title": $0.title] } as Any,
+            ]
+        case "containers":
+            guard let snapshot = host.containersPanel.snapshot else { return nil }
+            object = [
+                "engine": snapshot.engine.name,
+                "containers": snapshot.containers.map { container in
+                    [
+                        "name": container.name, "service": container.service as Any,
+                        "project": container.project as Any,
+                        "state": container.state.rawValue, "health": container.health?.rawValue as Any,
+                        "ports": container.ports.map(\.host),
+                    ] as [String: Any]
+                },
+            ]
+        default:
+            return nil
+        }
+        object = Self.withoutNulls(object)
+        guard let data = try? JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys])
+        else {
+            return nil
+        }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    /// Optionals that were nil arrive as `Optional<Any>.none`, which JSON
+    /// cannot hold; they are left out instead.
+    private static func withoutNulls(_ value: Any) -> Any {
+        if let dictionary = value as? [String: Any] {
+            return dictionary.compactMapValues { item -> Any? in
+                if case Optional<Any>.none = item as Any? { return nil }
+                let mirror = Mirror(reflecting: item)
+                if mirror.displayStyle == .optional, mirror.children.isEmpty { return nil }
+                return withoutNulls(mirror.displayStyle == .optional ? mirror.children.first!.value : item)
+            }
+        }
+        if let array = value as? [Any] { return array.map(withoutNulls) }
+        return value
+    }
+
+    /// Which of the side panel's integrations run: the `ci`, `ports` and
+    /// `containers` settings.
+    public func setIntegrations(ci: Bool, ports: Bool, containers: Bool) {
+        host.ciPanel.isEnabled = ci
+        host.runningPanel.isEnabled = ports
+        host.containersPanel.isEnabled = containers
+    }
+
+    /// The side panel over the whole window as a dashboard, or back. Focus
+    /// stays with the pane underneath, so typing still reaches it.
+    public func toggleDashboard() {
+        host.showsDashboard.toggle()
+        updateResizeIncrements()
+    }
+
+    /// Opens the focused pane's dev server, or the tab's only one, in the
+    /// browser. False when there is none to open.
+    @discardableResult
+    public func openDevServer() -> Bool {
+        guard let view = panes.focusedView else { return false }
+        let tab = panes.tree.leaves.compactMap { panes.view(for: $0) }
+        guard let url = host.runningPanel.devServerURL(for: view, among: tab), case .open = Links.opening(url) else {
+            return false
+        }
+        NSWorkspace.shared.open(url)
+        return true
+    }
+
+    /// One panel of sections: a command whose section is collapsed, or
+    /// that last asked for the other one, opens its section; asked again,
+    /// it closes the panel. The window grows to make room where the screen
+    /// has it, so opening the panel does not cost the panes their width,
+    /// and gives it back on closing.
     private func togglePanel(_ mode: ChangesView.Mode) {
-        if host.showsChanges, host.changesPanel.mode != mode {
+        let section: ChangesView.Section = mode == .tree ? .files : .changes
+        if host.showsChanges, host.changesPanel.mode != mode || !host.changesPanel.expanded.contains(section) {
             host.changesPanel.mode = mode
+            host.changesPanel.expand(section)
             return
         }
         let opening = !host.showsChanges
@@ -440,6 +554,19 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
             ? "git -C \(quoted(root)) diff --no-index -- /dev/null \(quoted(file.path))"
             : "git -C \(quoted(root)) diff HEAD -- \(quoted(file.path))"
         guard panes.splitFocused(axis: .horizontal, directory: root), let view = panes.focusedView else { return }
+        updateResizeIncrements()
+        view.send(afterPrompt: command)
+    }
+
+    /// Runs a command the side panel built -- a CI log, a container's logs
+    /// -- in a new split at a directory, typed into its shell so it is
+    /// plain what ran. The panel quotes what it puts in; a directory with a
+    /// control character is refused here, as the diff's is.
+    func run(_ command: String, in directory: String) {
+        guard !directory.unicodeScalars.contains(where: { $0.value < 0x20 || $0.value == 0x7f }),
+            !command.unicodeScalars.contains(where: { $0.value < 0x20 || $0.value == 0x7f })
+        else { return }
+        guard panes.splitFocused(axis: .horizontal, directory: directory), let view = panes.focusedView else { return }
         updateResizeIncrements()
         view.send(afterPrompt: command)
     }

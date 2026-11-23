@@ -57,9 +57,55 @@ extension TabbedPaneHost {
             root: realRoot(root), history: changesPanel.controller.history, trails: trails, agents: agents)
     }
 
+    /// The one agent working in a repository now, if exactly one is: what
+    /// a push from it is put down to.
+    func agentWorking(in root: String) -> (colour: NSColor, name: String)? {
+        let real = realRoot(root)
+        let uptime = ProcessInfo.processInfo.systemUptime
+        let palette = ChangesView.Palette(theme ?? .defaults)
+        let working = AgentRoster.shared.live().compactMap { pane, member -> (Int, NSColor, String)? in
+            guard let view = pane as? TerminalView, let agent = view.attention.agent,
+                agent.phase == .working || uptime - agent.since < 10, let directory = view.currentDirectory
+            else { return nil }
+            let place = RepositoryWatcher.realPath(directory)
+            guard place == real || place.hasPrefix(real + "/") else { return nil }
+            return (member.serial, palette.agent(member.slot), agent.name)
+        }
+        guard Set(working.map(\.0)).count == 1, let only = working.first else { return nil }
+        return (only.1, only.2)
+    }
+
+    /// Every pane in every tab, named for the Running section: its title,
+    /// else what runs in it.
+    func runningPanes() -> [RunningPane] {
+        allPanes.enumerated().flatMap { index, panes in
+            panes.tree.leaves.compactMap { leaf -> RunningPane? in
+                guard let view = panes.view(for: leaf) else { return nil }
+                let title =
+                    view.session.withTerminal { $0.title } ?? view.runningProgram
+                    ?? (tabBar.tabs.indices.contains(index) ? tabBar.tabs[index].title : nil)
+                    ?? "Tab \(index + 1)"
+                return RunningPane(key: ObjectIdentifier(view), title: title, view: view)
+            }
+        }
+    }
+
+    /// Points the sections that watch more than the panel shows -- CI --
+    /// at the focused pane's repository, panel open or not.
+    func followIntegrations(directory: String?) {
+        let root: String? = directory.flatMap { directory in
+            if let known = repositoryRoots[directory] { return known }
+            if repositoryRoots.count > 64 { repositoryRoots.removeAll() }
+            let found = Repository.root(containing: directory)
+            repositoryRoots[directory] = found
+            return found
+        }
+        ciPanel.follow(directory: directory, repository: root)
+    }
+
     /// FSEvents and the panel's tree speak real paths; a repository
     /// found from a pane's directory may not be spelled as one.
-    private func realRoot(_ root: String) -> String {
+    func realRoot(_ root: String) -> String {
         if let known = realRoots[root] { return known }
         if realRoots.count > 64 { realRoots.removeAll() }
         let real = RepositoryWatcher.realPath(root)

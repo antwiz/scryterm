@@ -87,6 +87,9 @@ enum MainMenu {
         menu.addItem(item("Show Files", #selector(AppDelegate.toggleFiles(_:)), "b"))
         // For info: what the tab is doing, in words.
         menu.addItem(item("Show Tab Activity", #selector(AppDelegate.toggleTabActivity(_:)), "i"))
+        // The focused pane's dev server, in the browser.
+        menu.addItem(item("Open Dev Server", #selector(AppDelegate.openDevServer(_:)), "o", [.command, .shift]))
+        menu.addItem(item("Show Dashboard", #selector(AppDelegate.toggleDashboard(_:)), "b", [.command, .option]))
         menu.addItem(.separator())
         // The key people already reach for.
         menu.addItem(item("Command Palette", #selector(AppDelegate.toggleCommandPalette(_:)), "p", [.command, .shift]))

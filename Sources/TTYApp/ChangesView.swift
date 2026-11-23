@@ -33,22 +33,48 @@ public final class ChangesView: NSView {
     private var groups: [Treemap.Group] = []
     private var rows: [(rect: CGRect, file: FileChange)] = []
 
-    /// The file tree, or the map and list. The tree shows a change among
-    /// the files that did not change, which is what says *where* in the
-    /// project an agent is working; the map says how big each change is.
+    /// Which section a command asked for: the tree (⌘B) or the map
+    /// (⇧⌘E). Setting it opens that section; the others stay as they are.
     public enum Mode: Sendable { case tree, map }
     public var mode: Mode = .tree {
+        didSet { expand(mode == .tree ? .files : .changes) }
+    }
+
+    /// The panel's sections, top to bottom. Files and Changes are drawn
+    /// here; the rest are bodies installed by whoever owns their source.
+    public enum Section: CaseIterable, Sendable { case files, ci, running, containers, changes }
+    /// Open sections. Several at once, so the tree and the build for the
+    /// same commit sit together.
+    /// The panel laid over the panes, its sections in three columns, all
+    /// open: the git tree, the build and what runs, side by side.
+    var isDashboard = false {
         didSet {
-            guard mode != oldValue else { return }
-            needsDisplay = true
+            guard isDashboard != oldValue else { return }
+            syncSections()
             needsLayout = true
+            needsDisplay = true
         }
     }
+    var expanded: Set<Section> { expandedStorage }
+    var expandedStorage: Set<Section> = [.files, .ci, .running, .containers]
+    var bodies: [Section: PanelBody] { bodiesStorage }
+    var bodiesStorage: [Section: PanelBody] = [:]
+    var headerRects: [(rect: CGRect, section: Section)] { headerRectsStorage }
+    var headerRectsStorage: [(rect: CGRect, section: Section)] = []
+    /// Where the Changes section's map, list and activity are drawn.
+    var changesBody: CGRect { changesBodyStorage }
+    var changesBodyStorage: CGRect = .zero
+    var spinnerPhaseStorage = 0
+    var spinnerTimerStorage: Timer?
+    // What the sections extension reads of the view's own state.
+    var themeStorage: ResolvedTheme? { theme }
+    var hoveredKey: String? { hovered }
+    var headerHeightForSections: CGFloat { headerHeight }
+    func startGlowIfNeededFromSections() { startGlowIfNeeded() }
 
     /// The tree: the repository, or the pane's folder outside one, as it
     /// is on disk, with each change marked and lit where it happened.
     let files = DirectoryView()
-    private var modeButtons: [(rect: CGRect, mode: Mode)] = []
     private var glowTimer: Timer?
     private var tracking: NSTrackingArea?
     /// The time drawing uses; fixed by a capture so a screenshot is the same
@@ -76,7 +102,7 @@ public final class ChangesView: NSView {
     var isActive = false {
         didSet {
             controller.isActive = isActive
-            files.isActive = isActive
+            syncSections()
             if !isActive { stopGlow() }
         }
     }
@@ -88,6 +114,7 @@ public final class ChangesView: NSView {
     func apply(_ theme: ResolvedTheme) {
         self.theme = theme
         files.apply(theme)
+        for body in bodies.values { body.apply(theme) }
         needsDisplay = true
     }
 
@@ -96,6 +123,7 @@ public final class ChangesView: NSView {
     func follow(directory: String?) {
         controller.follow(directory: directory)
         files.follow(root: controller.root ?? directory, here: directory)
+        for body in bodies.values { body.follow(directory: directory, repository: controller.root) }
         let branch = controller.root.flatMap(BranchCache.read(from:))
         if branch != self.branch {
             self.branch = branch
@@ -107,6 +135,7 @@ public final class ChangesView: NSView {
         let paths = Set(controller.history.files.map(\.path))
         if let hovered, !paths.contains(hovered) { self.hovered = nil }
         needsDisplay = true
+        needsLayout = true
         if isActive { startGlowIfNeeded() }
         onChanges?()
     }
@@ -116,7 +145,7 @@ public final class ChangesView: NSView {
     /// A file changed just now glows and fades over a few seconds. The
     /// timer exists only while something is fading.
     private func startGlowIfNeeded() {
-        guard glowTimer == nil, window != nil, !isHiddenOrHasHiddenAncestor,
+        guard glowTimer == nil, window != nil, !isHiddenOrHasHiddenAncestor, isDashboard || expanded.contains(.changes),
             let ends = controller.history.glowEnds(), ends > now()
         else { return }
         let timer = Timer(timeInterval: 1.0 / 24, repeats: true) { [weak self] _ in
@@ -138,6 +167,7 @@ public final class ChangesView: NSView {
     public override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         if window == nil { stopGlow() } else { startGlowIfNeeded() }
+        updateSpinner()
     }
 
     // MARK: - Colours
@@ -204,15 +234,9 @@ public final class ChangesView: NSView {
     private var inRepository: Bool { controller.root != nil }
     private var headerHeight: CGFloat { inRepository ? 70 : 48 }
     private var activityHeight: CGFloat { inRepository ? 46 : 0 }
-    /// The map needs git's answer; anything else shows the tree.
-    private var showsMap: Bool { mode == .map && controller.state == .ready }
-
     public override func layout() {
         super.layout()
-        files.frame = CGRect(
-            x: 0, y: headerHeight + 2, width: bounds.width,
-            height: max(0, bounds.height - headerHeight - activityHeight - 4))
-        files.isHidden = showsMap
+        layoutSections()
     }
 
     public override func setFrameSize(_ newSize: NSSize) {
@@ -227,9 +251,10 @@ public final class ChangesView: NSView {
     }
 
     private func areas(fileCount: Int) -> Areas {
+        let section = changesBody
         let body = CGRect(
-            x: pad, y: headerHeight + 10, width: bounds.width - pad * 2,
-            height: bounds.height - headerHeight - activityHeight - 16)
+            x: section.minX + pad, y: section.minY + 6, width: section.width - pad * 2,
+            height: max(0, section.height - activityHeight - 10))
         // The map takes what it needs to read, up to a little under half;
         // the list gets the rest, and is the part that scrolls.
         let wanted = min(body.width * 0.85, body.height * 0.45)
@@ -238,7 +263,7 @@ public final class ChangesView: NSView {
         let listTop = map.maxY + (mapHeight > 0 ? 12 : 0)
         let list = CGRect(x: body.minX, y: listTop, width: body.width, height: max(0, body.maxY - listTop))
         let activity = CGRect(
-            x: pad, y: bounds.height - activityHeight, width: bounds.width - pad * 2,
+            x: section.minX + pad, y: section.maxY - activityHeight, width: section.width - pad * 2,
             height: activityHeight)
         return Areas(map: map, list: list, activity: activity)
     }
@@ -298,24 +323,24 @@ public final class ChangesView: NSView {
         let files = history.ordered
         drawHeader(files, p)
 
-        let areas = areas(fileCount: files.count)
         tiles = []
         groups = []
         rows = []
-        drawModeButtons(p)
-        if self.files.isHidden == showsMap { needsLayout = true }
-        guard inRepository else { return }
-        if showsMap {
-            if !history.hasBaseline {
-                // Nothing to say until git has answered once.
-            } else if files.isEmpty {
-                drawEmpty(symbol: .check, line: "No changes since the last commit", p)
-            } else {
-                drawMap(files, in: areas.map, history: history, p)
-                drawList(files, in: areas.list, history: history, p)
-            }
+        for (rect, section) in headerRects { drawSectionHeader(section, in: rect, p) }
+        guard inRepository, isDashboard || expanded.contains(.changes), changesBody.height > 0 else { return }
+        NSGraphicsContext.saveGraphicsState()
+        changesBody.clip()
+        let areas = areas(fileCount: files.count)
+        if controller.state != .ready || !history.hasBaseline {
+            // Nothing to say until git has answered once.
+        } else if files.isEmpty {
+            drawEmpty(symbol: .check, line: "No changes since the last commit", p)
+        } else {
+            drawMap(files, in: areas.map, history: history, p)
+            drawList(files, in: areas.list, history: history, p)
         }
         drawActivity(history, in: areas.activity, p)
+        NSGraphicsContext.restoreGraphicsState()
     }
 
     private func drawHeader(_ files: [FileChange], _ p: Palette) {
@@ -423,7 +448,7 @@ public final class ChangesView: NSView {
     private enum EmptySymbol { case folder, check, warning }
 
     private func drawEmpty(symbol: EmptySymbol, line: String, _ p: Palette) {
-        let centre = CGPoint(x: bounds.midX, y: headerHeight + (bounds.height - headerHeight - activityHeight) * 0.38)
+        let centre = CGPoint(x: changesBody.midX, y: changesBody.minY + (changesBody.height - activityHeight) * 0.4)
         let colour = symbol == .check ? p.added : p.ink(0.35)
         colour.setStroke()
         let path: NSBezierPath
@@ -458,8 +483,8 @@ public final class ChangesView: NSView {
         path.lineJoinStyle = .round
         path.stroke()
         let label = font(11.5)
-        let shown = min(width(of: line, label), bounds.width - pad * 2)
-        text(line, label, p.ink(0.5), at: CGPoint(x: bounds.midX - shown / 2, y: centre.y + 26), width: shown)
+        let shown = min(width(of: line, label), changesBody.width - pad * 2)
+        text(line, label, p.ink(0.5), at: CGPoint(x: changesBody.midX - shown / 2, y: centre.y + 26), width: shown)
     }
 
     private func drawMap(_ files: [FileChange], in area: CGRect, history: ChangeHistory, _ p: Palette) {
@@ -692,45 +717,6 @@ public final class ChangesView: NSView {
         drawStrip(file, in: CGRect(x: left, y: rect.minY + 21, width: rect.maxX - left, height: 4), p)
     }
 
-    /// Two small buttons at the header's right: the tree, and the map.
-    private func drawModeButtons(_ p: Palette) {
-        modeButtons = []
-        guard controller.root != nil, controller.state == .ready else { return }
-        let size = CGSize(width: 22, height: 18)
-        var x = bounds.width - pad - size.width * 2 - 2
-        for option in [Mode.tree, .map] {
-            let rect = CGRect(x: x, y: 11, width: size.width, height: size.height)
-            modeButtons.append((rect, option))
-            let selected = option == mode
-            if selected || hovered == "mode:\(option)" {
-                p.ink(selected ? 0.10 : 0.05).setFill()
-                NSBezierPath(roundedRect: rect, xRadius: 4, yRadius: 4).fill()
-            }
-            let tint = p.ink(selected ? 0.85 : 0.4)
-            tint.setFill()
-            let c = CGPoint(x: rect.midX, y: rect.midY)
-            switch option {
-            case .tree:
-                // Rows, indented as a tree's are.
-                for (i, inset) in [0, 3, 3, 0].enumerated() {
-                    CGRect(
-                        x: c.x - 5 + CGFloat(inset), y: c.y - 5 + CGFloat(i) * 3, width: 10 - CGFloat(inset),
-                        height: 1.6
-                    ).fill()
-                }
-            case .map:
-                for r in [
-                    CGRect(x: c.x - 5, y: c.y - 5, width: 5.5, height: 10),
-                    CGRect(x: c.x + 1.5, y: c.y - 5, width: 3.5, height: 4.5),
-                    CGRect(x: c.x + 1.5, y: c.y + 0.5, width: 3.5, height: 4.5),
-                ] {
-                    NSBezierPath(roundedRect: r, xRadius: 1, yRadius: 1).fill()
-                }
-            }
-            x += size.width + 2
-        }
-    }
-
     /// The file's length as a track, and each hunk where it falls in it.
     private func drawStrip(_ file: FileChange, in track: CGRect, _ p: Palette) {
         p.ink(0.09).setFill()
@@ -831,19 +817,20 @@ public final class ChangesView: NSView {
         case file(FileChange)
         case folder(String)
         case unchanged(String)
-        case mode(Mode)
+        case section(Section)
 
         var key: String {
             switch self {
             case .file(let file): file.path
             case .folder(let path), .unchanged(let path): path
-            case .mode(let mode): "mode:\(mode)"
+            case .section(let section): "section:\(section)"
             }
         }
     }
 
     private func hit(at point: CGPoint) -> Hit? {
-        if let button = modeButtons.first(where: { $0.rect.contains(point) }) { return .mode(button.mode) }
+        if let header = headerRects.first(where: { $0.rect.contains(point) }) { return .section(header.section) }
+        guard isDashboard || expanded.contains(.changes), changesBody.contains(point) else { return nil }
         return file(at: point).map(Hit.file)
     }
 
@@ -864,13 +851,13 @@ public final class ChangesView: NSView {
         switch hit {
         case .file(let file): toolTip = describe(file)
         case .folder(let path), .unchanged(let path): toolTip = Untrusted.text(path, limit: 200)
-        case .mode(let mode): toolTip = mode == .tree ? "Show the file tree" : "Show the map of changes"
+        case .section: toolTip = nil
         case nil:
             toolTip = groups.first(where: { $0.rect.contains(point) })
                 .map { Untrusted.text($0.directory.isEmpty ? "/" : $0.directory, limit: 200) }
         }
         switch hit {
-        case .file, .folder, .mode: NSCursor.pointingHand.set()
+        case .file, .folder, .section: NSCursor.pointingHand.set()
         case .unchanged, nil: NSCursor.arrow.set()
         }
     }
@@ -885,8 +872,8 @@ public final class ChangesView: NSView {
 
     public override func mouseUp(with event: NSEvent) {
         switch hit(at: convert(event.locationInWindow, from: nil)) {
-        case .mode(let mode):
-            self.mode = mode
+        case .section(let section):
+            toggle(section)
         case .folder:
             break
         case .file(let file):
@@ -897,6 +884,7 @@ public final class ChangesView: NSView {
     }
 
     public override func scrollWheel(with event: NSEvent) {
+        guard changesBody.contains(convert(event.locationInWindow, from: nil)) else { return }
         let height = rowHeight
         wheel -= event.scrollingDeltaY * (event.hasPreciseScrollingDeltas ? 1 : height / 3)
         let rows = Int(wheel / height)
