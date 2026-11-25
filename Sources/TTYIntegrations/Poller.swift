@@ -32,7 +32,10 @@ public actor Poller {
         }
     }
 
-    public typealias Fetch = @Sendable () async -> Outcome
+    /// One fetch. Nil means its owner has gone, which ends the loop: a
+    /// loop sleeping in an actor holds the actor alive, so without this a
+    /// source whose view closed would poll for the rest of the process.
+    public typealias Fetch = @Sendable () async -> Outcome?
 
     private let schedule: PollSchedule
     private let sleeper: Sleeper
@@ -83,7 +86,10 @@ public actor Poller {
         var fetchNext = fetchNow
         while !Task.isCancelled {
             if fetchNext {
-                let outcome = await fetch()
+                guard let outcome = await fetch() else {
+                    task = nil
+                    return
+                }
                 guard !Task.isCancelled else { return }
                 busy = outcome.busy
                 failures = outcome.failed ? failures + 1 : 0

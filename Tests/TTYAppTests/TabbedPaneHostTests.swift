@@ -673,3 +673,57 @@ private func mouse(_ type: NSEvent.EventType, at point: CGPoint, clicks: Int = 1
     #expect(panes.focusedView === first)
     #expect(host.activityCard.isHidden, "it has done its job")
 }
+
+@MainActor
+@Test func theDashboardOpensAsATabBesideTheOneInFrontShowingThePanelWide() throws {
+    let host = try makeHost()
+    defer { teardown(host) }
+    host.frame = NSRect(x: 0, y: 0, width: 1200, height: 500)
+    host.newTab()
+    host.select(0)
+    let home = host.activePanes
+    host.openDashboard()
+    #expect(host.tabCount == 3)
+    #expect(host.activeTabIndex == 1, "beside the tab it was opened from")
+    #expect(host.showsDashboard)
+    #expect(host.activePanes == nil)
+    #expect(host.homePanes === home, "pane commands still have a tab to act on")
+    #expect(host.changesPanel.isDashboard && !host.changesPanel.isHidden && host.changesPanel.isActive)
+    #expect(host.allPanes.allSatisfy { $0.isHidden })
+
+    // One per window: opening again brings it forward.
+    host.select(2)
+    host.openDashboard()
+    #expect(host.tabCount == 3 && host.activeTabIndex == 1)
+}
+
+@MainActor
+@Test func leavingTheDashboardGoesBackToItsTabAndTheSideLayout() throws {
+    let host = try makeHost()
+    defer { teardown(host) }
+    host.frame = NSRect(x: 0, y: 0, width: 1200, height: 500)
+    host.newTab()
+    let home = host.activePanes
+    host.toggleDashboard()
+    host.toggleDashboard()
+    #expect(host.activePanes === home)
+    #expect(!host.changesPanel.isDashboard)
+    #expect(host.changesPanel.isHidden, "the side panel was not open, so it is not now")
+
+    host.openDashboard()
+    host.closeActiveTab()
+    #expect(host.activePanes === home, "closing it goes back to where it was opened")
+    #expect(host.tabCount == 2)
+}
+
+@MainActor
+@Test func aSavedSessionIsTheTerminalsWithoutTheDashboard() throws {
+    let host = try makeHost()
+    defer { teardown(host) }
+    host.frame = NSRect(x: 0, y: 0, width: 1200, height: 500)
+    host.newTab()
+    host.openDashboard()
+    let arrangement = host.arrangement
+    #expect(arrangement.tabs.count == 2)
+    #expect(arrangement.active == 1, "the tab the dashboard was opened from")
+}

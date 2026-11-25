@@ -12,6 +12,9 @@ extension ChangesView {
     func install(_ body: PanelBody, as section: Section) {
         bodiesStorage[section] = body
         addSubview(body.view)
+        // A section draws inside its own height: a tall one cut short by
+        // the panel must not paint over the header below it.
+        body.view.clipsToBounds = true
         body.onChange = { [weak self] in
             self?.needsLayout = true
             self?.needsDisplay = true
@@ -107,7 +110,7 @@ extension ChangesView {
         let flexible = opened.filter { bodies[$0] == nil }
         for section in opened {
             guard let body = bodies[section] else { continue }
-            let share = flexible.isEmpty && section == opened.last ? room : max(90, frame.height * 0.3)
+            let share = flexible.isEmpty && section == opened.last ? room : max(90, frame.height * 0.42)
             heights[section] = min(flexible.isEmpty && section == opened.last ? room : body.preferredHeight, share)
         }
         let fixed = heights.values.reduce(0, +)

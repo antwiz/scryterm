@@ -102,6 +102,15 @@ struct PollerTests {
         #expect(fetches.value == 3)
     }
 
+    @Test func aSourceWhoseOwnerHasGoneStopsPolling() async throws {
+        let sleeper = RecordingSleeper(stopAfter: 10)
+        let poller = Poller(schedule: PollSchedule(running: 5), sleeper: sleeper) { nil }
+        await poller.setVisible(true)
+        for _ in 0..<50 where await poller.isRunning { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(await poller.isRunning == false)
+        #expect(sleeper.waits.isEmpty, "it never went back to sleep")
+    }
+
     @Test func aClosedQuietSourceStopsRunning() async throws {
         let sleeper = RecordingSleeper(stopAfter: 10)
         let poller = Poller(schedule: PollSchedule(running: 5), sleeper: sleeper) { Poller.Outcome(busy: false) }

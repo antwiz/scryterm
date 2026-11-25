@@ -45,6 +45,9 @@ final class RunningView: NSView, PanelBody {
     }
 
     private(set) var networks: [(pane: RunningPane, network: PaneNetwork)] = []
+    /// Each pane's screen text as last read, and the output count it was
+    /// read at.
+    private var screens: [ObjectIdentifier: (generation: Int, text: String)] = [:]
     /// The URL each pane's server printed, kept after it scrolls away.
     private var printed: [String: URL] = [:]
     private var recency = Recency<String, Int>()
@@ -102,10 +105,21 @@ final class RunningView: NSView, PanelBody {
     func scan() {
         guard !scanning, let panes = panes?() else { return }
         scanning = true
+        // A pane's screen is read again only once it has printed since the
+        // last read: reading every cell of every pane each second was most
+        // of what an idle window spent.
         let inputs = panes.compactMap { pane -> (RunningPane, pid_t, String)? in
             guard let view = pane.view else { return nil }
-            return (pane, view.session.process.pid, view.recentText())
+            let generation = view.session.outputGeneration
+            if let cached = screens[pane.key], cached.generation == generation {
+                return (pane, view.session.process.pid, cached.text)
+            }
+            let text = view.recentText()
+            screens[pane.key] = (generation, text)
+            return (pane, view.session.process.pid, text)
         }
+        let live = Set(panes.map(\.key))
+        screens = screens.filter { live.contains($0.key) }
         queue.async { [weak self] in
             let read = inputs.map { ($0.0, PaneNetwork.read(root: $0.1, output: $0.2)) }
             Task { @MainActor in self?.receive(read) }
@@ -130,11 +144,25 @@ final class RunningView: NSView, PanelBody {
             }
         }
         if printed.count > 128 { printed.removeAll() }
+        // A tunnel often runs in another pane from the server it forwards:
+        // match them across every pane read.
+        let tunnels = networks.flatMap(\.1.tunnels)
+        for index in networks.indices {
+            for server in networks[index].1.servers.indices {
+                let port = networks[index].1.servers[server].port
+                if let tunnel = tunnels.first(where: { $0.port == port }) {
+                    networks[index].1.servers[server].exposure = .public(tunnel.url)
+                }
+            }
+        }
+        if networks.contains(where: { $0.1.servers.contains { $0.exposure == .network } }) {
+            lanAddress = LocalNetwork.address()
+        }
         var values: [String: Int] = [:]
         for (pane, network) in networks {
             for server in network.servers { values["\(pane.key.hashValue):\(server.port)"] = server.connections }
         }
-        recency.update(values, at: now())
+        if !recency.update(values, at: now()).isEmpty { animate() }
         let changed =
             networks.map(\.1) != self.networks.map(\.network)
             || networks.map(\.0.title) != self.networks.map(\.pane.title)
@@ -164,11 +192,12 @@ final class RunningView: NSView, PanelBody {
 
     private let pad: CGFloat = 14
     private let rowHeight: CGFloat = 28
+    private let serverHeight: CGFloat = 44
 
     var preferredHeight: CGFloat {
         var height: CGFloat = 6
         for (_, network) in networks where !network.isEmpty {
-            height += 20 + CGFloat(network.servers.count) * (rowHeight + 4)
+            height += 20 + CGFloat(network.servers.count) * (serverHeight + 4)
             if network.conflict != nil { height += rowHeight + 4 }
             height += CGFloat(network.localPeers.count) * 20
             if !network.remoteHosts.isEmpty {
@@ -193,9 +222,9 @@ final class RunningView: NSView, PanelBody {
             y += 20
             for server in network.servers {
                 drawServer(
-                    server, pane: pane, at: y, glow: recency.glow(of: "\(pane.key.hashValue):\(server.port)", at: date),
-                    p)
-                y += rowHeight + 4
+                    server, pane: pane, at: y,
+                    glow: recency.glow(of: "\(pane.key.hashValue):\(server.port)", at: date, fade: Self.burst), p)
+                y += serverHeight + 4
             }
             if let port = network.conflict {
                 let holder = networks.first {
@@ -204,10 +233,20 @@ final class RunningView: NSView, PanelBody {
                 let rect = CGRect(x: pad, y: y, width: bounds.width - pad * 2, height: rowHeight)
                 p.removed.withAlphaComponent(0.14).setFill()
                 NSBezierPath(roundedRect: rect, xRadius: 6, yRadius: 6).fill()
-                p.removed.setStroke()
-                let ring = NSBezierPath(ovalIn: CGRect(x: rect.minX + 9, y: rect.midY - 5, width: 10, height: 10))
-                ring.lineWidth = 2
-                ring.stroke()
+                // The same server, its light red: the port it wanted is taken.
+                let pixel = PixelArt.pixel(1, scale: window?.backingScaleFactor ?? 2)
+                let size = PixelArt.size(of: PixelArt.tower, pixel: pixel)
+                let origin = CGPoint(x: rect.minX + 8, y: (rect.midY - size.height / 2).rounded())
+                PixelArt.draw(
+                    PixelArt.tower, colours: PixelArt.towerColours(ink: p.ink, paper: p.paper), at: origin, pixel: pixel
+                )
+                p.removed.setFill()
+                for spot in PixelArt.towerLights {
+                    CGRect(
+                        x: origin.x + CGFloat(spot.0) * pixel, y: origin.y + CGFloat(spot.1) * pixel, width: pixel,
+                        height: pixel
+                    ).fill()
+                }
                 let who =
                     holder.map { "held by " + Untrusted.text($0.pane.title, limit: 40) } ?? "held by another program"
                 text(
@@ -250,54 +289,177 @@ final class RunningView: NSView, PanelBody {
         }
     }
 
+    /// A server row: the pixel server with its light -- amber while it
+    /// boots, green once the port is open -- who can reach it, and where
+    /// to open it. Pixels run along the cable when its connections change.
     private func drawServer(
         _ server: PaneNetwork.Server, pane: RunningPane, at y: CGFloat, glow: Double, _ p: ChangesView.Palette
     ) {
-        let rect = CGRect(x: pad, y: y, width: bounds.width - pad * 2, height: rowHeight)
+        let rect = CGRect(x: pad, y: y, width: bounds.width - pad * 2, height: serverHeight)
         p.ink(server.isDevServer ? 0.07 : 0.04).setFill()
-        NSBezierPath(roundedRect: rect, xRadius: 6, yRadius: 6).fill()
-        if glow > 0 {
-            p.accent.withAlphaComponent(0.35 * glow).setStroke()
-            let edge = NSBezierPath(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), xRadius: 6, yRadius: 6)
-            edge.lineWidth = 1
-            edge.stroke()
+        NSBezierPath(roundedRect: rect, xRadius: 7, yRadius: 7).fill()
+
+        let pixel = PixelArt.pixel(2, scale: window?.backingScaleFactor ?? 2)
+        let size = PixelArt.size(of: PixelArt.tower, pixel: pixel)
+        let origin = CGPoint(x: rect.minX + 8, y: (rect.midY - size.height / 2).rounded())
+        PixelArt.draw(
+            PixelArt.tower, colours: PixelArt.towerColours(ink: p.ink, paper: p.paper), at: origin, pixel: pixel)
+        let light = server.starting ? p.mixed : p.added
+        for (index, spot) in PixelArt.towerLights.enumerated() {
+            light.withAlphaComponent([1, 0.6, 0.35][index]).setFill()
+            CGRect(
+                x: origin.x + CGFloat(spot.0) * pixel, y: origin.y + CGFloat(spot.1) * pixel, width: pixel,
+                height: pixel
+            ).fill()
         }
-        var x = rect.minX + 9
+
+        // The cable: dashed, with pixels running out along it while a
+        // change in connections is fresh.
+        let cableY = (rect.midY).rounded()
+        let cableStart = origin.x + size.width + 3
+        let cableEnd = cableStart + 14
+        p.ink(0.22).setFill()
+        var dash = cableStart
+        while dash < cableEnd {
+            CGRect(x: dash, y: cableY, width: pixel * 2, height: pixel).fill()
+            dash += pixel * 3
+        }
+        if glow > 0 {
+            let travel = CGFloat(1 - glow) * 4
+            for offset in [0, 0.5] as [CGFloat] {
+                let t = (travel + offset).truncatingRemainder(dividingBy: 1)
+                let x = (cableStart + (cableEnd - cableStart) * t) / pixel
+                p.added.withAlphaComponent(CGFloat(glow)).setFill()
+                CGRect(x: x.rounded() * pixel, y: cableY - pixel / 2, width: pixel * 2, height: pixel * 2).fill()
+            }
+        }
+
+        var x = cableEnd + 6
+        let top = rect.minY + 6
         x +=
             text(
-                Untrusted.text(server.label, limit: 40), at: CGPoint(x: x, y: rect.minY + 7), size: 12,
-                colour: p.ink(0.9), weight: .semibold) + 8
+                Untrusted.text(server.label, limit: 40), at: CGPoint(x: x, y: top), size: 12, colour: p.ink(0.9),
+                weight: .semibold) + 8
+        drawExposure(server.exposure, starting: server.starting, at: CGPoint(x: x, y: top + 1), p)
+
+        // Where to open it: here, and from elsewhere when it can be reached.
+        var line = CGPoint(x: cableEnd + 6, y: top + 17)
+        var links: [(String, URL)] = []
         if let url = server.url {
-            let shown = (url.host ?? "localhost") + ":\(server.port)" + (url.path.count > 1 ? url.path : "")
-            let width = text(
-                Untrusted.text(shown, limit: 60), at: CGPoint(x: x, y: rect.minY + 7.5), size: 11.5,
-                colour: server.starting ? p.ink(0.45) : p.accent, mono: true)
-            rows.append(
-                (CGRect(x: rect.minX, y: rect.minY, width: x + width - rect.minX + 4, height: rect.height), .open(url)))
-            x += width + 6
-        } else {
-            x +=
-                text(
-                    ":\(server.port)", at: CGPoint(x: x, y: rect.minY + 7.5), size: 11.5, colour: p.ink(0.6), mono: true
-                ) + 6
+            links.append(((url.host ?? "localhost") + ":\(server.port)" + (url.path.count > 1 ? url.path : ""), url))
         }
-        var right = rect.maxX - 9
+        switch server.exposure {
+        case .network:
+            if let address = lanAddress, let url = URL(string: "http://\(address):\(server.port)/"), server.url != nil {
+                links.append(("\(address):\(server.port)", url))
+            }
+        case .public(let url?):
+            links.append((url.host ?? url.absoluteString, url))
+        default:
+            break
+        }
+        if links.isEmpty {
+            text(":\(server.port)", at: line, size: 11, colour: p.ink(0.6), mono: true)
+        }
+        for (index, link) in links.enumerated() {
+            let colour = server.starting ? p.ink(0.45) : index == 0 ? p.accent : p.ink(0.6)
+            let width = text(Untrusted.text(link.0, limit: 60), at: line, size: 11, colour: colour, mono: true)
+            rows.append((CGRect(x: line.x - 2, y: line.y - 2, width: width + 4, height: 16), .open(link.1)))
+            line.x += width + 10
+        }
+
+        let right = rect.maxX - 9
         if server.starting {
-            text("starting", at: CGPoint(x: right - 50, y: rect.minY + 8), size: 10.5, colour: p.ink(0.45))
+            let width = textWidth("starting", size: 10.5)
+            text("starting", at: CGPoint(x: right - width, y: top + 1), size: 10.5, colour: p.ink(0.45))
         } else if server.connections > 0 {
             let label = "\(server.connections) conn"
             let width = textWidth(label, size: 10.5)
-            text(label, at: CGPoint(x: right - width, y: rect.minY + 8), size: 10.5, colour: p.ink(0.55))
-            p.added.setFill()
-            NSBezierPath(ovalIn: CGRect(x: right - width - 9, y: rect.midY - 3, width: 6, height: 6)).fill()
+            text(label, at: CGPoint(x: right - width, y: top + 1), size: 10.5, colour: p.ink(0.55))
             rows.append(
                 (
-                    CGRect(x: right - width - 12, y: rect.minY, width: width + 12, height: rect.height),
+                    CGRect(x: right - width - 4, y: rect.minY, width: width + 8, height: 20),
                     .connections(port: server.port, pid: server.pid)
                 ))
-            right -= width + 16
         }
     }
+
+    /// Who can reach a server, as a small labelled chip: this machine,
+    /// the network it is on, or anyone through a tunnel. The last two are
+    /// what a user wants to know before leaving a server running.
+    private func drawExposure(
+        _ exposure: PaneNetwork.Exposure, starting: Bool, at point: CGPoint, _ p: ChangesView.Palette
+    ) {
+        let (label, colour): (String, NSColor) =
+            switch exposure {
+            case .local: ("local", p.ink(0.45))
+            case .network: ("network", p.mixed)
+            case .public: ("public", p.removed)
+            }
+        let font = NSFont.systemFont(ofSize: 9.5, weight: .semibold)
+        let string = NSAttributedString(string: label, attributes: [.font: font, .foregroundColor: colour])
+        let width = ceil(string.size().width)
+        let chip = CGRect(x: point.x, y: point.y - 1, width: width + 18, height: 15)
+        colour.withAlphaComponent(0.12).setFill()
+        NSBezierPath(roundedRect: chip, xRadius: 4, yRadius: 4).fill()
+        drawExposureGlyph(
+            exposure, in: CGRect(x: chip.minX + 4, y: chip.minY + 3.5, width: 8, height: 8), colour: colour)
+        string.draw(at: CGPoint(x: chip.minX + 14, y: chip.minY + 1.5))
+    }
+
+    /// A house for this machine, rising bars for the network, a globe for
+    /// the world: drawn, so they need no symbol font.
+    private func drawExposureGlyph(_ exposure: PaneNetwork.Exposure, in box: CGRect, colour: NSColor) {
+        colour.setStroke()
+        colour.setFill()
+        let path = NSBezierPath()
+        path.lineWidth = 1.1
+        switch exposure {
+        case .local:
+            path.move(to: CGPoint(x: box.minX, y: box.midY))
+            path.line(to: CGPoint(x: box.midX, y: box.minY))
+            path.line(to: CGPoint(x: box.maxX, y: box.midY))
+            path.move(to: CGPoint(x: box.minX + 1.5, y: box.midY - 0.5))
+            path.line(to: CGPoint(x: box.minX + 1.5, y: box.maxY))
+            path.line(to: CGPoint(x: box.maxX - 1.5, y: box.maxY))
+            path.line(to: CGPoint(x: box.maxX - 1.5, y: box.midY - 0.5))
+            path.stroke()
+        case .network:
+            for (index, height) in [3.0, 5.5, 8.0].enumerated() {
+                CGRect(x: box.minX + CGFloat(index) * 3, y: box.maxY - height, width: 2, height: height).fill()
+            }
+        case .public:
+            path.appendOval(in: box)
+            path.move(to: CGPoint(x: box.minX, y: box.midY))
+            path.line(to: CGPoint(x: box.maxX, y: box.midY))
+            path.appendOval(in: box.insetBy(dx: 2.2, dy: 0))
+            path.stroke()
+        }
+    }
+
+    /// How long a change in a server's connections animates its cable.
+    private static let burst: TimeInterval = 2.5
+    private var burstTimer: Timer?
+
+    /// Ticks while a cable carries pixels, and only then.
+    private func animate() {
+        guard burstTimer == nil, window != nil, !isHiddenOrHasHiddenAncestor, isExpanded else { return }
+        let timer = Timer(timeInterval: 1.0 / 15, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.needsDisplay = true
+                if (self.recency.glowEnds(fade: Self.burst) ?? .distantPast) <= self.now() {
+                    self.burstTimer?.invalidate()
+                    self.burstTimer = nil
+                }
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        burstTimer = timer
+    }
+
+    /// This Mac's address on its network, read once a scan.
+    private var lanAddress: String?
 
     @discardableResult
     private func text(

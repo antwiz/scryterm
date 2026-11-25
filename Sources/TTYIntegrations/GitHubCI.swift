@@ -105,11 +105,17 @@ public struct GitHubCI: Sendable {
         return jobs.map { job in
             let steps = job["steps"] as? [[String: Any]] ?? []
             let current = steps.first { ($0["status"] as? String) == "in_progress" }
+            let parsed = steps.enumerated().map { index, step in
+                CIStep(
+                    number: step["number"] as? Int ?? index + 1, name: step["name"] as? String ?? "step",
+                    state: state(status: step["status"] as? String, conclusion: step["conclusion"] as? String),
+                    startedAt: parseDate(step["started_at"]), finishedAt: parseDate(step["completed_at"]))
+            }
             return CIJob(
                 id: job["id"].map { "\($0)" } ?? UUID().uuidString, name: job["name"] as? String ?? "job",
                 state: state(status: job["status"] as? String, conclusion: job["conclusion"] as? String),
                 startedAt: parseDate(job["started_at"]), finishedAt: parseDate(job["completed_at"]),
-                url: forgeURL(job["html_url"], host: host), step: current?["name"] as? String)
+                url: forgeURL(job["html_url"], host: host), step: current?["name"] as? String, steps: parsed)
         }
     }
 

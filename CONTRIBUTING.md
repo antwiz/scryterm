@@ -46,3 +46,8 @@ One change per pull request, with tests that assert behaviour through the
 public wrapper. Commit messages say what changed and why, in plain
 sentences, like the existing history. By contributing you agree your work
 is released under the project's [MIT License](LICENSE).
+
+## Releasing
+
+[docs/releasing.md](docs/releasing.md) is the checklist a version goes out
+by.

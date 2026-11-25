@@ -26,9 +26,23 @@ reasoning and what each layer costs.
 - **See what an agent changed, without reading it.** While an agent runs,
   a panel beside it shows the repository as a file tree, and each file
   lights up and fills as the agent writes it, so you see which part of the
-  code it is in. The panel also has a map of the changed files sized by how
-  much each changed, and added against removed overall (⇧⌘E any time). It
-  reads git, so it works for Claude Code, Codex, pi or anyone.
+  code it is in. Each agent has a colour of its own, on its tab and on the
+  rows it writes. The panel also has a map of the changed files, sized by
+  how much each changed. It reads git, so it works for Claude Code, Codex,
+  pi or anyone.
+- **An IDE's awareness, without the editor.** The side panel (⌘B) stacks
+  sections you fold and unfold, each keeping its state in its header:
+  - **CI**, detected from the repository (GitHub Actions, GitLab CI and
+    any CI that reports to GitHub), with each job a clock of its steps.
+    It uses your `gh` or `glab` login and updates the moment you push.
+  - **Running**: each pane's servers, drawn as small pixel servers, with
+    a link to the dev server `pnpm dev` started (⇧⌘O). Each says whether
+    it is local, open to your network, or public through a tunnel.
+  - **Containers**: Docker, OrbStack, Colima or Podman, as pixel shipping
+    boxes grouped by Compose project, live from the engine's events.
+
+  ⌥⌘B opens all of it as a dashboard tab, and `scry-ctl ci`, `ports` and
+  `containers` give an agent the same answers as JSON.
 - **Themes that restyle everything**, written as stylesheets -- a CSS subset
   for palette, typography, chrome, ornaments, particles and sprites -- that
   reload as you save. Every theme has a day and a night version.
@@ -82,6 +96,9 @@ restore-scrollback = false      # reopen windows, but write no scrollback to dis
 quick-terminal-hotkey = ctrl+grave  # a terminal from the top of the screen
 theme-rule = host prod-* -> red-alert   # a red pane while on production
 control = off                   # no scry-ctl (by default, only programs in panes may)
+ci = off                        # never ask a forge about the branch's builds
+ports = off                     # never read what panes' programs serve
+containers = off                # never ask the container engine
 ```
 
 Every setting is in [Settings](#settings) below, and how each feature works is
@@ -887,6 +904,8 @@ Sources/TTYRender/         CoreText atlas, Metal passes, box drawing
 Sources/ttyshot/           renders a frame to a PNG
 Sources/TTYPanes/          pane layout tree, pure value logic
 Sources/TTYTheme/          stylesheet parser, cascade, validation, hot reload
+Sources/TTYChanges/        git's changes, the treemap, the panel tree's folders
+Sources/TTYIntegrations/   CI from GitHub and GitLab, container engines, polling
 Sources/TTYApp/            Metal-backed view, frame loop, key encoding, window
 Sources/scry/              the terminal, in a window
 Sources/ttybench/          release-mode benchmark

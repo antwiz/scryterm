@@ -58,7 +58,7 @@ extension TabbedPaneHost {
     /// Rebuilds the card for its tab, or hides it. Runs on every beat and
     /// attention change, and costs nothing while the card is closed.
     func refreshActivity() {
-        guard let index = activityTabIndex, let panes = allPanes[safe: index] else {
+        guard let index = activityTabIndex, let panes = panes(atTab: index) else {
             if !activityCard.isHidden { activityCard.isHidden = true }
             return
         }
@@ -155,7 +155,7 @@ extension TabbedPaneHost {
     /// A pane picked on the card: bring it forward, and close the card,
     /// which has done its job.
     func pickActivityPane(_ position: Int) {
-        guard let index = activityTabIndex, let panes = allPanes[safe: index],
+        guard let index = activityTabIndex, let panes = panes(atTab: index),
             let view = panes.tree.leaves[safe: position].flatMap(panes.view(for:))
         else { return }
         activityState.hovered = nil

@@ -187,6 +187,11 @@ private let rulerProgram = #"""
     #expect(try drawnCleanly("hel"), "deleted")
 
     window.window.setContentSize(NSSize(width: 900, height: 300))
+    // Typing can finish inside the coalescer's quiet spell after the last
+    // resize, and then this one is held, as a resize in a burst should be.
+    // Pump the run loop -- never sleep -- until it lands.
+    let deadline = Date().addingTimeInterval(1)
+    while view.hasPendingResize, Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
     #expect(view.session.size.columns > narrow)
     #expect(try drawnCleanly("hel"), "wider")
     type([(kVK_ANSI_P, "p")])
@@ -461,14 +466,15 @@ private func focusListener(asking: Bool = true) -> String {
 private func heardByListener(_ view: TerminalView) throws -> String {
     try view.session.send("#")
     var heard = ""
-    #expect(try waitForScreen(view) { screen in
-        guard let start = screen.range(of: "ready"),
-              let end = screen.range(of: "#", range: start.upperBound..<screen.endIndex)
-        else { return false }
-        heard = screen[start.upperBound..<end.lowerBound]
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        return true
-    })
+    #expect(
+        try waitForScreen(view) { screen in
+            guard let start = screen.range(of: "ready"),
+                let end = screen.range(of: "#", range: start.upperBound..<screen.endIndex)
+            else { return false }
+            heard = screen[start.upperBound..<end.lowerBound]
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            return true
+        })
     return heard
 }
 
@@ -579,7 +585,10 @@ private func eventually(
 @MainActor
 private func screenText(_ view: TerminalView) throws -> String {
     var text = ""
-    _ = try waitForScreen(view, upTo: 0) { text = $0; return true }
+    _ = try waitForScreen(view, upTo: 0) {
+        text = $0
+        return true
+    }
     return text
 }
 

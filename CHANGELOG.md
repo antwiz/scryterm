@@ -23,3 +23,26 @@ The first public release.
 - Theme rules that pick a pane's theme by host, directory or program.
 - zsh shell integration with no setup; input methods, dead keys and
   dictation.
+- A side panel of stacked sections, each folding to a header that keeps
+  its state:
+  - **Files**: the repository on disk, with each change marked and lit
+    where it is being written.
+  - **Changes**: a map of what changed.
+  - **CI**, detected from the repository: GitHub Actions and GitLab CI,
+    plus any CI that reports to GitHub. Each job is a clock of its steps,
+    with failed logs one click away.
+  - **Running**: each pane's servers, dev-server links (⇧⌘O), and whether
+    each is local, on the network or public through a tunnel.
+  - **Containers**: the Docker engine's containers and images.
+- A dashboard tab (⌥⌘B) with all of the panel at once.
+- Each coding agent gets its own colour, on its tab and on the files it
+  writes, with its mark on the row it wrote last.
+- A tab's activity card (⌘I) says what its panes are doing, in words.
+- Focus reporting (mode 1004) for programs that ask for it.
+- `scry-ctl ci`, `ports` and `containers`; settings `ci`, `ports` and
+  `containers`.
+
+### Fixed
+
+- Arrow keys reach programs that turn on the Kitty keyboard protocol,
+  Claude Code among them.

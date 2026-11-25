@@ -44,6 +44,15 @@ final class CIView: NSView, PanelBody {
     private var segments: [(rect: CGRect, job: CIJob, pipeline: CIPipeline)] = []
     private var names: [(rect: CGRect, pipeline: CIPipeline)] = []
     private var reviewRect: CGRect?
+    /// The clock's dots, for hovering and clicking: name, state, number,
+    /// times, and the job and pipeline they belong to.
+    private var stepDots:
+        [(
+            rect: CGRect, name: String, state: CIState, number: Int, startedAt: Date?, finishedAt: Date?, job: CIJob,
+            pipeline: CIPipeline
+        )] = []
+    /// The job the user put on the clock, by id.
+    private var pickedJob: String?
     private var tracking: NSTrackingArea?
     private var stripeTimer: Timer?
     private var stripePhase: CGFloat = 0
@@ -158,7 +167,8 @@ final class CIView: NSView, PanelBody {
         poller = nil
         if let repository, CIForge.resolve(repository) != nil {
             let poller = Poller(schedule: .ci) { [weak self] in
-                guard let self else { return Poller.Outcome(busy: false) }
+                // Gone: the poller stops rather than outlive the view.
+                guard let self else { return nil }
                 return await self.poll()
             }
             self.poller = poller
@@ -221,15 +231,51 @@ final class CIView: NSView, PanelBody {
     // MARK: - Layout
 
     private let pad: CGFloat = 14
-    private let pipelineHeight: CGFloat = 46
+    private let pipelineHeight: CGFloat = 38
+    private let clockSize: CGFloat = 132
 
     var preferredHeight: CGFloat {
         guard let status else { return 40 }
         var height: CGFloat = 8 + 20
         if status.problem != nil { height += 20 }
         height += status.pipelines.isEmpty ? 22 : CGFloat(status.pipelines.count) * pipelineHeight
+        if selected(in: status) != nil { height += 20 + clockSize + 14 }
         if status.review != nil { height += 34 }
         return height + 6
+    }
+
+    /// The job the clock shows: the one picked, else the one running, else
+    /// the one that failed, else the first.
+    private func selected(in status: CIStatus) -> (job: CIJob, pipeline: CIPipeline)? {
+        let all = status.pipelines.flatMap { pipeline in pipeline.jobs.map { (job: $0, pipeline: pipeline) } }
+        if let id = pickedJob, let found = all.first(where: { $0.job.id == id }) { return found }
+        return all.first { $0.job.state == .running } ?? all.first { $0.job.state == .failed } ?? all.first
+    }
+
+    /// What the clock face shows a dot for: the job's steps where the forge
+    /// reports them (GitHub), else the pipeline's jobs (GitLab).
+    private struct Tick {
+        var name: String
+        var state: CIState
+        var number: Int
+        var startedAt: Date?
+        var finishedAt: Date?
+        var job: CIJob
+    }
+
+    private func ticks(for job: CIJob, in pipeline: CIPipeline) -> [Tick] {
+        if !job.steps.isEmpty {
+            return job.steps.map {
+                Tick(
+                    name: $0.name, state: $0.state, number: $0.number, startedAt: $0.startedAt,
+                    finishedAt: $0.finishedAt, job: job)
+            }
+        }
+        return pipeline.jobs.enumerated().map {
+            Tick(
+                name: $1.name, state: $1.state, number: $0 + 1, startedAt: $1.startedAt, finishedAt: $1.finishedAt,
+                job: $1)
+        }
     }
 
     // MARK: - Drawing
@@ -253,6 +299,7 @@ final class CIView: NSView, PanelBody {
         bounds.fill()
         segments = []
         names = []
+        stepDots = []
         reviewRect = nil
         guard let status else {
             line("Asking…", at: 8, p.ink(0.4))
@@ -295,6 +342,11 @@ final class CIView: NSView, PanelBody {
             drawPipeline(pipeline, at: y, faded: faded, date: date, p)
             y += pipelineHeight
         }
+        stepDots = []
+        if let (job, pipeline) = selected(in: status) {
+            drawClock(job, in: pipeline, at: y, date: date, p)
+            y += 20 + clockSize + 6
+        }
         if let review = status.review {
             let rect = CGRect(x: pad, y: y + 4, width: bounds.width - pad * 2, height: 26)
             reviewRect = rect
@@ -319,12 +371,12 @@ final class CIView: NSView, PanelBody {
         }
     }
 
+    /// A pipeline: its name and where it stands, and a dot per job, in
+    /// order, coloured by state. The running job's dot pulses; a click
+    /// puts that job on the clock below.
     private func drawPipeline(_ pipeline: CIPipeline, at y: CGFloat, faded: Bool, date: Date, _ p: ChangesView.Palette)
     {
         let alpha: CGFloat = faded ? 0.45 : 1
-        let name = NSAttributedString(
-            string: Untrusted.text(pipeline.name, limit: 60),
-            attributes: [.font: NSFont.systemFont(ofSize: 12, weight: .medium), .foregroundColor: p.ink(0.85 * alpha)])
         let done = pipeline.jobs.filter { !$0.state.isActive }.count
         let summary =
             pipeline.state.isActive && !pipeline.jobs.isEmpty
@@ -338,73 +390,143 @@ final class CIView: NSView, PanelBody {
             ])
         let rightWidth = ceil(right.size().width)
         right.draw(at: CGPoint(x: bounds.width - pad - rightWidth, y: y + 1))
-        // The name stops short of the state, cut at its end.
+        let name = NSAttributedString(
+            string: Untrusted.text(pipeline.name, limit: 60),
+            attributes: [.font: NSFont.systemFont(ofSize: 12, weight: .medium), .foregroundColor: p.ink(0.85 * alpha)])
         let nameWidth = max(0, min(ceil(name.size().width), bounds.width - pad * 2 - rightWidth - 10))
         name.draw(
             with: CGRect(x: pad, y: y, width: nameWidth, height: 16),
             options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
         names.append((CGRect(x: pad, y: y, width: nameWidth, height: 16), pipeline))
 
-        let bar = CGRect(x: pad, y: y + 19, width: bounds.width - pad * 2, height: 10)
         let jobs =
             pipeline.jobs.isEmpty ? [CIJob(id: pipeline.id, name: pipeline.name, state: pipeline.state)] : pipeline.jobs
-        // A job's share of the bar is its time, so a slow job looks slow;
-        // one not started yet gets a token share to be seen at all.
-        let weights = jobs.map { max(20, $0.duration(at: date) ?? 30) }
-        let total = weights.reduce(0, +)
-        let gap: CGFloat = 2
-        var x = bar.minX
-        let usable = bar.width - gap * CGFloat(jobs.count - 1)
-        NSGraphicsContext.saveGraphicsState()
-        NSBezierPath(roundedRect: bar, xRadius: 3, yRadius: 3).addClip()
-        for (job, weight) in zip(jobs, weights) {
-            let width = max(3, usable * CGFloat(weight / total))
-            let rect = CGRect(x: x, y: bar.minY, width: width, height: bar.height)
-            colour(job.state, p).withAlphaComponent(alpha).setFill()
-            rect.fill()
-            if job.state == .running { drawStripes(in: rect, p) }
-            let glow = CGFloat(recency.glow(of: job.id, at: date))
-            if glow > 0 {
-                p.ink.withAlphaComponent(0.5 * glow).setFill()
-                CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: 2).fill()
+        let pixel = PixelArt.pixel(1, scale: window?.backingScaleFactor ?? 2)
+        let size: CGFloat = 10
+        let step = min(16, (bounds.width - pad * 2) / CGFloat(max(1, jobs.count)))
+        let picked = status.flatMap { selected(in: $0)?.job.id }
+        for (index, job) in jobs.enumerated() {
+            let rect = CGRect(x: (pad + CGFloat(index) * step).rounded(), y: y + 21, width: size, height: size)
+            drawDot(job.state, in: rect, glow: recency.glow(of: job.id, at: date), alpha: alpha, p)
+            if job.id == picked {
+                p.ink(0.7).setStroke()
+                let ring = NSBezierPath(rect: rect.insetBy(dx: -2.5, dy: -2.5))
+                ring.lineWidth = pixel
+                ring.stroke()
             }
-            segments.append((rect, job, pipeline))
-            x += width + gap
-        }
-        NSGraphicsContext.restoreGraphicsState()
-
-        // Names under the bar where each segment has room for one.
-        for (rect, job, _) in segments.suffix(jobs.count) where rect.width >= 34 {
-            let label = NSAttributedString(
-                string: Untrusted.text(job.name, limit: 40),
-                attributes: [
-                    .font: NSFont.systemFont(ofSize: 9.5),
-                    .foregroundColor: job.state == .running ? p.accent : p.ink(0.45 * alpha),
-                ])
-            label.draw(
-                with: CGRect(x: rect.minX, y: bar.maxY + 2, width: rect.width - 2, height: 12),
-                options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+            segments.append((rect.insetBy(dx: -3, dy: -4), job, pipeline))
         }
     }
 
-    /// Diagonal stripes marching across a running job, the panel's one
-    /// motion while a build runs.
-    private func drawStripes(in rect: CGRect, _ p: ChangesView.Palette) {
-        NSGraphicsContext.saveGraphicsState()
-        rect.clip()
-        p.paper.withAlphaComponent(0.22).setFill()
-        var x = rect.minX - rect.height + stripePhase.truncatingRemainder(dividingBy: 8) - 8
-        while x < rect.maxX {
-            let stripe = NSBezierPath()
-            stripe.move(to: CGPoint(x: x, y: rect.maxY))
-            stripe.line(to: CGPoint(x: x + 4, y: rect.maxY))
-            stripe.line(to: CGPoint(x: x + 4 + rect.height, y: rect.minY))
-            stripe.line(to: CGPoint(x: x + rect.height, y: rect.minY))
-            stripe.close()
-            stripe.fill()
-            x += 8
+    /// A state as a square dot, pixel art's circle: filled when done, a
+    /// frame when queued, pulsing while it runs.
+    private func drawDot(_ state: CIState, in rect: CGRect, glow: Double, alpha: CGFloat, _ p: ChangesView.Palette) {
+        switch state {
+        case .queued, .skipped, .cancelled:
+            colour(state, p).withAlphaComponent(state == .queued ? 0.9 * alpha : 0.6 * alpha).setStroke()
+            let frame = NSBezierPath(rect: rect.insetBy(dx: 1, dy: 1))
+            frame.lineWidth = 2
+            frame.stroke()
+        case .running:
+            // A pulse in three steps, as pixel art moves.
+            let pulse = [0, 1, 2, 1][Int(stripePhase) / 3 % 4]
+            p.accent.withAlphaComponent(alpha).setFill()
+            rect.fill()
+            p.accent.withAlphaComponent(0.35 * alpha).setStroke()
+            let halo = NSBezierPath(rect: rect.insetBy(dx: -CGFloat(pulse) - 1, dy: -CGFloat(pulse) - 1))
+            halo.lineWidth = 1
+            if pulse > 0 { halo.stroke() }
+        default:
+            colour(state, p).withAlphaComponent(alpha).setFill()
+            rect.fill()
         }
-        NSGraphicsContext.restoreGraphicsState()
+        if glow > 0 {
+            p.ink.withAlphaComponent(0.6 * glow).setFill()
+            CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: 2).fill()
+        }
+    }
+
+    /// The picked job as a clock face of its steps: one dot per step around
+    /// the ring from twelve, finished ones filled, the current one pulsing,
+    /// and an arc as far round as the job has got. GitLab reports no steps,
+    /// so there the dots are the pipeline's jobs.
+    private func drawClock(_ job: CIJob, in pipeline: CIPipeline, at y: CGFloat, date: Date, _ p: ChangesView.Palette) {
+        let ticks = ticks(for: job, in: pipeline)
+        let title = NSMutableAttributedString(
+            string: Untrusted.text(job.name, limit: 50),
+            attributes: [.font: NSFont.systemFont(ofSize: 11.5, weight: .semibold), .foregroundColor: p.ink(0.85)])
+        title.append(
+            NSAttributedString(
+                string: "  " + (job.steps.isEmpty ? "jobs" : "steps"),
+                attributes: [.font: NSFont.systemFont(ofSize: 10.5), .foregroundColor: p.ink(0.4)]))
+        title.draw(
+            with: CGRect(x: pad, y: y, width: bounds.width - pad * 2, height: 16),
+            options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+        guard !ticks.isEmpty else { return }
+
+        let centre = CGPoint(x: bounds.midX, y: y + 20 + clockSize / 2)
+        let radius = clockSize / 2 - 12
+        let track = NSBezierPath()
+        track.appendArc(withCenter: centre, radius: radius, startAngle: 0, endAngle: 360)
+        track.lineWidth = 3
+        p.ink(0.10).setStroke()
+        track.stroke()
+
+        // The arc: every finished tick, and part of the current one --
+        // more the longer it has run, never reaching the next dot, since
+        // how long it will take is not known.
+        let per = 360 / CGFloat(ticks.count)
+        let done = ticks.filter { !$0.state.isActive && $0.state != .queued }.count
+        let current = ticks.firstIndex { $0.state == .running }
+        func arc(from: CGFloat, to: CGFloat, colour: NSColor) {
+            guard to > from else { return }
+            let path = NSBezierPath()
+            // Twelve o'clock, going round clockwise in a flipped view.
+            path.appendArc(withCenter: centre, radius: radius, startAngle: from - 90, endAngle: to - 90)
+            path.lineWidth = 3
+            colour.setStroke()
+            path.stroke()
+        }
+        let failed = ticks.contains { $0.state == .failed }
+        arc(from: 0, to: per * CGFloat(done), colour: failed ? p.removed.withAlphaComponent(0.7) : p.added)
+        if let current, let started = ticks[current].startedAt {
+            let elapsed = date.timeIntervalSince(started)
+            let share = CGFloat(min(0.9, elapsed / (elapsed + 45)))
+            arc(from: per * CGFloat(current), to: per * (CGFloat(current) + share), colour: p.accent)
+        }
+
+        for (index, tick) in ticks.enumerated() {
+            let angle = (CGFloat(index) * per - 90) * .pi / 180
+            let point = CGPoint(x: centre.x + cos(angle) * radius, y: centre.y + sin(angle) * radius)
+            let rect = CGRect(x: (point.x - 5).rounded(), y: (point.y - 5).rounded(), width: 10, height: 10)
+            (p.paper.blended(withFraction: 0.035, of: p.ink) ?? p.paper).setFill()
+            rect.insetBy(dx: -2, dy: -2).fill()
+            drawDot(tick.state, in: rect, glow: 0, alpha: 1, p)
+            stepDots.append(
+                (
+                    rect.insetBy(dx: -4, dy: -4), tick.name, tick.state, tick.number, tick.startedAt, tick.finishedAt,
+                    tick.job, pipeline
+                ))
+        }
+
+        let count = NSAttributedString(
+            string: "\(done)/\(ticks.count)",
+            attributes: [
+                .font: NSFont.monospacedDigitSystemFont(ofSize: 17, weight: .semibold), .foregroundColor: p.ink(0.88),
+            ])
+        let countSize = count.size()
+        count.draw(at: CGPoint(x: centre.x - countSize.width / 2, y: centre.y - countSize.height + 2))
+        if let elapsed = job.duration(at: date) {
+            let time = NSAttributedString(
+                string: Duration.seconds(Int(elapsed)).formatted(
+                    .units(allowed: [.minutes, .seconds], width: .narrow)),
+                attributes: [
+                    .font: NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .regular),
+                    .foregroundColor: job.state == .running ? p.accent : p.ink(0.45),
+                ])
+            let timeSize = time.size()
+            time.draw(at: CGPoint(x: centre.x - timeSize.width / 2, y: centre.y + 3))
+        }
     }
 
     private func line(_ text: String, at y: CGFloat, _ colour: NSColor) {
@@ -478,8 +600,21 @@ final class CIView: NSView, PanelBody {
 
     override func mouseMoved(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
-        if let hit = segments.first(where: { $0.rect.insetBy(dx: 0, dy: -4).contains(point) }) {
-            toolTip = describe(hit.job)
+        if let dot = stepDots.first(where: { $0.rect.contains(point) }) {
+            var parts = [
+                "\(dot.job.steps.isEmpty ? "job" : "step") \(dot.number)", Untrusted.text(dot.name, limit: 80),
+                dot.state.rawValue,
+            ]
+            if let started = dot.startedAt {
+                let seconds = Int((dot.finishedAt ?? now()).timeIntervalSince(started))
+                parts.append(
+                    Duration.seconds(seconds).formatted(.units(allowed: [.minutes, .seconds], width: .narrow)))
+            }
+            parts.append(dot.state == .failed ? "click for its log" : "click to open it")
+            toolTip = parts.joined(separator: " · ")
+            NSCursor.pointingHand.set()
+        } else if let hit = segments.first(where: { $0.rect.contains(point) }) {
+            toolTip = describe(hit.job) + " · click to put it on the clock"
             NSCursor.pointingHand.set()
         } else if names.contains(where: { $0.rect.contains(point) }) || reviewRect?.contains(point) == true {
             toolTip = nil
@@ -503,9 +638,21 @@ final class CIView: NSView, PanelBody {
 
     override func mouseUp(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
-        if let hit = segments.first(where: { $0.rect.insetBy(dx: 0, dy: -4).contains(point) }) {
-            if hit.job.state == .failed, showLog(of: hit.job, in: hit.pipeline) { return }
-            open(hit.job.url ?? hit.pipeline.url)
+        if let dot = stepDots.first(where: { $0.rect.contains(point) }) {
+            // A failed step's log in a split; any other step's page, at
+            // that step where the forge can link to one.
+            if dot.state == .failed, showLog(of: dot.job, in: dot.pipeline) { return }
+            if !dot.job.steps.isEmpty, let url = dot.job.url,
+                let anchored = URL(string: url.absoluteString + "#step:\(dot.number):1")
+            {
+                open(anchored)
+            } else {
+                open(dot.job.url ?? dot.pipeline.url)
+            }
+        } else if let hit = segments.first(where: { $0.rect.contains(point) }) {
+            pickedJob = hit.job.id
+            needsDisplay = true
+            onChange?()
         } else if let hit = names.first(where: { $0.rect.contains(point) }) {
             open(hit.pipeline.url)
         } else if reviewRect?.contains(point) == true {
@@ -516,7 +663,8 @@ final class CIView: NSView, PanelBody {
     override func menu(for event: NSEvent) -> NSMenu? {
         let point = convert(event.locationInWindow, from: nil)
         let pipeline =
-            segments.first(where: { $0.rect.insetBy(dx: 0, dy: -4).contains(point) })?.pipeline
+            segments.first(where: { $0.rect.contains(point) })?.pipeline
+            ?? stepDots.first(where: { $0.rect.contains(point) })?.pipeline
             ?? names.first(where: { $0.rect.contains(point) })?.pipeline
         guard let pipeline else { return nil }
         let menu = NSMenu()

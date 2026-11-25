@@ -138,6 +138,8 @@ struct GitHubTests {
         #expect(ci.pipelines[0].state == .running)
         #expect(ci.pipelines[0].jobs.map(\.state) == [.passed, .running, .queued])
         #expect(ci.pipelines[0].jobs[1].step == "Run tests")
+        #expect(ci.pipelines[0].jobs[1].steps.map(\.state) == [.passed, .running])
+        #expect(ci.pipelines[0].jobs[1].steps.map(\.number) == [1, 2])
         // Actions' own check runs are not counted twice.
         #expect(ci.pipelines[2].jobs.map(\.name) == ["ci/circleci: test"])
         #expect(ci.review?.number == 42)

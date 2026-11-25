@@ -108,6 +108,37 @@ struct PaneNetworkTests {
         #expect(network.servers.first?.url == URL(string: "http://localhost:5183/"))
     }
 
+    @Test func aServerOnLoopbackIsLocalAndOneOnEveryInterfaceIsOnTheNetwork() {
+        let local = PaneNetwork.build(processes: pnpmDev, sockets: [listening(12, 5173)], output: "")
+        #expect(local.servers.first?.exposure == .local)
+        let network = PaneNetwork.build(
+            processes: pnpmDev, sockets: [listening(12, 5173, "0.0.0.0"), listening(12, 5173, "::")], output: "")
+        #expect(network.servers.first?.exposure == .network)
+    }
+
+    @Test func aTunnelForwardingAPortMakesItsServerPublicWithTheTunnelsAddress() {
+        let processes =
+            pnpmDev + [P(pid: 50, parent: 10, name: "ngrok", arguments: ["/opt/homebrew/bin/ngrok", "http", "5173"])]
+        let output = "Forwarding  https://ab12-cd.ngrok-free.app -> http://localhost:5173\nSee https://evil.example/x"
+        let network = PaneNetwork.build(processes: processes, sockets: [listening(12, 5173)], output: output)
+        #expect(
+            network.tunnels == [
+                PaneNetwork.Tunnel(tool: "ngrok", port: 5173, url: URL(string: "https://ab12-cd.ngrok-free.app"))
+            ])
+        #expect(network.servers.first?.exposure == .public(URL(string: "https://ab12-cd.ngrok-free.app")))
+    }
+
+    @Test func everyTunnelToolsPortIsReadFromItsCommandLine() {
+        func port(_ arguments: [String]) -> Int? {
+            PaneNetwork.tunnels([P(pid: 1, parent: 0, name: "x", arguments: arguments)], output: "").first?.port
+        }
+        #expect(port(["ngrok", "http", "localhost:3000"]) == 3000)
+        #expect(port(["cloudflared", "tunnel", "--url", "http://localhost:8080"]) == 8080)
+        #expect(port(["node", "/usr/local/bin/lt", "--port", "4000"]) == 4000)
+        #expect(port(["tailscale", "funnel", "5173"]) == 5173)
+        #expect(port(["tailscale", "status"]) == nil)
+    }
+
     @Test func pythonIsLookedThroughToTheModuleItRuns() {
         let args = [
             "/Library/Frameworks/Python.framework/Versions/3.12/Resources/Python.app/Contents/MacOS/Python", "-m",

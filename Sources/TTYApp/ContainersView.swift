@@ -17,6 +17,9 @@ final class ContainersView: NSView, PanelBody {
     var onRunCommand: ((_ command: String, _ directory: String) -> Void)?
 
     private(set) var snapshot: DockerSnapshot?
+    /// When each container last changed state, for its burst.
+    private var recency = Recency<String, String>()
+    private var burstTimer: Timer?
     private var repository: String?
     private var theme: ResolvedTheme?
     private var monitor: Task<Void, Never>?
@@ -90,7 +93,9 @@ final class ContainersView: NSView, PanelBody {
         monitor?.cancel()
         monitor = Task { [weak self] in
             var failures = 0
-            while !Task.isCancelled {
+            // The loop holds its view only weakly, and ends with it: a
+            // closed window must not leave it knocking on the socket.
+            while !Task.isCancelled, self != nil {
                 guard let engine = DockerEngine.locate() else {
                     self?.receive(nil)
                     failures += 1
@@ -105,6 +110,7 @@ final class ContainersView: NSView, PanelBody {
                     // -- `compose up` -- is one read, a moment later.
                     var due: Task<Void, Never>?
                     for try await _ in client.events() {
+                        guard self != nil else { break }
                         due?.cancel()
                         due = Task {
                             try? await Task.sleep(for: .milliseconds(300))
@@ -124,11 +130,38 @@ final class ContainersView: NSView, PanelBody {
     private func stop() {
         monitor?.cancel()
         monitor = nil
+        burstTimer?.invalidate()
+        burstTimer = nil
+    }
+
+    /// Ticks while a burst plays, and only then.
+    private func animate() {
+        guard burstTimer == nil, window != nil, !isHiddenOrHasHiddenAncestor else { return }
+        let timer = Timer(timeInterval: 1.0 / 15, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.needsDisplay = true
+                if (self.recency.glowEnds(fade: Self.burst) ?? .distantPast) <= Date() {
+                    self.burstTimer?.invalidate()
+                    self.burstTimer = nil
+                }
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        burstTimer = timer
     }
 
     private func receive(_ snapshot: DockerSnapshot?) {
         guard snapshot != self.snapshot else { return }
         self.snapshot = snapshot
+        var states: [String: String] = [:]
+        for container in snapshot?.containers ?? [] {
+            states[container.id] =
+                container.state.rawValue + "/" + (container.health?.rawValue ?? "") + "/"
+                + container.status
+                .prefix(12)
+        }
+        if !recency.update(states, at: Date()).isEmpty { animate() }
         needsDisplay = true
         onChange?()
     }
@@ -175,7 +208,52 @@ final class ContainersView: NSView, PanelBody {
     // MARK: - Drawing
 
     private let pad: CGFloat = 14
-    private let rowHeight: CGFloat = 24
+    private let rowHeight: CGFloat = 30
+
+    // MARK: - The box
+
+    /// One art pixel: 1.5 points, three device pixels on a Retina display.
+    private var artPixel: CGFloat { PixelArt.pixel(1.5, scale: window?.backingScaleFactor ?? 2) }
+    private var boxWidth: CGFloat { PixelArt.size(of: PixelArt.crate, pixel: artPixel).width }
+
+    /// A container as a shipping box: blue while it runs, half stacked
+    /// while it starts, red while it fails, grey once stopped. A change
+    /// of state throws a few blue pixels off its lid; a box that is
+    /// restarting shakes as each restart lands. At rest it is still.
+    private func drawBox(_ container: DockerContainer, in rect: CGRect) {
+        let pixel = artPixel
+        let size = PixelArt.size(of: PixelArt.crate, pixel: pixel)
+        var origin = CGPoint(x: rect.minX, y: (rect.midY - size.height / 2).rounded())
+        let age = 1 - recency.glow(of: container.id, at: Date(), fade: Self.burst)
+        let changed = age < 1
+        if container.isFailing, changed {
+            // Three steps of shake, whole art pixels, as pixel art moves.
+            origin.x += [0, -pixel, pixel, 0][Int(age * 12) % 4]
+        }
+        let starting = container.health == .starting || container.state == .created
+        let ramp: PixelArt.Ramp =
+            container.isFailing ? .red : container.state == .running || starting ? .blue : .grey
+        PixelArt.draw(
+            starting ? PixelArt.crateStarting : PixelArt.crate, colours: PixelArt.crateColours(ramp), at: origin,
+            pixel: pixel)
+        guard changed, ramp == .blue else { return }
+        // A few pixels rising off the lid, each from its own column.
+        let colours = PixelArt.crateColours(.blue)
+        for (index, column) in [3, 8, 12].enumerated() {
+            let t = age - CGFloat(index) * 0.12
+            guard t > 0, t < 0.85 else { continue }
+            let rise = (t * 26 / pixel).rounded() * pixel
+            let drift = CGFloat([-1, 0, 1][index]) * (t * 6 / pixel).rounded() * pixel
+            (index == 1 ? colours["f"]! : colours["d"]!).withAlphaComponent(1 - t).setFill()
+            CGRect(
+                x: origin.x + CGFloat(column) * pixel + drift, y: origin.y - pixel - rise, width: pixel * 1.5,
+                height: pixel * 1.5
+            ).fill()
+        }
+    }
+
+    /// How long a change of state animates.
+    private static let burst: TimeInterval = 2.5
 
     var preferredHeight: CGFloat {
         guard let snapshot else { return 0 }
@@ -223,29 +301,11 @@ final class ContainersView: NSView, PanelBody {
             p.removed.withAlphaComponent(0.14).setFill()
             NSBezierPath(roundedRect: rect.insetBy(dx: -6, dy: 0), xRadius: 5, yRadius: 5).fill()
         }
-        let mid = rect.midY
-        switch (container.state, container.isFailing, container.health) {
-        case (_, true, _):
-            p.removed.setStroke()
-            let ring = NSBezierPath(ovalIn: CGRect(x: rect.minX, y: mid - 5, width: 10, height: 10))
-            ring.lineWidth = 2
-            ring.stroke()
-        case (.running, false, .starting?):
-            p.accent.setFill()
-            NSBezierPath(ovalIn: CGRect(x: rect.minX + 1.5, y: mid - 3.5, width: 7, height: 7)).fill()
-        case (.running, false, _):
-            p.added.setFill()
-            NSBezierPath(ovalIn: CGRect(x: rect.minX + 1.5, y: mid - 3.5, width: 7, height: 7)).fill()
-        default:
-            p.ink(0.35).setStroke()
-            let ring = NSBezierPath(ovalIn: CGRect(x: rect.minX + 1.5, y: mid - 3.5, width: 7, height: 7))
-            ring.lineWidth = 1.2
-            ring.stroke()
-        }
-        var x = rect.minX + 18
+        drawBox(container, in: rect)
+        var x = rect.minX + boxWidth + 10
         x +=
             text(
-                Untrusted.text(container.service ?? container.name, limit: 40), at: CGPoint(x: x, y: rect.minY + 4),
+                Untrusted.text(container.service ?? container.name, limit: 40), at: CGPoint(x: x, y: rect.minY + 7),
                 size: 12,
                 colour: p.ink(container.state == .running ? 0.88 : 0.55)) + 8
         let detail: String
@@ -260,13 +320,13 @@ final class ContainersView: NSView, PanelBody {
         }
         x +=
             text(
-                detail, at: CGPoint(x: x, y: rect.minY + 5), size: 10.5,
+                detail, at: CGPoint(x: x, y: rect.minY + 8), size: 10.5,
                 colour: container.isFailing ? p.removed : p.ink(0.42)) + 8
         var right = rect.maxX
         for port in container.ports.prefix(2).reversed() where container.state == .running {
             let label = ":\(port.host)"
             let width = textWidth(label, size: 11)
-            text(label, at: CGPoint(x: right - width, y: rect.minY + 5), size: 11, colour: p.accent, mono: true)
+            text(label, at: CGPoint(x: right - width, y: rect.minY + 8), size: 11, colour: p.accent, mono: true)
             right -= width + 8
         }
         rows.append((rect.insetBy(dx: -6, dy: 0), container, nil))

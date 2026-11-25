@@ -190,3 +190,31 @@ public enum ProcessInspector {
         return String(decoding: text.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
     }
 }
+
+/// This Mac's address on its local network, for the URL another device
+/// would use to reach a server bound to every interface.
+public enum LocalNetwork {
+    /// The first IPv4 address of an active Ethernet or Wi-Fi interface
+    /// (`en*`), or nil when there is none.
+    public static func address() -> String? {
+        var list: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&list) == 0, let first = list else { return nil }
+        defer { freeifaddrs(list) }
+        var found: String?
+        var cursor: UnsafeMutablePointer<ifaddrs>? = first
+        while let entry = cursor?.pointee {
+            defer { cursor = entry.ifa_next }
+            guard let address = entry.ifa_addr, address.pointee.sa_family == UInt8(AF_INET),
+                entry.ifa_flags & UInt32(IFF_UP) != 0, entry.ifa_flags & UInt32(IFF_LOOPBACK) == 0
+            else { continue }
+            let name = String(decoding: Data(bytes: entry.ifa_name, count: strlen(entry.ifa_name)), as: UTF8.self)
+            guard name.hasPrefix("en") else { continue }
+            var text = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
+            var inet = address.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { $0.pointee.sin_addr }
+            inet_ntop(AF_INET, &inet, &text, socklen_t(text.count))
+            found = String(decoding: text.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
+            break
+        }
+        return found
+    }
+}

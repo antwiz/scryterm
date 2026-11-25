@@ -3,8 +3,7 @@
 An IDE knows what the build is doing, what is listening on localhost and
 which containers are up. Scry learns the same things without an editor,
 and shows them in one column beside the panes. ⌘B or the title-bar button
-opens it, and ⇧⌘E opens it on Changes. ⌥⌘B lays it over the whole window
-as a dashboard.
+opens it, and ⇧⌘E opens it on Changes. ⌥⌘B opens a dashboard tab.
 
 ## Sections
 
@@ -24,10 +23,14 @@ status.
   then does it poll or stream.
 - The panel splits its height between the sections that are open. A body
   gets what it asks for, up to a share; Files and Changes fill the rest.
-- As a **dashboard** the sections stand in three columns, all open, over
-  the panes. The panes keep their frames, so nothing reflows and closing
-  the dashboard finds every program as it was. The same views and sources
-  serve both layouts, so nothing polls twice.
+- **The dashboard tab** shows the same sections in three columns, all
+  open. A tab's panes are optional in `TabbedPaneHost`, and a tab without
+  them is the dashboard, whose content is the window's own panel laid out
+  wide. One set of views and sources serves both layouts, so nothing
+  polls twice. There is one per window, opened beside the tab in front,
+  which it follows (`homePanes`) and goes back to. Pane commands act on
+  that tab while the dashboard is in front, and a saved session leaves
+  the dashboard out: it holds nothing to restore.
 
 ## CI
 
@@ -134,7 +137,61 @@ Its menu opens a shell, opens a published port, and restarts, stops or
 removes it, each confirmed. Remove is refused for a container holding a
 named volume.
 
+## How each thing is drawn
+
+Each of these is drawn as what it is (`PixelArt`), in art pixels snapped
+to whole device pixels.
+
+- **A container is a shipping box**, in the engine's blue while it runs,
+  half stacked while it starts, red while it fails and grey once stopped.
+  A change of state, from the engine's event stream, throws a few blue
+  pixels off its lid for two and a half seconds. A box that is restarting
+  shakes as each restart lands. Between changes it is still: a running
+  container is not news.
+- **A dev server is a small server.** Its three lights are amber while it
+  boots and green once the port is open, and the same server with red
+  lights marks a port it could not take. A cable carries pixels for a
+  moment when its connection count changes. A chip says who can reach it:
+  - **local**, bound to loopback;
+  - **network**, bound to every interface, with this Mac's LAN address as
+    a second link (`LocalNetwork.address`);
+  - **public**, when a tunnel in any pane forwards its port:
+    `ngrok http 5173`, `cloudflared tunnel --url`, `lt --port`,
+    `tailscale funnel`. The tunnel's address is shown only when it printed
+    one on a tunnel service's own host.
+- **A CI job is a clock of its steps.** GitHub reports each step's state
+  and times, so the clock has one dot per step from twelve. Finished
+  steps are filled, the running one pulses, and an arc goes as far round
+  as the job has got. The current step's share grows with its time but
+  never reaches the next dot, since how long it will take is not known.
+  Each pipeline's jobs are a row of dots above, and a click puts one on
+  the clock. Hovering a dot names the step and its time. A click opens a
+  failed step's log in a split, or any other step's page at that step
+  (`#step:N:1`). GitLab reports jobs, not steps, so there the clock shows
+  the pipeline's jobs.
+
+Every motion here comes from a change or from a build still running: a
+burst with a lifetime, or the pulse while a job runs. Nothing animates at
+rest.
+
 ## What bit us
+
+- **Loops that outlived their views.** A `Poller` sleeping in its actor
+  keeps the actor alive, and the containers monitor kept knocking on the
+  Docker socket after its window closed. Both now end with their owner,
+  and a test checks that a poller whose owner has gone stops. Measured
+  afterwards: forty panes and tabs opened and closed through `scry-ctl`
+  left exactly one of each object alive, and `leaks` reports nothing that
+  grows.
+- **Reading screens on the beat.** The Running section read every cell of
+  every pane each second, for printed URLs, which kept an idle window at
+  5-8% CPU in a debug build. It reads a pane again only once it has
+  printed (`TerminalSession.outputGeneration`), and the same window idles
+  below 1%.
+
+- **A section must clip.** A view on macOS 14 draws past its bounds unless
+  told not to, and the CI clock, cut short by the panel, painted over the
+  header below. Bodies are installed with `clipsToBounds`.
 
 - **A remote ending in `.git/`** kept its `.git` until the slash was
   trimmed first.

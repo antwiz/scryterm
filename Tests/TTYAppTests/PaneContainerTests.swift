@@ -345,7 +345,7 @@ private func atlases(_ container: PaneContainerView) -> [GlyphAtlas] {
     container.apply(try stylesheet(#"terminal { font-family: "Menlo"; font-size: 15; }"#))
     container.splitFocused(axis: .horizontal)
 
-    weak var old = atlases(container).first
+    weak let old = atlases(container).first
     #expect(old != nil)
 
     container.apply(try stylesheet(#"terminal { font-family: "Menlo"; font-size: 17; }"#))

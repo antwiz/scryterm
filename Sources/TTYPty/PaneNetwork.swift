@@ -5,6 +5,26 @@ import Foundation
 /// named after what was typed, with the URL to open it -- the local stack
 /// it connects to, and the other hosts it reaches.
 public struct PaneNetwork: Sendable, Equatable {
+    /// Who can reach a server: this machine alone, the network it is on,
+    /// or anyone, through a tunnel.
+    public enum Exposure: Sendable, Equatable {
+        /// Bound to loopback: only this machine.
+        case local
+        /// Bound to every interface: other machines on the network too.
+        case network
+        /// Forwarded by a tunnel (ngrok, cloudflared, localtunnel, Tailscale
+        /// Funnel): anyone with the link. The tunnel's address, when it
+        /// printed one on a host a tunnel serves from.
+        case `public`(URL?)
+    }
+
+    /// A tunnel running in the pane, forwarding a local port to the world.
+    public struct Tunnel: Sendable, Equatable {
+        public var tool: String
+        public var port: Int
+        public var url: URL?
+    }
+
     public struct Server: Sendable, Equatable {
         /// What to call it: `pnpm dev`, `vite`, or the process's name.
         public var label: String
@@ -18,6 +38,7 @@ public struct PaneNetwork: Sendable, Equatable {
         public var connections: Int
         /// Configured but not listening yet: the server is starting.
         public var starting: Bool
+        public var exposure: Exposure = .local
     }
 
     /// A connection out of the pane to a port on this machine: the
@@ -34,6 +55,8 @@ public struct PaneNetwork: Sendable, Equatable {
     public var remoteHosts: [String: Int] = [:]
     /// A port the pane's program could not take, from its own output.
     public var conflict: Int?
+    /// Tunnels in this pane, for whichever pane's server they forward.
+    public var tunnels: [Tunnel] = []
 
     public init() {}
 
@@ -80,6 +103,7 @@ public struct PaneNetwork: Sendable, Equatable {
         // One server per port: a server listening on v4 and v6 is one.
         var seen = Set<Int>()
         let listening = sockets.filter { $0.state == .listening && ($0.local.isLoopback || $0.local.isAny) }
+        let anyAddress = Set(listening.filter(\.local.isAny).map(\.local.port))
         for socket in listening where seen.insert(socket.local.port).inserted {
             let port = socket.local.port
             let owner = byPid[socket.pid]
@@ -95,7 +119,8 @@ public struct PaneNetwork: Sendable, Equatable {
             network.servers.append(
                 Server(
                     label: dev ? (label ?? command(of: owner)) : command(of: owner), port: port, pid: socket.pid,
-                    isDevServer: dev, url: url, connections: connections, starting: false))
+                    isDevServer: dev, url: url, connections: connections, starting: false,
+                    exposure: anyAddress.contains(port) ? .network : .local))
         }
         // A dev server configured for a port it does not hold yet.
         if let label, let configured = processes.lazy.compactMap({ configuredPort($0.arguments) }).first,
@@ -127,8 +152,67 @@ public struct PaneNetwork: Sendable, Equatable {
             }
         }
         network.localPeers = peers.values.sorted { $0.port < $1.port }
+        network.tunnels = tunnels(processes, output: output)
+        // A tunnel in the same pane as its server, the common case; one in
+        // another pane is matched across panes by whoever reads them all.
+        for index in network.servers.indices {
+            if let tunnel = network.tunnels.first(where: { $0.port == network.servers[index].port }) {
+                network.servers[index].exposure = .public(tunnel.url)
+            }
+        }
         network.conflict = conflictPort(in: output, holding: own)
         return network
+    }
+
+    /// Tunnels and the local port each forwards, from their command lines:
+    /// `ngrok http 5173`, `cloudflared tunnel --url http://localhost:5173`,
+    /// `lt --port 5173`, `tailscale funnel 5173`.
+    static func tunnels(_ processes: [ProcessInspector.Process], output: String) -> [Tunnel] {
+        var found: [Tunnel] = []
+        for process in processes {
+            let words = commandWords(process.arguments)
+            guard let tool = words.first else { continue }
+            var port: Int?
+            switch tool {
+            case "ngrok":
+                // ngrok http 5173 | ngrok http localhost:5173 | ngrok http http://localhost:5173
+                if let target = words.dropFirst().first(where: {
+                    !$0.hasPrefix("-") && $0 != "http" && $0 != "tcp" && $0 != "tls"
+                }) {
+                    port =
+                        Int(target)
+                        ?? target.split(separator: ":").last.flatMap {
+                            Int($0.trimmingCharacters(in: CharacterSet(charactersIn: "/")))
+                        }
+                }
+            case "cloudflared":
+                if let index = process.arguments.firstIndex(of: "--url"), index + 1 < process.arguments.count {
+                    port = URL(string: process.arguments[index + 1])?.port
+                }
+            case "lt", "localtunnel":
+                port = configuredPort(process.arguments)
+            case "tailscale":
+                if words.contains("funnel") {
+                    port = words.compactMap { Int($0) }.first ?? words.compactMap { URL(string: $0)?.port }.first
+                }
+            default:
+                continue
+            }
+            guard let port, (1...65535).contains(port) else { continue }
+            found.append(Tunnel(tool: tool, port: port, url: nil))
+        }
+        // The public address a tunnel printed, only on a host a tunnel
+        // serves from: program text, and a link anywhere else could send
+        // the click anywhere.
+        let pattern =
+            #"https://[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.(?:ngrok-free\.app|ngrok\.app|ngrok\.io|ngrok-free\.dev|trycloudflare\.com|loca\.lt|ts\.net)\b"#
+        if found.count == 1, let regex = try? NSRegularExpression(pattern: pattern) {
+            let text = output as NSString
+            if let match = regex.matches(in: output, range: NSRange(location: 0, length: text.length)).last {
+                found[0].url = URL(string: text.substring(with: match.range))
+            }
+        }
+        return found
     }
 
     /// The job's name as typed: `pnpm dev`, `npm run dev`, `yarn start`.

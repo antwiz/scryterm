@@ -21,7 +21,9 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
     public let host: TabbedPaneHost
 
     /// The active tab's panes.
-    public var panes: PaneContainerView { host.activePanes ?? firstPanes }
+    /// The terminal tab in front, or with the dashboard in front, the tab
+    /// it was opened from: what pane commands act on.
+    public var panes: PaneContainerView { host.homePanes ?? firstPanes }
 
     /// The pane the keyboard is talking to.
     public var view: TerminalView {
@@ -402,10 +404,10 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
         host.containersPanel.isEnabled = containers
     }
 
-    /// The side panel over the whole window as a dashboard, or back. Focus
-    /// stays with the pane underneath, so typing still reaches it.
+    /// Opens the dashboard tab, or brings it forward; from the dashboard,
+    /// goes back to the tab it was opened from.
     public func toggleDashboard() {
-        host.showsDashboard.toggle()
+        host.toggleDashboard()
         updateResizeIncrements()
     }
 

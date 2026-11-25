@@ -19,6 +19,29 @@ public enum CIState: String, Sendable, Equatable, CaseIterable {
     }
 }
 
+/// One step of a job, as GitHub reports them: what the job's clock face
+/// shows a dot for. GitLab reports jobs, not steps.
+public struct CIStep: Sendable, Equatable {
+    public var number: Int
+    public var name: String
+    public var state: CIState
+    public var startedAt: Date?
+    public var finishedAt: Date?
+
+    public init(number: Int, name: String, state: CIState, startedAt: Date? = nil, finishedAt: Date? = nil) {
+        self.number = number
+        self.name = name
+        self.state = state
+        self.startedAt = startedAt
+        self.finishedAt = finishedAt
+    }
+
+    public func duration(at now: Date) -> TimeInterval? {
+        guard let startedAt else { return nil }
+        return (finishedAt ?? now).timeIntervalSince(startedAt)
+    }
+}
+
 public struct CIJob: Sendable, Equatable, Identifiable {
     public var id: String
     public var name: String
@@ -31,10 +54,12 @@ public struct CIJob: Sendable, Equatable, Identifiable {
     public var step: String?
     /// GitLab's stage, or nil.
     public var stage: String?
+    /// Its steps, in order, where the forge reports them.
+    public var steps: [CIStep]
 
     public init(
         id: String, name: String, state: CIState, startedAt: Date? = nil, finishedAt: Date? = nil, url: URL? = nil,
-        step: String? = nil, stage: String? = nil
+        step: String? = nil, stage: String? = nil, steps: [CIStep] = []
     ) {
         self.id = id
         self.name = name
@@ -44,6 +69,7 @@ public struct CIJob: Sendable, Equatable, Identifiable {
         self.url = url
         self.step = step
         self.stage = stage
+        self.steps = steps
     }
 
     /// How long it ran, or has run so far.

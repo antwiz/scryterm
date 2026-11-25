@@ -113,6 +113,11 @@ public final class TerminalSession: @unchecked Sendable {
         events.takeOutput()
     }
 
+    /// A count that moves whenever output arrives, for a reader that only
+    /// wants to look again once something was printed -- without taking
+    /// the activity flag `takeOutputActivity` hands the tab bar.
+    public var outputGeneration: Int { events.generation }
+
     /// Replaces the exit handler, or installs one after the fact.
     ///
     /// Settable for the same reason as the output handler: a pane container
@@ -200,6 +205,7 @@ public final class TerminalSession: @unchecked Sendable {
         private var pending: [TerminalEvent] = []
         private var handler: (@Sendable ([TerminalEvent]) -> Void)?
         private var hadOutput = false
+        private var outputs = 0
 
         func setHandler(_ handler: (@Sendable ([TerminalEvent]) -> Void)?) {
             lock.withLock {
@@ -221,8 +227,13 @@ public final class TerminalSession: @unchecked Sendable {
         }
 
         func noteOutput() {
-            lock.withLock { hadOutput = true }
+            lock.withLock {
+                hadOutput = true
+                outputs &+= 1
+            }
         }
+
+        var generation: Int { lock.withLock { outputs } }
 
         func takeOutput() -> Bool {
             lock.withLock {

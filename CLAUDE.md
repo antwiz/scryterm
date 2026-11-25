@@ -774,6 +774,14 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   streams. CI is the one exception, and a narrow one: a new commit or a
   push is asked about once with the panel shut, and a running build every
   30 seconds, for the directory bar's mark and the failure notice.
+- **A background loop ends with its owner.** A `Poller` sleeping in its
+  actor keeps the actor alive, so its fetch returns nil once the view that
+  owns it is gone, which ends the loop; the containers monitor checks its
+  weak owner on every pass. Without that, a closed window's sources poll
+  for the rest of the process.
+- **Read a pane's screen only after it printed** (`outputGeneration`).
+  Reading every cell of every pane each second was most of what an idle
+  window spent (5-8% CPU in a debug build, down to under 1%).
 - **One `PollSchedule`, no timers of a source's own.** Servers'
   `Retry-After` and rate-limit resets override it; errors back off.
 - **A token goes only to its own host.** `Credentials` asks `gh`/`glab`
@@ -797,8 +805,12 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
 - **Compare paths standardized.** A repository found from `/tmp/x` and a
   pane reporting `/private/tmp/x` are the same folder; `CIView.mood` and
   `ContainersView` standardize both sides.
-- The dashboard is the panel over the panes, not a tab: the panes keep
-  their frames underneath, and the same section views serve both layouts.
+- **The dashboard tab is a tab with no panes** (`Tab.panes == nil`),
+  whose content is the window's own side panel laid out wide -- never a
+  second set of section views, which would poll everything twice. Code
+  that walks tabs for terminals uses `compactMap(\.panes)` or
+  `panes(atTab:)`; code that needs "the pane the user means" uses
+  `homePanes`, the tab the dashboard was opened from.
 
 ## Working with the command palette
 

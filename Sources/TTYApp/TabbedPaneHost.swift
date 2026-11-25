@@ -19,9 +19,12 @@ public final class TabbedPaneHost: NSView {
 
     private struct Tab {
         let id: TabID
-        let panes: PaneContainerView
+        /// The tab's panes; nil for the dashboard, which shows the side
+        /// panel's sections laid out wide instead of terminals.
+        let panes: PaneContainerView?
         /// What the program last called itself, if anything.
         var title: String?
+        var isDashboard: Bool { panes == nil }
     }
 
     private var tabs: [Tab] = []
@@ -60,7 +63,7 @@ public final class TabbedPaneHost: NSView {
 
     /// Where every tab's panes show their directory bar, if anywhere.
     public var directoryBar: DirectoryBarPlacement = .off {
-        didSet { for tab in tabs { tab.panes.directoryBar = directoryBar } }
+        didSet { for tab in tabs { tab.panes?.directoryBar = directoryBar } }
     }
 
     /// Called on the title timer's beat, for what else polls on it: a
@@ -100,23 +103,16 @@ public final class TabbedPaneHost: NSView {
     /// Repository roots as FSEvents and the panel's tree spell them.
     var realRoots: [String: String] = [:]
 
-    /// The panel laid over the whole content as a dashboard: the tree, the
-    /// build, the servers and the containers side by side. The panes stay
-    /// alive underneath, as a hidden tab's do.
-    public var showsDashboard = false {
-        didSet {
-            guard showsDashboard != oldValue else { return }
-            if showsDashboard { showsChanges = true }
-            changesPanel.isDashboard = showsDashboard
-            layoutContents()
-        }
-    }
+    /// The terminal tab the dashboard was opened from and goes back to.
+    private var homeTabStorage: TabID?
 
     /// Points the panel at the focused pane's directory.
     func followFocusedPane() {
-        let directory = activePanes?.focusedView?.currentDirectory
+        // The dashboard has no pane of its own: it follows the tab it was
+        // opened from.
+        let directory = homePanes?.focusedView?.currentDirectory
         followIntegrations(directory: directory)
-        guard showsChanges else { return }
+        guard showsChanges || showsDashboard else { return }
         changesPanel.follow(directory: directory)
     }
     /// Called when a drag of the bar's edge ends, or a double click resets it:
@@ -154,8 +150,7 @@ public final class TabbedPaneHost: NSView {
         activityCard.isHidden = true
         tabBar.onClose = { [weak self] index in self?.requestClose(tabAt: index) }
         tabBar.spriteFacts = { [weak self] index in
-            guard let self, self.tabs.indices.contains(index) else { return [:] }
-            let panes = self.tabs[index].panes
+            guard let self, self.tabs.indices.contains(index), let panes = self.tabs[index].panes else { return [:] }
             return TabDetails.facts(for: panes.focusedView, in: panes)
         }
         windowSprite.facts = { [weak self] in
@@ -188,10 +183,51 @@ public final class TabbedPaneHost: NSView {
         tabs.indices.contains(activeIndex) ? tabs[activeIndex].title : nil
     }
     /// Every tab's panes, for a window that needs to shut them all down.
-    public var allPanes: [PaneContainerView] { tabs.map(\.panes) }
+    public var allPanes: [PaneContainerView] { tabs.compactMap(\.panes) }
+
+    /// The panes of the tab at a position in the bar; nil for the dashboard.
+    func panes(atTab index: Int) -> PaneContainerView? {
+        tabs.indices.contains(index) ? tabs[index].panes : nil
+    }
+
+    /// The terminal tab the user was last in: what pane commands act on
+    /// and what the dashboard follows while it is in front.
+    public var homePanes: PaneContainerView? {
+        if let active = activePanes { return active }
+        if let home = homeTab, let tab = tabs.first(where: { $0.id == home }) { return tab.panes }
+        return tabs.lazy.compactMap(\.panes).first
+    }
+    private var homeTab: TabID? {
+        get { homeTabStorage }
+        set { homeTabStorage = newValue }
+    }
+
+    /// Whether the dashboard tab is the one in front.
+    public var showsDashboard: Bool { tabs.indices.contains(activeIndex) && tabs[activeIndex].isDashboard }
 
     /// What is running in any tab, for asking before closing the window.
-    public var runningPrograms: [String] { tabs.flatMap(\.panes.runningPrograms) }
+    public var runningPrograms: [String] { tabs.compactMap(\.panes).flatMap(\.runningPrograms) }
+
+    /// Opens the dashboard as a tab beside the one in front, or brings it
+    /// forward if the window has one already: one per window, since it
+    /// shows the window's own panel.
+    public func openDashboard() {
+        if let index = tabs.firstIndex(where: \.isDashboard) { return select(index) }
+        let at = min(activeIndex + 1, tabs.count)
+        tabs.insert(Tab(id: TabID(), panes: nil, title: nil), at: at)
+        select(at)
+    }
+
+    /// The dashboard in front closes back to the tab it was opened from;
+    /// otherwise it opens.
+    public func toggleDashboard() {
+        guard showsDashboard else { return openDashboard() }
+        if let home = homeTab, let index = tabs.firstIndex(where: { $0.id == home }) {
+            select(index)
+        } else if let index = tabs.firstIndex(where: { !$0.isDashboard }) {
+            select(index)
+        }
+    }
 
     // MARK: - Tabs
 
@@ -238,7 +274,7 @@ public final class TabbedPaneHost: NSView {
     @discardableResult
     public func openTab(directory: String? = nil, select selecting: Bool = true) -> TerminalView? {
         do {
-            let first = try makePane(directory ?? activePanes?.focusedView?.currentDirectory)
+            let first = try makePane(directory ?? homePanes?.focusedView?.currentDirectory)
             addTab(PaneContainerView(first: first, makePane: makePane), select: selecting)
             return first
         } catch {
@@ -266,20 +302,38 @@ public final class TabbedPaneHost: NSView {
 
     /// Every tab's arrangement, and which tab is active: what a saved
     /// session needs.
-    public var arrangement: (tabs: [PaneContainerView], active: Int) { (tabs.map(\.panes), activeIndex) }
+    public var arrangement: (tabs: [PaneContainerView], active: Int) {
+        // The dashboard holds nothing to restore: a session is its terminals.
+        let terminals = tabs.compactMap(\.panes)
+        let home = homePanes.flatMap { home in terminals.firstIndex { $0 === home } } ?? 0
+        return (
+            terminals, showsDashboard ? home : tabs[..<min(activeIndex, tabs.count)].filter { !$0.isDashboard }.count
+        )
+    }
 
     public func closeTab(at index: Int) {
         guard tabs.indices.contains(index) else { return }
 
         let tab = tabs.remove(at: index)
-        // Detach first: the container reports emptiness as it tears down, and
-        // that callback would otherwise try to close this tab a second time.
-        tab.panes.onEmpty = nil
-        for leaf in tab.panes.tree.leaves {
-            tab.panes.view(for: leaf)?.session.terminate()
+        if let panes = tab.panes {
+            // Detach first: the container reports emptiness as it tears
+            // down, and that callback would otherwise close this tab twice.
+            panes.onEmpty = nil
+            for leaf in panes.tree.leaves {
+                panes.view(for: leaf)?.session.terminate()
+            }
+            panes.removeFromSuperview()
         }
-        tab.panes.removeFromSuperview()
 
+        // A window of only a dashboard has nothing left to show.
+        guard tabs.contains(where: { !$0.isDashboard }) else {
+            tabs.removeAll()
+            onEmpty?()
+            return
+        }
+        if tab.isDashboard, let home = homeTab, let back = tabs.firstIndex(where: { $0.id == home }) {
+            return select(back)
+        }
         guard !tabs.isEmpty else {
             onEmpty?()
             return
@@ -300,7 +354,8 @@ public final class TabbedPaneHost: NSView {
         guard let confirmClose else { return closeTab(at: index) }
         // By identity: other tabs can close while the question is open.
         let id = tabs[index].id
-        confirmClose(tabs[index].panes.runningPrograms) { [weak self] in
+        guard let panes = tabs[index].panes else { return closeTab(at: index) }
+        confirmClose(panes.runningPrograms) { [weak self] in
             guard let self, let current = self.tabs.firstIndex(where: { $0.id == id }) else { return }
             self.closeTab(at: current)
         }
@@ -312,10 +367,14 @@ public final class TabbedPaneHost: NSView {
         guard tabs.indices.contains(index) else { return }
         activeIndex = index
         for (position, tab) in tabs.enumerated() {
-            tab.panes.isHidden = position != index
+            tab.panes?.isHidden = position != index
         }
-        if let focused = tabs[index].panes.focusedView {
-            window?.makeFirstResponder(focused)
+        if let panes = tabs[index].panes {
+            homeTab = tabs[index].id
+            if let focused = panes.focusedView { window?.makeFirstResponder(focused) }
+        } else {
+            // The dashboard takes no keys of its own; menus still reach it.
+            window?.makeFirstResponder(nil)
         }
         refreshTitles()
         // Even when no title changed, the *active* one did.
@@ -356,7 +415,7 @@ public final class TabbedPaneHost: NSView {
     public func refreshTitles() -> Bool {
         var changed = false
         for index in tabs.indices {
-            let title = tabs[index].panes.focusedView?.session.withTerminal { $0.title }
+            let title = tabs[index].panes?.focusedView?.session.withTerminal { $0.title }
             if tabs[index].title != title {
                 tabs[index].title = title
                 changed = true
@@ -405,18 +464,19 @@ public final class TabbedPaneHost: NSView {
         let lines = theme?.tabs.lines ?? [.title]
         let palette = ChangesView.Palette(theme ?? .defaults)
         let updated = tabs.enumerated().map { index, tab in
-            let details = TabDetails.gather(lines, panes: tab.panes, branches: &branches)
+            guard let panes = tab.panes else { return dashboardTab(isActive: index == activeIndex) }
+            let details = TabDetails.gather(lines, panes: panes, branches: &branches)
             return TabBarView.Tab(
                 title: TabDetails.title(tab.title, directory: details[.directory]) ?? "Tab \(index + 1)",
                 isActive: index == activeIndex,
-                attention: tab.panes.attentionLevel,
-                progress: tab.panes.attentionProgress,
+                attention: panes.attentionLevel,
+                progress: panes.attentionProgress,
                 details: details,
-                mood: SpriteMood(tab.panes.mood),
-                agents: agentColours(in: tab.panes, palette)
+                mood: SpriteMood(panes.mood),
+                agents: agentColours(in: panes, palette)
             )
         }
-        windowSprite.mood = SpriteMood(.mostPressing(tabs.map(\.panes.mood)))
+        windowSprite.mood = SpriteMood(.mostPressing(tabs.compactMap(\.panes).map(\.mood)))
         windowSprite.progress = activePanes?.attentionProgress?.fraction
         homeWindowSprite()
         // Assigning redraws the bar; on the one-second beat nothing has
@@ -425,6 +485,16 @@ public final class TabbedPaneHost: NSView {
         refreshActivity()
         // An agent starting or ending its turn shows or hides its mark.
         refreshFilesLight()
+    }
+
+    /// The dashboard's entry in the bar: named for the repository it shows,
+    /// carrying the build's state as a tab carries its panes'.
+    private func dashboardTab(isActive: Bool) -> TabBarView.Tab {
+        let repository = ciPanel.repository.map { ($0.root as NSString).lastPathComponent }
+        let mood = ciPanel.mark.state
+        return TabBarView.Tab(
+            title: repository.map { "Dashboard · \(Untrusted.text($0, limit: 40))" } ?? "Dashboard", isActive: isActive,
+            mood: SpriteMood(mood))
     }
 
     /// Homes the window's sprite on the pane whose state it is acting out,
@@ -437,7 +507,7 @@ public final class TabbedPaneHost: NSView {
             windowSprite.home = nil
             return
         }
-        let mood = PaneAttention.Mood.mostPressing(tabs.map(\.panes.mood))
+        let mood = PaneAttention.Mood.mostPressing(tabs.compactMap(\.panes).map(\.mood))
         let views = panes.tree.leaves.compactMap { panes.view(for: $0) }
         let pane: TerminalView? =
             if mood == .idle {
@@ -463,17 +533,14 @@ public final class TabbedPaneHost: NSView {
 
     /// Panes, in every tab, that need the user.
     public var alertCount: Int {
-        tabs.reduce(0) { count, tab in
-            count
-                + tab.panes.tree.leaves.filter {
-                    tab.panes.view(for: $0)?.attention.level == .alert
-                }.count
+        tabs.compactMap(\.panes).reduce(0) { count, panes in
+            count + panes.tree.leaves.filter { panes.view(for: $0)?.attention.level == .alert }.count
         }
     }
 
     /// Why the most recent alert anywhere wants the user, in one line.
     public var latestAlertSummary: String? {
-        tabs.compactMap { tab in tab.panes.latestAlert.map { (tab.panes, $0.at) } }
+        tabs.compactMap(\.panes).compactMap { panes in panes.latestAlert.map { (panes, $0.at) } }
             .max { $0.1 < $1.1 }?.0.attentionSummary
     }
 
@@ -482,11 +549,11 @@ public final class TabbedPaneHost: NSView {
     @discardableResult
     public func jumpToLatestAlert() -> Bool {
         let candidates = tabs.enumerated().compactMap { index, tab in
-            tab.panes.latestAlert.map { (index, $0.pane, $0.at) }
+            tab.panes?.latestAlert.map { (index, $0.pane, $0.at) }
         }
         guard let (index, pane, _) = candidates.max(by: { $0.2 < $1.2 }) else { return false }
         if index != activeIndex { select(index) }
-        tabs[index].panes.focus(pane)
+        tabs[index].panes?.focus(pane)
         return true
     }
 
@@ -494,17 +561,17 @@ public final class TabbedPaneHost: NSView {
     /// pane is not in this window.
     @discardableResult
     public func reveal(_ pane: TerminalView) -> Bool {
-        guard let index = tabs.firstIndex(where: { $0.panes.contains(pane) }) else { return false }
+        guard let index = tabs.firstIndex(where: { $0.panes?.contains(pane) == true }) else { return false }
         if index != activeIndex { select(index) }
-        return tabs[index].panes.focus(pane)
+        return tabs[index].panes?.focus(pane) ?? false
     }
 
     /// Notes which panes printed something since the last beat, and where
     /// any agent in them has got to.
     func pollActivity() {
-        for tab in tabs {
-            for leaf in tab.panes.tree.leaves {
-                guard let view = tab.panes.view(for: leaf) else { continue }
+        for panes in tabs.compactMap(\.panes) {
+            for leaf in panes.tree.leaves {
+                guard let view = panes.view(for: leaf) else { continue }
                 view.pollActivity()
                 view.pollTitle()
             }
@@ -578,21 +645,23 @@ public final class TabbedPaneHost: NSView {
             panel.isHidden = false
             if panel.superview == nil { addSubview(panel) }
         }
-        if showsDashboard, showsChanges {
-            // Over the panes, which keep their frames: nothing reflows,
-            // and closing the dashboard finds every program as it was.
+        changesPanel.isDashboard = showsDashboard
+        if showsDashboard {
+            // The dashboard tab's content is the panel itself, laid out
+            // wide: one set of sections and sources, never two.
             changesPanel.frame = contentFrame
             changesPanel.isHidden = false
             if changesPanel.superview == nil { addSubview(changesPanel) }
             addSubview(changesPanel, positioned: .above, relativeTo: nil)
+            changesPanel.isActive = true
         } else {
             place(changesPanel, width: ChangesView.width, minimum: 220, if: showsChanges)
+            changesPanel.isActive = showsChanges && !changesPanel.isHidden
         }
-        changesPanel.isActive = showsChanges && !changesPanel.isHidden
         refreshFilesLight()
 
         tabBar.frame = barFrame
-        for tab in tabs { tab.panes.frame = panesFrame }
+        for tab in tabs { tab.panes?.frame = panesFrame }
         placeBarEdge(bar: barFrame, position: style.position, visible: visible)
         // The frame goes round everything, bar included: it is the window's
         // edge, not the terminal's, and it decorates the band kept for it.
@@ -780,7 +849,7 @@ public final class TabbedPaneHost: NSView {
         if theme.ansi.indices.contains(9) { tabBar.failureColour = Self.color(theme.ansi[9]) }
         if let cursor = theme.cursor { tabBar.fallbackAccent = Self.color(cursor) }
 
-        for tab in tabs { tab.panes.apply(theme) }
+        for tab in tabs { tab.panes?.apply(theme) }
         changesPanel.apply(theme)
         activityCard.apply(theme)
         layoutContents()
