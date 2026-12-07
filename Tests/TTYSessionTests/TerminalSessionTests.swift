@@ -124,7 +124,8 @@ private let size = PtySize(columns: 40, rows: 6, cellWidthPx: 8, cellHeightPx: 1
 
 @Test func anInBandSizeReportAgreesWithTheTty() throws {
     // A program that enabled mode 2048 hears of a resize twice: the report
-    // libghostty-vt sends, and the tty it may ask on reading it. The tty is resized first so the two never disagree.
+    // libghostty-vt sends, and the tty it may ask on reading it. The tty is
+    // resized first so the two never disagree.
     let program = #"""
         import os, re, sys, tty
         tty.setraw(0)
@@ -308,8 +309,9 @@ private final class Counter: @unchecked Sendable {
 
 @Test func aHandlerSetAfterTheRequestHearsItAtOnce() throws {
     let session = try TerminalSession(
-        .init(executable: "/bin/sh",
-              arguments: ["/bin/sh", "-c", "printf '\\033[?1004hasked'; sleep 30"]),
+        .init(
+            executable: "/bin/sh",
+            arguments: ["/bin/sh", "-c", "printf '\\033[?1004hasked'; sleep 30"]),
         size: size
     )
     defer { session.terminate() }

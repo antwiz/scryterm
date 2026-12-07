@@ -97,7 +97,10 @@ public struct GitChanges: Sendable {
         case timedOut
     }
 
-    private func run(_ arguments: [String], in root: String) throws -> Data {
+    /// Runs git in `root` with the repository's own programs turned off, as
+    /// every git run on a folder Scry did not choose must be. Throws when
+    /// git fails or takes too long.
+    public func run(_ arguments: [String], in root: String) throws -> Data {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: git)
         process.arguments =

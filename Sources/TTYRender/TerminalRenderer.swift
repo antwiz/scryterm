@@ -8,9 +8,10 @@ import simd
 
 /// Draws a terminal's render state with Metal.
 ///
-/// The pass structure: cell backgrounds first, then text on top, each an instanced quad draw. What
-/// differs is the vertex payload -- see ``CellEffects`` -- and that this
-/// renderer is ours to extend rather than a library boundary to work around.
+/// Cell backgrounds first, then text on top, each an instanced quad draw.
+/// What matters is the vertex payload -- see ``CellEffects`` -- and that
+/// this renderer is ours to extend rather than a library boundary to work
+/// around.
 ///
 /// Not thread-safe. One renderer per surface, driven from one thread.
 public final class TerminalRenderer {
@@ -705,8 +706,39 @@ public final class TerminalRenderer {
         )
 
         let now = Date().timeIntervalSince(startTime)
-        recency.beginFrame()
         let metrics = glyphs.metrics
+        // Everything the loop touches per cell is a local: reached through
+        // `self`, each read and append is an exclusivity check and a retain,
+        // and together they were a third of a plain frame.
+        let options = self.options
+        let effectsEnabled = options.effectsEnabled
+        let styledRoles = !options.roleStyles.isEmpty
+        let minimumContrast = options.minimumContrast
+        var contrasted = ContrastMemo()
+        var recency = RecencyTracker()
+        swap(&recency, &self.recency)
+        var textCells: [CellVertex] = []
+        swap(&textCells, &self.textCells)
+        var backgrounds: [CellBackground] = []
+        swap(&backgrounds, &self.backgrounds)
+        defer {
+            self.recency = recency
+            self.textCells = textCells
+            self.backgrounds = backgrounds
+        }
+        recency.beginFrame()
+        let palette = withUnsafeBytes(of: colors.palette) { bytes in
+            bytes.bindMemory(to: GhosttyColorRgb.self).map { SIMD4<UInt8>($0.r, $0.g, $0.b, 255) }
+        }
+        /// A style's colour, or nil where the program left it undecided.
+        func resolve(_ color: GhosttyStyleColor) -> SIMD4<UInt8>? {
+            switch UInt32(color.tag) {
+            case UInt32(GHOSTTY_STYLE_COLOR_PALETTE.rawValue): palette[Int(color.value.palette)]
+            case UInt32(GHOSTTY_STYLE_COLOR_RGB.rawValue):
+                SIMD4(color.value.rgb.r, color.value.rgb.g, color.value.rgb.b, 255)
+            default: nil
+            }
+        }
         // Read once rather than through `resources` for every glyph: this is
         // the hottest loop a frame has, and a plain frame showed the chain.
         let atlas = resources.atlas
@@ -743,15 +775,19 @@ public final class TerminalRenderer {
 
                 let isSelected = selection?.contains(column) ?? false
                 let style = cell.hasStyling ? try cell.style() : nil
+                let length = try cell.graphemeUTF8(into: graphemeScratch)
 
-                var foreground =
-                    cell.foregroundColor.map {
-                        SIMD4<UInt8>($0.r, $0.g, $0.b, 255)
-                    } ?? defaultForeground
-                var background =
-                    cell.backgroundColor.map {
-                        SIMD4<UInt8>($0.r, $0.g, $0.b, 255)
-                    } ?? defaultBackground
+                // Both colours come out of the style, which is one call to
+                // the library rather than one each. Only a cell with no text
+                // can have a background of its own (a program erased to a
+                // colour), so only those are asked.
+                let ownForeground = style.flatMap { resolve($0.fg_color) }
+                let ownBackground =
+                    length == 0
+                    ? cell.backgroundColor.map { SIMD4<UInt8>($0.r, $0.g, $0.b, 255) }
+                    : style.flatMap { resolve($0.bg_color) }
+                var foreground = ownForeground ?? defaultForeground
+                var background = ownBackground ?? defaultBackground
 
                 var effects = CellEffects()
                 var roleGlow: Float = 0
@@ -761,7 +797,7 @@ public final class TerminalRenderer {
                 // Roles come from OSC 133 and OSC 8, so a theme can style a
                 // prompt differently from command output without the shell
                 // knowing anything about the theme.
-                if !options.roleStyles.isEmpty {
+                if styledRoles {
                     let semantics = cell.semantics()
                     let role: CellEffects.Role
                     if semantics.hyperlink {
@@ -781,12 +817,10 @@ public final class TerminalRenderer {
                         forceBold = style.bold
                         forceUnderline = style.underline
                         // Only where the program left the colour undecided.
-                        if let tint = style.tint, cell.foregroundColor == nil {
+                        if let tint = style.tint, ownForeground == nil {
                             foreground = tint
                         }
-                        if let roleBackground = style.background,
-                            cell.backgroundColor == nil
-                        {
+                        if let roleBackground = style.background, ownBackground == nil {
                             background = roleBackground
                         }
                     }
@@ -794,7 +828,7 @@ public final class TerminalRenderer {
 
                 // After roles, so a tint stays inside the selection's colours
                 // rather than repainting selected text.
-                if style?.inverse == true { swap(&foreground, &background) }
+                if style?.isInverse == true { swap(&foreground, &background) }
                 // Before the selection, so selecting a match shows the
                 // selection: it is the more recent thing the user did.
                 if let match = rowMatches?.first(where: { $0.columns.contains(column) }) {
@@ -815,37 +849,20 @@ public final class TerminalRenderer {
                         foreground = options.selectionForeground ?? foreground
                     }
                 }
-                if style?.faint == true {
+                if style?.isFaint == true {
                     foreground = Self.blend(foreground, toward: background, amount: 0.5)
                 }
-                if options.minimumContrast > 1 {
-                    foreground = Self.enforceContrast(
-                        foreground, on: background, ratio: options.minimumContrast
-                    )
+                if minimumContrast > 1 {
+                    foreground = contrasted.enforce(foreground, on: background, ratio: minimumContrast)
                 }
 
-                // Read the cell's text before the effect diff, since the
-                // fingerprint must cover content and styling together.
-                let length = try cell.graphemeUTF8(into: graphemeScratch)
-                let text: String =
-                    length == 0
-                    ? ""
-                    : String(
-                        decoding: UnsafeRawBufferPointer(
-                            rebasing: graphemeScratch[0..<length]
-                        ),
-                        as: UTF8.self
-                    )
-
-                if options.effectsEnabled, rowKey.isValid {
-                    var hasher = Hasher()
-                    hasher.combine(text)
-                    hasher.combine(foreground)
-                    hasher.combine(background)
+                // The fingerprint covers content and styling together.
+                if effectsEnabled, rowKey.isValid {
                     effects.age = recency.age(
                         key: rowKey,
                         column: column,
-                        hash: UInt64(bitPattern: Int64(hasher.finalize())),
+                        hash: Self.fingerprint(
+                            UnsafeRawBufferPointer(rebasing: graphemeScratch[0..<length]), foreground, background),
                         now: now
                     )
                 }
@@ -871,13 +888,13 @@ public final class TerminalRenderer {
                     under.wide = cell.isWide
                 }
 
-                if !text.isEmpty, text != " " {
+                if length > 1 || (length == 1 && graphemeScratch[0] != UInt8(ascii: " ")) {
                     var face = FontStack.Face()
-                    face.bold = (style?.bold ?? false) || forceBold
-                    face.italic = style?.italic ?? false
+                    face.bold = (style?.isBold ?? false) || forceBold
+                    face.italic = style?.isItalic ?? false
 
                     if let placement = try atlas.placement(
-                        for: GlyphKey(text: text, face: face)
+                        forUTF8: UnsafeRawBufferPointer(rebasing: graphemeScratch[0..<length]), face: face
                     ) {
                         let glyph = CellVertex(
                             atlasOrigin: SIMD2(placement.atlasX, placement.atlasY),
@@ -899,7 +916,7 @@ public final class TerminalRenderer {
 
                 // A role can add an underline the program never asked for --
                 // how a theme marks hyperlinks without the program's help.
-                if forceUnderline, style?.underline == nil || style?.underline == 0 {
+                if forceUnderline, (style?.underlineStyle ?? 0) == 0 {
                     textCells.append(
                         Self.rule(
                             at: gridPosition,
@@ -913,16 +930,10 @@ public final class TerminalRenderer {
 
                 // Decorations are solid rectangles; no glyph needed.
                 if let style {
-                    if style.underline != 0 {
+                    if style.underlineStyle != 0 {
                         let color =
-                            style.underline_color.tag == GHOSTTY_STYLE_COLOR_RGB
-                            ? SIMD4<UInt8>(
-                                style.underline_color.value.rgb.r,
-                                style.underline_color.value.rgb.g,
-                                style.underline_color.value.rgb.b,
-                                255
-                            )
-                            : foreground
+                            style.underline_color.rgb.map { SIMD4<UInt8>($0.r, $0.g, $0.b, 255) }
+                            ?? foreground
                         textCells.append(
                             Self.rule(
                                 at: gridPosition,
@@ -933,7 +944,7 @@ public final class TerminalRenderer {
                                 effects: effects
                             ))
                     }
-                    if style.strikethrough {
+                    if style.isStruckThrough {
                         textCells.append(
                             Self.rule(
                                 at: gridPosition,
@@ -944,7 +955,7 @@ public final class TerminalRenderer {
                                 effects: effects
                             ))
                     }
-                    if style.overline {
+                    if style.isOverlined {
                         textCells.append(
                             Self.rule(
                                 at: gridPosition,
@@ -965,7 +976,8 @@ public final class TerminalRenderer {
                 cursor,
                 at: SIMD2(Int16(clamping: cursorColumn), Int16(clamping: cursorRow)),
                 over: under,
-                colors: colors
+                colors: colors,
+                to: &textCells
             )
         }
     }
@@ -981,7 +993,8 @@ public final class TerminalRenderer {
         _ cursor: GhosttyRenderStateCursor,
         at position: SIMD2<Int16>,
         over under: CursorCell,
-        colors: GhosttyRenderStateColors
+        colors: GhosttyRenderStateColors,
+        to textCells: inout [CellVertex]
     ) {
         let metrics = glyphs.metrics
         let color =
@@ -991,7 +1004,7 @@ public final class TerminalRenderer {
         cursorColour = color
 
         switch cursor.visual_style {
-        case GHOSTTY_RENDER_STATE_CURSOR_VISUAL_STYLE_BAR:
+        case GHOSTTY_CURSOR_STYLE_BAR:
             textCells.append(
                 Self.solid(
                     at: position,
@@ -999,7 +1012,7 @@ public final class TerminalRenderer {
                     size: SIMD2(max(1, metrics.cellWidth / 8), metrics.cellHeight),
                     color: color
                 ))
-        case GHOSTTY_RENDER_STATE_CURSOR_VISUAL_STYLE_UNDERLINE:
+        case GHOSTTY_CURSOR_STYLE_UNDERLINE:
             textCells.append(
                 Self.rule(
                     at: position,
@@ -1009,7 +1022,7 @@ public final class TerminalRenderer {
                     color: color,
                     effects: .none
                 ))
-        case GHOSTTY_RENDER_STATE_CURSOR_VISUAL_STYLE_BLOCK_HOLLOW:
+        case GHOSTTY_CURSOR_STYLE_BLOCK_HOLLOW:
             // Four rules rather than a rectangle-with-hole, which the solid
             // path cannot express.
             let thickness = max(1, metrics.underlineThickness)
@@ -1113,17 +1126,52 @@ public final class TerminalRenderer {
         )
     }
 
+    /// What each 8-bit sRGB component is worth in linear light: the `pow`
+    /// in the formula, done once for the only 256 values it is asked about.
+    private static let linear: [Double] = (0...255).map { value in
+        let normalized = Double(value) / 255.0
+        return normalized <= 0.03928
+            ? normalized / 12.92
+            : pow((normalized + 0.055) / 1.055, 2.4)
+    }
+
     /// Relative luminance per WCAG, on sRGB-encoded components.
     static func luminance(_ color: SIMD4<UInt8>) -> Double {
-        func channel(_ value: UInt8) -> Double {
-            let normalized = Double(value) / 255.0
-            return normalized <= 0.03928
-                ? normalized / 12.92
-                : pow((normalized + 0.055) / 1.055, 2.4)
+        linear.withUnsafeBufferPointer {
+            0.2126 * $0[Int(color.x)] + 0.7152 * $0[Int(color.y)] + 0.0722 * $0[Int(color.z)]
         }
-        return 0.2126 * channel(color.x)
-            + 0.7152 * channel(color.y)
-            + 0.0722 * channel(color.z)
+    }
+
+    /// The last pair `enforceContrast` was asked about: neighbouring cells
+    /// nearly always share their colours.
+    private struct ContrastMemo {
+        private var foreground = SIMD4<UInt8>(repeating: 0)
+        private var background = SIMD4<UInt8>(repeating: 0)
+        private var answer: SIMD4<UInt8>?
+
+        mutating func enforce(
+            _ foreground: SIMD4<UInt8>, on background: SIMD4<UInt8>, ratio: Double
+        ) -> SIMD4<UInt8> {
+            if let answer, foreground == self.foreground, background == self.background { return answer }
+            let result = TerminalRenderer.enforceContrast(foreground, on: background, ratio: ratio)
+            (self.foreground, self.background, answer) = (foreground, background, result)
+            return result
+        }
+    }
+
+    /// A cell's content and colours in 64 bits, for telling whether it
+    /// changed. FNV-1a: what it must be is cheap, and a collision costs one
+    /// missed glow.
+    static func fingerprint(
+        _ text: UnsafeRawBufferPointer, _ foreground: SIMD4<UInt8>, _ background: SIMD4<UInt8>
+    ) -> UInt64 {
+        var hash: UInt64 = 0xcbf2_9ce4_8422_2325
+        for byte in text { hash = (hash ^ UInt64(byte)) &* 0x100_0000_01b3 }
+        let colors =
+            UInt64(unsafeBitCast(foreground, to: UInt32.self)) << 32
+            | UInt64(unsafeBitCast(background, to: UInt32.self))
+        hash = (hash ^ colors) &* 0x9e37_79b9_7f4a_7c15
+        return hash ^ (hash >> 32)
     }
 
     static func contrast(_ a: SIMD4<UInt8>, _ b: SIMD4<UInt8>) -> Double {

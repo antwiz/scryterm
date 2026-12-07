@@ -1,7 +1,8 @@
 # Where a pane is: the directory bar and the title bar's folder
 
-Two settings show the current directory the way other apps do. The bar is
-on by default, above each pane; the title bar's folder is off:
+Two settings show the current directory, so where a pane is can be read
+without asking its shell. The bar is on by default, above each pane; the
+title bar's folder is off:
 
 ```
 directory-bar = top          # the default; or bottom, or off
@@ -13,7 +14,7 @@ window-directory = true
   right. Clicking a folder opens a Finder window there; right-clicking
   offers *Open in Finder* and *Copy Path*.
 - **`window-directory`** sets the window's `representedURL` to the focused
-  pane's folder: a proxy icon
+  pane's folder, which is what macOS gives a document window: a proxy icon
   in the title bar to drag into another app, and Command-click on the title
   for the folder's parents. The path goes under the title too, unless an
   alert has something to say there or the title already is the path.

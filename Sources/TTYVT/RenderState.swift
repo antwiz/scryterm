@@ -173,7 +173,7 @@ public final class RenderState {
         )
         try check(
             ghostty_render_state_set(
-                handle, GHOSTTY_RENDER_STATE_OPTION_OVERSCAN, &value
+                handle, GHOSTTY_RENDER_STATE_OPT_OVERSCAN, &value
             ))
     }
 
@@ -335,7 +335,7 @@ extension RenderState {
 
         /// The cell's style, or the default style when it has none.
         public func style() throws -> GhosttyStyle {
-            var value = GhosttyStyle.zeroed
+            var value = GhosttyStyle()
             try check(
                 ghostty_render_state_row_cells_get(
                     cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_STYLE, &value

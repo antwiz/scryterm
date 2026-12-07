@@ -13,7 +13,7 @@ import Foundation
 ///
 /// Drawing them ourselves makes them exact by construction: strokes are placed
 /// relative to the cell, so they line up at any cell size, font, or scale
-/// factor. Every terminal that looks right does this.
+/// factor, which is the only way a table or a progress bar can be seamless.
 ///
 /// Coverage is U+2500-U+254B (light and heavy box drawing), U+2580-U+259F
 /// (blocks, shades and quadrants) and the powerline separators U+E0B0-U+E0BF.
@@ -278,9 +278,8 @@ enum BoxDrawing {
 
     /// Arm weights per codepoint, as (up, right, down, left).
     ///
-    /// U+2504-U+250B are the dashed variants; they are drawn solid, which is
-    /// the same compromise most terminals make -- a dash pattern at cell scale
-    /// reads as noise.
+    /// U+2504-U+250B are the dashed variants; they are drawn solid, because
+    /// a dash pattern at cell scale reads as noise.
     private static let junctions: [UInt32: Arms] = [
         0x2500: Arms(0, 1, 0, 1), 0x2501: Arms(0, 2, 0, 2),
         0x2502: Arms(1, 0, 1, 0), 0x2503: Arms(2, 0, 2, 0),

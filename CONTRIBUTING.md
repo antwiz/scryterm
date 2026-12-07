@@ -32,9 +32,8 @@ yourself; the pinned one is fetched into `.toolchain/`.
 - Read the explainer for the feature you are touching in
   [docs/explainers](docs/explainers/README.md), and write one for anything
   that needed a deep dive.
-- [docs/features.md](docs/features.md) is the feature list. Add a request
-  to it, and move a feature's entry in the same commit that changes its
-  status.
+- For a feature, open an issue first: it is cheaper to agree on the shape
+  of something before it is built.
 - `vendor/ghostty` is upstream, unmodified and read-only. A change that
   seems to need a patch there is a design discussion first.
 - Anything on the frame path, the theme loader or renderer creation needs
@@ -46,8 +45,3 @@ One change per pull request, with tests that assert behaviour through the
 public wrapper. Commit messages say what changed and why, in plain
 sentences, like the existing history. By contributing you agree your work
 is released under the project's [MIT License](LICENSE).
-
-## Releasing
-
-[docs/releasing.md](docs/releasing.md) is the checklist a version goes out
-by.

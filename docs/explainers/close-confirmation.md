@@ -13,7 +13,9 @@ tcgetpgrp(pty) == shell's pid   → at the prompt, nothing to lose
 tcgetpgrp(pty) != shell's pid   → something is running; its name from proc_name
 ```
 
-Asking "is the cursor at a prompt?" would need shell integration; the process group needs nothing.
+"Is the cursor at a prompt?" would be the other way to ask, but it needs
+shell integration, and without it the answer is always "maybe". The
+process group needs nothing.
 
 **Where:** `PtyProcess.foregroundProgram` (TTYPty), `TerminalView.runningProgram`
 upward through panes, tabs and windows, `CloseConfirmation.swift` for the

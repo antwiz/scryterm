@@ -40,7 +40,9 @@ enum MainMenu {
     }
 
     /// Nil targets: the responder chain ends at the app's delegate, which
-    /// owns the settings. The shortcuts follow macOS conventions.
+    /// owns the settings. Shortcuts follow macOS's conventions where it has
+    /// one (⌘, for Settings, ⌘Q, ⌘H); the rest are chosen so as not to
+    /// collide with them, ⇧⌘, sitting beside Settings for a reload.
     private static func appMenu() -> NSMenu {
         let menu = NSMenu()
         // The standard panel reads the version and copyright from Info.plist.
@@ -58,12 +60,16 @@ enum MainMenu {
         return menu
     }
 
-    /// Windows.
+    /// Windows. The name and shortcuts a Mac terminal's users expect.
     private static func shellMenu() -> NSMenu {
         let menu = NSMenu(title: "Shell")
         menu.addItem(item("New Window", #selector(AppDelegate.newWindow(_:)), "n"))
         // Its own key is global, from the config; the menu works without one.
         menu.addItem(item("Quick Terminal", #selector(AppDelegate.toggleQuickTerminal(_:)), ""))
+        menu.addItem(.separator())
+        // An agent, a prompt and a time; each run opens as a tab.
+        menu.addItem(item("New Scheduled Job…", #selector(AppDelegate.newScheduledJob(_:)), "j", [.command, .option]))
+        menu.addItem(item("Show Scheduled Jobs", #selector(AppDelegate.showScheduledJobs(_:)), ""))
         menu.addItem(.separator())
         menu.addItem(item("Close Window", #selector(AppDelegate.closeWindow(_:)), "w", [.command, .option]))
         return menu
@@ -83,15 +89,15 @@ enum MainMenu {
         menu.addItem(item("Actual Size", #selector(AppDelegate.makeTextStandardSize(_:)), "0"))
         menu.addItem(.separator())
         menu.addItem(item("Show Changes", #selector(AppDelegate.toggleChanges(_:)), "e", [.command, .shift]))
-        // The key people already reach for to show a sidebar.
+        // ⌘B, the key people already reach for to toggle a sidebar.
         menu.addItem(item("Show Files", #selector(AppDelegate.toggleFiles(_:)), "b"))
-        // For info: what the tab is doing, in words.
+        // ⌘I for info: what the tab is doing, in words.
         menu.addItem(item("Show Tab Activity", #selector(AppDelegate.toggleTabActivity(_:)), "i"))
         // The focused pane's dev server, in the browser.
         menu.addItem(item("Open Dev Server", #selector(AppDelegate.openDevServer(_:)), "o", [.command, .shift]))
         menu.addItem(item("Show Dashboard", #selector(AppDelegate.toggleDashboard(_:)), "b", [.command, .option]))
         menu.addItem(.separator())
-        // The key people already reach for.
+        // ⇧⌘P, the key people already reach for to open a command palette.
         menu.addItem(item("Command Palette", #selector(AppDelegate.toggleCommandPalette(_:)), "p", [.command, .shift]))
         return menu
     }

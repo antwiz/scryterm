@@ -111,7 +111,8 @@ import simd
 }
 
 @Test func cellVertexCarriesEffects() {
-    // The whole reason this renderer exists: room in the vertex for content-derived state, and this asserts the room is actually used.
+    // The whole reason this renderer exists: room in each cell's vertex for
+    // content-derived state, and this asserts the room is actually used.
     #expect(MemoryLayout<CellVertex>.size > 32)
 
     var effects = CellEffects()

@@ -84,6 +84,7 @@ public final class Terminal {
     private final class Callbacks {
         var write: (([UInt8]) -> Void)?
         var event: ((TerminalEvent) -> Void)?
+        var hold: ((Bool) -> Void)?
         var scheme = GHOSTTY_COLOR_SCHEME_DARK
         var geometry: GhosttySizeReportSize?
 
@@ -186,6 +187,42 @@ public final class Terminal {
             GHOSTTY_TERMINAL_OPT_SEMANTIC_PROMPT,
             unsafeBitCast(prompt, to: UnsafeRawPointer.self))
         set(GHOSTTY_TERMINAL_OPT_PWD_CHANGED, unsafeBitCast(pwd, to: UnsafeRawPointer.self))
+    }
+
+    /// Installs the handler for render holds: a program asking for the screen
+    /// to stay as it is while it redraws (synchronized output, mode 2026),
+    /// and letting go.
+    ///
+    /// Called synchronously from inside ``write(_:)``, or ``resize``, which
+    /// always ends a hold. When one begins the terminal holds exactly the
+    /// frame the program wants left on screen -- nothing after it has been
+    /// parsed, even from the same write -- so that is the moment to capture
+    /// it. Checking the mode before each frame instead leaves up whatever was
+    /// drawn last, and misses every frame of a program that lets go and takes
+    /// hold again between two of ours.
+    public func setRenderHoldHandler(_ handler: ((_ held: Bool) -> Void)?) {
+        callbacks.takeUnretainedValue().hold = handler
+        guard handler != nil else {
+            _ = ghostty_terminal_set(handle, GHOSTTY_TERMINAL_OPT_RENDER_HOLD, nil)
+            return
+        }
+        let callback: GhosttyTerminalRenderHoldFn = { _, userdata, held in
+            Callbacks.from(userdata)?.hold?(held)
+        }
+        set(GHOSTTY_TERMINAL_OPT_RENDER_HOLD, unsafeBitCast(callback, to: UnsafeRawPointer.self))
+    }
+
+    /// Whether a program is holding the screen now.
+    public var isRenderHeld: Bool { isModeEnabled(ghostty_mode_new(2026, false)) }
+
+    /// Ends a hold the program has not: the terminal has no clock, so a
+    /// program that crashed holding the screen would freeze it for good.
+    /// Does not call the hold handler.
+    public func endRenderHold() {
+        var mode = GhosttyTerminalModeConfig()
+        mode.mode = ghostty_mode_new(2026, false)
+        mode.value = false
+        _ = ghostty_terminal_set(handle, GHOSTTY_TERMINAL_OPT_MODE, &mode)
     }
 
     private func set(_ option: GhosttyTerminalOption, _ value: UnsafeRawPointer) {
@@ -379,13 +416,13 @@ public final class Terminal {
         guard box.scheme != scheme else { return }
         box.scheme = scheme
         guard isModeEnabled(ghostty_mode_new(2031, false)), let write = box.write else { return }
-        var bytes = [CChar](repeating: 0, count: 16)
+        var bytes = [UInt8](repeating: 0, count: 16)
         var written = 0
         guard
             ghostty_color_scheme_report_encode(scheme, &bytes, bytes.count, &written)
                 == GHOSTTY_SUCCESS
         else { return }
-        write(bytes.prefix(written).map { UInt8(bitPattern: $0) })
+        write(Array(bytes.prefix(written)))
     }
 
     /// Full reset (RIS).
@@ -408,14 +445,14 @@ public final class Terminal {
             var behavior = GhosttyTerminalScrollViewport()
             switch self {
             case .top:
-                behavior.tag = GHOSTTY_SCROLL_VIEWPORT_TOP
+                behavior.tag = GHOSTTY_TERMINAL_SCROLL_VIEWPORT_TOP
             case .bottom:
-                behavior.tag = GHOSTTY_SCROLL_VIEWPORT_BOTTOM
+                behavior.tag = GHOSTTY_TERMINAL_SCROLL_VIEWPORT_BOTTOM
             case .delta(let rows):
-                behavior.tag = GHOSTTY_SCROLL_VIEWPORT_DELTA
+                behavior.tag = GHOSTTY_TERMINAL_SCROLL_VIEWPORT_DELTA
                 behavior.value.delta = rows
             case .row(let offset):
-                behavior.tag = GHOSTTY_SCROLL_VIEWPORT_ROW
+                behavior.tag = GHOSTTY_TERMINAL_SCROLL_VIEWPORT_ROW
                 behavior.value.row = offset
             }
             return behavior
@@ -425,6 +462,6 @@ public final class Terminal {
     /// Moves the viewport. A no-op on the alternate screen, which has no
     /// scrollback to move through.
     public func scrollViewport(_ scroll: Scroll) {
-        ghostty_terminal_scroll_viewport(handle, scroll.cValue)
+        _ = ghostty_terminal_scroll_viewport(handle, scroll.cValue)
     }
 }

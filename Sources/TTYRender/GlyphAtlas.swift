@@ -73,6 +73,16 @@ public final class GlyphAtlas {
     private var blanks: Set<GlyphKey> = []
     private var placements: [GlyphKey: GlyphPlacement] = [:]
 
+    /// Printable ASCII by byte and face, beside the dictionaries: nearly all
+    /// of a terminal's text, for which building a string and hashing it cost
+    /// more than everything else about drawing the cell.
+    private enum Known {
+        case unknown
+        case blank
+        case placed(GlyphPlacement)
+    }
+    private var ascii = [Known](repeating: .unknown, count: 128 * 4)
+
     private var shelves: [GlyphPlacement.Kind: Shelf] = [:]
 
     /// One pixel of padding between glyphs so that a sampler filtering at an
@@ -129,7 +139,24 @@ public final class GlyphAtlas {
     public func reset() {
         placements.removeAll(keepingCapacity: true)
         blanks.removeAll(keepingCapacity: true)
+        ascii = [Known](repeating: .unknown, count: 128 * 4)
         shelves = [.grayscale: Shelf(), .color: Shelf()]
+    }
+
+    /// The placement for a cell's text as the terminal holds it.
+    func placement(forUTF8 text: UnsafeRawBufferPointer, face: FontStack.Face) throws -> GlyphPlacement? {
+        guard text.count == 1, let byte = text.first, byte < 128 else {
+            return try placement(for: GlyphKey(text: String(decoding: text, as: UTF8.self), face: face))
+        }
+        let slot = Int(byte) << 2 | (face.bold ? 1 : 0) | (face.italic ? 2 : 0)
+        switch ascii[slot] {
+        case .placed(let placement): return placement
+        case .blank: return nil
+        case .unknown: break
+        }
+        let found = try placement(for: GlyphKey(text: String(UnicodeScalar(byte)), face: face))
+        ascii[slot] = found.map(Known.placed) ?? .blank
+        return found
     }
 
     /// Returns the placement for `key`, rasterizing on a miss.

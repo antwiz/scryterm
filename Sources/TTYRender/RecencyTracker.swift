@@ -32,6 +32,10 @@ struct RecencyTracker {
     }
 
     private var rows: [RowKey: Row] = [:]
+    /// The row being visited, taken out of `rows` until another is: a
+    /// frame asks about a row's cells one after another, and looking the row
+    /// up for each was most of what the diff cost.
+    private var current: (key: RowKey, row: Row)?
     /// Rows touched during the current frame, used to evict what scrolled away.
     private var seen: Set<RowKey> = []
 
@@ -50,6 +54,7 @@ struct RecencyTracker {
     }
 
     mutating func beginFrame() {
+        putBack()
         seen.removeAll(keepingCapacity: true)
     }
 
@@ -64,22 +69,20 @@ struct RecencyTracker {
         hash: UInt64,
         now: Double
     ) -> Float {
-        seen.insert(key)
+        if current?.key != key {
+            putBack()
+            seen.insert(key)
+            current = (key, rows.removeValue(forKey: key) ?? Row())
+        }
+        current!.row.grow(toInclude: column)
 
-        var row = rows[key] ?? Row()
-        row.grow(toInclude: column)
-
-        if row.hashes[column] == nil {
+        if current!.row.hashes[column] != hash {
             // First sighting: remember the content, but do not call it a change.
-            row.hashes[column] = hash
-        } else if row.hashes[column] != hash {
-            row.hashes[column] = hash
-            row.changedAt[column] = now
+            if current!.row.hashes[column] != nil { current!.row.changedAt[column] = now }
+            current!.row.hashes[column] = hash
         }
 
-        let changedAt = row.changedAt[column]
-        rows[key] = row
-
+        let changedAt = current!.row.changedAt[column]
         guard changedAt > -Double.greatestFiniteMagnitude else {
             return .greatestFiniteMagnitude
         }
@@ -89,10 +92,17 @@ struct RecencyTracker {
     /// Forgets rows that were not visited this frame, which is how scrollback
     /// that left the viewport stops costing memory.
     mutating func endFrame() {
+        putBack()
         guard rows.count > seen.count else { return }
         rows = rows.filter { seen.contains($0.key) }
     }
 
+    private mutating func putBack() {
+        guard let (key, row) = current else { return }
+        current = nil
+        rows[key] = row
+    }
+
     /// Number of rows currently tracked.
-    var trackedRows: Int { rows.count }
+    var trackedRows: Int { rows.count + (current == nil ? 0 : 1) }
 }

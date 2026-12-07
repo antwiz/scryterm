@@ -25,6 +25,11 @@ public final class MouseEncoder {
             throw EncoderError.allocationFailed
         }
         self.event = event
+
+        // Motion within one cell says nothing new to a program, which reads
+        // it as another event to redraw for.
+        var track = true
+        _ = ghostty_mouse_encoder_set(encoder, GHOSTTY_MOUSE_ENCODER_OPT_TRACK_LAST_CELL, &track)
     }
 
     deinit {
@@ -79,7 +84,7 @@ public final class MouseEncoder {
     /// -- and without it every encode silently returns nothing, because the
     /// pixel-to-cell conversion divides by a zero cell size.
     public func sync(with terminal: Terminal) {
-        ghostty_mouse_encoder_setopt_from_terminal(encoder, terminal.handle)
+        _ = ghostty_mouse_encoder_set_from_terminal(encoder, terminal.handle)
     }
 
     /// Tells the encoder the geometry it converts positions against.
@@ -105,7 +110,7 @@ public final class MouseEncoder {
         size.padding_bottom = UInt32(max(0, padding))
         size.padding_left = UInt32(max(0, padding))
         size.padding_right = UInt32(max(0, padding))
-        ghostty_mouse_encoder_setopt(encoder, GHOSTTY_MOUSE_ENCODER_OPT_SIZE, &size)
+        _ = ghostty_mouse_encoder_set(encoder, GHOSTTY_MOUSE_ENCODER_OPT_SIZE, &size)
     }
 
     /// Resets the encoder's memory of which buttons are down.
@@ -113,7 +118,7 @@ public final class MouseEncoder {
     /// Needed when the terminal is reset or a drag is interrupted, or the
     /// encoder keeps reporting a button that was never released.
     public func reset() {
-        ghostty_mouse_encoder_reset(encoder)
+        _ = ghostty_mouse_encoder_reset(encoder)
     }
 
     /// Encodes one event, or returns nil when the current mode reports
@@ -128,19 +133,19 @@ public final class MouseEncoder {
         position: CGPoint,
         modifiers: NSEvent.ModifierFlags
     ) -> [UInt8]? {
-        ghostty_mouse_event_set_action(event, action.cValue)
+        _ = ghostty_mouse_event_set_action(event, action.cValue)
         if let button {
-            ghostty_mouse_event_set_button(event, button.cValue)
+            _ = ghostty_mouse_event_set_button(event, button.cValue)
         } else {
-            ghostty_mouse_event_clear_button(event)
+            _ = ghostty_mouse_event_clear_button(event)
         }
-        ghostty_mouse_event_set_mods(event, KeyEncoder.mods(from: modifiers))
-        ghostty_mouse_event_set_position(
+        _ = ghostty_mouse_event_set_mods(event, KeyEncoder.mods(from: modifiers))
+        _ = ghostty_mouse_event_set_position(
             event,
             GhosttyMousePosition(x: Float(position.x), y: Float(position.y))
         )
 
-        var buffer = [CChar](repeating: 0, count: 64)
+        var buffer = [UInt8](repeating: 0, count: 64)
         var length = 0
         let result = buffer.withUnsafeMutableBufferPointer { pointer in
             ghostty_mouse_encoder_encode(
@@ -148,6 +153,6 @@ public final class MouseEncoder {
             )
         }
         guard result == GHOSTTY_SUCCESS, length > 0 else { return nil }
-        return buffer[0..<length].map { UInt8(bitPattern: $0) }
+        return Array(buffer[0..<length])
     }
 }

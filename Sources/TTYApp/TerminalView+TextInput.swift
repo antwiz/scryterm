@@ -13,8 +13,8 @@ import AppKit
 /// AppKit only ever calls it on the main thread; the conformance checks
 /// that at run time instead of at compile time.
 extension TerminalView: @preconcurrency NSTextInputClient {
-    /// A key, by way of the input method: let the system have
-    /// the key, then decide from what it did.
+    /// A key, by way of the input method: let the system have the key, then
+    /// decide from what it did.
     func interpretKey(_ event: NSEvent) {
         let action: KeyEncoder.Action = event.isARepeat ? .repeatKey : .press
         let wasComposing = hasMarkedText()
@@ -51,6 +51,7 @@ extension TerminalView: @preconcurrency NSTextInputClient {
         // flushed a composition. Typed text, so straight to the program as a
         // keyboard would send it, never as a paste.
         try? session.send(text)
+        userInputCount += 1
         needsRedraw = true
     }
 

@@ -12,6 +12,9 @@ public enum VTError: Error, Equatable, Sendable {
     case ioError
     case limitExceeded
     case rejected
+    /// The library does not know the option or data key it was asked for:
+    /// headers newer than the library, or a key of the wrong kind.
+    case unsupported
     case unknown(Int32)
 
     init(_ result: GhosttyResult, required: Int = 0) {
@@ -22,6 +25,7 @@ public enum VTError: Error, Equatable, Sendable {
         case GHOSTTY_IO_ERROR: self = .ioError
         case GHOSTTY_LIMIT_EXCEEDED: self = .limitExceeded
         case GHOSTTY_REJECTED: self = .rejected
+        case GHOSTTY_UNSUPPORTED: self = .unsupported
         default: self = .unknown(result.rawValue)
         }
     }
@@ -61,7 +65,7 @@ extension SizedStruct {
     }
 }
 
-extension GhosttyStyle: SizedStruct {}
 extension GhosttyRenderStateCursor: SizedStruct {}
 extension GhosttyRenderStateColors: SizedStruct {}
 extension GhosttyRenderStateRowSelection: SizedStruct {}
+extension GhosttyTerminalMemoryUsage: SizedStruct {}

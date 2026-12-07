@@ -8,10 +8,10 @@ public enum FocusEvent: Sendable {
     /// The bytes for the pty: CSI I or CSI O.
     public func encoded() throws -> [UInt8] {
         let event = self == .gained ? GHOSTTY_FOCUS_GAINED : GHOSTTY_FOCUS_LOST
-        var bytes = [CChar](repeating: 0, count: 8)
+        var bytes = [UInt8](repeating: 0, count: 8)
         var written = 0
         try check(ghostty_focus_encode(event, &bytes, bytes.count, &written))
-        return bytes.prefix(written).map { UInt8(bitPattern: $0) }
+        return Array(bytes.prefix(written))
     }
 }
 

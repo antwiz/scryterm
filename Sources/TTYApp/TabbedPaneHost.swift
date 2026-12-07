@@ -94,6 +94,8 @@ public final class TabbedPaneHost: NSView {
     let runningPanel = RunningView()
     /// The panel's Containers section: the engine's containers and images.
     let containersPanel = ContainersView()
+    /// The panel's Scheduled section: the app's jobs and their runs.
+    let jobsPanel = JobsView()
     /// Repository roots by directory, for following CI with the panel shut.
     var repositoryRoots: [String: String?] = [:]
 
@@ -165,6 +167,7 @@ public final class TabbedPaneHost: NSView {
         changesPanel.install(ciPanel, as: .ci)
         changesPanel.install(runningPanel, as: .running)
         changesPanel.install(containersPanel, as: .containers)
+        changesPanel.install(jobsPanel, as: .jobs)
         runningPanel.containerForPort = { [weak self] port in self?.containersPanel.container(publishing: port) }
         runningPanel.panes = { [weak self] in self?.runningPanes() ?? [] }
         ciPanel.agentForPush = { [weak self] root in self?.agentWorking(in: root) }
@@ -259,6 +262,7 @@ public final class TabbedPaneHost: NSView {
             return (server.port, url)
         }
         panes.onAttentionChanged = { [weak self] pane, raised in
+            NotificationCenter.default.post(name: TerminalView.attentionDidChange, object: pane)
             self?.updateBar()
             self?.onAttentionChanged?(pane, raised)
         }

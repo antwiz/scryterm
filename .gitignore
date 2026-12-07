@@ -26,3 +26,7 @@ DerivedData/
 *.swp
 *.swo
 .netrwhist
+
+# Local development notes, kept out of the repository.
+/docs/internal/
+/CLAUDE.local.md

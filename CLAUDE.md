@@ -1,16 +1,9 @@
 # Scry
 
-A macOS terminal on libghostty-vt with its own renderer. Read
-`docs/architecture-analysis.md` first — it explains why we own the renderer
-instead of embedding libghostty, and what each layer costs.
-
-**`docs/vision.md` is what the project is for**: its principles, the
-state vocabulary every surface shares, and what Scry will not be. Judge
-a change against it; one that goes against it starts as an edit there.
-
-**`docs/features.md` is the feature list: shipped, in progress, queued and
-researched.** Read it before starting work, add a request to it when one is
-made, and move a feature's entry in the same commit that changes its status.
+A macOS terminal on libghostty-vt with its own renderer. `docs/stack.md`
+explains each layer: the tty, the terminal state and the renderer, and why
+the renderer is ours. `docs/explainers` has a note per feature on how it
+works; read the one for what you are changing first.
 
 ## Build
 
@@ -57,6 +50,9 @@ the detail.
   terminal: CI from GitHub and GitLab, container engines over their unix
   socket, the shared HTTP client, poll schedule and borrowed credentials.
   Foundation only; every source is tested against stubs.
+- `Sources/TTYSchedule` — scheduled jobs: the cron engine, the job files,
+  the ledger of runs and the planner that decides what is due.
+  Foundation only, so every rule is tested without a timer or a clock.
 - `Sources/TTYApp` — everything AppKit: the view, the frame loop, key encoding,
   the window. Keeps `TTYRender` a pure drawing library with no UI framework.
 - `Sources/scry` — the app.
@@ -78,11 +74,31 @@ the detail.
 
 ## Working with libghostty-vt
 
-- Its header says the API "is definitely going to change." Pin bumps breaking
-  `TTYVT` is expected.
+- The pin is a `vt-X.Y.Z` release, and the C ABI is stable from 1.0. What
+  still moves is behaviour and defaults, which compile cleanly: read the
+  header diff on a bump (`docs/building.md`).
+- **Check that the artifact is the pin's.** `build-ghostty-vt.sh` removes the
+  last build's output before building, and
+  `theLinkedLibraryIsThePinnedRelease` asks the library; without them a
+  changed upstream default shipped the old library under the new stamp.
 - `GHOSTTY_INIT_SIZED` is a C macro and does not reach Swift. Sized structs
   must have `.size` set before any `get` call — use `SizedStruct.zeroed` and
-  add a conformance for new sized structs.
+  add a conformance for new sized structs. Not every struct is sized:
+  `GhosttyStyle`, `GhosttyGridRef` and `GhosttySelection` are frozen.
+- **The library's defaults are an embedder's, not a terminal's.** Scrollback
+  is one page (a few hundred lines) until a limit is set; a formatter
+  restores the palette and cursor style until its extras are cleared.
+- A style's attributes are bits in `flags`, and their masks are cast macros
+  that do not reach Swift. Use the names in `Style.swift`.
+- **A render hold (mode 2026) is captured in its callback**, through
+  `FrameState`, never by checking the mode before a frame: that leaves up
+  whatever was drawn last, and freezes a program that lets go and takes hold
+  again between two frames. `FrameState`'s lock is taken inside the
+  terminal's, never the other way round, and a hold runs out after a second.
+- **Anything that reads history back uncompresses it**: a scroll, a search, a
+  reflow. Follow it with `noteHistoryRead()`, or it stays uncompressed until
+  the next output. Compression never waits for the terminal lock and has no
+  timer while there is nothing to do.
 - `GHOSTTY_NO_VALUE` means "absent", not "failed". Map it to `nil` via
   `checkOptional`; do not throw on it.
 - Row and cell data is invalidated by the next render-state update. The `Row`
@@ -102,13 +118,14 @@ the detail.
   `Terminal.resize` records it; until a cell size is known the terminal stays
   silent rather than claim zero-pixel cells. The report a *resize* sends,
   libghostty-vt writes itself, from inside `resize`.
-- **For the pty, termio and resizing, follow `vendor/ghostty/src/termio` and `src/pty.zig`.** That
-  code is what libghostty-vt was cut from and what it expects of an
-  embedder. `TerminalSession.resize` is `Termio.resize`: the tty, then the
-  terminal, both under the lock the pty reader parses with, so a
-  SIGWINCH redraw is never parsed at the old size and a mode 2048 report
-  never goes out ahead of the tty. `ttypty_spawn` is `childPreExec`:
-  `setsid()`, then `TIOCSCTTY`.
+- **libghostty-vt's contract with an embedder is written down in its
+  own source: `vendor/ghostty/src/termio` and `src/pty.zig`.** The library
+  was cut from that code, so for the pty, termio and resizing, read it
+  before deciding an order of operations. `TerminalSession.resize` is
+  `Termio.resize`: the tty, then the terminal, both under the lock the pty
+  reader parses with, so a SIGWINCH redraw is never parsed at the old size
+  and a mode 2048 report never goes out ahead of the tty. `ttypty_spawn` is
+  `childPreExec`: `setsid()`, then `TIOCSCTTY`.
 
 ## Working with ptys on macOS
 
@@ -171,8 +188,9 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   display's pixel geometry and the background colour into the mask, which is
   wrong for a texture that gets tinted and composited later.
 - **Blending is gamma-incorrect, deliberately**, because the attachment is a
-  non-sRGB format. That is what nearly every terminal does and what makes text
-  weight look normal; linear-space blending is more correct and looks thinner.
+  non-sRGB format. It makes text weight look normal, because it is what
+  programs' colours and fonts are tuned against; linear-space blending is
+  more correct and looks thinner.
   Both are defensible, so it will need to become a setting.
 - **A cell seen for the first time counts as settled, not changed**, or the
   first paint of a screen flashes in its entirety and a row scrolling back into
@@ -190,6 +208,12 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   cursor-text colour or the cell's background. Cell data does not outlive the
   traversal, so the glyph and background are captured during the cell pass.
   A cursor on a wide character's tail belongs to the head.
+- **The cell pass touches only locals.** `appendCells` moves the instance
+  arrays and the recency tracker out of `self` for the loop and back in a
+  `defer`; reached through `self`, each append and read is an exclusivity
+  check and a retain, per cell. Its other costs are kept out the same way:
+  colours come from the style in one call, ASCII glyphs from a table rather
+  than a hashed string, and the contrast maths from a table and a memo.
 - A cell's colours are decided in a fixed order: role tint, inverse, search
   match, selection, faint, contrast. A tint applied after the selection
   repaints selected text; a role's glow is dropped on a search match, whose
@@ -764,7 +788,7 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   colour goes first, and a serial that is never reused keeps a gone
   agent's writes out of its successor's colour.
 - The agent's mark and its path show only mid-turn (working or waiting).
-  At rest the tree is plain, as the vision's first principle asks.
+  At rest the tree is plain: state shows while it changes, and nothing at rest.
 
 ## Working with the side panel's integrations
 
@@ -811,6 +835,75 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   that walks tabs for terminals uses `compactMap(\.panes)` or
   `panes(atTab:)`; code that needs "the pane the user means" uses
   `homePanes`, the tab the dashboard was opened from.
+
+## Working with scheduled jobs
+
+- **A job is a file, `<config>/jobs/<name>.md`**, and the sheet is an
+  editor of it, as the settings window is of the config. The scheduler
+  reads the folder back on every change; a file that does not parse is
+  shown with why, never dropped.
+- **One wall-clock timer, armed for the earliest next run; never a
+  per-minute poll.** Re-arm it on wake, a clock change and a time-zone
+  change: ordinary timers run on a clock that stops in sleep, and a local
+  "9:00" moves with the zone.
+- **Decisions live in `JobPlanner`, not in the scheduler.** Catch-up
+  (the latest missed time, once, up to a week back), skipping while the
+  last run is live, and a new or unpaused job running nothing past are
+  value logic with tests. Change the rules there.
+- **A run is a tab, never a headless process.** It types the agent's
+  command into a new tab's shell behind the one in front, so its state is
+  the tab's and the user can answer or continue it. The prompt goes to a
+  file created 0600 in a 0700 folder, never tightened after, and the
+  command reads it with `"$(cat …)"` after `--` (joined with `=` for
+  Gemini CLI): a prompt that is a Markdown list starts with `-`.
+- **A job runs on its schedule only if its file is the approved one**: a
+  SHA-256 of its bytes, kept with the ledger, never in the jobs folder,
+  which an agent in a pane can write. The sheet's save, Approve and Run
+  Now approve; pausing carries an approval only when the bytes it changed
+  were approved. A mismatch is recorded, not run, and told once per change.
+  It raises the bar; it is no boundary against code running as the user.
+- **Type a run's command only at a prompt** (`send(afterPrompt:)`): with
+  shell integration, the input mark (OSC 133;B); without, output gone
+  quiet; ten seconds at most. Sooner, a startup question swallows it.
+- **A run with no agent 75 s after its tab opened, or whose command ended
+  with none, is stopped** (`RunRules`), never left working: a working run
+  skips every later time while its tab is open.
+- **A new run closes earlier runs' tabs that finished and nobody typed
+  into** (`userInputCount`, from the key, paste and text-input paths only),
+  without a close question. A closed run's worktree is removed only if
+  clean and its HEAD is its base or on a branch, through `GitChanges.run`
+  off the main thread; otherwise it is kept and its path shown.
+  `git worktree prune` removes no folder.
+- **The scheduler runs only in the app's own session**, the same test as
+  saving the session: never in a capture, a test or `swift run` with a
+  command, where a firing job would start an agent nobody asked for.
+- "Is a run's tab open" is whether its pane has a `TabbedPaneHost`
+  above it (`JobScheduler.isOpen`). A closed tab's container keeps its
+  panes, so a superview check says yes.
+- **A run-once job is a date (`once:`), never a cron line.** A cron line
+  has no year: a time already past fired next year, and a missed one a
+  year late. It pauses once its run's tab opens, not before: a run that
+  fails its check leaves it for Run Now. Old `repeats: false` files are
+  rewritten to `once:` once, or their moment moves on every reload.
+- **A worktree goes inside the job's folder** (`.scry/worktrees`), so the
+  folder's Claude Code trust covers it; anywhere else the trust question
+  stalls an unattended run. It is kept out of `git status` by
+  `.git/info/exclude`, never by a `.gitignore` the user would commit.
+  Scry makes it before typing, so the command is only `cd <tree> && …`.
+- **A job file that does not parse keeps its history**: `reload` keeps the
+  ledger for problem files too. Without that, a save caught halfway wiped
+  the job's runs and the time to catch up from.
+- **Scry never signs an agent in.** It asks the CLI (`claude auth status`)
+  before a run, off the main thread, through the user's login shell from a
+  minimal environment: a key or config the startup files set must count,
+  as it will for the run. `BoundedCommand` bounds the read itself and kills
+  the process group; a grandchild holding the pipe outlived a watchdog. It
+  types the CLI's own sign-in into a tab for the user. Never read a
+  credentials file or the keychain, never pass a token on, never log the
+  environment.
+- Agent flags other than Claude Code's are from documentation, not a
+  checked CLI. Check one with `--help` before changing what it maps to,
+  and `Agent.checkedForRun` stays false until `may: run` has been tried.
 
 ## Working with the command palette
 
@@ -1039,4 +1132,10 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   decision; local echo is how a terminal leaks a password.
 - Comments explain *why*, especially where a C ABI detail or a terminal
   behavior forces the shape of the code. Do not narrate what the code does.
+- **Docs and comments state Scry's design and the reasons for it.** Name
+  another terminal or tool only for a fact someone needs to work with it:
+  libghostty-vt and its source, a protocol by name (the Kitty keyboard
+  protocol), how a program treats terminals (`TERM_PROGRAM`), or a library
+  credit or license notice. Never as precedent ("as X does") or comparison;
+  a decision stands on its reasons.
 - Tests assert behavior through the public wrapper, not the C API.

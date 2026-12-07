@@ -16,10 +16,11 @@ command fails.
 
 It is built on **libghostty-vt**, the terminal emulator extracted from
 [Ghostty](https://ghostty.org), and draws every frame with **its own Metal
-renderer**. Owning the renderer is what makes per-cell glow, particles thrown from the cursor, pixel-art fonts
-and theme-drawn chrome possible at all.
-[docs/architecture-analysis.md](docs/architecture-analysis.md) has the
-reasoning and what each layer costs.
+renderer**. A shader that post-processes a finished frame can bend the
+picture but never knows which cell is which; owning the renderer is what
+makes per-cell glow, particles thrown from the cursor, pixel-art fonts and
+theme-drawn chrome possible at all. [docs/stack.md](docs/stack.md) walks
+through each layer and what it costs.
 
 ## What it does
 
@@ -30,7 +31,7 @@ reasoning and what each layer costs.
   rows it writes. The panel also has a map of the changed files, sized by
   how much each changed. It reads git, so it works for Claude Code, Codex,
   pi or anyone.
-- **An IDE's awareness, without the editor.** The side panel (⌘B) stacks
+- **What the project is doing, beside the panes.** The side panel (⌘B) stacks
   sections you fold and unfold, each keeping its state in its header:
   - **CI**, detected from the repository (GitHub Actions, GitLab CI and
     any CI that reports to GitHub), with each job a clock of its steps.
@@ -43,6 +44,11 @@ reasoning and what each layer costs.
 
   ⌥⌘B opens all of it as a dashboard tab, and `scry-ctl ci`, `ports` and
   `containers` give an agent the same answers as JSON.
+- **Scheduled jobs.** Pick an agent and a model, write a prompt, say when
+  (⌥⌘J). Each run opens as a tab you can answer or pick up again later,
+  and the Scheduled section shows each job as a pixel alarm clock counting
+  down to its next run, with its runs as small terminals that say how
+  each went. A job is a text file in `~/.config/scry/jobs`.
 - **Themes that restyle everything**, written as stylesheets -- a CSS subset
   for palette, typography, chrome, ornaments, particles and sprites -- that
   reload as you save. Every theme has a day and a night version.
@@ -93,6 +99,7 @@ shell-integration = false       # leave zsh as it is
 confirm-close = false           # close without asking
 desktop-notifications = false   # no notifications from background panes
 restore-scrollback = false      # reopen windows, but write no scrollback to disk
+scrollback-limit-bytes = 200000000  # more history than the default 50 MB, per pane
 quick-terminal-hotkey = ctrl+grave  # a terminal from the top of the screen
 theme-rule = host prod-* -> red-alert   # a red pane while on production
 control = off                   # no scry-ctl (by default, only programs in panes may)
@@ -107,8 +114,8 @@ in [docs/explainers](docs/explainers/README.md).
 ## Status
 
 Scry is new: version 0.1, used daily by its author, and still moving.
-[docs/features.md](docs/features.md) lists what is shipped, in progress and
-planned. Bug reports and ideas are welcome -- see
+[CHANGELOG.md](CHANGELOG.md) says what each version brought. Bug reports and
+ideas are welcome -- see
 [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Building from source
@@ -210,7 +217,8 @@ Configuration** (⇧⌘,) rereads it.
 
 ## Rendering
 
-Two instanced passes -- cell backgrounds, then text. What differs is the vertex payload.
+Two instanced passes -- cell backgrounds, then text. What matters is the
+vertex payload.
 
 Glyphs come from CoreText: one rasterization per distinct grapheme cluster and
 face, packed into a grayscale atlas for text and a colour atlas for emoji, with
@@ -224,7 +232,8 @@ glyphs are designed for the font's advance rather than our cell, so at most
 cell sizes they land a pixel or two off and every table shows seams. Drawing
 them makes them exact at any size -- see [BoxDrawing.swift](Sources/TTYRender/BoxDrawing.swift).
 
-The cell vertex is 36 bytes, and what it carries is the point: it carries per-cell effect attributes (role, emphasis, age, depth). An
+The cell vertex is 36 bytes, and the last four are the point: they carry
+per-cell effect attributes (role, emphasis, age, depth). An
 effect can therefore be a function of *what a cell is* rather than of screen
 position, which is not reachable from a post-process shader over a finished
 frame. The recency glow demonstrates it end to end -- freshly changed cells
@@ -370,8 +379,11 @@ once there is more than one, and `divider` takes `background` and `thickness`.
 ## Themes
 
 A theme is a stylesheet: one file owns the palette, the typography, the chrome
-and the effect parameters. To someone designing a look these are one thing, so
-here they are one file, in a syntax designers already know.
+and the effect parameters. Split across two files, grid colours in one and
+chrome in another, the two have to agree, and every colour the chrome
+borrows from the grid is a value kept in step by hand. To someone designing a
+look these are one thing, so here they are one file, in a syntax designers
+already know.
 
 With no theme chosen, Scry uses `themes/scry.css` (and
 `scry-day.css` for a light page): a calm charcoal page with a violet
@@ -463,8 +475,7 @@ it can learn from the terminal is what reaches it:
 
 What a program does with that is up to it. opencode's `system` theme and
 Claude Code's `dark-ansi`/`light-ansi` themes follow the terminal; their
-default themes are hard-coded truecolor and do not. `docs/features.md` has
-the survey.
+default themes are hard-coded truecolor and do not.
 
 **Surfaces** are what a theme paints *under* the grid. A flat colour makes a
 beige terminal, not paper; paper is uneven tone, fibres, grain and an edge that
@@ -535,6 +546,9 @@ pipelines. Every pane draws the same glyphs, so a split now costs its own
 instance buffers rather than another 8 MiB atlas and a shader compile: eight
 panes went from 65 MiB of GPU memory to 8, and opening a pane from 0.5 ms to
 well under a microsecond of renderer setup.
+
+A 200x60 frame with a theme's roles, glow and contrast takes about 0.8 ms to
+build and 1.5 ms to draw.
 
 `vt.write` is a **control**: no change of ours can move it, so when it moves
 the machine changed — a thermal state, a run that landed on efficiency cores —
@@ -845,9 +859,9 @@ buttons and paw prints for `cozy.css` -- are generated by
 Prompt themes (Powerlevel10k, Starship, oh-my-posh) draw their icons from
 private-use codepoints, supplied by a symbol font the user installed -- a Nerd
 Font, a Powerline font, Awesome Terminal Fonts. CoreText's fallback does not
-look for those codepoints in installed fonts, so most terminals show a "?" box
-unless the symbol font is also the primary font, which would make every theme
-choose between its typeface and its icons.
+look for those codepoints in installed fonts, so a renderer that trusts it
+shows a "?" box unless the symbol font is also the primary font, which would
+make every theme choose between its typeface and its icons.
 
 Here the primary font stays whatever the theme says. A private-use codepoint it
 lacks goes to whichever installed font draws it best: fixed-pitch fonts first,
@@ -906,6 +920,7 @@ Sources/TTYPanes/          pane layout tree, pure value logic
 Sources/TTYTheme/          stylesheet parser, cascade, validation, hot reload
 Sources/TTYChanges/        git's changes, the treemap, the panel tree's folders
 Sources/TTYIntegrations/   CI from GitHub and GitLab, container engines, polling
+Sources/TTYSchedule/       scheduled jobs: cron, job files, the ledger, the planner
 Sources/TTYApp/            Metal-backed view, frame loop, key encoding, window
 Sources/scry/              the terminal, in a window
 Sources/ttybench/          release-mode benchmark
@@ -947,7 +962,7 @@ text that a password prompt meant to hide.
 
 What we own, and why it has to be ours:
 
-- **The renderer.** A wider cell vertex, carrying
+- **The renderer.** A 36-byte cell vertex carrying
   per-cell effect attributes — theme role, recency, emphasis, glow, depth — so
   effects can be driven by content rather than by screen position.
 - **Smooth scrolling**, via the render state's overscan: it captures rows just

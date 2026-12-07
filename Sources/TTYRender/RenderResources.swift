@@ -124,9 +124,10 @@ public final class RenderResources {
         attachment.isBlendingEnabled = true
         // Source-alpha blending in the attachment's own space. The attachment
         // is a non-sRGB format, so no automatic conversion happens and text
-        // blends gamma-incorrectly -- which is what nearly every terminal does
-        // and what makes text weight look normal. Doing it in linear space is
-        // more correct and looks thinner; both are defensible, so it will need to become a setting.
+        // blends gamma-incorrectly. That makes text weight look normal,
+        // because it is what programs' colours and fonts are tuned against.
+        // Doing it in linear space is more correct and looks thinner.
+        // Both are defensible, so it will need to become a setting.
         // A premultiplied fragment has already weighted its colour, which is
         // what lets an alpha of zero mean "add" rather than "invisible".
         attachment.sourceRGBBlendFactor = premultiplied ? .one : .sourceAlpha

@@ -6,6 +6,7 @@ import TTYChanges
 import TTYPanes
 import TTYPty
 import TTYRender
+import TTYSchedule
 import TTYSession
 import TTYTheme
 import UniformTypeIdentifiers
@@ -319,6 +320,31 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
     public func toggleFiles() { togglePanel(.tree) }
 
     public var showsDashboard: Bool { host.showsDashboard }
+
+    /// The app's job scheduler, for the panel's Scheduled section and the
+    /// New job sheet. Nil where jobs do not run, as in a test or a capture.
+    public var scheduler: JobScheduler? {
+        get { host.jobsPanel.scheduler }
+        set {
+            host.jobsPanel.scheduler = newValue
+            host.jobsPanel.onEdit = { [weak self] job in self?.presentJobSheet(editing: job) }
+        }
+    }
+
+    /// Opens the New job sheet, starting in the focused pane's folder.
+    public func newScheduledJob() { presentJobSheet(editing: nil) }
+
+    /// Opens the side panel with its Scheduled section open.
+    public func showScheduledJobs() {
+        if !showsChanges { toggleFiles() }
+        host.changesPanel.expand(.jobs)
+    }
+
+    private func presentJobSheet(editing job: Job?) {
+        guard let scheduler, window.attachedSheet == nil else { return }
+        JobSheet.present(
+            on: window, scheduler: scheduler, editing: job, folder: view.currentDirectory ?? NSHomeDirectory())
+    }
 
     /// What the side panel knows about a pane, as JSON for `scry-ctl`: its
     /// repository's CI, its programs' ports, the container engine's

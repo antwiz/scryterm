@@ -2,6 +2,7 @@ import Foundation
 import TTYApp
 import TTYConfig
 import TTYPty
+import TTYSession
 import TTYTheme
 
 /// What the app runs with: the config file's settings, with the command
@@ -17,9 +18,10 @@ struct Effective: Equatable {
     /// The `command` setting: what every pane runs instead of a login shell.
     var command: [String]
     /// What the app was launched with. Only the first pane runs it; panes
-    /// opened later get the shell, as in other terminals. Given to every
-    /// pane, a program that opens panes -- an agent using `scry-ctl` --
-    /// starts itself again in each one, and each of those does the same.
+    /// opened later get the shell, so a new pane is a place to type. Given
+    /// to every pane, a program that opens panes -- an agent using
+    /// `scry-ctl` -- starts itself again in each one, and each of those does
+    /// the same.
     var launchCommand: [String]
     var columns: Int
     var rows: Int
@@ -39,6 +41,8 @@ struct Effective: Equatable {
     var desktopNotifications: Bool
     var restoreSession: Bool
     var restoreScrollback: Bool
+    /// Bytes of history a new pane may keep.
+    var scrollbackLimit: Int
     /// The global hotkey for the quick terminal, as written; nil for none.
     var quickTerminalHotKey: String?
     var themeRules: [ThemeRule]
@@ -80,6 +84,7 @@ struct Effective: Equatable {
         desktopNotifications = settings.desktopNotifications ?? true
         restoreSession = settings.restoreSession ?? true
         restoreScrollback = settings.restoreScrollback ?? true
+        scrollbackLimit = settings.scrollbackLimitBytes ?? TerminalSession.defaultScrollbackLimit
         quickTerminalHotKey = settings.quickTerminalHotKey
         themeRules = settings.themeRules
         control = settings.control.flatMap(Control.init(rawValue:)) ?? .panes

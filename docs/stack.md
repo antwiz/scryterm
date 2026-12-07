@@ -1,9 +1,7 @@
 # The stack: what each technology in this project actually does
 
-Orientation for anyone (or any agent) picking this repo up. Written 2026-09-30.
-For *why* the architecture is shaped this way, read
-[architecture-analysis.md](architecture-analysis.md) first; this document
-explains the pieces it assumes.
+Orientation for anyone (or any agent) picking this repo up: each layer, what
+it does and why it is shaped the way it is.
 
 ## Three things called "terminal"
 
@@ -15,7 +13,12 @@ The whole architecture follows from separating these:
    This is libghostty-vt.
 3. **The renderer** — turns that grid into pixels.
 
-Scry takes #2 and owns #3.
+Scry takes #2 and owns #3. The emulator is the part that is hard to get
+right and changes least; the renderer is where every visual idea in the
+project lives. An effect that follows content -- a cell that glows because it
+just changed, a row tinted by its role -- needs to know which cell is which
+while drawing it, so it has to be in the renderer's vertex data, not in a
+shader run over a finished frame.
 
 ---
 
@@ -58,8 +61,9 @@ a later task.
 
 A **pty** is a kernel pipe with a tty's personality, in two halves:
 
-- **master** — the emulator's end. `posix_openpt` clones `/dev/ptmx`. We read
-  program output and write keystrokes here.
+- **master** — the emulator's end. `openpty` allocates it with the slave
+  already open, so the window size can be set before any child exists. We
+  read program output and write keystrokes here.
 - **slave** — `/dev/ttysNNN`, what the program gets as fds 0/1/2. `isatty()` is
   true on it.
 
@@ -111,16 +115,20 @@ tracking, row IDs stable across scrolling, and **overscan** — capture rows jus
 outside the viewport so the grid can be drawn shifted by a fraction of a row,
 which is what smooth scrolling needs.
 
-It does **not** provide fonts, GPU, or windowing. Its header also states the
-API "is definitely going to change," which is why all FFI lives in one target.
+It does **not** provide fonts, GPU, or windowing. The pin is a `vt-X.Y.Z`
+release, and its C ABI is stable from 1.0: a minor or patch release adds, and
+only a major one breaks. Behaviour and defaults can still move in any release
+and compile cleanly when they do, so all FFI lives in one target and a pin
+bump starts with the header diff ([building.md](building.md)).
 
 ## Layer 4: The build and interop chain
 
 **Zig** is purely a build-time dependency; we never write a line of it. Two
 reasons it is here: libghostty-vt is written in it, and `build.zig` is an
 excellent cross-compiler — one command yields arm64 + x86_64 macOS *and* iOS
-device *and* simulator slices. Pinned at 0.16.0 with checksum verification so a
-host upgrade cannot change what we compile with.
+device *and* simulator slices. Its version is pinned in `scripts/versions.sh`
+and verified by checksum, so a host upgrade cannot change what we compile
+with.
 
 **XCFramework** — Apple's multi-slice library container: a directory with an
 `Info.plist` and one subdirectory per platform/architecture. Swift PM consumes
@@ -132,16 +140,18 @@ it through `binaryTarget` and the linker picks the right slice.
 artifact basename, which is why the build script republishes the framework as
 `GhosttyVt.xcframework`.
 
-**Swift's C interop** is good, with exactly three holes — and we hit all three:
+**Swift's C interop** is good, with a few holes — and we hit four:
 
 | Hole | Consequence here |
 | --- | --- |
 | C **variadics** are unavailable | `ioctl(int, unsigned long, ...)` is unreachable → `CTTYPty` shim |
 | **Macros** do not survive | `GHOSTTY_INIT_SIZED` is gone → `SizedStruct.zeroed` sets `.size` by hand |
 | Headers Darwin does not re-export | `openpty` lives in `<util.h>` → also the shim |
+| `fork` is **unavailable** | a child needs a controlling terminal before it execs → `ttypty_spawn` in the shim |
 
-`CTTYPty` is ~40 lines and should stay that small. It exists for what Swift
-*cannot* reach, not for what is inconvenient.
+`CTTYPty` holds exactly those: opening a pty, getting and setting its window
+size, and spawning a child onto it. It exists for what Swift *cannot* reach,
+not for what is inconvenient.
 
 Fixed-underlying-type C enums (`enum : int`, which is what
 `GHOSTTY_ENUM_TYPED` expands to under clang) import into Swift as structs with
@@ -165,12 +175,16 @@ and an actor's hop per access would be wrong on a render hot path. So:
 **libdispatch** does the I/O. `DispatchSourceRead` wraps kqueue
 `EVFILT_READ`; `DispatchSourceProcess` wraps `EVFILT_PROC` / `NOTE_EXIT`.
 Sources rather than a thread per pane, because this has to scale to twenty live
-panes — and frames are drawn only on demand, so idle panes cost nothing.
+panes, and frames are drawn on demand, so an idle pane costs nothing.
 
-**posix_spawn** instead of `fork`/`exec`, because only async-signal-safe calls
-are legal between fork and exec and Swift cannot promise that in a threaded
-process. It takes *attributes* and *file actions*, a declarative description of
-the child. The trap: `setsigdefault` and `setsigmask` are **inert unless
+**Spawning** forks in C, not Swift: only async-signal-safe calls are legal
+between fork and exec in a threaded process, and Swift cannot promise that.
+So everything is built before the fork, and the child of `ttypty_spawn` does
+three things -- `setsid()`, `TIOCSCTTY` on the tty, and `posix_spawnp` with
+`POSIX_SPAWN_SETEXEC`, which replaces the child rather than starting another
+(Layer 2 says why `posix_spawn` alone cannot do this). That exec still takes
+*attributes* and *file actions*, a declarative description of the child.
+The trap: `setsigdefault` and `setsigmask` are **inert unless
 `SETSIGDEF` / `SETSIGMASK` are in the flags**, and the setters return success
 either way. Signal masks are per-thread and inherited, and libdispatch blocks
 signals on its threads, so omitting the flags gives every child a mask with
@@ -195,9 +209,14 @@ no subpixel horizontal positioning.
 
 This is where the project's real risk lives. Gamma-correct versus
 gamma-incorrect blending, minimum contrast, ligatures, and box-drawing glyph
-constraints are each a real problem — and some of them will need settings.
+constraints are each a real problem, and reasonable people want different
+answers. Minimum contrast is already a setting; blending is likely to
+become one.
 
 **Metal** — Apple's GPU API. `CAMetalLayer` for the drawable, instanced quads
 for cells, and shaders compiled at runtime through `makeLibrary(source:)`.
-Runtime compilation is not a workaround for a missing offline toolchain; it is
-required regardless, because user-authored shaders are the entire point.
+Owning the passes is the point: effects that follow content are built
+into them, which a shader run over a finished frame could not do, and so
+are the surfaces drawn under the cells. Compiling the source at launch keeps the shaders in
+Swift source (`Shaders.swift`), which `swift build` handles with no
+`.metallib` step.

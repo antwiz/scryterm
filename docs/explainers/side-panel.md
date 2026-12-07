@@ -1,15 +1,17 @@
 # The side panel: sections, CI, ports and containers
 
-An IDE knows what the build is doing, what is listening on localhost and
-which containers are up. Scry learns the same things without an editor,
-and shows them in one column beside the panes. ⌘B or the title-bar button
+What the build is doing, what is listening on localhost and which
+containers are up all bear on the work in a pane. Scry learns them from
+the forge, the panes' own processes and the container engine, and shows
+them in one column beside the panes. ⌘B or the title-bar button
 opens it, and ⇧⌘E opens it on Changes. ⌥⌘B opens a dashboard tab.
 
 ## Sections
 
-The panel is a stack of sections: Files, CI, Running, Containers and
-Changes. Each has a header that opens and closes it, and a mark at the
-header's right drawn from the shared state vocabulary. While CI runs its
+The panel is a stack of sections: Files, CI, Running, Containers,
+Scheduled (`scheduled-jobs.md`) and Changes. Each has a header that opens
+and closes it, and a mark at the header's right drawn from the shared
+state vocabulary. While CI runs its
 header shows the spinner, a failure shows a red ring, and Running shows
 the port it serves. Collapsing a section hides its detail, never its
 status.

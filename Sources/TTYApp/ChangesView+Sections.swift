@@ -77,7 +77,7 @@ extension ChangesView {
         var rects: [(CGRect, Section)] = []
         var changes = CGRect.zero
         if isDashboard {
-            let columns = [[Section.files], [.ci, .changes], [.running, .containers]]
+            let columns = [[Section.files], [.ci, .changes], [.running, .containers, .jobs]]
                 .map { $0.filter(shown.contains) }.filter { !$0.isEmpty }
             let gap: CGFloat = 1
             let width = ((bounds.width - gap * CGFloat(columns.count - 1)) / CGFloat(max(1, columns.count))).rounded(

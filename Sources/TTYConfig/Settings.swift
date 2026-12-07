@@ -105,6 +105,11 @@ public enum SettingsSchema {
             name: "restore-scrollback", kind: .boolean,
             summary: "Keep each pane's scrollback across a restart. It is saved to disk, readable only by you."),
         SettingKey(
+            name: "scrollback-limit-bytes", kind: .integer(0...2_000_000_000),
+            summary:
+                "How much history each pane may keep, in bytes before compression: 50000000 (the default) is about 48,000 lines at 120 columns. Applies to new panes."
+        ),
+        SettingKey(
             name: "quick-terminal-hotkey", kind: .text,
             summary: "A key that drops a terminal from the top of the screen from any app, like ctrl+grave."),
         SettingKey(
@@ -193,6 +198,7 @@ public struct Settings: Sendable, Equatable {
     public var desktopNotifications: Bool?
     public var restoreSession: Bool?
     public var restoreScrollback: Bool?
+    public var scrollbackLimitBytes: Int?
     public var quickTerminalHotKey: String?
     public var themeRules: [ThemeRule] = []
     public var control: String?
@@ -350,6 +356,7 @@ public struct Settings: Sendable, Equatable {
         case "desktop-notifications": desktopNotifications = boolean()
         case "restore-session": restoreSession = boolean()
         case "restore-scrollback": restoreScrollback = boolean()
+        case "scrollback-limit-bytes": scrollbackLimitBytes = integer()
         case "quick-terminal-hotkey": quickTerminalHotKey = text()
         case "control": control = text()
         case "theme-rule":
@@ -396,6 +403,7 @@ public struct Settings: Sendable, Equatable {
         case "desktop-notifications": desktopNotifications.map { $0 ? "true" : "false" }
         case "restore-session": restoreSession.map { $0 ? "true" : "false" }
         case "restore-scrollback": restoreScrollback.map { $0 ? "true" : "false" }
+        case "scrollback-limit-bytes": scrollbackLimitBytes.map(String.init)
         case "quick-terminal-hotkey": quickTerminalHotKey
         case "control": control
         case "theme-rule": themeRules.isEmpty ? nil : themeRules.map(Self.text(of:)).joined(separator: "\n")

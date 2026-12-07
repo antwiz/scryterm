@@ -26,7 +26,7 @@ public final class KeyEncoder {
     /// "for the lifetime needed by the event". A buffer scoped to the setter
     /// call dangles by the time `encode` reads it, which shows up as typed
     /// characters arriving as garbage while every non-text key works.
-    private let textBuffer = UnsafeMutableBufferPointer<CChar>.allocate(capacity: 64)
+    private let textBuffer = UnsafeMutableBufferPointer<UInt8>.allocate(capacity: 64)
 
     public init() throws {
         var encoder: GhosttyKeyEncoder?
@@ -60,7 +60,7 @@ public final class KeyEncoder {
     /// a program can turn application cursor mode on between one keystroke
     /// and the next.
     public func sync(with terminal: Terminal) {
-        ghostty_key_encoder_setopt_from_terminal(encoder, terminal.handle)
+        _ = ghostty_key_encoder_set_from_terminal(encoder, terminal.handle)
     }
 
     /// Encodes one AppKit key event, or returns nil when the key produces
@@ -76,10 +76,10 @@ public final class KeyEncoder {
     ) -> [UInt8]? {
         guard let key = Self.key(forVirtualKeyCode: nsEvent.keyCode) else { return nil }
 
-        ghostty_key_event_set_action(event, action.cValue)
-        ghostty_key_event_set_key(event, key)
-        ghostty_key_event_set_mods(event, Self.mods(from: nsEvent.modifierFlags))
-        ghostty_key_event_set_composing(event, composing)
+        _ = ghostty_key_event_set_action(event, action.cValue)
+        _ = ghostty_key_event_set_key(event, key)
+        _ = ghostty_key_event_set_mods(event, Self.mods(from: nsEvent.modifierFlags))
+        _ = ghostty_key_event_set_composing(event, composing)
 
         // The text the key would insert, which is what the encoder emits for
         // ordinary typing. AppKit has already applied the keyboard layout and
@@ -90,23 +90,23 @@ public final class KeyEncoder {
             let utf8 = Array(text.utf8)
             let count = min(utf8.count, textBuffer.count)
             for index in 0..<count {
-                textBuffer[index] = CChar(bitPattern: utf8[index])
+                textBuffer[index] = utf8[index]
             }
-            ghostty_key_event_set_utf8(event, textBuffer.baseAddress, count)
+            _ = ghostty_key_event_set_utf8(event, GhosttyString(ptr: textBuffer.baseAddress, len: count))
         } else {
-            ghostty_key_event_set_utf8(event, nil, 0)
+            _ = ghostty_key_event_set_utf8(event, GhosttyString(ptr: nil, len: 0))
         }
 
         // The codepoint the key produces with no modifiers applied. The Kitty
         // protocol reports it so a program can tell Ctrl-Shift-A from Ctrl-A
         // on layouts where shift changes the character.
         if let unshifted = nsEvent.charactersIgnoringModifiers?.unicodeScalars.first {
-            ghostty_key_event_set_unshifted_codepoint(event, unshifted.value)
+            _ = ghostty_key_event_set_unshifted_codepoint(event, unshifted.value)
         } else {
-            ghostty_key_event_set_unshifted_codepoint(event, 0)
+            _ = ghostty_key_event_set_unshifted_codepoint(event, 0)
         }
 
-        var buffer = [CChar](repeating: 0, count: 128)
+        var buffer = [UInt8](repeating: 0, count: 128)
         var length = 0
         let result = buffer.withUnsafeMutableBufferPointer { pointer in
             ghostty_key_encoder_encode(
@@ -114,11 +114,13 @@ public final class KeyEncoder {
             )
         }
         guard result == GHOSTTY_SUCCESS, length > 0 else { return nil }
-        return buffer[0..<length].map { UInt8(bitPattern: $0) }
+        return Array(buffer[0..<length])
     }
 
-    /// The text to give the encoder for a key, by the rule in libghostty-vt's source (`NSEvent.ghosttyCharacters`, in its macOS app), which is what the
-    /// encoder expects of an embedder:
+    /// The text to give the encoder for a key, as the encoder expects of an
+    /// embedder. The reference is `NSEvent.ghosttyCharacters`, in the macOS
+    /// app in libghostty-vt's source tree
+    /// (`macos/Sources/Ghostty/NSEvent+Extension.swift`), not the library:
     ///
     /// - A lone control character -- Return, Tab, Control-A -- becomes what
     ///   the key types without Control. The encoder makes control codes

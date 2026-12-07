@@ -14,8 +14,8 @@ public struct PaletteCommand {
     }
 }
 
-/// Ranks titles against what was typed, the way every palette does: the
-/// letters in order, not necessarily together, so "spr" finds "Split Right".
+/// Ranks titles against what was typed: the letters in order, not
+/// necessarily together, so "spr" finds "Split Right" without whole words.
 public enum PaletteMatcher {
     public struct Match: Equatable {
         public let score: Int

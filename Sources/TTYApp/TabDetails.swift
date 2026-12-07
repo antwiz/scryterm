@@ -5,8 +5,10 @@ import TTYTheme
 /// The text behind each line a tab can show, gathered from its panes.
 ///
 /// Read from what the app already has -- the terminal, the process, the
-/// attention model -- and the filesystem for the branch. Nothing here runs a
-/// program: a watcher per pane would be churn in every shell.
+/// attention model -- and the filesystem for the branch, which comes from
+/// `.git/HEAD` (`BranchCache`). Nothing here runs a program: details are
+/// gathered on every beat for every tab, and running git for each one would
+/// be a fork storm.
 @MainActor
 enum TabDetails {
     /// The details `lines` asks for, for one tab.

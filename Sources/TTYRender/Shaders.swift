@@ -1,10 +1,10 @@
 /// The Metal source for both passes, compiled at runtime.
 ///
-/// Runtime compilation rather than a precompiled `.metallib` is deliberate:
-/// user-authored shaders are the point of this project, so the runtime
-/// compilation path has to work anyway. Having the built-in shaders take the
-/// same path means it is exercised on every launch rather than only when
-/// someone loads a custom shader.
+/// Runtime compilation rather than a precompiled `.metallib` keeps the
+/// shaders in Swift source, which `swift build` compiles with no Metal build
+/// step, and next to the GPU structs in `CellBuffers.swift` they must agree
+/// with. A compile error surfaces at renderer creation, where
+/// `RendererError.shaderCompilationFailed` reports it.
 enum Shaders {
     static let source = """
         #include <metal_stdlib>

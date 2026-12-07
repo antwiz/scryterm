@@ -21,10 +21,11 @@ easily".
 └──────────────────────────────────────┘
 ```
 
-**The idea.** The vision keeps words out of the chrome at rest and lets
-them in "on hover, on a click, in the command palette". The card is that
-place for a tab: the bar keeps its single mark, and the sentence behind
-it is one rest of the pointer away. Its colours are the status strip's
+**The idea.** Words stay out of the chrome at rest, so a theme's bar is
+the theme's alone; they come in on hover, on a click or in the command
+palette, when someone has asked. The card is that place for a tab: the
+bar keeps its single mark, and the sentence behind it is one rest of the
+pointer away. Its colours are the status strip's
 (`PaneStatusView.Colours`), so a tile reads like the strip on that pane
 and the dot on that tab.
 

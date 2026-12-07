@@ -16,13 +16,13 @@ import UniformTypeIdentifiers
 ///
 /// The frame loop is demand-driven rather than free-running. A terminal is
 /// idle almost all the time, and a pane redrawing at the display's rate while
-/// nothing changes is pure battery drain. Here a frame is drawn when output has arrived, when
+/// nothing changes is pure battery drain. A frame is drawn when output has arrived, when
 /// an effect is still animating, or when something structural changed.
 @MainActor
 public final class TerminalView: NSView {
     public let session: TerminalSession
     public private(set) var renderer: TerminalRenderer
-    private let renderState: RenderState
+    private let frameState: FrameState
     private let keyEncoder: KeyEncoder
     private let mouseEncoder: MouseEncoder
     private let selectionGesture: SelectionGesture
@@ -107,7 +107,7 @@ public final class TerminalView: NSView {
         self.session = session
         self.glyphs = glyphs
         self.renderer = try TerminalRenderer(resources: glyphs.resources, options: options)
-        self.renderState = try RenderState()
+        self.frameState = try FrameState()
         self.keyEncoder = try KeyEncoder()
         self.mouseEncoder = try MouseEncoder()
         self.selectionGesture = try SelectionGesture()
@@ -132,6 +132,7 @@ public final class TerminalView: NSView {
 
         let pending = outputPending
         session.setOutputAppliedHandler { pending.set() }
+        session.setRenderHoldHandler { [frameState] terminal, held in frameState.setHeld(held, by: terminal) }
 
         // Events arrive on the read queue in batches; attention is main-actor
         // state, so each batch hops once.
@@ -158,6 +159,17 @@ public final class TerminalView: NSView {
     /// Called whenever ``attention`` changes. `raised` is true when the
     /// change was a new alert worth more than a badge.
     public var onAttentionChanged: ((TerminalView, _ raised: Bool) -> Void)?
+
+    /// How many times the user has typed, pasted or dictated into this
+    /// pane. Text typed for them (`send(afterPrompt:)`) does not count: a
+    /// scheduled run's tab nobody typed into is still the scheduler's to
+    /// close.
+    public internal(set) var userInputCount = 0
+
+    /// How many times the shell has said its line editor is reading input
+    /// (OSC 133;B): the moment typed text reaches it rather than whatever
+    /// runs before it.
+    public private(set) var inputMarks = 0
 
     /// Where this pane is: what the shell reported (OSC 7), else what the
     /// kernel says the foreground process's directory is.
@@ -186,6 +198,7 @@ public final class TerminalView: NSView {
         var raised = false
         for event in events {
             if attention.apply(event, visible: looking, now: now) { raised = true }
+            if case .command(.inputStarted) = event { inputMarks += 1 }
             // Bursts fire seen or not: the user may be looking right at it.
             let trigger: TerminalRenderer.Options.ParticleTrigger? =
                 switch event {
@@ -226,6 +239,7 @@ public final class TerminalView: NSView {
 
     /// A key went to the program, which may have answered an agent's question.
     private func noteInput() {
+        userInputCount += 1
         let before = attention
         attention.noteInput(now: ProcessInfo.processInfo.systemUptime)
         if attention != before { onAttentionChanged?(self, false) }
@@ -291,18 +305,20 @@ public final class TerminalView: NSView {
         sendFocusReport()
     }
 
-    /// A program just turned focus reporting on: tell it where focus is now. Reports otherwise come only with a change, so
+    /// A program just turned focus reporting on: tell it where focus is now.
+    /// Reports otherwise come only with a change, so
     /// a program that asks while the user is away would believe it had focus
     /// until they came back and left again.
     func answerFocusReportingRequest() {
         guard let request = session.focusReportingRequest,
-              request != answeredFocusRequest else { return }
+            request != answeredFocusRequest
+        else { return }
         sendFocusReport()
     }
 
     private func sendFocusReport() {
         guard let request = session.focusReportingRequest,
-              let bytes = try? (isFocusedForReporting ? FocusEvent.gained : .lost).encoded()
+            let bytes = try? (isFocusedForReporting ? FocusEvent.gained : .lost).encoded()
         else { return }
         answeredFocusRequest = request
         try? session.send(bytes)
@@ -524,6 +540,11 @@ public final class TerminalView: NSView {
         let animating =
             Date().timeIntervalSince(lastChange) < effectTail
             || renderer.particlesAnimating
+        if frameState.holdHasExpired {
+            session.withTerminal { $0.endRenderHold() }
+            frameState.ignoreHold()
+            needsRedraw = true
+        }
         guard hadOutput || needsRedraw || animating else { return }
         needsRedraw = false
 
@@ -533,8 +554,10 @@ public final class TerminalView: NSView {
             try readTerminal()
 
             guard let drawable = metalLayer.nextDrawable() else { return }
-            try renderer.draw(renderState, into: drawable.texture, drawable: drawable)
-            try renderState.markClean()
+            try frameState.withState { state in
+                try renderer.draw(state, into: drawable.texture, drawable: drawable)
+                try state.markClean()
+            }
         } catch {
             NSLog("frame failed: \(error)")
         }
@@ -613,19 +636,21 @@ public final class TerminalView: NSView {
     /// captures exactly the surface rather than whatever is composited over it.
     public func captureImage() throws -> CGImage {
         try readTerminal()
-        return try renderer.renderImage(renderState)
+        return try frameState.withState { try renderer.renderImage($0) }
     }
 
     /// Everything a frame needs from the terminal, in one visit under its
     /// lock: the render state, and Find's matches, which are fed here so they
-    /// follow the output that frame shows.
+    /// follow the output that frame shows. While a program holds the screen
+    /// there is nothing to read: the frame it wants up is already captured.
     private func readTerminal() throws {
         let size = session.size
-        let found = try session.withTerminal { terminal -> SearchProgress? in
-            try renderState.beginUpdate(from: terminal)
-            return refreshSearch(rows: size.rows, columns: size.columns)
+        let (live, found) = try session.withTerminal { terminal -> (Bool, SearchProgress?) in
+            guard try frameState.beginUpdate(from: terminal) else { return (false, nil) }
+            return (true, refreshSearch(rows: size.rows, columns: size.columns))
         }
-        try renderState.endUpdate()
+        guard live else { return }
+        try frameState.endUpdate()
         guard let found else { return }
         // Outside the lock: the pty's reader waits for as long as it is held.
         findBar?.show(matches: found.matches, selected: found.selected, needle: found.needle)
@@ -712,7 +737,8 @@ public final class TerminalView: NSView {
     public override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
         // Before the program sees it: Cmd-click is the terminal's even under
-        // mouse tracking, which is how every terminal opens links.
+        // mouse tracking, or a link printed by a program that tracks the mouse
+        // could never be opened.
         clickOpenedLink = openLink(at: event.locationInWindow, modifiers: event.modifierFlags)
         guard !clickOpenedLink else { return }
         guard !sendMouse(event, action: .press, button: .left) else { return }
@@ -838,6 +864,9 @@ public final class TerminalView: NSView {
             !text.isEmpty
         else { return }
 
+        // Counted as the user's input whether or not it is confirmed: either
+        // way they have acted in this pane.
+        userInputCount += 1
         do {
             if try session.paste(text) { return }
         } catch {
@@ -942,6 +971,12 @@ public final class TerminalView: NSView {
 
             terminal.scrollViewport(.delta(-lines))
             return false
+        }
+        if !handled {
+            // Scrolling is asking to see what is there, whatever the program
+            // is in the middle of.
+            frameState.ignoreHold()
+            session.noteHistoryRead()
         }
 
         // Scrolling the viewport changes what is visible without any output

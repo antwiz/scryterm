@@ -10,6 +10,5 @@
 
 **Docs**
 
-- [ ] `docs/features.md` entry added or moved
 - [ ] An explainer in `docs/explainers` for anything that needed a deep dive
 - [ ] `CHANGELOG.md` for anything a user would notice

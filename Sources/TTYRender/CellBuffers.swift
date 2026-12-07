@@ -26,9 +26,9 @@ public enum RendererError: Error, CustomStringConvertible {
 
 /// Per-cell attributes that drive effects.
 ///
-/// Once a post-process shader
-/// runs, every per-cell semantic has already been flattened into RGBA, so
-/// effects there can only be functions of screen position and time.
+/// This is the payload a post-process shader cannot have. Once one runs,
+/// every per-cell semantic has already been flattened into RGBA, so effects
+/// there can only be functions of screen position and time.
 ///
 /// Carrying these per cell is what makes an effect a function of *what the cell
 /// is* -- how recently it changed, what role it plays in the theme, how much
@@ -62,8 +62,8 @@ public struct CellEffects: Equatable, Sendable {
 
 /// One instance of the text pass: a single glyph at a single grid position.
 ///
-/// 36 bytes. The four beyond 32 are `glow`/`age`/`depth`
-/// minus what packing recovers, and they are the entire point -- see
+/// 36 bytes. Four of them are `glow`/`age`/`depth`, less what packing
+/// recovers, and they are the entire point -- see
 /// ``CellEffects``.
 ///
 /// Field order and types mirror the Metal struct exactly. Every member is

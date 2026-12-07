@@ -42,20 +42,33 @@ extension Terminal {
         String(decoding: try Self.format(handle, as: GHOSTTY_FORMATTER_FORMAT_PLAIN), as: UTF8.self)
     }
 
-    private static func format(
-        _ terminal: GhosttyTerminal, as emit: GhosttyFormatterFormat = GHOSTTY_FORMATTER_FORMAT_VT
+    /// Runs the library's formatter over a terminal's active screen, or one
+    /// selection of it.
+    ///
+    /// A new formatter restores the palette, the style and the cursor's
+    /// hyperlink by default. Nothing here wants those -- they belonged to
+    /// programs that will not be running -- so the extras are always cleared.
+    static func format(
+        _ terminal: GhosttyTerminal, as emit: GhosttyFormatterFormat = GHOSTTY_FORMATTER_FORMAT_VT,
+        unwrap: Bool = true, trim: Bool = true, selection: GhosttySelection? = nil
     ) throws -> [UInt8] {
-        var options = GhosttyFormatterTerminalOptions()
-        options.size = MemoryLayout<GhosttyFormatterTerminalOptions>.size
-        options.extra.size = MemoryLayout<GhosttyFormatterTerminalExtra>.size
-        options.extra.screen.size = MemoryLayout<GhosttyFormatterScreenExtra>.size
-        options.emit = emit
-        options.unwrap = true
-        options.trim = true
-
         var formatter: GhosttyFormatter?
-        try check(ghostty_formatter_terminal_new(nil, &formatter, terminal, options))
+        try check(ghostty_formatter_terminal_new(nil, &formatter, terminal))
+        guard let formatter else { throw VTError.outOfMemory }
         defer { ghostty_formatter_free(formatter) }
+
+        var emit = emit
+        try check(ghostty_formatter_set(formatter, GHOSTTY_FORMATTER_OPT_EMIT, &emit))
+        var unwrap = unwrap
+        try check(ghostty_formatter_set(formatter, GHOSTTY_FORMATTER_OPT_UNWRAP, &unwrap))
+        var trim = trim
+        try check(ghostty_formatter_set(formatter, GHOSTTY_FORMATTER_OPT_TRIM, &trim))
+        var extras: GhosttyFormatterExtras = 0
+        try check(ghostty_formatter_set(formatter, GHOSTTY_FORMATTER_OPT_EXTRAS, &extras))
+        if var selection {
+            try check(ghostty_formatter_set(formatter, GHOSTTY_FORMATTER_OPT_SELECTION, &selection))
+        }
+
         var bytes: UnsafeMutablePointer<UInt8>?
         var length = 0
         try check(ghostty_formatter_format_alloc(formatter, nil, &bytes, &length))

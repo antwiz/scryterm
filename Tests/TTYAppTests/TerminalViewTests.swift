@@ -235,7 +235,7 @@ private let rulerProgram = #"""
 @MainActor
 @Test func commandCombinationsAreLeftToTheApp() throws {
     // Cmd-Q belongs to the menu bar, not the program. Forwarding it would
-    // make every terminal swallow the app's own shortcuts.
+    // make every pane swallow the app's own shortcuts.
     let view = try makeView(script: "sleep 5")
     defer { view.session.terminate() }
 

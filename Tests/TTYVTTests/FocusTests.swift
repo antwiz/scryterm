@@ -1,5 +1,5 @@
-import Testing
 import TTYVT
+import Testing
 
 // Focus reporting as a program sees it: it asks with DECSET 1004, and what it
 // is told is CSI I and CSI O.

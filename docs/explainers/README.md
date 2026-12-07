@@ -7,6 +7,8 @@ code is, and what bit us. Read one before changing what it covers.
 | --- | --- |
 | Typing Japanese, Chinese, Korean, accents, emoji, dictation | [input-methods.md](input-methods.md) |
 | Cmd-F through the screen and scrollback | [scrollback-search.md](scrollback-search.md) |
+| How much history a pane keeps, and compressing it at rest | [scrollback.md](scrollback.md) |
+| Synchronized output: not drawing a half-finished screen | [render-holds.md](render-holds.md) |
 | Cmd-click to open a link | [links.md](links.md) |
 | Prompts, commands and exit codes from the shell | [shell-integration.md](shell-integration.md) |
 | More than one window | [windows.md](windows.md) |
@@ -25,3 +27,4 @@ code is, and what bit us. Read one before changing what it covers.
 | What an agent changed, and the files it is in: the changes panel | [changes-panel.md](changes-panel.md) |
 | The panel's tree: the files on disk, and where agents are | [directory-viewer.md](directory-viewer.md) |
 | The side panel's sections: CI, ports and dev servers, containers, the dashboard | [side-panel.md](side-panel.md) |
+| An agent, a prompt and a time: scheduled jobs | [scheduled-jobs.md](scheduled-jobs.md) |

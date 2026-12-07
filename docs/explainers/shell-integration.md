@@ -39,4 +39,5 @@ in the config turns it off.
   hook replaces it.
 - Directory and command are percent-encoded byte by byte, so spaces and
   non-ASCII survive.
-- Only zsh for now. Apple's `/bin/bash` is 3.2 and has no way in; fish is planned.
+- Only zsh for now. Apple's `/bin/bash` is 3.2 and has no way in; fish is
+  planned.

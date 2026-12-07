@@ -64,10 +64,10 @@ public final class TerminalSearch {
 
     /// Moves to the next match up the screen and into history, scrolling it
     /// into view; past the oldest it wraps to the newest.
-    public func selectNext() { _ = ghostty_search_set(handle, GHOSTTY_SEARCH_OPT_SELECT_NEXT, nil) }
+    public func selectNext() { _ = ghostty_search_select_next(handle) }
 
     /// Moves back down toward the newest match, wrapping past it.
-    public func selectPrevious() { _ = ghostty_search_set(handle, GHOSTTY_SEARCH_OPT_SELECT_PREV, nil) }
+    public func selectPrevious() { _ = ghostty_search_select_prev(handle) }
 
     public var matchCount: Int {
         var count = 0
@@ -85,7 +85,6 @@ public final class TerminalSearch {
     /// The matches on screen, a range per row they touch.
     public func visibleHighlights(rows: Int, columns: Int) -> [Highlight] {
         var selected = GhosttySelection()
-        selected.size = MemoryLayout<GhosttySelection>.size
         let hasSelected =
             (try? checkOptional(
                 ghostty_search_get(handle, GHOSTTY_SEARCH_DATA_SELECTED_MATCH, &selected)
@@ -129,9 +128,7 @@ public final class TerminalSearch {
         var buffer = GhosttySelectionBuffer(ptr: nil, cap: 0, len: 0)
         _ = ghostty_search_get(handle, GHOSTTY_SEARCH_DATA_VIEWPORT_MATCHES, &buffer)
         guard buffer.len > 0 else { return [] }
-        var empty = GhosttySelection()
-        empty.size = MemoryLayout<GhosttySelection>.size
-        var matches = [GhosttySelection](repeating: empty, count: buffer.len)
+        var matches = [GhosttySelection](repeating: GhosttySelection(), count: buffer.len)
         let result = matches.withUnsafeMutableBufferPointer { pointer -> GhosttyResult in
             var filled = GhosttySelectionBuffer(ptr: pointer.baseAddress, cap: pointer.count, len: 0)
             let result = ghostty_search_get(handle, GHOSTTY_SEARCH_DATA_VIEWPORT_MATCHES, &filled)

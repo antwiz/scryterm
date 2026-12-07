@@ -91,6 +91,27 @@ public final class TerminalSession: @unchecked Sendable {
         return true
     }
 
+    /// About 48,000 lines at 120 columns, and an allowance per pane: with
+    /// history compressed while a pane is idle, a full one holds about 2 MB.
+    public static let defaultScrollbackLimit = 50_000_000
+
+    private var compressor: ScrollbackCompressor!
+
+    /// Says history may have been touched by something other than output --
+    /// scrolled to, searched -- so what it uncompressed is compressed again.
+    public func noteHistoryRead() { compressor.wake() }
+
+    /// Installs the handler for render holds, called under the terminal lock:
+    /// on the read queue as output is parsed, or from a resize.
+    public func setRenderHoldHandler(_ handler: ((Terminal, _ held: Bool) -> Void)?) {
+        withTerminal { terminal in
+            guard let handler else { return terminal.setRenderHoldHandler(nil) }
+            terminal.setRenderHoldHandler { [unowned terminal] held in handler(terminal, held) }
+            // A program can take hold before the view that draws it exists.
+            if terminal.isRenderHeld { handler(terminal, true) }
+        }
+    }
+
     private let events = EventBuffer()
 
     /// Installs the handler for what programs say besides screen content:
@@ -138,6 +159,7 @@ public final class TerminalSession: @unchecked Sendable {
     ///     it sits above the program's first output: a restored pane's
     ///     scrollback. Written before any handler is installed, so nothing in
     ///     it is answered to the new program or raised as an event.
+    ///   - scrollbackLimit: bytes of history to keep, uncompressed.
     ///   - onOutputApplied: invoked on the read queue once output has been
     ///     written into the terminal. Do minimal work here -- set a flag,
     ///     signal a display link -- because it runs on the I/O path.
@@ -145,6 +167,7 @@ public final class TerminalSession: @unchecked Sendable {
         _ configuration: PtyProcess.Configuration,
         size: PtySize,
         history: [UInt8]? = nil,
+        scrollbackLimit: Int = TerminalSession.defaultScrollbackLimit,
         onOutputApplied: (@Sendable () -> Void)? = nil,
         onExit: (@Sendable (PtyProcess.Exit) -> Void)? = nil
     ) throws {
@@ -155,7 +178,10 @@ public final class TerminalSession: @unchecked Sendable {
             cellHeightPx: size.heightPx / max(1, size.rows))
         self._size = size
         self._onOutputApplied = onOutputApplied
+        // Before the history, which is cut to whatever the limit is.
+        terminal.setScrollbackLimit(bytes: scrollbackLimit)
         if let history { terminal.write(history) }
+        compressor = ScrollbackCompressor(terminal: terminal, lock: terminalLock)
 
         // Replies the terminal generates -- cursor position reports, device
         // attributes, paste -- go straight back to the program. Without this
@@ -181,6 +207,7 @@ public final class TerminalSession: @unchecked Sendable {
                 self.terminal.write(bytes)
                 let requested = self.noteFocusReportingMode()
                 self.terminalLock.unlock()
+                self.compressor.wake()
                 self.events.noteOutput()
                 self.events.flush()
                 if requested {
@@ -324,7 +351,8 @@ public final class TerminalSession: @unchecked Sendable {
         stateLock.withLock { _exit }
     }
 
-    /// Resizes the terminal and the tty together, in the order libghostty-vt expects (`Termio.resize` in its source).
+    /// Resizes the terminal and the tty together, in the order libghostty-vt
+    /// expects of an embedder (`Termio.resize` in its source).
     ///
     /// Both happen under the terminal lock, which the pty reader takes to
     /// parse output: the tty's ioctl sends SIGWINCH at once, and the redraw
@@ -343,6 +371,8 @@ public final class TerminalSession: @unchecked Sendable {
             )
         }
         stateLock.withLock { _size = size }
+        // A reflow reads all of the history back.
+        compressor.wake()
     }
 
     /// Asks the program to stop, then stops caring.

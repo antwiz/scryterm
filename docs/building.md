@@ -32,13 +32,17 @@ If `swift build` reports the XCFramework as missing, step 3 has not run.
 ## How libghostty-vt is built
 
 ```bash
-zig build -Demit-lib-vt=true -Doptimize=ReleaseFast --prefix vendor/artifacts \
+zig build -Demit-lib-vt=true -Demit-xcframework=true -Doptimize=ReleaseFast \
+  -Dlib-version-string="$GHOSTTY_VT_VERSION" --prefix vendor/artifacts \
   --system .toolchain/zig-deps
 ```
 
 `-Demit-lib-vt=true` switches ghostty's build into library-only mode: no
-Ghostty app, no docs, and `emit-xcframework` defaults to on because
-`xcodebuild` is present. The XCFramework carries a macOS universal slice
+Ghostty app and no docs. `-Demit-xcframework=true` is opt-in since
+libghostty-vt 1.0, because it needs `xcodebuild`. The build script deletes
+the last build's output first: Zig only adds to its prefix, so when upstream
+changed that default, the script went on to publish the *old* XCFramework
+under the new stamp. The XCFramework carries a macOS universal slice
 (arm64 + x86_64) plus iOS device and simulator slices when those SDKs are
 installed.
 
@@ -92,7 +96,16 @@ deleting that file.
 
 ## Moving the ghostty pin
 
-Edit `GHOSTTY_COMMIT` in `scripts/versions.sh` and re-run `./scripts/bootstrap.sh`.
+The pin is a **libghostty-vt release**, tagged `vt-X.Y.Z` upstream. Those tags
+are apart from the app's `vX.Y.Z`, which say nothing about the library.
+`git ls-remote --tags https://github.com/ghostty-org/ghostty.git 'vt-*'` lists
+them, and the pin is the commit a tag points at (the `^{}` line).
+
+Edit `GHOSTTY_COMMIT` and `GHOSTTY_VT_VERSION` in `scripts/versions.sh` and
+re-run `./scripts/bootstrap.sh`. Both go into the build stamp.
+`theLinkedLibraryIsThePinnedRelease` asks the linked library its version and
+compares it with the pin, so an artifact left over from another pin fails a
+test instead of mostly working.
 If upstream raised `minimum_zig_version` in its `build.zig.zon`, move
 `ZIG_VERSION` and both checksums with it; the official checksums are the
 `shasum` fields in `https://ziglang.org/download/index.json`.
@@ -110,9 +123,11 @@ We track upstream ghostty unmodified, because owning the renderer means we
 consume the public C API and never need to patch the library. If that ever
 changes, point `GHOSTTY_REPO` at a fork and move both values together.
 
-`include/ghostty/vt.h` says the API "is not yet stable and is definitely going
-to change," so expect a pin bump to occasionally break the wrapper. That break
-should always land in `Sources/TTYVT`, which exists partly to keep it there.
+The C ABI is stable from 1.0: a minor or patch release adds, and only a major
+one breaks. A break should land in `Sources/TTYVT`, which exists partly to
+keep it there. Behaviour and *defaults* can still move in any release, and
+compile cleanly when they do, so read the release's header diff
+(`git diff vt-A vt-B -- include/ghostty/vt`).
 
 ## Releasing
 

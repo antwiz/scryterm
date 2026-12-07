@@ -14,7 +14,6 @@ extension Terminal {
         )
 
         var ref = GhosttyGridRef()
-        ref.size = MemoryLayout<GhosttyGridRef>.size
         try check(ghostty_terminal_grid_ref(handle, point, &ref))
         return ref
     }
@@ -23,7 +22,6 @@ extension Terminal {
     public var selection: GhosttySelection? {
         get {
             var value = GhosttySelection()
-            value.size = MemoryLayout<GhosttySelection>.size
             let result = ghostty_terminal_get(
                 handle, GHOSTTY_TERMINAL_DATA_SELECTION, &value
             )
@@ -46,7 +44,6 @@ extension Terminal {
     /// Selects the word under `ref`, as a double click does.
     public func selectWord(at ref: GhosttyGridRef) throws -> GhosttySelection? {
         var result = GhosttySelection()
-        result.size = MemoryLayout<GhosttySelection>.size
         var options = GhosttyTerminalSelectWordOptions()
         options.size = MemoryLayout<GhosttyTerminalSelectWordOptions>.size
         options.ref = ref
@@ -58,7 +55,6 @@ extension Terminal {
     /// Selects the line under `ref`, as a triple click does.
     public func selectLine(at ref: GhosttyGridRef) throws -> GhosttySelection? {
         var result = GhosttySelection()
-        result.size = MemoryLayout<GhosttySelection>.size
         var options = GhosttyTerminalSelectLineOptions()
         options.size = MemoryLayout<GhosttyTerminalSelectLineOptions>.size
         options.ref = ref
@@ -70,7 +66,6 @@ extension Terminal {
     /// Selects everything, scrollback included.
     public func selectAll() throws -> GhosttySelection? {
         var result = GhosttySelection()
-        result.size = MemoryLayout<GhosttySelection>.size
         let status = ghostty_terminal_select_all(handle, &result)
         guard try checkOptional(status) else { return nil }
         return result
@@ -85,28 +80,10 @@ extension Terminal {
         _ selection: GhosttySelection? = nil,
         trim: Bool = true
     ) throws -> String? {
-        guard var target = selection ?? self.selection else { return nil }
-
-        var options = GhosttyTerminalSelectionFormatOptions()
-        options.size = MemoryLayout<GhosttyTerminalSelectionFormatOptions>.size
-        options.emit = GHOSTTY_FORMATTER_FORMAT_PLAIN
-        options.trim = trim
-
-        var buffer: UnsafeMutablePointer<UInt8>?
-        var length = 0
-        let status = withUnsafePointer(to: &target) { pointer -> GhosttyResult in
-            options.selection = pointer
-            return ghostty_terminal_selection_format_alloc(
-                handle, nil, options, &buffer, &length
-            )
-        }
-        guard try checkOptional(status), let buffer else { return nil }
-        defer { ghostty_free(nil, buffer, length) }
-
-        guard length > 0 else { return nil }
-        return String(
-            decoding: UnsafeRawBufferPointer(start: buffer, count: length), as: UTF8.self
-        )
+        guard let target = selection ?? self.selection else { return nil }
+        let bytes = try Self.format(
+            handle, as: GHOSTTY_FORMATTER_FORMAT_PLAIN, unwrap: false, trim: trim, selection: target)
+        return bytes.isEmpty ? nil : String(decoding: bytes, as: UTF8.self)
     }
 
     /// Whether a DEC mode is currently set.
@@ -161,7 +138,7 @@ public enum Paste {
             )
         }
 
-        var output = [CChar](repeating: 0, count: max(required, source.count * 2 + 16))
+        var output = [UInt8](repeating: 0, count: max(required, source.count * 2 + 16))
         var written = 0
         let status = source.withUnsafeMutableBufferPointer { input in
             output.withUnsafeMutableBufferPointer { out in
@@ -172,6 +149,6 @@ public enum Paste {
             }
         }
         try check(status)
-        return output[0..<written].map { UInt8(bitPattern: $0) }
+        return Array(output[0..<written])
     }
 }

@@ -136,12 +136,12 @@ try state.forEachRow { row in
         var prefix = ""
         if cell.hasStyling {
             let style = try cell.style()
-            if style.bold { prefix += "\u{1b}[1m" }
-            if style.faint { prefix += "\u{1b}[2m" }
-            if style.italic { prefix += "\u{1b}[3m" }
-            if style.underline != 0 { prefix += "\u{1b}[4m" }
-            if style.inverse { prefix += "\u{1b}[7m" }
-            if style.strikethrough { prefix += "\u{1b}[9m" }
+            if style.isBold { prefix += "\u{1b}[1m" }
+            if style.isFaint { prefix += "\u{1b}[2m" }
+            if style.isItalic { prefix += "\u{1b}[3m" }
+            if style.underlineStyle != 0 { prefix += "\u{1b}[4m" }
+            if style.isInverse { prefix += "\u{1b}[7m" }
+            if style.isStruckThrough { prefix += "\u{1b}[9m" }
         }
         if let fg = cell.foregroundColor {
             prefix += "\u{1b}[38;2;\(fg.r);\(fg.g);\(fg.b)m"

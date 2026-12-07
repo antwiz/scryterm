@@ -5,10 +5,11 @@ import Foundation
 /// Every resize that reaches a tty sends SIGWINCH, and a full-screen program
 /// answers each one by clearing and redrawing everything -- often for a
 /// width that changed again before its frame arrived. A drag produces one
-/// per cell crossed. This holds a resize for 25ms and applies only the newest, with two exceptions. The first resize after a quiet spell applies
-/// at once, so a split or a zoom costs nothing. And a resize arriving while
-/// one is held pushes the deadline back, but never past `longest` from the
-/// first, so a long drag still updates the program as it goes.
+/// per cell crossed. So a burst is held for 25ms and only the newest
+/// applies. The first resize after a quiet spell applies at once, so a
+/// split or a zoom costs nothing. And a resize arriving while one is held
+/// pushes the deadline back, but never past `longest` from the first, so a
+/// long drag still updates the program as it goes.
 ///
 /// Plain values and caller-supplied times, so the policy is tested without
 /// a timer; the view owns the timer and asks this what to do.

@@ -28,6 +28,8 @@ extension TerminalView {
         // Freeing the search touches the terminal: it releases state it holds
         // there, so it goes under the lock like every other terminal access.
         session.withTerminal { _ in search = nil }
+        // Searching read all of the history back.
+        session.noteHistoryRead()
         renderer.searchHighlights = [:]
         needsRedraw = true
         window?.makeFirstResponder(self)

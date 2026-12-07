@@ -3,7 +3,8 @@ import TTYTheme
 
 /// Where configuration lives.
 public enum ConfigLocation {
-    /// `$XDG_CONFIG_HOME/scry`, else `~/.config/scry`, on macOS too: one place a person already looks.
+    /// `$XDG_CONFIG_HOME/scry`, else `~/.config/scry`, on macOS too: one
+    /// place a person already looks.
     ///
     /// Scry was called Spritty, and a folder of that name is used while no
     /// `scry` folder exists, so a config written before the rename keeps

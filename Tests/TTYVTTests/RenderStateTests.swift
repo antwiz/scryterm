@@ -80,8 +80,8 @@ private func rowText(_ state: RenderState, at viewportY: Int) throws -> String {
             #expect(cell.hasStyling)
 
             let style = try cell.style()
-            #expect(style.bold)
-            #expect(style.underline != 0)
+            #expect(style.isBold)
+            #expect(style.underlineStyle != 0)
 
             let fg = try #require(cell.foregroundColor)
             #expect(fg.r == 10)

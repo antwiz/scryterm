@@ -159,7 +159,6 @@ public final class SelectionGesture {
         }
 
         var selection = GhosttySelection()
-        selection.size = MemoryLayout<GhosttySelection>.size
         let status = ghostty_selection_gesture_event(
             gesture, terminal.handle, event, &selection
         )

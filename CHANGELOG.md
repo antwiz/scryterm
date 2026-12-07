@@ -15,6 +15,10 @@ The first public release.
   commands, failures, bells and agents' turns, and speak when clicked.
 - Splits, tabs and windows; a command palette; search through scrollback;
   ⌘-click links; a quick terminal on a global hotkey.
+- A deep scrollback: 50 MB a pane, about 48,000 lines, compressed while the
+  pane is quiet to a few percent of that (`scrollback-limit-bytes`).
+- Synchronized output (mode 2026): a program's redraw is shown whole or not
+  at all.
 - Session restore: windows, tabs, splits, directories and scrollback.
 - Attention for background panes: dock badge, bounce and desktop
   notifications, rate-limited.
@@ -35,6 +39,12 @@ The first public release.
     each is local, on the network or public through a tunnel.
   - **Containers**: the Docker engine's containers and images.
 - A dashboard tab (⌥⌘B) with all of the panel at once.
+- Scheduled jobs (⌥⌘J): an agent, a model, a prompt and a time, as a text
+  file. Each run opens as a tab you can answer or continue later; the
+  panel's Scheduled section shows each job as a pixel alarm clock and its
+  runs as small terminals. Times missed while asleep run once on wake.
+  A job file the sheet did not save waits for your approval before it
+  runs on its schedule.
 - Each coding agent gets its own colour, on its tab and on the files it
   writes, with its mark on the row it wrote last.
 - A tab's activity card (⌘I) says what its panes are doing, in words.

@@ -49,6 +49,65 @@ enum PixelArt {
     /// Where the tower's lights sit, in art pixels: one per bay.
     static let towerLights = [(3, 3), (3, 7), (3, 11)]
 
+    /// An alarm clock, drawn from its circle: two bells, a knob, feet, a
+    /// tick at each quarter, and a hand `progress` of the way round -- for
+    /// a scheduled job, how far it is from its last run to its next.
+    /// `a` rim, `b` bells, `c` face, `d` ticks, `h` hand.
+    static func clock(progress: Double) -> [String] {
+        let width = 15
+        let height = 16
+        let centre = (x: 7, y: 8)
+        var grid = Array(repeating: Array(repeating: Character("."), count: width), count: height)
+        for y in 0..<height {
+            for x in 0..<width {
+                let distance =
+                    ((Double(x - centre.x) * Double(x - centre.x)) + Double(y - centre.y) * Double(y - centre.y))
+                    .squareRoot()
+                if distance <= 5.4 {
+                    grid[y][x] = "c"
+                } else if distance <= 6.5 {
+                    grid[y][x] = "a"
+                }
+            }
+        }
+        for (x, y) in [(2, 1), (3, 1), (1, 2), (2, 2), (3, 2), (11, 1), (12, 1), (11, 2), (12, 2), (13, 2), (7, 1)] {
+            grid[y][x] = "b"
+        }
+        for (x, y) in [(3, 15), (4, 15), (10, 15), (11, 15)] { grid[y][x] = "a" }
+        for (x, y) in [(7, 3), (12, 8), (7, 13), (2, 8)] { grid[y][x] = "d" }
+        let angle = progress * 2 * .pi - .pi / 2
+        var t = 0.0
+        while t <= 4.2 {
+            let x = Int((Double(centre.x) + cos(angle) * t).rounded())
+            let y = Int((Double(centre.y) + sin(angle) * t).rounded())
+            grid[y][x] = "h"
+            t += 0.35
+        }
+        grid[centre.y][centre.x] = "h"
+        return grid.map { String($0) }
+    }
+
+    /// A small terminal for one run: a bezel, a screen showing how the run
+    /// went in one glyph, and a stand. `a` bezel, `b` frame, `s` screen,
+    /// `g` glyph.
+    static func monitor(_ glyph: MonitorGlyph) -> [String] {
+        let screen: [String] =
+            switch glyph {
+            case .done: ["......g.", ".....g..", ".g..g...", "..gg....", "........"]
+            case .failed: ["........", "..g..g..", "...gg...", "..g..g..", "........"]
+            case .waiting: ["...gg...", "..g..g..", "....g...", "........", "....g..."]
+            case .working: ["g.gggg..", "........", "g.ggg...", "........", "g.g....."]
+            case .missed: ["........", ".ggg....", "..g..gg.", ".ggg..g.", ".....gg."]
+            case .stopped: ["........", "........", ".gggggg.", "........", "........"]
+            case .next: ["........", "........", "........", "........", "........"]
+            }
+        return ["aaaaaaaaaaaa", "abbbbbbbbbba"]
+            + screen.map { "ab" + $0.replacingOccurrences(of: ".", with: "s") + "ba" }
+            + ["abbbbbbbbbba", "aaaaaaaaaaaa", ".....aa.....", "...aaaaaa..."]
+    }
+
+    enum MonitorGlyph { case done, failed, waiting, working, missed, stopped, next }
+
     enum Ramp { case blue, red, grey }
 
     /// The box's colours: the engine's blue while it runs, red while it
@@ -91,6 +150,16 @@ enum PixelArt {
 
     static func size(of rows: [String], pixel: CGFloat) -> CGSize {
         CGSize(width: CGFloat(rows.map(\.count).max() ?? 0) * pixel, height: CGFloat(rows.count) * pixel)
+    }
+
+    /// A drawing as an image, for a control that takes one: `pixel` points
+    /// per art pixel, rendered for `scale` so it stays crisp.
+    static func image(_ rows: [String], colours: [Character: NSColor], pixel: CGFloat) -> NSImage {
+        let size = size(of: rows, pixel: pixel)
+        return NSImage(size: size, flipped: true) { _ in
+            draw(rows, colours: colours, at: .zero, pixel: pixel)
+            return true
+        }
     }
 
     static func draw(_ rows: [String], colours: [Character: NSColor], at origin: CGPoint, pixel: CGFloat) {

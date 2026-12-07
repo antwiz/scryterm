@@ -32,7 +32,11 @@ program do more than it should, for example:
   opening somewhere it should not: off the forge's own host, or a
   "localhost" URL that is not a port the pane really listens on;
 - a CI id, container name or path from outside typed into a shell in a
-  way that runs more than the command shown.
+  way that runs more than the command shown;
+- a scheduled job starting a run that its file did not ask for, with more
+  permission than its `may` key gives, or in a capture or test; a job file
+  that was not approved, or changed since, running on its schedule; a
+  job's prompt file being readable by other users.
 
 ## What Scry reads, and sends
 
@@ -47,6 +51,25 @@ program do more than it should, for example:
   turns it off.
 - **Containers** talks to the container engine over its local socket, and
   never to a remote one. `containers = off` turns it off.
+- **Scheduled jobs** start the agent the job's file names, in a tab, with
+  the permission its `may` key maps to; the agent then talks to its own
+  service as it would if you had typed the command. Scry itself sends
+  nothing. Before a Claude run it asks `claude auth status` whether the
+  CLI is signed in, through your login shell so the answer sees what your
+  startup files set; it never reads, stores or passes on a credential,
+  never logs the environment, and signing in is typed into a tab for you
+  to finish. Prompts are kept in files only you can read, under
+  `~/Library/Application Support/Scry`.
+- **Job approval.** A job runs on its schedule only if its file is the
+  one you approved: saving it in the job sheet, approving it in the
+  Scheduled section, or running it now records a SHA-256 of the file's
+  bytes beside the run history in Application Support. A job file
+  written or changed by anything else -- an agent running in a pane, say
+  -- is not run when it comes due, and a notice says so. This raises the
+  bar for a program that drops or alters a job file. It is not a
+  boundary against code running as you, which can write the approval
+  store as easily as the jobs folder
+  ([docs/explainers/scheduled-jobs.md](docs/explainers/scheduled-jobs.md)).
 
 ## Supported versions
 

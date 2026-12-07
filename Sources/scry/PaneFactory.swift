@@ -16,6 +16,7 @@ final class PaneFactory {
     var configuration: PtyProcess.Configuration
     var columns: Int
     var rows: Int
+    var scrollbackLimit: Int
     private(set) var theme: ResolvedTheme
     /// Held so the current typography's atlas outlives a moment with no panes
     /// using it, ready for the next one.
@@ -25,11 +26,13 @@ final class PaneFactory {
         configuration: PtyProcess.Configuration,
         columns: Int,
         rows: Int,
+        scrollbackLimit: Int,
         theme: ResolvedTheme
     ) throws {
         self.configuration = configuration
         self.columns = columns
         self.rows = rows
+        self.scrollbackLimit = scrollbackLimit
         self.theme = theme
         self.glyphs = try SharedGlyphs.lookUp(
             for: theme, displayScale: NSScreen.main?.backingScaleFactor ?? 2
@@ -94,7 +97,8 @@ final class PaneFactory {
                 cellWidthPx: glyphs.glyphs.metrics.cellWidth,
                 cellHeightPx: glyphs.glyphs.metrics.cellHeight
             ),
-            history: history
+            history: history,
+            scrollbackLimit: scrollbackLimit
         )
         // Colours go on the terminal itself, so a theme changes what "red"
         // means rather than overriding what a program chose.

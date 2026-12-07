@@ -33,7 +33,7 @@ if [[ ! -f "$src/build.zig" ]]; then
 fi
 
 # Rebuild only when the pin, the optimize mode, or the feature set changes.
-want_stamp="$GHOSTTY_COMMIT|$optimize|$vt_features|$ZIG_VERSION"
+want_stamp="$GHOSTTY_COMMIT|$GHOSTTY_VT_VERSION|$optimize|$vt_features|$ZIG_VERSION"
 if [[ -d "$framework" && -f "$stamp" && "$(cat "$stamp")" == "$want_stamp" ]]; then
   echo "==> ghostty-vt.xcframework is up to date" >&2
   exit 0
@@ -46,6 +46,11 @@ args=(
   build
   --prefix "$out"
   -Demit-lib-vt=true
+  # Opt-in since libghostty-vt 1.0: it needs xcodebuild, which a packager of
+  # the plain libraries does not have.
+  -Demit-xcframework=true
+  # A shallow fetch has no tags, so git alone would call this release a "-dev".
+  -Dlib-version-string="$GHOSTTY_VT_VERSION"
   -Doptimize="$optimize"
 )
 [[ -n "$vt_features" ]] && args+=(-Dvt-features="$vt_features")
@@ -56,6 +61,12 @@ args=(
 deps="$repo_root/.toolchain/zig-deps"
 export ZIG_GLOBAL_CACHE_DIR="$repo_root/.toolchain/zig-cache"
 args+=(--system "$deps")
+
+# Nothing from the last build may survive into this one. Zig only adds to its
+# prefix, so a build that stops emitting the XCFramework leaves the old one in
+# place, and publishing that would ship the previous library under the new
+# stamp -- which is what moving to 1.0 did before this line existed.
+rm -rf "$out/lib" "$out/include" "$out/share" "$framework" "$stamp"
 
 echo "==> building libghostty-vt ($optimize) -> vendor/artifacts/lib" >&2
 log="$(mktemp)"
@@ -82,7 +93,6 @@ if [[ ! -d "$zig_framework" ]]; then
   exit 1
 fi
 
-rm -rf "$framework"
 cp -R "$zig_framework" "$framework"
 
 printf '%s' "$want_stamp" > "$stamp"

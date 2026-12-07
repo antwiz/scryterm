@@ -64,8 +64,8 @@ private func teardown(_ container: PaneContainerView) {
     let original = container.focused
     #expect(container.splitFocused(axis: .horizontal))
     #expect(container.paneCount == 2)
-    // Focus follows the new pane, the way it does in every terminal that
-    // splits -- you split because you want to type in the new one.
+    // Focus follows the new pane: you split because you want to type in the
+    // new one.
     #expect(container.focused != original)
     #expect(container.view(for: original) != nil, "the original pane survives")
 }

@@ -769,11 +769,7 @@ public final class DirectoryView: NSView, NSDraggingSource {
         needsDisplay = true
         let menu = NSMenu()
         func add(_ title: String, _ action: @escaping () -> Void) {
-            let item = NSMenuItem(title: title, action: #selector(MenuAction.run), keyEquivalent: "")
-            let target = MenuAction(action)
-            item.target = target
-            item.representedObject = target
-            menu.addItem(item)
+            menu.addItem(MenuAction.item(title, perform: action))
         }
         if let change = changedFiles[entry.path], onOpenDiff != nil {
             add("Show Changes") { [weak self] in self?.onOpenDiff?(change) }
@@ -805,13 +801,6 @@ public final class DirectoryView: NSView, NSDraggingSource {
         case .reveal: NSWorkspace.shared.activateFileViewerSelecting([url])
         }
     }
-}
-
-/// A menu item's action as a closure; the item holds it.
-private final class MenuAction: NSObject {
-    private let action: () -> Void
-    init(_ action: @escaping () -> Void) { self.action = action }
-    @objc func run() { action() }
 }
 
 /// What one frame of the panel's tree lights, worked out once per draw:

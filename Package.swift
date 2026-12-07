@@ -22,6 +22,7 @@ let package = Package(
         .library(name: "TTYControl", targets: ["TTYControl"]),
         .library(name: "TTYChanges", targets: ["TTYChanges"]),
         .library(name: "TTYIntegrations", targets: ["TTYIntegrations"]),
+        .library(name: "TTYSchedule", targets: ["TTYSchedule"]),
         .executable(name: "ttyvt-dump", targets: ["ttyvt-dump"]),
         .executable(name: "ttyrun", targets: ["ttyrun"]),
         .executable(name: "ttyshot", targets: ["ttyshot"]),
@@ -118,7 +119,7 @@ let package = Package(
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),
 
-        // The config file, as `key = value` lines, and the settings it holds;
+        // The config file, `key = value` lines, and the settings it holds;
         // the theme catalog a settings window picks from. No AppKit, so the
         // file round-trips are testable and a linter could use it.
         .target(
@@ -144,6 +145,14 @@ let package = Package(
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),
 
+        // Scheduled jobs: cron schedules, the job files, the ledger of runs
+        // and the planner that decides what is due. Foundation only, so
+        // the rules are tested without a timer, a clock or a window.
+        .target(
+            name: "TTYSchedule",
+            swiftSettings: [.swiftLanguageMode(.v6)]
+        ),
+
         // AppKit surface: the Metal-backed view, the frame loop, key encoding,
         // and the window. Everything platform-specific lives here so the
         // renderer stays a pure drawing library.
@@ -151,7 +160,7 @@ let package = Package(
             name: "TTYApp",
             dependencies: [
                 "TTYRender", "TTYSession", "TTYTheme", "TTYPanes", "TTYAttention", "TTYConfig", "TTYChanges",
-                "TTYIntegrations",
+                "TTYIntegrations", "TTYSchedule",
             ],
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),
@@ -260,6 +269,12 @@ let package = Package(
             name: "TTYIntegrationsTests",
             dependencies: ["TTYIntegrations"],
             resources: [.copy("Fixtures")],
+            swiftSettings: [.swiftLanguageMode(.v6)]
+        ),
+
+        .testTarget(
+            name: "TTYScheduleTests",
+            dependencies: ["TTYSchedule"],
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),
 

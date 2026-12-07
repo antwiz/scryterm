@@ -15,7 +15,7 @@ change's file twice; now the tree view *is* that viewer.
 ## The tree
 
 The default view is the repository as it is on disk -- the pane's folder
-outside one -- as an editor's file tree, so a change shows *where it is*
+outside one -- as a file tree, so a change shows *where it is*
 among the files that did not change (`directory-viewer.md` has how the
 tree is read and kept). Each changed file carries its mark and its
 counts, a folder the number of changes inside, and a deleted file stays
@@ -79,8 +79,7 @@ Every agent records its edits differently -- Claude Code's transcript, a
 Codex rollout, pi's session tree -- and some not at all. The repository is
 the one thing they all change. Reading git makes the panel work for any of
 them, and for a person, with no hook installed. Saying *which* agent made
-a change is the part that needs the agent; the research for that is in
-`docs/features.md` under the agent tab pane.
+a change is the part that needs the agent.
 
 ## The moving parts
 

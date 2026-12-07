@@ -33,6 +33,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var controlServer: ControlServer?
     /// One for the app: a notice's click can lead to any window.
     private let notifier = DesktopNotifier.system()
+    /// Scheduled jobs, one scheduler for every window. It runs only in the
+    /// app's own session, never in a capture, a test or a `swift run` with
+    /// a command: a job firing there would start an agent nobody asked for.
+    let scheduler = JobScheduler.standard(configDirectory: ConfigLocation.directory())
 
     init(options: Options) {
         self.options = options
@@ -92,10 +96,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 configuration: effective.configuration,
                 columns: effective.columns,
                 rows: effective.rows,
+                scrollbackLimit: effective.scrollbackLimit,
                 theme: shown(loaded.theme)
             )
             // Before the first pane, which is told where the socket is.
             startControl()
+            startJobs()
             let restored = effective.restoreSession ? restoreSession() : []
             let window = try restored.first ?? openWindow(program: effective.launchConfiguration)
 
@@ -114,6 +120,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        scheduler.stop()
         saveSession()
         controlServer?.stop()
     }
@@ -179,6 +186,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // tab bar, dividers, focus ring -- only learns it here.
         window.apply(theme)
         configure(window)
+        if scheduler.isRunning { window.scheduler = scheduler }
         // What a drag leaves goes into the config file, and comes back the way
         // a hand edit would.
         window.host.onTabBarResized = { [weak self] isWidth, size in
@@ -327,6 +335,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     enum StartupError: Error { case notLaunched }
 
+    // MARK: - Scheduled jobs
+
+    private func startJobs() {
+        guard sessions != nil, savesSession else { return }
+        // A run opens behind the tab in front of the user's terminal window
+        // -- never the quick terminal, which hides itself.
+        scheduler.openRun = { [weak self] directory, command in
+            guard let self,
+                let window = self.windows.first(where: { $0.window.isKeyWindow })
+                    ?? self.windows.first(where: { $0.window.isMainWindow }) ?? self.windows.last,
+                let pane = window.host.openTab(directory: directory, select: false)
+            else { return nil }
+            pane.send(afterPrompt: command)
+            return pane
+        }
+        scheduler.notifier = notifier
+        scheduler.revealPane = { [weak self] pane in
+            NSApp.activate(ignoringOtherApps: true)
+            _ = self?.allWindows.first { $0.reveal(pane) }
+        }
+        scheduler.start()
+    }
+
+    @objc func newScheduledJob(_ sender: Any?) {
+        activeWindow?.newScheduledJob()
+    }
+
+    @objc func showScheduledJobs(_ sender: Any?) {
+        activeWindow?.showScheduledJobs()
+    }
+
     // MARK: - Command palette
 
     @objc func toggleCommandPalette(_ sender: Any?) {
@@ -360,6 +399,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        if item.action == #selector(newScheduledJob(_:)) || item.action == #selector(showScheduledJobs(_:)) {
+            return scheduler.isRunning && activeWindow != nil
+        }
         if item.action == #selector(toggleChanges(_:)) {
             item.title = activeWindow?.showsChanges == true ? "Hide Changes" : "Show Changes"
             return activeWindow != nil
@@ -528,6 +570,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         factory?.configuration = effective.configuration
         factory?.columns = effective.columns
         factory?.rows = effective.rows
+        factory?.scrollbackLimit = effective.scrollbackLimit
     }
 
     private func reloadTheme() {
