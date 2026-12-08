@@ -52,11 +52,15 @@ extension AppDelegate {
                 let created = panes.focusedView, created !== view
             else { return .failure("could not split") }
             if let previous { panes.focus(previous) }
+            created.openedBy = opener(of: peer)
             run(request.run, in: created)
             return ControlResponse(pane: created.controlID)
 
         case .tab:
-            guard let created = window.host.openTab(directory: request.directory, select: false) else {
+            guard
+                let created = window.host.openTab(
+                    directory: request.directory, select: false, openedBy: opener(of: peer))
+            else {
                 return .failure("could not open a tab")
             }
             run(request.run, in: created)
@@ -107,6 +111,17 @@ extension AppDelegate {
             let roots = Set(everyPane.map { $0.view.session.process.pid })
             return ProcessAncestry.descends(peer, from: roots)
         }
+    }
+
+    /// The pane whose program, or one of its descendants, sent a request:
+    /// what a split or tab it asks for is filed under. Nil for a request
+    /// from outside every pane, which `control = all` allows.
+    private func opener(of peer: pid_t) -> TerminalView? {
+        let panes = everyPane.map(\.view)
+        guard let root = ProcessAncestry.root(of: peer, among: Set(panes.map { $0.session.process.pid })) else {
+            return nil
+        }
+        return panes.first { $0.session.process.pid == root }
     }
 
     /// Every pane, with where it is: window, tab and container.

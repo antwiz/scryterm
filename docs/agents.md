@@ -82,6 +82,9 @@ its title. For waiting, either:
 
   or merge `scripts/agents/claude-hooks.json` into `~/.claude/settings.json`.
 
+  The hooks also report each subagent while it runs (`SubagentStart`,
+  `SubagentStop`), and its tab lists them under its name.
+
 **Codex** needs nothing: its title says all three. Do not point its
 `notify` setting at `scry-status` -- it fires only at the end of a turn,
 and an agent that reports anything is believed over its title, so the
@@ -95,6 +98,11 @@ documented plugin events and has not yet been run against OpenCode itself.
 [kind] [app] [message]`, which writes OSC 7501 to the controlling terminal.
 Hooks run with their output captured, so it writes to `/dev/tty` -- and
 never fails, since a failing hook can block the agent it reports on.
+`scry-status subagent <start|stop> [app]` reads a hook's JSON on standard
+input (`agent_id`, `agent_type`) and reports the subagent as a record
+beneath the agent's own, `id=agents/<id>`, titled with its type, and
+clears it when it stops. Another agent's subagents can be reported the
+same way, as long as each has a stable id.
 
 ## Letting an agent drive the terminal
 

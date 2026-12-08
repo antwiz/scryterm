@@ -92,11 +92,16 @@ enum TabDetails {
     /// this machine the prefix says nothing, so it goes; a remote host's
     /// stays, since which machine a tab is on is the point. When the rest
     /// is the directory shown on the line below, the title becomes the
-    /// folder's name rather than say the path twice.
+    /// folder's name rather than say the path twice. An agent's spinner
+    /// and mark go too: the tab's own mark says the same.
     static func title(
         _ raw: String?, directory: String?, user: String = NSUserName(), host: String = localHost
     ) -> String? {
         var title = raw?.trimmingCharacters(in: .whitespaces) ?? ""
+        // An agent's title is a state mark and its task. The tab draws the
+        // state itself, so it keeps the task, or falls back to the folder
+        // when the title names only the agent.
+        if AgentTitle.read(title) != nil { title = AgentTitle.task(title) ?? "" }
         if let at = title.firstIndex(of: "@"),
             let colon = title[at...].firstIndex(of: ":"),
             title[..<at] == user,

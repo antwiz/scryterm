@@ -358,6 +358,10 @@ public struct TabBarStyle: Equatable, Sendable {
     /// pixel a point and enlarged. Off, text is drawn at the display's
     /// resolution over the bar, which is what keeps small labels legible.
     public var pixelText = false
+    /// Whether state marks and agent squares are pixel art on a smooth
+    /// bar: whole art pixels, snapped to the display's, with the text and
+    /// plates left smooth. A pixel-art bar's marks are pixel art already.
+    public var pixelMarks = false
     public var background: ThemeColor?
     /// Fill behind tabs that are not active. Nil leaves the bar showing.
     public var inactiveBackground: ThemeColor?

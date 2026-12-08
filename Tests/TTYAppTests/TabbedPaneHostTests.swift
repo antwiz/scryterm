@@ -727,3 +727,59 @@ private func mouse(_ type: NSEvent.EventType, at point: CGPoint, clicks: Int = 1
     #expect(arrangement.tabs.count == 2)
     #expect(arrangement.active == 1, "the tab the dashboard was opened from")
 }
+
+@MainActor
+@Test func aTabAProgramOpensGoesUnderTheTabItCameFrom() throws {
+    let host = try makeHost()
+    defer { teardown(host) }
+    let opener = try #require(host.activePanes?.focusedView)
+    host.openTab()  // a second tab, which takes the front
+    #expect(host.activeTabIndex == 1)
+
+    // The first tab's program opens two tabs behind the one in front.
+    let child = try #require(host.openTab(select: false, openedBy: opener))
+    let second = try #require(host.openTab(select: false, openedBy: opener))
+    host.updateBar()
+    #expect(host.tabBar.tabs.map(\.depth) == [0, 1, 1, 0], "grouped under their opener")
+    #expect(host.activeTabIndex == 3, "the tab in front stays in front")
+    #expect(host.panes(atTab: 1)?.contains(child) == true)
+    #expect(host.panes(atTab: 2)?.contains(second) == true, "after its sibling")
+
+    // With its opener gone, a child is a tab like any other.
+    host.closeTab(at: 0)
+    host.updateBar()
+    #expect(host.tabBar.tabs.map(\.depth) == [0, 0, 0])
+}
+
+@MainActor
+@Test func aTabListsItsSubagentsAndThePanesAnAgentOpened() throws {
+    let host = try makeHost()
+    defer { teardown(host) }
+    let panes = try #require(host.activePanes)
+    let agent = try #require(panes.focusedView)
+    agent.receive([.programStatus(.init(state: .working, app: "claude-code"))], visible: true)
+    agent.receive([.programStatus(.init(state: .working, id: "agents/a1", title: "Explore"))], visible: true)
+    host.updateBar()
+    #expect(host.tabBar.tabs.first?.rows == [.init(.subagent, name: "Explore", mood: .working)])
+
+    #expect(panes.splitFocused(axis: .horizontal))
+    let opened = try #require(panes.focusedView)
+    opened.openedBy = agent
+    opened.receive([.command(.outputStarted(command: "npm run dev"))], visible: true)
+    host.updateBar()
+    #expect(host.tabBar.tabs.first?.rows.map(\.name) == ["Explore", "npm run dev"])
+
+    agent.receive([.programStatus(.init(state: .clear, id: "agents/a1"))], visible: true)
+    host.updateBar()
+    #expect(host.tabBar.tabs.first?.rows.map(\.kind) == [.pane], "a subagent goes when it stops")
+}
+
+@MainActor
+@Test func aTabsNameIsTheAgentsTaskAndItsFolderIsOptional() throws {
+    let host = try makeHost()
+    defer { teardown(host) }
+    host.updateBar()
+    #expect(host.tabBar.tabs.first?.folder == nil, "off by default")
+    host.showsTabFolder = true
+    #expect(host.tabBar.tabs.first?.folder?.isEmpty == false)
+}

@@ -16,8 +16,9 @@ struct ActivityState {
     var escape: Any?
 
     /// How long the pointer rests on a tab before its card opens: long
-    /// enough that crossing the bar on the way somewhere opens nothing.
-    static let hoverDelay: TimeInterval = 0.5
+    /// enough that crossing the bar on the way somewhere opens nothing,
+    /// short enough that the card feels like the tab's own.
+    static let hoverDelay: TimeInterval = 0.25
     /// How long the card stays after the pointer leaves, so it can travel
     /// from the tab onto the card.
     static let leaveDelay: TimeInterval = 0.3

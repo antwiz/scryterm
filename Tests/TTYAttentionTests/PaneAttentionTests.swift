@@ -418,3 +418,29 @@ private func status(
     #expect(attention.mood == .failed)
     #expect(attention.level == .alert)
 }
+
+@Test func subagentsAreListedWhileTheyRunAndGoWhenCleared() {
+    var attention = PaneAttention()
+    attention.apply(.programStatus(.init(state: .working, app: "claude-code")), visible: true, now: 1)
+    attention.apply(
+        .programStatus(.init(state: .working, id: "agents/a1", app: "claude-code", title: "Explore")), visible: true,
+        now: 2)
+    attention.apply(.programStatus(.init(state: .working, id: "agents/b2")), visible: true, now: 3)
+    #expect(attention.subtasks.map(\.name) == ["Explore", "b2"], "oldest first; an untitled one by its id")
+    #expect(attention.subtasks.last?.app == "claude-code", "an app comes from the record above")
+
+    // A report repeating the state keeps the start, so elapsed runs from it.
+    attention.apply(
+        .programStatus(.init(state: .working, id: "agents/a1", app: "claude-code", title: "Explore")), visible: true,
+        now: 9)
+    #expect(attention.subtasks.first { $0.id == "agents/a1" }?.since == 2)
+
+    attention.apply(.programStatus(.init(state: .clear, id: "agents/a1")), visible: true, now: 10)
+    #expect(attention.subtasks.map(\.id) == ["agents/b2"])
+    attention.apply(.programStatus(.init(state: .done, id: "agents/b2")), visible: false, now: 11)
+    #expect(attention.subtasks.isEmpty, "a finished one is not under way")
+
+    attention.apply(.programStatus(.init(state: .working, id: "agents/c3")), visible: true, now: 12)
+    attention.apply(.command(.promptStarted), visible: true, now: 13)
+    #expect(attention.subtasks.isEmpty, "a new prompt ends the work")
+}

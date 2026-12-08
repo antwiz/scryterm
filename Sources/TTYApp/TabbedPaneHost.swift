@@ -24,6 +24,10 @@ public final class TabbedPaneHost: NSView {
         let panes: PaneContainerView?
         /// What the program last called itself, if anything.
         var title: String?
+        /// The tab whose program opened this one through the control
+        /// socket, drawn above it with this one indented beneath. Weak, so
+        /// a closed opener leaves a plain tab.
+        weak var opener: PaneContainerView?
         var isDashboard: Bool { panes == nil }
     }
 
@@ -237,9 +241,18 @@ public final class TabbedPaneHost: NSView {
 
     // MARK: - Tabs
 
-    private func adopt(_ panes: PaneContainerView) {
+    private func adopt(_ panes: PaneContainerView, openedFrom opener: PaneContainerView? = nil) {
         let id = TabID()
-        tabs.append(Tab(id: id, panes: panes, title: nil))
+        // A child goes after its opener and any children it has already,
+        // so a tab's children read as a group under it.
+        var at = tabs.count
+        if let opener, let parent = tabs.firstIndex(where: { $0.panes === opener }) {
+            at = parent + 1
+            while at < tabs.count, tabs[at].opener === opener { at += 1 }
+        }
+        tabs.insert(Tab(id: id, panes: panes, title: nil, opener: opener), at: at)
+        // Inserted before the tab in front, which must stay in front.
+        if at <= activeIndex, tabs.count > 1 { activeIndex += 1 }
         addSubview(panes)
 
         panes.onEmpty = { [weak self] in
@@ -254,7 +267,7 @@ public final class TabbedPaneHost: NSView {
         }
         panes.onLayout = { [weak self] in
             self?.homeWindowSprite()
-            // A split or a closed pane changes the card's map.
+            // A split or a closed pane changes the card's list.
             self?.refreshActivity()
         }
         panes.ciMood = { [weak self] directory in self?.ciPanel.mood(forDirectory: directory) }
@@ -278,11 +291,17 @@ public final class TabbedPaneHost: NSView {
     /// Opens a tab, in `directory` or where the focused pane is, and returns
     /// its pane. Unselected, it opens behind the tab in front: what a script
     /// starting work in the background wants.
+    ///
+    /// `opener` is the pane whose program asked for the tab; the new tab
+    /// goes under that pane's tab in the bar.
     @discardableResult
-    public func openTab(directory: String? = nil, select selecting: Bool = true) -> TerminalView? {
+    public func openTab(
+        directory: String? = nil, select selecting: Bool = true, openedBy opener: TerminalView? = nil
+    ) -> TerminalView? {
         do {
             let first = try makePane(directory ?? homePanes?.focusedView?.currentDirectory)
-            addTab(PaneContainerView(first: first, makePane: makePane), select: selecting)
+            let parent = opener.flatMap { opener in tabs.compactMap(\.panes).first { $0.contains(opener) } }
+            addTab(PaneContainerView(first: first, makePane: makePane), select: selecting, openedFrom: parent)
             return first
         } catch {
             NSLog("could not open a tab: \(error)")
@@ -295,12 +314,14 @@ public final class TabbedPaneHost: NSView {
         addTab(PaneContainerView(tree: tree, focusing: index, makePane: makePane), select: selecting)
     }
 
-    private func addTab(_ panes: PaneContainerView, select selecting: Bool = true) {
+    private func addTab(
+        _ panes: PaneContainerView, select selecting: Bool = true, openedFrom opener: PaneContainerView? = nil
+    ) {
         if let theme { panes.apply(theme) }
         panes.directoryBar = directoryBar
-        adopt(panes)
-        if selecting {
-            select(tabs.count - 1)
+        adopt(panes, openedFrom: opener)
+        if selecting, let index = tabs.firstIndex(where: { $0.panes === panes }) {
+            select(index)
         } else {
             panes.isHidden = true
             needsLayout = true
@@ -474,14 +495,20 @@ public final class TabbedPaneHost: NSView {
         let updated = tabs.enumerated().map { index, tab in
             guard let panes = tab.panes else { return dashboardTab(isActive: index == activeIndex) }
             let details = TabDetails.gather(lines, panes: panes, branches: &branches)
+            let directory = panes.focusedView?.currentDirectory.map(TabDetails.abbreviate)
+            let title = TabDetails.title(tab.title, directory: details[.directory] ?? directory) ?? "Tab \(index + 1)"
+            let folder = directory.map { $0 == "~" || $0 == "/" ? $0 : ($0 as NSString).lastPathComponent }
             return TabBarView.Tab(
-                title: TabDetails.title(tab.title, directory: details[.directory]) ?? "Tab \(index + 1)",
+                title: title,
                 isActive: index == activeIndex,
                 attention: panes.attentionLevel,
                 progress: panes.attentionProgress,
                 details: details,
                 mood: SpriteMood(panes.mood),
-                agents: agentColours(in: panes, palette)
+                agents: agentColours(in: panes, palette),
+                folder: showsTabFolder ? folder.map { Untrusted.text($0, limit: 60) } : nil,
+                depth: tab.opener.map { opener in tabs.contains { $0.panes === opener } } == true ? 1 : 0,
+                rows: Self.rows(in: panes)
             )
         }
         windowSprite.mood = SpriteMood(.mostPressing(tabs.compactMap(\.panes).map(\.mood)))
@@ -493,6 +520,37 @@ public final class TabbedPaneHost: NSView {
         refreshActivity()
         // An agent starting or ending its turn shows or hides its mark.
         refreshFilesLight()
+    }
+
+    /// What a tab's programs started beneath themselves: each pane's
+    /// subagents while they run, then each pane another pane's program
+    /// opened, named for what runs in it. All of it is program text.
+    static func rows(in panes: PaneContainerView) -> [TabBarView.Row] {
+        var rows: [TabBarView.Row] = []
+        var opened: [TabBarView.Row] = []
+        for leaf in panes.tree.leaves {
+            guard let view = panes.view(for: leaf) else { continue }
+            for task in view.attention.subtasks {
+                let name = Untrusted.text(task.name, limit: 60)
+                rows.append(
+                    .init(
+                        .subagent, name: name.isEmpty ? "subagent" : name,
+                        mood: task.state == .blocked ? .waiting : .working))
+            }
+            if view.openedBy != nil {
+                // The command the shell reported, never the foreground
+                // process: that is a system call per pane per beat.
+                let what = view.attention.runningCommand.flatMap { $0.isEmpty ? nil : $0 } ?? view.attention.lastCommand
+                opened.append(
+                    .init(.pane, name: Untrusted.text(what ?? "shell", limit: 60), mood: view.attention.mood))
+            }
+        }
+        return rows + opened
+    }
+
+    /// Whether each tab names its folder after its name, dimmed.
+    public var showsTabFolder = false {
+        didSet { if showsTabFolder != oldValue { updateBar() } }
     }
 
     /// The dashboard's entry in the bar: named for the repository it shows,

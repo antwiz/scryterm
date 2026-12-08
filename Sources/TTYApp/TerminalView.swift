@@ -151,6 +151,10 @@ public final class TerminalView: NSView {
     /// What scripts and agents call this pane through the control socket,
     /// and what its programs find in `SCRY_PANE_ID`.
     public var controlID: String?
+    /// The pane whose program opened this one through the control socket:
+    /// an agent starting a dev server or tests beside itself. Its tab lists
+    /// the pane as a row under its name.
+    public weak var openedBy: TerminalView?
 
     /// The theme the window gave this pane, kept for when a rule's lets go.
     private(set) var windowTheme: ResolvedTheme?

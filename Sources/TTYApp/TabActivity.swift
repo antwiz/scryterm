@@ -1,9 +1,7 @@
-import CoreGraphics
 import Foundation
 import TTYAttention
-import TTYPanes
 
-/// What one tab is doing, pane by pane: what the activity card draws.
+/// What one tab is doing, pane by pane: what the hover card draws.
 ///
 /// A value built on demand from what the app already knows -- each pane's
 /// attention, its foreground process, its directory -- so the card asks
@@ -11,9 +9,6 @@ import TTYPanes
 /// is open: words about state appear when asked for, never at rest.
 public struct TabActivity: Equatable, Sendable {
     public struct Pane: Equatable, Sendable {
-        /// Where the pane sits in its tab, in a unit square, so the card can
-        /// draw the arrangement at any size.
-        public var frame: CGRect
         public var mood: PaneAttention.Mood
         public var focused: Bool
         /// Who is doing it: the agent, the command, the program.
@@ -27,10 +22,27 @@ public struct TabActivity: Equatable, Sendable {
         public var place: String?
         /// Why it wants the user, when it does.
         public var why: String?
+        /// What the agent's last finished turn did, in one line, while the
+        /// agent is still in the pane.
+        public var lastTurn: String? = nil
+        /// What the pane's program reported beneath itself and is still
+        /// doing: an agent's subagents.
+        public var subtasks: [Subtask] = []
+        /// Whether another pane's program opened this one.
+        public var opened = false
+    }
+
+    /// A subagent, or any record a program reports beneath its own.
+    public struct Subtask: Equatable, Sendable {
+        public var name: String
+        public var waiting: Bool
+        public var since: Double
     }
 
     public var title: String
     public var mood: PaneAttention.Mood
+    /// The focused pane's folder and branch: where the tab is.
+    public var place: String? = nil
     public var panes: [Pane]
 
     /// Who and what, from a pane's attention and its foreground program.
@@ -65,14 +77,12 @@ public struct TabActivity: Equatable, Sendable {
         return ("Shell", "idle", nil)
     }
 
-    /// Each leaf's place in a unit square, in the tree's order.
-    static func unitFrames<Leaf>(of tree: SplitTree<Leaf>) -> [(Leaf, CGRect)] {
-        // Laid out large and scaled down: layout snaps to whole points.
-        let side: CGFloat = 1000
-        return tree.layout(in: CGRect(x: 0, y: 0, width: side, height: side), dividerThickness: 0).panes.map {
-            let f = $0.frame
-            return ($0.leaf, CGRect(x: f.minX / side, y: f.minY / side, width: f.width / side, height: f.height / side))
-        }
+    /// The last finished turn's summary, shown only while its agent is
+    /// still in the pane: a turn from an agent that has left says nothing
+    /// about what the pane is doing.
+    static func lastTurn(_ journal: PaneJournal, attention: PaneAttention) -> String? {
+        guard attention.agent != nil, let turn = journal.lastTurn, let ended = turn.ended else { return nil }
+        return Untrusted.text(turn.summary(now: ended), limit: 160)
     }
 }
 
@@ -81,7 +91,8 @@ extension TabActivity {
     @MainActor
     static func gather(title: String, panes: PaneContainerView, branches: inout BranchCache) -> TabActivity {
         var rows: [Pane] = []
-        for (leaf, frame) in unitFrames(of: panes.tree) {
+        var tabPlace: String?
+        for leaf in panes.tree.leaves {
             guard let view = panes.view(for: leaf) else { continue }
             let attention = view.attention
             let (what, state, since) = describe(attention, program: view.runningProgram)
@@ -92,17 +103,26 @@ extension TabActivity {
             }
             let mood = attention.mood
             let why = mood == .idle ? nil : attention.summary
+            if leaf == panes.focused { tabPlace = place }
             rows.append(
                 Pane(
-                    frame: frame, mood: mood, focused: leaf == panes.focused,
+                    mood: mood, focused: leaf == panes.focused,
                     // All of it is program text, or made from it.
                     what: Untrusted.text(what, limit: 80),
                     state: state, since: since,
                     progress: attention.progress?.fraction,
                     place: place.map { Untrusted.text($0, limit: 160) },
-                    why: why.map { Untrusted.text($0, limit: 200) }.flatMap { $0.isEmpty ? nil : $0 }
+                    why: why.map { Untrusted.text($0, limit: 200) }.flatMap { $0.isEmpty ? nil : $0 },
+                    lastTurn: lastTurn(view.journal, attention: attention),
+                    subtasks: attention.subtasks.map {
+                        Subtask(
+                            name: Untrusted.text($0.name, limit: 80), waiting: $0.state == .blocked, since: $0.since)
+                    },
+                    opened: view.openedBy != nil
                 ))
         }
-        return TabActivity(title: Untrusted.text(title, limit: 80), mood: panes.mood, panes: rows)
+        return TabActivity(
+            title: Untrusted.text(title, limit: 80), mood: panes.mood,
+            place: tabPlace.map { Untrusted.text($0, limit: 160) }, panes: rows)
     }
 }

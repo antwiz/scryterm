@@ -81,6 +81,10 @@ public enum SettingsSchema {
                 "The height of a tab bar along the top or bottom, in points, instead of the theme's. Dragging its edge sets this."
         ),
         SettingKey(
+            name: "tab-folder", kind: .boolean,
+            summary:
+                "Show each tab's folder, short and dimmed, after its name in a tab bar down the side. Off by default."),
+        SettingKey(
             name: "bitmap-font", kind: .text,
             summary: "A BDF font to draw the grid with, as pixel art."),
         SettingKey(
@@ -198,6 +202,7 @@ public struct Settings: Sendable, Equatable {
     public var tabDetailFontSize: Double?
     public var tabBarWidth: Int?
     public var tabBarHeight: Int?
+    public var tabFolder: Bool?
     public var bitmapFont: String?
     public var windowWidth: Int?
     public var windowHeight: Int?
@@ -352,6 +357,7 @@ public struct Settings: Sendable, Equatable {
         case "pixel-mode": pixelMode = text()
         case "pixel-scale": pixelScale = integer()
         case "sprites": sprites = boolean()
+        case "tab-folder": tabFolder = boolean()
         case "sprite-scale": spriteScale = number()
         case "tab-font-family": tabFontFamily = text()
         case "tab-font-size": tabFontSize = number()
@@ -401,6 +407,7 @@ public struct Settings: Sendable, Equatable {
         case "pixel-mode": pixelMode
         case "pixel-scale": pixelScale.map(String.init)
         case "sprites": sprites.map { $0 ? "true" : "false" }
+        case "tab-folder": tabFolder.map { $0 ? "true" : "false" }
         case "sprite-scale": number(spriteScale)
         case "tab-font-family": tabFontFamily
         case "tab-font-size": number(tabFontSize)

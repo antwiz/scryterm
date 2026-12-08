@@ -461,8 +461,21 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   gathered on the title timer for every tab; a subprocess per tab per beat is
   a fork storm. Worktrees and submodules point `.git` at a `gitdir:` file;
   follow it. `BranchCache` holds an answer for two seconds.
-- Detail styles are resolved only for the lines in `tab { lines }`. Each is
-  two cascade queries, and resolving all of them cost `theme.resolve` a third.
+- Detail styles are resolved only for the lines in `tab { lines }`, and
+  the directory's, which a tab's folder and rows are drawn in. Each is two
+  cascade queries, and resolving all of them cost `theme.resolve` a third.
+- **A tab at rest is one line**: a state mark, a square per agent and a
+  name -- the agent's task, the command, the folder (`TabDetails.title`).
+  The rest is on the card the tab opens on hover. Rows under the name
+  list subagents (OSC 7501 child records, `PaneAttention.subtasks`) while
+  they run and panes an agent opened (`openedBy`); they grow the tab
+  below its name, never the bar's width.
+- **Who opened a tab or split is the socket's peer, never the request**
+  (`ControlCommands.opener`), as with authorization. A child tab goes
+  after its opener's tab and siblings; the opener is weak, so closing it
+  leaves plain tabs.
+- `tabbar { marks: pixel }` is pixel art for marks alone: two-point art
+  pixels snapped to device pixels, on a smooth bar.
 
 ## Working with attention
 

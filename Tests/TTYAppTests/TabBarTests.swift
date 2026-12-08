@@ -547,3 +547,42 @@ private func bannerBar(
     #expect(blocky == 4)
     #expect(sharp > blocky + 4, "antialiased text brings its own blends")
 }
+
+@MainActor
+@Test func rowsHangBelowATabAndAChildIsIndented() throws {
+    var style = TabBarStyle()
+    style.position = .left
+    style.size = 200
+    style.tabSize = 32
+    style.pixelMarks = true
+    let view = bar(style: style, size: CGSize(width: 200, height: 400))
+    let plain = try #require(view.frame(ofTab: 0))
+    view.tabs = [
+        TabBarView.Tab(
+            title: "agent", isActive: true, mood: .working,
+            rows: [.init(.subagent, name: "Explore", mood: .working), .init(.pane, name: "npm run dev", mood: .idle)]),
+        TabBarView.Tab(title: "child", isActive: false, depth: 1),
+    ]
+    let rep = try #require(render(view))
+    let parent = try #require(view.frame(ofTab: 0))
+    let child = try #require(view.frame(ofTab: 1))
+    #expect(parent.height > plain.height, "each row adds to the tab")
+    #expect(child.minX == parent.minX + TabBarView.childIndent, "a child sits in under its opener")
+    #expect(view.tabIndex(at: CGPoint(x: 100, y: parent.maxY - 4)) == 0, "a row is part of its tab")
+    _ = rep
+
+    // More rows than the limit: the last says how many more.
+    let many = (0..<7).map { TabBarView.Row(.subagent, name: "agent \($0)", mood: .working) }
+    view.tabs = [TabBarView.Tab(title: "busy", isActive: true, rows: many)]
+    #expect(view.shownRows(view.tabs[0]).count == TabBarView.rowLimit)
+    #expect(view.shownRows(view.tabs[0]).last?.name == "4 more")
+}
+
+@MainActor
+@Test func aPixelBadgeKeepsItsShapeInWholePixels() {
+    var badge = BadgeStyle(shape: .ring, size: 7)
+    #expect(TabBarView.pixelGlyph(for: badge) == [".xx.", "x..x", "x..x", ".xx."])
+    badge.size = 4
+    #expect(TabBarView.pixelGlyph(for: badge) == ["xx", "xx"], "a small one is a block")
+    #expect(TabBarView.pixelCross != TabBarView.pixelGlyph(for: badge), "a failure is its own shape")
+}

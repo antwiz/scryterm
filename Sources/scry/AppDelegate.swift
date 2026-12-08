@@ -327,6 +327,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func configure(_ window: TerminalWindow) {
         window.host.tabBarWidth = effective.tabBarWidth
         window.host.tabBarHeight = effective.tabBarHeight
+        window.host.showsTabFolder = effective.tabFolder
         window.confirmsClose = effective.confirmsClose
         window.host.directoryBar = effective.directoryBar
         window.showsDirectory = effective.windowDirectory

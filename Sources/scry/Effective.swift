@@ -27,6 +27,8 @@ struct Effective: Equatable {
     var rows: Int
     var tabBarWidth: Int?
     var tabBarHeight: Int?
+    /// Whether a tab names its folder after its name, dimmed.
+    var tabFolder: Bool
     var confirmsClose: Bool
     /// A bar of each pane's directory, above it unless the file says
     /// otherwise, and the focused pane's folder in the title bar.
@@ -78,6 +80,7 @@ struct Effective: Equatable {
         rows = options.rows ?? settings.windowHeight ?? 28
         tabBarWidth = settings.tabBarWidth
         tabBarHeight = settings.tabBarHeight
+        tabFolder = settings.tabFolder ?? false
         confirmsClose = settings.confirmClose ?? true
         directoryBar = settings.directoryBar.flatMap(DirectoryBarPlacement.init(rawValue:)) ?? .top
         windowDirectory = settings.windowDirectory ?? false

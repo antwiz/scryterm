@@ -24,11 +24,22 @@ public final class TabBarView: NSView {
         /// The colour of each agent in the tab's panes: a swatch each, the
         /// same colour its writes light in the changes panel's tree.
         public let agents: [NSColor]
+        /// The folder's name, dimmed after the title, when the settings ask
+        /// for it and it says something the title does not.
+        public let folder: String?
+        /// 1 for a tab a program in another tab opened, drawn indented under
+        /// it; 0 otherwise.
+        public let depth: Int
+        /// What the tab's programs started beneath themselves: subagents
+        /// while they run, and panes an agent opened. A row each, under the
+        /// tab's name, in a bar down the side.
+        public let rows: [Row]
 
         public init(
             title: String, isActive: Bool,
             attention: PaneAttention.Level = .none, progress: PaneAttention.Progress? = nil,
-            details: [TabLine: String] = [:], mood: SpriteMood = .idle, agents: [NSColor] = []
+            details: [TabLine: String] = [:], mood: SpriteMood = .idle, agents: [NSColor] = [],
+            folder: String? = nil, depth: Int = 0, rows: [Row] = []
         ) {
             self.title = title
             self.isActive = isActive
@@ -37,6 +48,23 @@ public final class TabBarView: NSView {
             self.details = details
             self.mood = mood
             self.agents = agents
+            self.folder = folder
+            self.depth = depth
+            self.rows = rows
+        }
+    }
+
+    /// One line under a tab: a subagent, or a pane an agent opened.
+    public struct Row: Equatable {
+        public enum Kind: Equatable { case subagent, pane }
+        public let kind: Kind
+        public let name: String
+        public let mood: PaneAttention.Mood
+
+        public init(_ kind: Kind, name: String, mood: PaneAttention.Mood) {
+            self.kind = kind
+            self.name = name
+            self.mood = mood
         }
     }
 
@@ -162,6 +190,36 @@ public final class TabBarView: NSView {
         return heights.reduce(0, +) + spacing + 12
     }
 
+    /// The part of a vertical tab that holds its name and lines, above any
+    /// rows.
+    private func headHeight(of tab: Tab) -> CGFloat {
+        max(CGFloat(style.tabSize), height(of: shownLines(tab)))
+    }
+
+    /// The rows a tab shows: as many as fit the limit, the last saying how
+    /// many more there are when there are more.
+    func shownRows(_ tab: Tab) -> [Row] {
+        guard style.isVertical, !tab.rows.isEmpty else { return [] }
+        guard tab.rows.count > Self.rowLimit else { return tab.rows }
+        let more = tab.rows.count - (Self.rowLimit - 1)
+        return Array(tab.rows.prefix(Self.rowLimit - 1)) + [Row(.subagent, name: "\(more) more", mood: .idle)]
+    }
+
+    private var rowHeight: CGFloat {
+        ceil(Self.font(for: .directory, style: style, bold: false).boundingRectForFont.height) + 3
+    }
+
+    private func rowsHeight(of tab: Tab) -> CGFloat {
+        let rows = shownRows(tab)
+        return rows.isEmpty ? 0 : CGFloat(rows.count) * rowHeight + 6
+    }
+
+    /// More rows than this under one tab and the rest are counted, not
+    /// listed: a tab is a line in a list, not the list.
+    static let rowLimit = 4
+    /// How far a child tab sits in from the tab that opened it.
+    static let childIndent: CGFloat = 14
+
     /// The lines a tab draws: the title, and each detail that has text now.
     private func shownLines(_ tab: Tab) -> [TabLine] {
         style.lines.filter { $0 == .title || !(tab.details[$0] ?? "").isEmpty }
@@ -198,11 +256,14 @@ public final class TabBarView: NSView {
             // with them, so nothing reflows; a status appearing only moves
             // the tabs below. The height is never derived from the bar's
             // width, which would make a wide sidebar give enormously tall tabs.
+            // A child tab is indented under the tab that opened it, and its
+            // rows add to its height below the name, which keeps its place.
             var y = area.minY
             return tabs.map { tab in
-                let height = max(CGFloat(style.tabSize), self.height(of: shownLines(tab)))
+                let height = headHeight(of: tab) + rowsHeight(of: tab)
                 defer { y += height + gap }
-                return CGRect(x: area.minX, y: y, width: max(1, area.width), height: height)
+                let indent = tab.depth > 0 ? Self.childIndent : 0
+                return CGRect(x: area.minX + indent, y: y, width: max(1, area.width - indent), height: height)
             }
         }
 
@@ -289,9 +350,20 @@ public final class TabBarView: NSView {
         // the widest leading mark any of them might show; otherwise a title
         // jumps sideways as its badge comes and goes.
         let column = style.isVertical ? labelColumn : 0
+        // And room for as many agent squares as any tab has, so names line
+        // up whether or not a tab has an agent in it.
+        let squares = style.isVertical ? tabs.map { min($0.agents.count, Self.swatchLimit) }.max() ?? 0 : 0
 
         for (index, tab) in tabs.enumerated() where index < tabFrames.count {
             let frame = tabFrames[index]
+            // Within a vertical tab, the name and its lines keep the tab's
+            // own height and its rows go below.
+            let head =
+                style.isVertical
+                ? CGRect(x: frame.minX, y: frame.minY, width: frame.width, height: headHeight(of: tab)) : frame
+            if style.isVertical, tab.depth > 0 {
+                drawBranch(to: head, color: inactiveForeground.withAlphaComponent(0.35), painter: painter)
+            }
 
             if tab.isActive {
                 drawActiveBackground(
@@ -325,13 +397,13 @@ public final class TabBarView: NSView {
                     : badge?.position == .leading ? badge.map { CGFloat($0.size + $0.glow * 4) + 7 } ?? 0 : 0)
             // Each agent's swatch after the mark: who, beside how it is.
             let swatches = Array(tab.agents.prefix(Self.swatchLimit))
-            let leading = marks + Self.swatchesWidth(swatches.count)
+            let leading = marks + Self.swatchesWidth(max(swatches.count, squares))
             var trailing: CGFloat =
                 !working && badge?.position == .trailing
                 ? badge.map { CGFloat($0.size + $0.glow * 4) + 7 } ?? 0 : 0
             if showsClose { trailing = max(trailing, Self.closeSize + 10) }
             let title = drawLabel(
-                tab, in: frame, color: color,
+                tab, in: head, color: color,
                 bold: tab.isActive ? style.activeBold : style.bold,
                 leadingReserve: leading,
                 trailingReserve: trailing,
@@ -339,7 +411,7 @@ public final class TabBarView: NSView {
             )
             // Down a side a mark belongs to its title, as a list's bullet
             // does; across, to the tab, whose lines are centred under it.
-            let markY = style.isVertical ? title ?? frame.midY : frame.midY
+            let markY = style.isVertical ? title ?? head.midY : frame.midY
             if working {
                 drawSpinner(
                     in: frame, centreY: markY, color: style.indicatorColor.map(Self.color) ?? color,
@@ -352,14 +424,15 @@ public final class TabBarView: NSView {
             let inset = max(6, CGFloat(style.padding) / 2)
             for (i, swatch) in swatches.enumerated() {
                 let x = frame.minX + inset + marks + CGFloat(i) * (Self.swatchSize + 3)
-                painter.fill(
-                    .rect(
-                        CGRect(
-                            x: x.rounded(), y: (markY - Self.swatchSize / 2).rounded(), width: Self.swatchSize,
-                            height: Self.swatchSize), radius: 2), swatch)
+                let square = CGRect(
+                    x: x.rounded(), y: (markY - Self.swatchSize / 2).rounded(), width: Self.swatchSize,
+                    height: Self.swatchSize)
+                // Pixel marks make the square square: no radius, whole pixels.
+                painter.fill(.rect(style.pixelMarks ? snap(square) : square, radius: style.pixelMarks ? 0 : 2), swatch)
             }
+            drawRows(shownRows(tab), of: tab, below: head, column: inset + marks, color: color, painter: painter)
             if showsClose {
-                drawClose(in: frame, color: color, lit: hoveringClose, painter: painter)
+                drawClose(in: head, color: color, lit: hoveringClose, painter: painter)
             }
             if let progress = tab.progress {
                 drawProgress(progress, in: frame, accent: accent, painter: painter)
@@ -499,6 +572,16 @@ public final class TabBarView: NSView {
         let inset = max(6, CGFloat(style.padding) / 2) + CGFloat(badge.glow) * 2
         let x = badge.position == .leading ? frame.minX + inset : frame.maxX - inset - size
         let rect = CGRect(x: x, y: centreY - size / 2, width: size, height: size)
+        if style.pixelMarks {
+            // Centred where a spinner's would be, so a tab's mark does not
+            // move as it goes from working to done.
+            let centre =
+                badge.position == .leading
+                ? CGPoint(x: frame.minX + max(6, CGFloat(style.padding) / 2) + Self.spinnerSize / 2, y: centreY)
+                : CGPoint(x: rect.midX, y: centreY)
+            let glyph = failed ? Self.pixelCross : Self.pixelGlyph(for: badge)
+            return drawPixels(glyph, centre: centre, cell: markCell(painter), color: color, painter: painter)
+        }
 
         let shape: ChromeShape? =
             switch badge.shape {
@@ -548,10 +631,13 @@ public final class TabBarView: NSView {
         let size = Self.spinnerSize
         let inset = max(6, CGFloat(style.padding) / 2)
         let centre = CGPoint(x: frame.minX + inset + size / 2, y: centreY)
+        if style.pixelMarks {
+            return drawPixelSpinner(side: 4, centre: centre, cell: markCell(painter), color: color, painter: painter)
+        }
         let dot = max(2, size / 4)
         for i in 0..<8 {
             let angle = CGFloat(i) / 8 * 2 * .pi - .pi / 2
-            let behind = (spinnerPhase - i + 8) % 8
+            let behind = (spinnerPhase % 8 - i + 8) % 8
             let alpha = max(0.15, 1 - CGFloat(behind) * 0.14)
             let p = CGPoint(
                 x: centre.x + cos(angle) * (size / 2 - dot / 2), y: centre.y + sin(angle) * (size / 2 - dot / 2))
@@ -559,6 +645,172 @@ public final class TabBarView: NSView {
                 .ellipse(CGRect(x: p.x - dot / 2, y: p.y - dot / 2, width: dot, height: dot)),
                 color.withAlphaComponent(alpha))
         }
+    }
+
+    // MARK: - Pixel marks
+
+    /// Points per art pixel for a mark: the bar's own lattice on a
+    /// pixel-art bar, else two points, which is whole device pixels on
+    /// every display.
+    private func markCell(_ painter: ChromePainter) -> CGFloat {
+        painter.isPixelArt ? painter.pixel : 2
+    }
+
+    private var backingScale: CGFloat { window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2 }
+
+    /// A rectangle moved onto whole device pixels, so a pixel mark's edges
+    /// are crisp rather than blended across two.
+    private func snap(_ rect: CGRect) -> CGRect {
+        let scale = backingScale
+        func s(_ v: CGFloat) -> CGFloat { (v * scale).rounded() / scale }
+        return CGRect(x: s(rect.minX), y: s(rect.minY), width: s(rect.width), height: s(rect.height))
+    }
+
+    /// Rows of pixels, `x` drawn, centred on a point.
+    private func drawPixels(
+        _ glyph: [String], centre: CGPoint, cell: CGFloat, color: NSColor, painter: ChromePainter
+    ) {
+        let rows = CGFloat(glyph.count)
+        let columns = CGFloat(glyph.map(\.count).max() ?? 0)
+        let origin = snap(
+            CGRect(x: centre.x - columns * cell / 2, y: centre.y - rows * cell / 2, width: cell, height: cell)
+        ).origin
+        for (row, pixels) in glyph.enumerated() {
+            for (column, pixel) in pixels.enumerated() where pixel == "x" {
+                painter.fill(
+                    .rect(
+                        CGRect(
+                            x: origin.x + CGFloat(column) * cell, y: origin.y + CGFloat(row) * cell, width: cell,
+                            height: cell)), color)
+            }
+        }
+    }
+
+    /// The ring of a square `side` pixels across, lit by a head that runs
+    /// round it with a fading tail: the spinner, in whole pixels.
+    private func drawPixelSpinner(
+        side: Int, centre: CGPoint, cell: CGFloat, color: NSColor, painter: ChromePainter
+    ) {
+        // The ring's pixels in clockwise order from the top left.
+        var ring: [(Int, Int)] = []
+        for x in 0..<side { ring.append((x, 0)) }
+        for y in 1..<side { ring.append((side - 1, y)) }
+        for x in stride(from: side - 2, through: 0, by: -1) { ring.append((x, side - 1)) }
+        for y in stride(from: side - 2, through: 1, by: -1) { ring.append((0, y)) }
+        let extent = CGFloat(side) * cell
+        let origin = snap(CGRect(x: centre.x - extent / 2, y: centre.y - extent / 2, width: cell, height: cell)).origin
+        let head = spinnerPhase % ring.count
+        for (i, (x, y)) in ring.enumerated() {
+            let behind = (head - i + ring.count) % ring.count
+            let alpha: CGFloat = behind < 3 ? [1, 0.7, 0.45][behind] : 0.15
+            painter.fill(
+                .rect(
+                    CGRect(
+                        x: origin.x + CGFloat(x) * cell, y: origin.y + CGFloat(y) * cell, width: cell, height: cell)),
+                color.withAlphaComponent(alpha))
+        }
+    }
+
+    /// The pixel form of a badge's shape. Small badges are a single block,
+    /// which is all four pixels of art can say.
+    static func pixelGlyph(for badge: BadgeStyle) -> [String] {
+        if badge.size <= 4 { return ["xx", "xx"] }
+        switch badge.shape {
+        case .ring: return [".xx.", "x..x", "x..x", ".xx."]
+        case .square: return ["xxxx", "xxxx", "xxxx", "xxxx"]
+        case .diamond: return ["..x..", ".xxx.", "xxxxx", ".xxx.", "..x.."]
+        case .dot, .none: return [".xx.", "xxxx", "xxxx", ".xx."]
+        }
+    }
+
+    /// A failure is a cross, not a red ring: the shape says it without the
+    /// colour.
+    static let pixelCross = ["x..x", ".xx.", ".xx.", "x..x"]
+
+    // MARK: - Rows
+
+    /// The elbow from the tab above into a child tab, in the indent.
+    private func drawBranch(to head: CGRect, color: NSColor, painter: ChromePainter) {
+        let x = head.minX - Self.childIndent / 2 - 1
+        let top = head.minY - gap
+        let mid = head.midY.rounded()
+        painter.fill(.rect(snap(CGRect(x: x, y: top, width: 1, height: mid - top + 1))), color)
+        painter.fill(.rect(snap(CGRect(x: x, y: mid, width: head.minX - x - 2, height: 1))), color)
+    }
+
+    /// A tab's rows under its name: a small mark in the state's colour,
+    /// then the name, quiet.
+    private func drawRows(
+        _ rows: [Row], of tab: Tab, below head: CGRect, column: CGFloat, color: NSColor, painter: ChromePainter
+    ) {
+        guard !rows.isEmpty else { return }
+        let height = rowHeight
+        let left = head.minX + max(6, CGFloat(style.padding) / 2) + column
+        var y = head.maxY - 2
+        let font = Self.font(for: .directory, style: style, bold: false)
+        let text = lineColour(.directory, tab: tab, title: color)
+        for row in rows {
+            let markX = left - Self.spinnerSize / 2 - 4
+            let centre = CGPoint(x: markX, y: y + height / 2)
+            drawRowMark(row.mood, centre: centre, color: text, painter: painter)
+            let label = NSAttributedString(
+                string: row.name,
+                attributes: [
+                    .font: font, .foregroundColor: row.kind == .pane ? text : text.withAlphaComponent(0.9),
+                    .paragraphStyle: {
+                        let p = NSMutableParagraphStyle()
+                        p.lineBreakMode = .byTruncatingTail
+                        return p
+                    }(),
+                ])
+            let width = max(0, head.maxX - left - 8)
+            let size = label.size()
+            painter.draw(
+                label,
+                in: CGRect(
+                    x: left, y: (y + (height - ceil(size.height)) / 2).rounded(), width: min(ceil(size.width), width),
+                    height: ceil(size.height)))
+            y += height
+        }
+    }
+
+    /// A row's mark: three pixels across in pixel mode, a small circle
+    /// otherwise, coloured as the tab's own marks are.
+    private func drawRowMark(_ mood: PaneAttention.Mood, centre: CGPoint, color: NSColor, painter: ChromePainter) {
+        let tint: NSColor =
+            switch mood {
+            case .working: style.indicatorColor.map(Self.color) ?? color
+            case .waiting: style.badges.attention.color.map(Self.color) ?? .systemOrange
+            case .done: style.badges.finished.color.map(Self.color) ?? .systemGreen
+            case .failed: failureColour
+            case .idle: color.withAlphaComponent(0.5)
+            }
+        if style.pixelMarks {
+            let cell = markCell(painter)
+            switch mood {
+            case .working: drawPixelSpinner(side: 3, centre: centre, cell: cell, color: tint, painter: painter)
+            case .waiting: drawPixels([".x.", "xxx", ".x."], centre: centre, cell: cell, color: tint, painter: painter)
+            case .done: drawPixels(["xxx", "x.x", "xxx"], centre: centre, cell: cell, color: tint, painter: painter)
+            case .failed: drawPixels(["x.x", ".x.", "x.x"], centre: centre, cell: cell, color: tint, painter: painter)
+            case .idle: drawPixels(["x"], centre: centre, cell: cell, color: tint, painter: painter)
+            }
+            return
+        }
+        let size: CGFloat = mood == .idle ? 3 : 5
+        let rect = CGRect(x: centre.x - size / 2, y: centre.y - size / 2, width: size, height: size)
+        if mood == .done {
+            painter.stroke(.ellipse(rect), width: 1, tint)
+        } else {
+            painter.fill(.ellipse(rect), tint)
+        }
+    }
+
+    /// The part of a tab's frame its name is drawn in: all of it, unless
+    /// rows hang below.
+    private func head(ofTab index: Int) -> CGRect {
+        let frame = tabFrames[index]
+        guard style.isVertical, tabs.indices.contains(index) else { return frame }
+        return CGRect(x: frame.minX, y: frame.minY, width: frame.width, height: headHeight(of: tabs[index]))
     }
 
     /// Where a tab's close button sits: its trailing edge, centred.
@@ -586,12 +838,14 @@ public final class TabBarView: NSView {
     }
 
     private func updateSpinner() {
-        let anyWorking = tabs.contains { $0.mood == .working }
+        let anyWorking = tabs.contains { $0.mood == .working || $0.rows.contains { $0.mood == .working } }
         if anyWorking, spinnerTimer == nil, window != nil {
             let timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
                 Task { @MainActor in
                     guard let self else { return }
-                    self.spinnerPhase = (self.spinnerPhase + 1) % 8
+                    // 24 is a whole number of turns for the eight-dot
+                    // spinner and the twelve- and eight-pixel ones.
+                    self.spinnerPhase = (self.spinnerPhase + 1) % 24
                     self.needsDisplay = true
                 }
             }
@@ -696,12 +950,39 @@ public final class TabBarView: NSView {
         var y = (frame.midY - total / 2).rounded()
         var title: CGFloat?
         for ((line, text), height) in zip(lines, heights) {
-            let slot = CGRect(x: available.minX, y: y, width: available.width, height: height)
+            var slot = CGRect(x: available.minX, y: y, width: available.width, height: height)
+            if line == .title, style.isVertical, let folder = folderText(tab, color: color) {
+                // The folder sits at the end of the name's line, and gives
+                // way first: it never takes more than two fifths of it.
+                let width = min(ceil(folder.size().width), (available.width * 0.4).rounded())
+                let size = folder.size()
+                painter.draw(
+                    folder,
+                    in: CGRect(
+                        x: available.maxX - width, y: (slot.midY - ceil(size.height) / 2).rounded(), width: width,
+                        height: ceil(size.height)))
+                slot.size.width = max(0, slot.width - width - 8)
+            }
             drawLine(text, line: line, tab: tab, in: slot, painter: painter)
             if line == .title { title = slot.midY }
             y += height + spacing
         }
         return title
+    }
+
+    /// The folder after a tab's name, in the directory line's colour and
+    /// size, or nil when there is none or it would repeat the name.
+    private func folderText(_ tab: Tab, color: NSColor) -> NSAttributedString? {
+        guard let folder = tab.folder, !folder.isEmpty, folder != tab.title else { return nil }
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineBreakMode = .byTruncatingMiddle
+        return NSAttributedString(
+            string: folder,
+            attributes: [
+                .font: Self.font(for: .directory, style: style, bold: false),
+                .foregroundColor: lineColour(.directory, tab: tab, title: color),
+                .paragraphStyle: paragraph,
+            ])
     }
 
     /// Room a banner needs around its text, per side.
@@ -925,7 +1206,7 @@ public final class TabBarView: NSView {
     func hover(at point: CGPoint?) {
         let index = point.flatMap { p in tabFrames.firstIndex { $0.contains(p) } }
         let onClose =
-            index.map { tabs.count > 1 && closeRect(in: tabFrames[$0]).insetBy(dx: -2, dy: -2).contains(point!) }
+            index.map { tabs.count > 1 && closeRect(in: head(ofTab: $0)).insetBy(dx: -2, dy: -2).contains(point!) }
             ?? false
         guard index != hovered || onClose != hoveringClose else { return }
         if index != hovered { onHover?(index) }
@@ -941,7 +1222,7 @@ public final class TabBarView: NSView {
 
         // The close button shows while the pointer is over a tab, so a bar
         // at rest is the theme's alone; Option-click closes too.
-        let onCloseButton = tabs.count > 1 && closeRect(in: tabFrames[index]).insetBy(dx: -2, dy: -2).contains(point)
+        let onCloseButton = tabs.count > 1 && closeRect(in: head(ofTab: index)).insetBy(dx: -2, dy: -2).contains(point)
         if onCloseButton || event.modifierFlags.contains(.option) {
             onClose?(index)
             hover(at: nil)

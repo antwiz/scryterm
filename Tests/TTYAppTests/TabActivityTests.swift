@@ -51,41 +51,30 @@ import Testing
     #expect(TabActivity.describe(attention, program: nil).state == "waiting on you")
 }
 
-@Test func paneFramesFillAUnitSquareInTreeOrder() {
-    let tree = SplitTree<Int>.split(
-        .init(
-            axis: .horizontal, first: .leaf(1),
-            second: .split(.init(axis: .vertical, ratio: 0.25, first: .leaf(2), second: .leaf(3)))))
-    let frames = TabActivity.unitFrames(of: tree)
-    #expect(frames.map(\.0) == [1, 2, 3])
-    #expect(frames[0].1 == CGRect(x: 0, y: 0, width: 0.5, height: 1))
-    #expect(frames[1].1 == CGRect(x: 0.5, y: 0, width: 0.5, height: 0.25))
-    #expect(frames[2].1 == CGRect(x: 0.5, y: 0.25, width: 0.5, height: 0.75))
-}
-
 @MainActor
-@Test func theCardGrowsForReasonsAndFindsPanesByPoint() throws {
+@Test func theCardGrowsForReasonsAndSubagentsAndFindsPanesByPoint() throws {
     let card = TabActivityView()
-    func pane(_ mood: PaneAttention.Mood, frame: CGRect, why: String?) -> TabActivity.Pane {
+    func pane(_ mood: PaneAttention.Mood, why: String?, subtasks: Int = 0) -> TabActivity.Pane {
         .init(
-            frame: frame, mood: mood, focused: false, what: "x", state: "idle", since: nil, progress: nil,
-            place: "~", why: why)
+            mood: mood, focused: false, what: "x", state: "idle", since: nil, progress: nil, place: "~", why: why,
+            subtasks: (0..<subtasks).map { .init(name: "Explore \($0)", waiting: false, since: 0) })
     }
-    let left = CGRect(x: 0, y: 0, width: 0.5, height: 1)
-    let right = CGRect(x: 0.5, y: 0, width: 0.5, height: 1)
-    card.activity = .init(
-        title: "t", mood: .idle, panes: [pane(.idle, frame: left, why: nil), pane(.idle, frame: right, why: nil)])
+    card.activity = .init(title: "t", mood: .idle, place: "~", panes: [pane(.idle, why: nil), pane(.idle, why: nil)])
     let quiet = card.fittingHeight
     card.activity = .init(
-        title: "t", mood: .failed,
-        panes: [pane(.failed, frame: left, why: "make exited 2"), pane(.idle, frame: right, why: nil)])
-    #expect(card.fittingHeight > quiet, "a reason is a line of its own")
+        title: "t", mood: .failed, place: "~", panes: [pane(.failed, why: "make exited 2"), pane(.idle, why: nil)])
+    let failed = card.fittingHeight
+    #expect(failed > quiet, "a reason is a line of its own")
+    card.activity = .init(
+        title: "t", mood: .failed, place: "~",
+        panes: [pane(.failed, why: "make exited 2", subtasks: 2), pane(.idle, why: nil)])
+    #expect(card.fittingHeight > failed, "and so is each subagent")
 
     card.frame = CGRect(x: 0, y: 0, width: TabActivityView.width, height: card.fittingHeight)
     // Draw once so the card knows where it put everything.
     _ = card.bitmapImageRepForCachingDisplay(in: card.bounds).map { card.cacheDisplay(in: card.bounds, to: $0) }
-    #expect(card.pane(at: CGPoint(x: 40, y: 80)) == 0, "the left tile")
-    #expect(card.pane(at: CGPoint(x: TabActivityView.width - 40, y: 80)) == 1, "the right tile")
+    #expect(card.pane(at: CGPoint(x: 40, y: 64)) == 0, "the first pane's line")
+    #expect(card.pane(at: CGPoint(x: 40, y: card.fittingHeight - 20)) == 1, "the second's, at the bottom")
     #expect(card.pane(at: CGPoint(x: 2, y: 2)) == nil)
     #expect(card.colour(for: .idle) == nil, "a pane at rest has no colour")
 }

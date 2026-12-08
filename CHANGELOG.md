@@ -24,6 +24,12 @@ The first public release.
   notifications, rate-limited.
 - Agent support: Claude Code, Codex and OpenCode turns are followed, and
   `scry-ctl` lets an agent open, drive and read panes.
+- A sidebar of one-line tabs: a pixel mark for the state, a square per
+  agent and the agent's task, the command or the folder, with the folder
+  dimmed beside it as an option (`tab-folder`). Subagents and the panes an
+  agent opened hang beneath their tab while they run, and a tab an agent
+  opened sits indented under its own. Everything else is on a card the
+  tab opens on hover or ⌘I.
 - Theme rules that pick a pane's theme by host, directory or program.
 - zsh shell integration with no setup; input methods, dead keys and
   dictation.

@@ -342,12 +342,16 @@ extension ResolvedTheme {
         tabs.borderWidth = reader.number(bar, "border-width") ?? tabs.borderWidth
         tabs.pixel = reader.number(bar, "pixel").map { Int($0.rounded()) } ?? tabs.pixel
         tabs.pixelText = reader.boolean(bar, "pixel-text") ?? tabs.pixelText
+        tabs.pixelMarks = reader.keyword(bar, "marks").map { $0 == "pixel" } ?? tabs.pixelMarks
         let lines = (reader.keywords(tab, "lines") ?? []).compactMap(TabLine.init)
         tabs.lines = lines.isEmpty ? tabs.lines : lines
         tabs.lineSpacing = reader.number(tab, "line-spacing") ?? tabs.lineSpacing
         // Styles only for the lines the bar shows: each is two cascade
-        // queries, and a line nobody draws has no use for one.
-        for line in tabs.lines where line != .title {
+        // queries, and a line nobody draws has no use for one. The
+        // directory's is always read: a tab's folder and the rows under it
+        // are drawn in it.
+        let styled = tabs.lines.contains(.directory) ? tabs.lines : tabs.lines + [.directory]
+        for line in styled where line != .title {
             let style = reader.style("tab-detail", classes: [line.rawValue])
             let active = reader.style("tab-detail", classes: [line.rawValue], states: ["active"])
             let detail = TabDetailStyle(

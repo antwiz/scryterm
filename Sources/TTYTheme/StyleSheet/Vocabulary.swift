@@ -203,6 +203,10 @@ public enum ThemeVocabulary {
                 "show-single": .boolean,
                 "pixel": .number(0...8),
                 "pixel-text": .boolean,
+                // How a tab's state marks and agent squares are drawn: smooth
+                // shapes, or pixel art on a lattice of their own while the
+                // rest of the bar stays smooth.
+                "marks": .keyword(["smooth", "pixel"]),
             ],
             classes: [], states: []
         ),

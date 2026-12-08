@@ -37,8 +37,35 @@ public struct PaneAttention: Equatable, Sendable {
         public var app: String
         public var title: String
         public var message: String
+        /// When the record entered its state, on the clock events arrive
+        /// with: a report repeating the state keeps it, so a subagent's
+        /// elapsed time runs from its start, not its latest tool.
+        public var since: Double = 0
         /// Update order, for "the oldest goes first" and "the latest wins".
         var stamp: Int
+    }
+
+    /// Work a program reports beneath itself -- an agent's subagents, a
+    /// deploy's regions -- while it is under way. Finished ones are not
+    /// listed: state shows while it changes.
+    public struct Subtask: Equatable, Sendable {
+        public var id: String
+        /// The record's title, or the last part of its id when it has none.
+        public var name: String
+        public var state: TerminalEvent.ProgramStatus.State
+        public var app: String
+        public var since: Double
+    }
+
+    /// The records beneath the program's own that are working or blocked,
+    /// oldest first, so a row keeps its place as others come and go.
+    public var subtasks: [Subtask] {
+        records.filter { !$0.key.isEmpty && ($0.value.state == .working || $0.value.state == .blocked) }
+            .sorted { $0.value.stamp < $1.value.stamp }
+            .map { id, record in
+                let name = record.title.isEmpty ? String(id.split(separator: "/").last ?? Substring(id)) : record.title
+                return Subtask(id: id, name: name, state: record.state, app: app(of: id), since: record.since)
+            }
     }
 
     /// A coding agent running in the pane, and where its turn stands.
@@ -353,6 +380,7 @@ public struct PaneAttention: Equatable, Sendable {
 
         // A report replaces its record completely: anything it leaves out is
         // gone, not kept from before.
+        let since = records[id].flatMap { $0.state == report.state ? $0.since : nil } ?? now
         records[id] = Record(
             state: report.state,
             need: report.need,
@@ -360,6 +388,7 @@ public struct PaneAttention: Equatable, Sendable {
             app: Untrusted.text(report.app, limit: 64),
             title: Untrusted.text(report.title, limit: 128),
             message: Untrusted.text(report.message, limit: 1024),
+            since: since,
             stamp: nextStamp
         )
         nextStamp += 1

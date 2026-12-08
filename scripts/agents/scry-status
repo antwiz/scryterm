@@ -3,16 +3,47 @@
 # report (OSC 7501), for agent hooks to call:
 #
 #   scry-status <state> [kind] [app] [message]
+#   scry-status subagent <start|stop> [app]
 #
 # state:   idle, working, done, blocked, error or clear
 # kind:    for blocked -- permission, question or auth
 # app:     a stable name, such as claude-code or codex
 # message: free text, shown when the agent wants you
 #
+# The subagent form reads the hook's JSON on standard input (its
+# agent_id and agent_type) and reports the subagent as a record beneath
+# the agent's own, so the terminal can list it while it runs, and clears
+# it when it stops.
+#
 # Hooks run with their output captured, so the report goes to /dev/tty --
 # the agent's own terminal, which a hook inherits. With no terminal to
 # write to it says nothing, and it never fails: a hook that errors can
 # block the agent it was meant to report on.
+
+send() {
+    { printf '\033]7501;%s\033\\' "$1" >/dev/tty; } 2>/dev/null
+}
+
+if [ "$1" = subagent ]; then
+    input=$(cat)
+    # plutil reads JSON and ships with macOS. A missing key fails, with
+    # the complaint on standard output, so only a success is kept.
+    field() { value=$(printf %s "$input" | plutil -extract "$1" raw -o - - 2>/dev/null) && printf %s "$value"; }
+    # An id is names joined by slashes, of letters, digits and _.+- only,
+    # each at most 32 bytes.
+    agent=$(field agent_id | tr -cd 'A-Za-z0-9_.+-' | cut -c1-32)
+    [ -n "$agent" ] || exit 0
+    case $2 in
+        start)
+            report="state=working:id=agents/$agent"
+            if [ -n "$3" ]; then report="$report:app=$3"; fi
+            type=$(field agent_type | cut -c1-120)
+            if [ -n "$type" ]; then report="$report:title=$(printf %s "$type" | base64 | tr -d '\n')"; fi
+            send "$report" ;;
+        stop) send "state=clear:id=agents/$agent" ;;
+    esac
+    exit 0
+fi
 
 state=$1 kind=$2 app=$3 message=$4
 case $state in
@@ -26,5 +57,5 @@ if [ -n "$app" ]; then report="$report:app=$app"; fi
 # The message is base64, which is what lets it carry colons and newlines.
 if [ -n "$message" ]; then report="$report:msg=$(printf %s "$message" | base64 | tr -d '\n')"; fi
 
-{ printf '\033]7501;%s\033\\' "$report" >/dev/tty; } 2>/dev/null
+send "$report"
 exit 0

@@ -5,6 +5,8 @@
     "PostToolUse": [{ "hooks": [{ "type": "command", "command": "scry-status working '' claude-code" }] }],
     "PermissionRequest": [{ "hooks": [{ "type": "command", "command": "scry-status blocked permission claude-code" }] }],
     "Notification": [{ "matcher": "elicitation_dialog", "hooks": [{ "type": "command", "command": "scry-status blocked question claude-code" }] }],
+    "SubagentStart": [{ "hooks": [{ "type": "command", "command": "scry-status subagent start claude-code" }] }],
+    "SubagentStop": [{ "hooks": [{ "type": "command", "command": "scry-status subagent stop" }] }],
     "Stop": [{ "hooks": [{ "type": "command", "command": "scry-status done '' claude-code" }] }],
     "StopFailure": [{ "hooks": [{ "type": "command", "command": "scry-status error '' claude-code" }] }],
     "SessionEnd": [{ "hooks": [{ "type": "command", "command": "scry-status clear" }] }]

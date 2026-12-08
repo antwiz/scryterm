@@ -89,4 +89,8 @@ private func repository(head: String, at path: String = "") throws -> URL {
     #expect(title("vim notes.md", "~/src") == "vim notes.md")
     #expect(title(nil, "/var/log") == "log")
     #expect(title(nil) == nil)
+    // The tab draws an agent's state, so its title keeps only the task.
+    #expect(title("◐ Add rate limiting", "~/src/ferry") == "Add rate limiting")
+    #expect(title("✳ Claude Code", "~/src/ferry") == "ferry", "no task: the folder")
+    #expect(title("[ ! ] Action Required", "~/src/ferry") == "ferry")
 }

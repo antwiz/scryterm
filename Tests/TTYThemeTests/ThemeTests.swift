@@ -581,3 +581,9 @@ private func contrast(_ a: ThemeColor, _ b: ThemeColor) -> Double {
     #expect(layered.fontFamily == "Palatino", "the base's font")
     #expect(layered.padding == 30, "and its padding")
 }
+
+@Test func pixelMarksAreTheThemesChoice() throws {
+    #expect(try resolve("tabbar { position: left; }").tabs.pixelMarks == false)
+    #expect(try resolve("tabbar { marks: pixel; }").tabs.pixelMarks)
+    #expect(try resolve("tabbar { marks: smooth; }").tabs.pixelMarks == false)
+}

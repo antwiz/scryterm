@@ -61,19 +61,23 @@ pane:focused   { opacity: 1; border-color: #4f4680; }
 pane:attention { border-color: var(--warn); }
 divider        { background: var(--line); thickness: 1; }
 
-/* Tabs down the side, as a list: each tab names its folder and says where
-   it is underneath. What it is doing is a coloured mark beside the title,
-   never a line of words. Rows sit inside the bar on rounded plates rather
-   than running into its edges. Drag the edge for another width. */
+/* Tabs down the side, as a list of one line each: a mark for the state,
+   a square for each agent, and the tab's name -- the agent's task, the
+   command, or the folder. The marks are pixel art; the words and the
+   plates stay smooth. Subagents and panes an agent opened hang beneath
+   their tab while they run, and a tab an agent opened sits indented under
+   its own. Everything else is on the card the tab opens when the pointer
+   rests on it. Drag the edge for another width. */
 tabbar {
   position: left;
   size: 220;
-  tab-size: 40;
+  tab-size: 32;
   gap: 2;
   padding: 8;
   background: var(--sunk);
   border-color: var(--line);
   show-single: true;
+  marks: pixel;
 }
 
 tab {
@@ -82,7 +86,7 @@ tab {
   font-size: 12.5;
   radius: 7;
   max-title-length: 80;
-  lines: title directory;
+  lines: title;
   line-spacing: 3;
 }
 
@@ -91,9 +95,13 @@ tab:active {
   color: #f3f1fa;
   font-weight: bold;
   indicator: none;
+  /* No indicator is drawn; this colours what is working: the spinner and
+     the marks of rows under a tab. */
+  indicator-color: var(--accent);
 }
 
-/* The path is a quiet second line, not a label: no plate, no icon. */
+/* Rows under a tab, and the folder the tab-folder setting adds, are
+   quiet: no plate, no icon. */
 tab-detail           { color: #6f6c80; font-size: 11; }
 tab-detail:active    { color: #9c98ae; }
 

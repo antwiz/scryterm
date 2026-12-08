@@ -120,13 +120,18 @@ public enum ProcessAncestry {
     /// Whether `pid` is one of `roots`, or was started, at any distance, by
     /// one of them. A command run by an agent run by a pane's shell is.
     public static func descends(_ pid: pid_t, from roots: Set<pid_t>) -> Bool {
+        root(of: pid, among: roots) != nil
+    }
+
+    /// The first of `roots` met walking up from `pid`, itself included.
+    public static func root(of pid: pid_t, among roots: Set<pid_t>) -> pid_t? {
         var current = pid
         // A cycle cannot happen, but a bound costs nothing.
         for _ in 0..<64 {
-            if roots.contains(current) { return true }
-            guard let parent = parent(of: current), parent != current, parent > 1 else { return false }
+            if roots.contains(current) { return current }
+            guard let parent = parent(of: current), parent != current, parent > 1 else { return nil }
             current = parent
         }
-        return false
+        return nil
     }
 }
