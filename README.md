@@ -978,12 +978,21 @@ not the terminal emulation.
 
 ## License
 
-Scry is released under the [MIT License](LICENSE). It includes
-libghostty-vt and the libraries it links, under their own licenses; see
+Copyright © 2026 Anant Joshi.
+
+Scry is free software: you can redistribute it and modify it under the
+terms of the [GNU General Public License](LICENSE) as published by the
+Free Software Foundation, either version 3 of the License or (at your
+option) any later version. It comes with no warranty. A fork may do
+anything the license allows, and what it distributes stays open under the
+same terms.
+
+It includes libghostty-vt and the libraries it links, under their own
+licenses, all of which allow this; see
 [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt), which the app also
 carries. Contributions come in under the same license
 ([CONTRIBUTING.md](CONTRIBUTING.md)).
 
 The license covers the code, not the name. "Scry" and its icon identify
-this project: a fork is welcome to use the code under the MIT License, but
-should go by its own name and icon, so nobody mistakes it for this one.
+this project: a fork is welcome to the code under the GPL, but should go
+by its own name and icon, so nobody mistakes it for this one.
