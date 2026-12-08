@@ -981,4 +981,9 @@ not the terminal emulation.
 Scry is released under the [MIT License](LICENSE). It includes
 libghostty-vt and the libraries it links, under their own licenses; see
 [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt), which the app also
-carries.
+carries. Contributions come in under the same license
+([CONTRIBUTING.md](CONTRIBUTING.md)).
+
+The license covers the code, not the name. "Scry" and its icon identify
+this project: a fork is welcome to use the code under the MIT License, but
+should go by its own name and icon, so nobody mistakes it for this one.

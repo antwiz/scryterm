@@ -12,3 +12,9 @@
 
 - [ ] An explainer in `docs/explainers` for anything that needed a deep dive
 - [ ] `CHANGELOG.md` for anything a user would notice
+
+**License**
+
+- [ ] My own work, or its source and license are named above, released
+      under the project's MIT License (CONTRIBUTING.md, "License of
+      contributions")

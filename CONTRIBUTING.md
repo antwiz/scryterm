@@ -43,5 +43,17 @@ yourself; the pinned one is fetched into `.toolchain/`.
 
 One change per pull request, with tests that assert behaviour through the
 public wrapper. Commit messages say what changed and why, in plain
-sentences, like the existing history. By contributing you agree your work
-is released under the project's [MIT License](LICENSE).
+sentences, like the existing history.
+
+## License of contributions
+
+Scry is released under the [MIT License](LICENSE), and so is everything
+contributed to it: by opening a pull request you agree that your work is
+released under that license, on the same terms as the rest of the
+project, and that you have the right to release it that way. Code taken
+from elsewhere keeps its own license and needs saying so in the pull
+request; it can come in only under terms compatible with MIT, with its
+notice added to `scripts/notices.sh` if it ships in the app.
+
+That keeps every line of Scry under one license, so nobody's
+contribution is on different terms from anyone else's.
