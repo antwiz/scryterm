@@ -76,15 +76,24 @@ public struct PaneAttention: Equatable, Sendable {
         /// about when the wait ends.
         var notified: Bool
 
+        /// What the turn is about, as the agent titles it.
+        public var task: String? { title.flatMap(AgentTitle.task) }
+
         /// What to call it in a sentence.
         public var name: String {
+            if let known = Self.name(ofApp: app) { return known }
+            return app.isEmpty ? "The agent" : app.prefix(1).uppercased() + app.dropFirst()
+        }
+
+        /// A known agent's name for its machine name, which is what its
+        /// hooks report: "claude-code" reads as Claude everywhere it shows.
+        public static func name(ofApp app: String) -> String? {
             switch app {
             case "claude-code", "claude": "Claude"
             case "codex": "Codex"
             case "opencode": "OpenCode"
             case "gemini": "Gemini"
-            case "": "The agent"
-            default: app.prefix(1).uppercased() + app.dropFirst()
+            default: nil
             }
         }
     }
@@ -588,7 +597,7 @@ public struct PaneAttention: Equatable, Sendable {
 
     private func name(of id: String, _ record: Record) -> String {
         let app = app(of: id)
-        if !app.isEmpty { return app }
+        if !app.isEmpty { return Agent.name(ofApp: app) ?? app }
         return record.title.isEmpty ? "Program" : record.title
     }
 

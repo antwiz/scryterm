@@ -61,7 +61,7 @@ private func temporaryFolder() -> URL {
     defer { for view in [a, b, c] { view.session.terminate() } }
     #expect(panes.paneCount == 3)
     #expect(panes.focusedView === c)
-    let arrangement = panes.arrangement
+    let arrangement = try #require(panes.arrangement)
     #expect(arrangement.tree == tree)
     #expect(arrangement.focused == 2)
 }

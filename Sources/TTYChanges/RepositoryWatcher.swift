@@ -10,9 +10,9 @@ import Foundation
 public final class RepositoryWatcher: @unchecked Sendable {
     private var stream: FSEventStreamRef?
     private let root: String
-    private let handler: @Sendable () -> Void
+    private let handler: @Sendable ([String]) -> Void
 
-    private init(root: String, handler: @escaping @Sendable () -> Void) {
+    private init(root: String, handler: @escaping @Sendable ([String]) -> Void) {
         // FSEvents reports real paths. Foundation's standardizing turns
         // `/private/tmp` into `/tmp`, and a root spelled that way matches
         // no event at all.
@@ -32,8 +32,43 @@ public final class RepositoryWatcher: @unchecked Sendable {
         root: String, queue: DispatchQueue, latency: TimeInterval = 0.25,
         handler: @escaping @Sendable () -> Void
     ) -> RepositoryWatcher? {
-        let watcher = RepositoryWatcher(root: root, handler: handler)
+        let resolved = realPath(root)
+        let watcher = RepositoryWatcher(root: root) { paths in
+            if paths.contains(where: { matters($0, root: resolved) }) { handler() }
+        }
         return watcher.start(queue: queue, latency: latency) ? watcher : nil
+    }
+
+    /// Starts watching for written files; `handler` gets their paths
+    /// relative to `root`, nothing inside `.git`, on `queue`.
+    public static func watchFiles(
+        root: String, queue: DispatchQueue, latency: TimeInterval = 0.5,
+        handler: @escaping @Sendable ([String]) -> Void
+    ) -> RepositoryWatcher? {
+        let resolved = realPath(root)
+        let watcher = RepositoryWatcher(root: root) { paths in
+            let files = paths.compactMap { written($0, root: resolved) }
+            if !files.isEmpty { handler(files) }
+        }
+        return watcher.start(queue: queue, latency: latency) ? watcher : nil
+    }
+
+    /// A path's place under `root`, unless it is git's own bookkeeping, a
+    /// dependency folder or a build product: what a recap lists is what a
+    /// person or an agent wrote.
+    public static func written(_ path: String, root: String) -> String? {
+        let prefix = root.hasSuffix("/") ? root : root + "/"
+        guard path.hasPrefix(prefix) else { return nil }
+        let relative = String(path.dropFirst(prefix.count))
+        let parts = relative.split(separator: "/")
+        guard let first = parts.first, !relative.isEmpty else { return nil }
+        if [".git", "node_modules", ".build", "build", "dist", "target", "DerivedData", ".next", "__pycache__"]
+            .contains(String(first))
+        {
+            return nil
+        }
+        if parts.contains(where: { $0 == ".DS_Store" || $0.hasSuffix(".swp") || $0.hasSuffix("~") }) { return nil }
+        return relative
     }
 
     private func start(queue: DispatchQueue, latency: TimeInterval) -> Bool {
@@ -59,9 +94,7 @@ public final class RepositoryWatcher: @unchecked Sendable {
         return true
     }
 
-    fileprivate func received(_ paths: [String]) {
-        if paths.contains(where: { Self.matters($0, root: root) }) { handler() }
-    }
+    fileprivate func received(_ paths: [String]) { handler(paths) }
 
     public func stop() {
         guard let stream else { return }

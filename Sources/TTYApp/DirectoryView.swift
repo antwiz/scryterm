@@ -224,6 +224,8 @@ public final class DirectoryView: NSView, NSDraggingSource {
     }
     /// Asked to show a changed file's diff.
     var onOpenDiff: ((FileChange) -> Void)?
+    /// Asked to open a file in the editor; true when it did.
+    var onOpenFile: ((URL) -> Bool)?
     /// The newest change the tree has already scrolled to.
     private var followed: Date?
     /// The tree stops following the agent for a while after the user
@@ -791,11 +793,13 @@ public final class DirectoryView: NSView, NSDraggingSource {
         return menu
     }
 
-    /// A double click opens the file in its app, unless that app would run
+    /// A double click opens the file in the editor beside the panes. One
+    /// the editor cannot show goes to its app, unless that app would run
     /// it -- a script, an executable, an app -- which is shown in the
     /// Finder instead, as a link to one is.
     private func open(_ entry: DirectoryEntry) {
         let url = URL(fileURLWithPath: entry.path)
+        if onOpenFile?(url) == true { return }
         switch Links.opening(url) {
         case .open: NSWorkspace.shared.open(url)
         case .reveal: NSWorkspace.shared.activateFileViewerSelecting([url])

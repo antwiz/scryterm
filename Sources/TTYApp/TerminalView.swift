@@ -5,6 +5,8 @@ import ImageIO
 import Metal
 import QuartzCore
 import TTYAttention
+import TTYChanges
+import TTYEditor
 import TTYPty
 import TTYRender
 import TTYSession
@@ -151,10 +153,29 @@ public final class TerminalView: NSView {
     public var controlID: String?
 
     /// The theme the window gave this pane, kept for when a rule's lets go.
-    private var windowTheme: ResolvedTheme?
+    private(set) var windowTheme: ResolvedTheme?
 
     /// Whether this pane needs the user, and why.
     public private(set) var attention = PaneAttention()
+
+    /// What happened here while the user was away, for the recap card and
+    /// the activity card's last turn.
+    public internal(set) var journal = PaneJournal()
+
+    /// Whether coming back to the pane shows what was missed.
+    public var showsRecaps = true
+
+    var writeWatcher: RepositoryWatcher?
+    var writeWatchRoot: String?
+    var recapCard: RecapCardView?
+
+    /// A file link was followed: true when something in the window opened
+    /// it, as the editor does for a text file.
+    public var onOpenFile: ((URL, FileLocation?) -> Bool)?
+
+    /// Whether a followed file link opens in the editor beside the pane
+    /// (the `file-links` setting) rather than in the file's own app.
+    public var opensFilesInEditor = true
 
     /// Called whenever ``attention`` changes. `raised` is true when the
     /// change was a new alert worth more than a badge.
@@ -213,7 +234,7 @@ public final class TerminalView: NSView {
             }
         }
         if raised, renderer.emitParticles(.alert, atCell: cursorCell) { needsRedraw = true }
-        if attention != before { onAttentionChanged?(self, raised) }
+        attentionMoved(from: before, raised: raised)
     }
 
     /// Notes background output since the last poll. Polled by the tab host,
@@ -222,7 +243,7 @@ public final class TerminalView: NSView {
         guard session.takeOutputActivity() else { return }
         let before = attention
         attention.noteOutput(visible: visible ?? isVisibleToUser)
-        if attention != before { onAttentionChanged?(self, false) }
+        attentionMoved(from: before, raised: false)
     }
 
     /// Reads the title for a coding agent's turn. Polled by the tab host on
@@ -234,15 +255,16 @@ public final class TerminalView: NSView {
         let raised = attention.noteTitle(
             title, visible: visible ?? isVisibleToUser,
             now: ProcessInfo.processInfo.systemUptime)
-        if attention != before { onAttentionChanged?(self, raised) }
+        attentionMoved(from: before, raised: raised)
     }
 
     /// A key went to the program, which may have answered an agent's question.
     private func noteInput() {
         userInputCount += 1
+        dismissRecap()
         let before = attention
         attention.noteInput(now: ProcessInfo.processInfo.systemUptime)
-        if attention != before { onAttentionChanged?(self, false) }
+        attentionMoved(from: before, raised: false)
     }
 
     /// Where the cursor is now, asked of the terminal rather than remembered
@@ -254,9 +276,10 @@ public final class TerminalView: NSView {
 
     /// The user looked at this pane.
     public func markAttentionSeen() {
+        noteUserReturned()
         let before = attention
         attention.markSeen()
-        if attention != before { onAttentionChanged?(self, false) }
+        attentionMoved(from: before, raised: false)
     }
 
     public override func becomeFirstResponder() -> Bool {
@@ -301,6 +324,7 @@ public final class TerminalView: NSView {
     /// answering it.
     func reportFocus(_ focused: Bool) {
         guard focused != isFocusedForReporting else { return }
+        if !focused { noteUserLeft() }
         isFocusedForReporting = focused
         sendFocusReport()
     }
@@ -403,6 +427,7 @@ public final class TerminalView: NSView {
         // dragged moves the frame once per step.
         synchronizeSize(coalescing: true)
         placeFindBar()
+        layoutRecapCard()
     }
 
     public override func viewDidEndLiveResize() {

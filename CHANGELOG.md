@@ -48,6 +48,16 @@ The first public release.
 - Each coding agent gets its own colour, on its tab and on the files it
   writes, with its mark on the row it wrote last.
 - A tab's activity card (⌘I) says what its panes are doing, in words.
+- An editor pane: ⌘-click a file or a printed `path:line` and it opens
+  beside the terminal, editable, with line numbers, colour, find and
+  undo, and a × to close it. Markdown opens formatted and can be edited
+  there, the source following each keystroke; ⌥⌘P shows the source. A
+  change on disk reloads it, or asks when you have unsaved edits
+  (`file-links`).
+- A click on a changed file in the changes panel opens it at its first
+  change, the changed lines tinted, instead of a diff in a new split.
+- Recaps: coming back to a pane shows what its agent did while you were
+  away, and the activity card shows the last turn (`recaps`).
 - Focus reporting (mode 1004) for programs that ask for it.
 - `scry-ctl ci`, `ports` and `containers`; settings `ci`, `ports` and
   `containers`.

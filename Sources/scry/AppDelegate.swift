@@ -99,6 +99,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 scrollbackLimit: effective.scrollbackLimit,
                 theme: shown(loaded.theme)
             )
+            factory?.opensFilesInEditor = effective.opensFilesInEditor
+            factory?.showsRecaps = effective.recaps
             // Before the first pane, which is told where the socket is.
             startControl()
             startJobs()
@@ -126,6 +128,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard UnsavedEdits.resolve(allWindows.flatMap(\.unsavedEditors)) else { return .terminateCancel }
         guard effective.confirmsClose else { return .terminateNow }
         let running = allWindows.flatMap(\.runningPrograms)
         return CloseConfirmation.askNow(closing: .app, programs: running) ? .terminateNow : .terminateCancel
@@ -382,6 +385,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         activeWindow?.toggleChanges()
     }
 
+    /// Chooses a file and opens it in an editor beside the focused pane,
+    /// starting in that pane's folder.
+    @objc func openFile(_ sender: Any?) {
+        guard let window = activeWindow else { return }
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        if let directory = window.view.currentDirectory { panel.directoryURL = URL(fileURLWithPath: directory) }
+        panel.beginSheetModal(for: window.window) { response in
+            MainActor.assumeIsolated {
+                guard response == .OK, let url = panel.url else { return }
+                if !window.openFile(url) {
+                    let alert = NSAlert()
+                    alert.messageText = "\(url.lastPathComponent) is not a text file Scry can open."
+                    alert.informativeText = "It may be binary, or larger than 16 MB."
+                    alert.runModal()
+                }
+            }
+        }
+    }
+
     @objc func toggleFiles(_ sender: Any?) {
         activeWindow?.toggleFiles()
     }
@@ -571,6 +596,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         factory?.columns = effective.columns
         factory?.rows = effective.rows
         factory?.scrollbackLimit = effective.scrollbackLimit
+        factory?.opensFilesInEditor = effective.opensFilesInEditor
+        factory?.showsRecaps = effective.recaps
+        for window in allWindows {
+            for view in window.host.allPanes.flatMap(\.terminalViews) {
+                view.opensFilesInEditor = effective.opensFilesInEditor
+                view.showsRecaps = effective.recaps
+            }
+        }
     }
 
     private func reloadTheme() {
@@ -629,6 +662,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     self.toggleCommandPalette(nil)
                     window.host.palette?.type(query)
                     try? await Task.sleep(for: .milliseconds(200))
+                }
+                if let file = self.options.captureOpen {
+                    _ = window.openFile(URL(fileURLWithPath: file))
+                    try? await Task.sleep(for: .seconds(1))
                 }
                 if self.options.captureActivity {
                     window.host.toggleTabActivity()

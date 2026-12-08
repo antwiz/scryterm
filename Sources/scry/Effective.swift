@@ -39,6 +39,10 @@ struct Effective: Equatable {
     var ports: Bool
     var containers: Bool
     var desktopNotifications: Bool
+    /// Whether a Cmd-clicked file opens in the editor beside its pane.
+    var opensFilesInEditor: Bool
+    /// Whether coming back to a pane shows what was missed there.
+    var recaps: Bool
     var restoreSession: Bool
     var restoreScrollback: Bool
     /// Bytes of history a new pane may keep.
@@ -82,6 +86,8 @@ struct Effective: Equatable {
         ports = settings.ports != "off"
         containers = settings.containers != "off"
         desktopNotifications = settings.desktopNotifications ?? true
+        opensFilesInEditor = settings.fileLinks != "system"
+        recaps = settings.recaps ?? true
         restoreSession = settings.restoreSession ?? true
         restoreScrollback = settings.restoreScrollback ?? true
         scrollbackLimit = settings.scrollbackLimitBytes ?? TerminalSession.defaultScrollbackLimit

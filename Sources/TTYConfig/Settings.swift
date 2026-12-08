@@ -99,6 +99,14 @@ public enum SettingsSchema {
             name: "desktop-notifications", kind: .boolean,
             summary: "Post a notification when a pane you are not looking at needs you, or an agent there finishes."),
         SettingKey(
+            name: "file-links", kind: .keyword(["editor", "system"]),
+            summary:
+                "Where a Cmd-clicked file goes: `editor` (the default) opens it beside the pane, `system` in its own app."
+        ),
+        SettingKey(
+            name: "recaps", kind: .boolean,
+            summary: "When you come back to a pane, show what its agent did while you were away."),
+        SettingKey(
             name: "restore-session", kind: .boolean,
             summary: "Reopen the windows, tabs and splits you quit with, each in its directory."),
         SettingKey(
@@ -196,6 +204,8 @@ public struct Settings: Sendable, Equatable {
     public var shellIntegration: Bool?
     public var confirmClose: Bool?
     public var desktopNotifications: Bool?
+    public var fileLinks: String?
+    public var recaps: Bool?
     public var restoreSession: Bool?
     public var restoreScrollback: Bool?
     public var scrollbackLimitBytes: Int?
@@ -354,6 +364,8 @@ public struct Settings: Sendable, Equatable {
         case "shell-integration": shellIntegration = boolean()
         case "confirm-close": confirmClose = boolean()
         case "desktop-notifications": desktopNotifications = boolean()
+        case "file-links": fileLinks = text()
+        case "recaps": recaps = boolean()
         case "restore-session": restoreSession = boolean()
         case "restore-scrollback": restoreScrollback = boolean()
         case "scrollback-limit-bytes": scrollbackLimitBytes = integer()
@@ -401,6 +413,8 @@ public struct Settings: Sendable, Equatable {
         case "shell-integration": shellIntegration.map { $0 ? "true" : "false" }
         case "confirm-close": confirmClose.map { $0 ? "true" : "false" }
         case "desktop-notifications": desktopNotifications.map { $0 ? "true" : "false" }
+        case "file-links": fileLinks
+        case "recaps": recaps.map { $0 ? "true" : "false" }
         case "restore-session": restoreSession.map { $0 ? "true" : "false" }
         case "restore-scrollback": restoreScrollback.map { $0 ? "true" : "false" }
         case "scrollback-limit-bytes": scrollbackLimitBytes.map(String.init)

@@ -359,6 +359,7 @@ public final class TabbedPaneHost: NSView {
         // By identity: other tabs can close while the question is open.
         let id = tabs[index].id
         guard let panes = tabs[index].panes else { return closeTab(at: index) }
+        guard UnsavedEdits.resolve(panes.unsavedEditors) else { return }
         confirmClose(panes.runningPrograms) { [weak self] in
             guard let self, let current = self.tabs.firstIndex(where: { $0.id == id }) else { return }
             self.closeTab(at: current)
@@ -375,7 +376,7 @@ public final class TabbedPaneHost: NSView {
         }
         if let panes = tabs[index].panes {
             homeTab = tabs[index].id
-            if let focused = panes.focusedView { window?.makeFirstResponder(focused) }
+            if let focused = panes.focusedResponder { window?.makeFirstResponder(focused) }
         } else {
             // The dashboard takes no keys of its own; menus still reach it.
             window?.makeFirstResponder(nil)
@@ -712,7 +713,7 @@ public final class TabbedPaneHost: NSView {
         guard let palette else { return }
         self.palette = nil
         palette.removeFromSuperview()
-        if let pane = activePanes?.focusedView { window?.makeFirstResponder(pane) }
+        if let pane = activePanes?.focusedResponder { window?.makeFirstResponder(pane) }
     }
 
     /// Centred over the panes, a little below their top, above everything.

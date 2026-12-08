@@ -10,6 +10,7 @@ code is, and what bit us. Read one before changing what it covers.
 | How much history a pane keeps, and compressing it at rest | [scrollback.md](scrollback.md) |
 | Synchronized output: not drawing a half-finished screen | [render-holds.md](render-holds.md) |
 | Cmd-click to open a link | [links.md](links.md) |
+| Files beside the agent: the editor pane, and recaps | [editor.md](editor.md) |
 | Prompts, commands and exit codes from the shell | [shell-integration.md](shell-integration.md) |
 | More than one window | [windows.md](windows.md) |
 | Tabs, and how they left the experiment | [tabs.md](tabs.md) |

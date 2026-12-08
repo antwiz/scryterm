@@ -9,6 +9,12 @@
 - **Printed URLs**: most output just prints one. `Links.detect` reads the row
   as text and finds a URL covering the clicked column.
 
+- **Printed paths**: `Links.detectFile` finds a path, with its `:line:col`,
+  and `Links.resolve` keeps it only if it names a file that exists under the
+  pane's directory. Files open in the editor beside the pane
+  ([editor.md](editor.md)) unless `file-links = system`; the editor never
+  runs one, so scripts go there too.
+
 OSC 8 wins where both apply. Reading the row goes cell by cell
 (`Terminal.rowText`), so a wide character before a URL still maps to the right
 columns: it is one character and two cells.

@@ -40,4 +40,18 @@ public enum AgentTitle {
         }
         return nil
     }
+
+    /// What the agent says it is working on: the title without its mark,
+    /// or nil when that is no task (a bare spinner, Codex's prompt for
+    /// action, the agent's own name).
+    public static func task(_ title: String) -> String? {
+        guard read(title) != nil else { return nil }
+        if title.hasPrefix("[ ! ]") || title.hasPrefix("[ . ]") { return nil }
+        // The mark and any spinner frames before the first letter or digit.
+        let rest = title.unicodeScalars.drop { !$0.properties.isAlphabetic && $0.properties.numericType == nil }
+        var text = Untrusted.text(String(String.UnicodeScalarView(rest)), limit: 120)
+        while text.last == " " { text.removeLast() }
+        guard !text.isEmpty, !["Claude Code", "Claude", "Codex"].contains(text) else { return nil }
+        return text
+    }
 }

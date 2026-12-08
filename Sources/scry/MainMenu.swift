@@ -71,6 +71,11 @@ enum MainMenu {
         menu.addItem(item("New Scheduled Job…", #selector(AppDelegate.newScheduledJob(_:)), "j", [.command, .option]))
         menu.addItem(item("Show Scheduled Jobs", #selector(AppDelegate.showScheduledJobs(_:)), ""))
         menu.addItem(.separator())
+        // A file opens in an editor beside the focused pane; Save reaches
+        // whichever editor has focus, and is greyed out over a terminal.
+        menu.addItem(item("Open File…", #selector(AppDelegate.openFile(_:)), "o"))
+        menu.addItem(item("Save", #selector(EditorView.saveDocument(_:)), "s"))
+        menu.addItem(.separator())
         menu.addItem(item("Close Window", #selector(AppDelegate.closeWindow(_:)), "w", [.command, .option]))
         return menu
     }
@@ -96,6 +101,10 @@ enum MainMenu {
         // The focused pane's dev server, in the browser.
         menu.addItem(item("Open Dev Server", #selector(AppDelegate.openDevServer(_:)), "o", [.command, .shift]))
         menu.addItem(item("Show Dashboard", #selector(AppDelegate.toggleDashboard(_:)), "b", [.command, .option]))
+        // The focused Markdown file, formatted or as source.
+        menu.addItem(
+            item(
+                "Show Formatted Markdown", #selector(EditorView.toggleMarkdownPreview(_:)), "p", [.command, .option]))
         menu.addItem(.separator())
         // ⇧⌘P, the key people already reach for to open a command palette.
         menu.addItem(item("Command Palette", #selector(AppDelegate.toggleCommandPalette(_:)), "p", [.command, .shift]))
@@ -107,6 +116,12 @@ enum MainMenu {
     /// copy(_:) would simply never be called.
     private static func editMenu() -> NSMenu {
         let menu = NSMenu(title: "Edit")
+        // Undo, Redo and Cut answer only in an editor; over a terminal
+        // nothing in the chain takes them, so they are greyed out.
+        menu.addItem(item("Undo", Selector(("undo:")), "z"))
+        menu.addItem(item("Redo", Selector(("redo:")), "z", [.command, .shift]))
+        menu.addItem(.separator())
+        menu.addItem(item("Cut", #selector(NSText.cut(_:)), "x"))
         menu.addItem(item("Copy", #selector(NSText.copy(_:)), "c"))
         menu.addItem(item("Paste", #selector(NSText.paste(_:)), "v"))
         menu.addItem(item("Select All", #selector(NSText.selectAll(_:)), "a"))

@@ -134,6 +134,36 @@ public struct GitChanges: Sendable {
         return data
     }
 
+    /// The lines of a file, as it is on disk now, that `hash` wrote and no
+    /// later change has rewritten: how a commit is shown in the file it
+    /// belongs to, however much has changed around it since.
+    public func lines(introducedBy hash: String, file path: String, root: String) throws -> [Int] {
+        guard Self.isCommitHash(hash), hash.count == 40 else { return [] }
+        let output = try run(["blame", "--incremental", "--", path], in: root)
+        return CommitLog.blamedLines(String(decoding: output, as: UTF8.self), commit: hash)
+    }
+
+    /// A hash is all that goes on a command line from a commit; anything
+    /// else could be read as an option or a range.
+    public static func isCommitHash(_ text: String) -> Bool {
+        (7...64).contains(text.count) && text.allSatisfy { $0.isHexDigit && !$0.isUppercase }
+    }
+
+    /// One file against `HEAD`: its hunks, the whole file as added when git
+    /// does not track it yet, or nil when it is unchanged or ignored.
+    public func change(ofFile path: String, root: String) throws -> FileChange? {
+        let arguments = [
+            "diff", "-U0", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "HEAD", "--", path,
+        ]
+        if let output = try? run(arguments, in: root),
+            let found = DiffParser.parse(String(decoding: output, as: UTF8.self)).first
+        {
+            return found
+        }
+        let listed = try run(["ls-files", "--others", "--exclude-standard", "-z", "--", path], in: root)
+        return listed.isEmpty ? nil : untrackedChange(path, root: root)
+    }
+
     private func untrackedChange(_ path: String, root: String) -> FileChange {
         let full = root + "/" + path
         guard let data = read(full) else {

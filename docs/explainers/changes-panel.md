@@ -20,8 +20,8 @@ among the files that did not change (`directory-viewer.md` has how the
 tree is read and kept). Each changed file carries its mark and its
 counts, a folder the number of changes inside, and a deleted file stays
 listed, struck through, until committed. A folder holding a change opens
-by itself, unless the user closed it. A click on a changed file shows its
-diff; a double click opens the file. A file
+by itself, unless the user closed it. A click on a changed file opens it
+in the editor at its first change, the changed lines tinted. A file
 being written lights its row from the left with its colour, as far as the
 change reaches through the file. The light is strongest at the left and
 thins toward its edge, which is not a line but a pixelated wave running
@@ -49,8 +49,8 @@ same frame, and they move only while the glow timer already runs.
 
 While any pane of the tab on screen has an agent (`PaneAttention.agent`,
 from its title or its reports), the panel opens, and it closes when the
-agent goes -- any pane, not the focused one, or opening a diff in a split
-would close the panel the diff came from. An agent's panel takes its room
+agent goes -- any pane, not the focused one, or opening a file in a split
+would close the panel it came from. An agent's panel takes its room
 from the panes; only one opened by hand grows the window, and only that
 growth is given back. Closed by hand while the agent runs, it stays closed
 until the agent leaves. `changes-panel = manual` turns this off.
@@ -69,9 +69,11 @@ until the agent leaves. `changes-panel = manual` turns this off.
 | A bar chart along the bottom | Bursts of writing over the last fifteen minutes |
 
 The words are the file names and the counts; the rest is shape and colour,
-with the detail in a tooltip. A click opens the file's diff in a new split,
-typed into its shell (`git -C <root> diff HEAD -- <file>`) so it is plain
-what ran and the pager is the user's.
+with the detail in a tooltip. A click opens the file in the editor, at its
+first change, with its changed lines tinted and marked in the gutter: a
+change is read in the file it belongs to. A deleted or binary file has
+nothing to open, so its diff runs in a new split, typed into its shell
+(`git -C <root> diff HEAD -- <file>`) so it is plain what ran.
 
 ## Why it reads git and not the agent
 

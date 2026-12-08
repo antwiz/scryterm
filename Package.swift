@@ -23,6 +23,7 @@ let package = Package(
         .library(name: "TTYChanges", targets: ["TTYChanges"]),
         .library(name: "TTYIntegrations", targets: ["TTYIntegrations"]),
         .library(name: "TTYSchedule", targets: ["TTYSchedule"]),
+        .library(name: "TTYEditor", targets: ["TTYEditor"]),
         .executable(name: "ttyvt-dump", targets: ["ttyvt-dump"]),
         .executable(name: "ttyrun", targets: ["ttyrun"]),
         .executable(name: "ttyshot", targets: ["ttyshot"]),
@@ -153,6 +154,15 @@ let package = Package(
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),
 
+        // The file editor's text logic: which language a file is, its
+        // highlighting, Markdown rendered to HTML, and reading and writing
+        // a file without changing its encoding or line endings. Foundation
+        // only, so every rule is tested without a text view.
+        .target(
+            name: "TTYEditor",
+            swiftSettings: [.swiftLanguageMode(.v6)]
+        ),
+
         // AppKit surface: the Metal-backed view, the frame loop, key encoding,
         // and the window. Everything platform-specific lives here so the
         // renderer stays a pure drawing library.
@@ -160,7 +170,7 @@ let package = Package(
             name: "TTYApp",
             dependencies: [
                 "TTYRender", "TTYSession", "TTYTheme", "TTYPanes", "TTYAttention", "TTYConfig", "TTYChanges",
-                "TTYIntegrations", "TTYSchedule",
+                "TTYIntegrations", "TTYSchedule", "TTYEditor",
             ],
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),
@@ -275,6 +285,12 @@ let package = Package(
         .testTarget(
             name: "TTYScheduleTests",
             dependencies: ["TTYSchedule"],
+            swiftSettings: [.swiftLanguageMode(.v6)]
+        ),
+
+        .testTarget(
+            name: "TTYEditorTests",
+            dependencies: ["TTYEditor"],
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),
 

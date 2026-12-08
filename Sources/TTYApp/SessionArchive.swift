@@ -58,17 +58,19 @@ extension SessionArchive {
     public init(_ windows: [TerminalWindow], history: (TerminalView) -> String?) {
         self.windows = windows.map { window in
             let (tabs, active) = window.host.arrangement
-            return Window(
-                frame: window.window.frame,
-                tabs: tabs.map { panes in
-                    let (tree, focused) = panes.arrangement
-                    return Tab(
+            // A tab left holding only files has no shell to restore.
+            var saved: [Tab] = []
+            var savedActive = 0
+            for (index, panes) in tabs.enumerated() {
+                guard let (tree, focused) = panes.arrangement else { continue }
+                if index <= active { savedActive = saved.count }
+                saved.append(
+                    Tab(
                         panes: tree.map { Pane(directory: $0.currentDirectory, history: history($0)) },
                         focused: focused
-                    )
-                },
-                activeTab: active
-            )
+                    ))
+            }
+            return Window(frame: window.window.frame, tabs: saved, activeTab: savedActive)
         }
     }
 

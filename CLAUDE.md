@@ -755,7 +755,7 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
 - The first snapshot of a repository is settled, not changed, like a
   first-seen cell: no glow, no burst.
 - **The panel opens for an agent in any pane of the tab, not the focused
-  one**: a diff opened from it moves focus to a split, and the panel
+  one**: a file opened from it moves focus to a split, and the panel
   would close under the click. It takes its room from the panes; only a
   panel opened by hand grows the window, and only that growth is given
   back.
@@ -789,6 +789,56 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   agent's writes out of its successor's colour.
 - The agent's mark and its path show only mid-turn (working or waiting).
   At rest the tree is plain: state shows while it changes, and nothing at rest.
+
+## Working with the editor
+
+- **An editor is a leaf of the pane tree, never a second window or panel**
+  (`PaneContainerView.editors`). `focusedView` stays the last terminal
+  while one has focus, so splits, titles and "the pane the user means"
+  keep working; `focusedResponder` is what takes the keyboard back.
+- **The file on disk is the truth.** A clean buffer follows it at once; a
+  buffer with edits is never replaced without asking. Compare bytes with
+  what was last read or written, or a save of ours comes back as a change.
+- **Save in place, in the file's own encoding, line endings and BOM**
+  (`TextFile`). A rename would drop an executable's mode bit, and a
+  normalized file rewrites every line of the diff a reviewer reads.
+- **The Markdown source is the document; the formatted view never edits
+  itself.** `FormattedMarkdown` traces every visible character to the
+  source; an edit there becomes a source edit through the source text
+  view (one undo stack), and the formatted text is rebuilt from it. What
+  the formatting draws -- a bullet, a checkbox, the gap between blocks --
+  has no source and refuses an edit rather than guess. Only an input
+  method's marked text lives in the view, until it commits.
+- Markdown opens formatted. It loads nothing remote: images are named,
+  never fetched, and a link follows only on Command-click, through the
+  editor or `Links.isSafeToOpen`.
+- **A changed file shows its change**: `GitChanges.change(ofFile:)`,
+  off the main thread, after each load, reload and save, tints the
+  changed lines and marks the gutter. A click in the changes panel opens
+  the file at its first change; only a deleted or binary file falls back
+  to a diff in a split.
+- Colour is temporary attributes on the layout manager, so it never
+  reaches the undo stack or the file. TextKit 1, for that and the ruler.
+- **The gutter floats over the clip view as a content inset.** A text view
+  that does not wrap must not autoresize to the clip view, starts scrolled
+  to `-contentInsets.left`, and the gutter changes width only outside
+  drawing, followed by `tile()`; otherwise code slides under the numbers.
+- Sessions save terminals only; a tab left with nothing but editors is not
+  saved. Every close -- pane, tab, window, quit -- asks about unsaved files
+  first (`UnsavedEdits`).
+
+## Working with recaps
+
+- **`PaneJournal` is value logic fed every attention change**, through
+  `TerminalView.attentionMoved`. Change its rules there, with a test.
+- "Seen" is when the user stopped looking (`reportFocus(false)`), not when
+  they started; otherwise watching a pane for ten minutes and glancing away
+  recaps all ten.
+- Written files are watched only while an agent is in the pane, rooted at
+  its repository, never the home folder or `/`.
+- The card is for the moment of coming back: it goes at the first key, a
+  click or after 12 s. Everything on it is program text and goes through
+  `Untrusted.text`.
 
 ## Working with the side panel's integrations
 

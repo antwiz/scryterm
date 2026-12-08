@@ -17,6 +17,8 @@ final class PaneFactory {
     var columns: Int
     var rows: Int
     var scrollbackLimit: Int
+    var opensFilesInEditor = true
+    var showsRecaps = true
     private(set) var theme: ResolvedTheme
     /// Held so the current typography's atlas outlives a moment with no panes
     /// using it, ready for the next one.
@@ -123,6 +125,8 @@ final class PaneFactory {
         nextPaneID += 1
         let view = try makeView(makeSession(directory: directory, history: history, id: id, program: program))
         view.controlID = id
+        view.opensFilesInEditor = opensFilesInEditor
+        view.showsRecaps = showsRecaps
         return view
     }
 

@@ -147,6 +147,12 @@ private func status(
     #expect(attention.isBlocked, "looking does not answer the question")
 }
 
+@Test func aKnownAgentIsNamedNotItsMachineName() {
+    var attention = PaneAttention()
+    attention.apply(status(.blocked, app: "claude-code", message: "Run it?", need: .permission), visible: false, now: 0)
+    #expect(attention.summary == "Claude needs permission: Run it?")
+}
+
 @Test func doneAndErrorStayUntilSeen() {
     var attention = PaneAttention()
     let raised5 = attention.apply(

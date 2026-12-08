@@ -3,6 +3,7 @@ import CoreGraphics
 import ImageIO
 import TTYAttention
 import TTYChanges
+import TTYEditor
 import TTYPanes
 import TTYPty
 import TTYRender
@@ -148,8 +149,12 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
             self?.updateDirectory()
             self?.followAgents()
         }
-        host.changesPanel.onOpen = { [weak self] root, file in self?.openDiff(root: root, file: file) }
+        host.changesPanel.onOpen = { [weak self] root, file in self?.openChange(root: root, file: file) }
         host.changesPanel.files.onInsert = { [weak self] path in self?.insert(path: path) }
+        host.changesPanel.files.onOpenFile = { [weak self] url in
+            guard let self, self.view.opensFilesInEditor else { return false }
+            return self.openFile(url)
+        }
         host.ciPanel.onRunCommand = { [weak self] command, directory in self?.run(command, in: directory) }
         host.containersPanel.onRunCommand = { [weak self] command, directory in self?.run(command, in: directory) }
         host.ciPanel.onAnnounce = { [weak self] id, title, subtitle in
@@ -544,7 +549,7 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
     /// screen -- any, not the focused one, or opening its diff in a split
     /// would close the panel the diff was opened from.
     private var agentRunning: Bool {
-        panes.arrangement.tree.leaves.contains { $0.attention.agent != nil }
+        panes.terminalViews.contains { $0.attention.agent != nil }
     }
 
     /// Opens the panel when an agent appears and closes it when the agent
@@ -573,6 +578,19 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
     /// typed into its shell so it is plain what ran and the pager is the
     /// user's own. A name with a control character is not typed at all:
     /// a newline in it would run whatever followed.
+    /// Opens a changed file from the panel in the editor, at its first
+    /// change, with the changed lines tinted: the change read in the file
+    /// it belongs to. A file that is gone, or not text, has nothing to open,
+    /// and its diff runs in a split instead.
+    func openChange(root: String, file: FileChange) {
+        let url = URL(fileURLWithPath: root).appendingPathComponent(file.path)
+        if file.status != .deleted, !file.isBinary {
+            let line = file.hunks.map { max(1, $0.newStart) }.min()
+            if openFile(url, at: line.map { FileLocation(path: url.path, line: $0) }) { return }
+        }
+        openDiff(root: root, file: file)
+    }
+
     func openDiff(root: String, file: FileChange) {
         let unsafe = { (text: String) in text.unicodeScalars.contains { $0.value < 0x20 || $0.value == 0x7f } }
         guard !unsafe(root), !unsafe(file.path) else { return }
@@ -599,8 +617,25 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
         view.send(afterPrompt: command)
     }
 
+    /// Every open file in the window with edits not yet saved.
+    public var unsavedEditors: [EditorView] { host.allPanes.flatMap(\.unsavedEditors) }
+
+    /// Opens a file in an editor beside the focused pane. False when it is
+    /// not a text file the editor can show.
+    @discardableResult
+    public func openFile(_ url: URL, at location: FileLocation? = nil) -> Bool {
+        let opened = panes.openFile(url, at: location, beside: panes.focusedView)
+        if opened { updateResizeIncrements() }
+        return opened
+    }
+
     /// Closes the focused pane, and the tab with it when it was the last one.
     public func closeFocusedPane() {
+        // An editor asks about its own unsaved edits; no program runs in it.
+        if panes.focusedEditor != nil {
+            panes.closeFocused()
+            return
+        }
         let running = view.runningProgram.map { [$0] } ?? []
         confirm(.pane, programs: running) { [weak self] in self?.panes.closeFocused() }
     }
@@ -679,6 +714,14 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
             let frame = view.frame.offsetBy(dx: panes.frame.minX, dy: panes.frame.minY)
             context.draw(image, in: flipped(frame))
         }
+        // An editor is AppKit through and through; it draws itself.
+        for editor in panes.editorViews {
+            guard let rep = editor.bitmapImageRepForCachingDisplay(in: editor.bounds) else { continue }
+            editor.cacheDisplay(in: editor.bounds, to: rep)
+            guard let image = rep.cgImage else { continue }
+            context.setAlpha(editor.alphaValue)
+            context.draw(image, in: flipped(editor.frame.offsetBy(dx: panes.frame.minX, dy: panes.frame.minY)))
+        }
         context.setAlpha(1)
 
         // Attention rings, like the focus ring, are AppKit overlays the
@@ -713,8 +756,10 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
             }
         // A find bar lives inside its pane, which the renderer drew without it.
         for leaf in panes.tree.leaves {
-            guard let pane = panes.view(for: leaf), let bar = pane.findBar else { continue }
-            overlays.append((bar, host.convert(bar.frame, from: pane)))
+            guard let pane = panes.view(for: leaf) else { continue }
+            if let bar = pane.findBar { overlays.append((bar, host.convert(bar.frame, from: pane))) }
+            // So is a recap card, for the moment it is up.
+            if let card = pane.recapCard { overlays.append((card, host.convert(card.frame, from: pane))) }
         }
         for panel in [host.changesPanel] as [NSView] where !panel.isHidden && panel.superview != nil {
             overlays.append((panel, panel.frame))
@@ -756,6 +801,7 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
     /// The close button and Cmd-W on the last pane both arrive here; a
     /// confirmed close goes round again with nothing left to ask about.
     public func windowShouldClose(_ sender: NSWindow) -> Bool {
+        guard closeConfirmed || UnsavedEdits.resolve(unsavedEditors) else { return false }
         guard confirmsClose, !closeConfirmed, !runningPrograms.isEmpty else { return true }
         confirm(.window, programs: runningPrograms) { [weak self] in
             self?.closeConfirmed = true

@@ -271,6 +271,15 @@ private func change(_ path: String, _ added: Int, _ removed: Int = 0) -> FileCha
     #expect(byPath["doomed.txt"]?.status == .deleted)
     #expect(byPath["sub/fresh.swift"]?.status == .untracked && byPath["sub/fresh.swift"]?.added == 2)
     #expect(Repository.root(containing: root + "/sub") == URL(fileURLWithPath: root).standardizedFileURL.path)
+
+    // One file at a time, for the editor's tint: hunks for a tracked file,
+    // the whole file for a new one, nothing for an unchanged one.
+    #expect(try git.change(ofFile: "kept.txt", root: root)?.hunks.map(\.newStart) == [2, 4])
+    #expect(try git.change(ofFile: "sub/fresh.swift", root: root)?.hunks.first?.newCount == 2)
+    try "same\n".write(toFile: root + "/still.txt", atomically: true, encoding: .utf8)
+    try sh(["add", "still.txt"])
+    try sh(["commit", "-q", "-m", "second"])
+    #expect(try git.change(ofFile: "still.txt", root: root) == nil)
 }
 
 @Test func aFolderOutsideAnyRepositoryHasNoRoot() throws {

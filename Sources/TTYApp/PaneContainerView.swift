@@ -1,5 +1,6 @@
 import AppKit
 import TTYAttention
+import TTYEditor
 import TTYPanes
 import TTYRender
 import TTYSession
@@ -32,6 +33,13 @@ public final class PaneContainerView: NSView {
     public private(set) var focused: PaneID
 
     private var views: [PaneID: TerminalView] = [:]
+    /// Files open in the tree beside the terminals. A leaf is one or the
+    /// other, never both.
+    private var editors: [PaneID: EditorView] = [:]
+    /// The terminal most recently focused, which is "the pane the user
+    /// means" while an editor has focus: a new split starts in its folder
+    /// and the window keeps its title.
+    private var lastTerminal: PaneID?
     private var dividers: [DividerView] = []
     private let focusRing = FocusRingView()
     private var attentionRings: [PaneID: FocusRingView] = [:]
@@ -110,14 +118,24 @@ public final class PaneContainerView: NSView {
 
     /// The arrangement over the views themselves, and which leaf has focus:
     /// what a saved session needs.
-    public var arrangement: (tree: SplitTree<TerminalView>, focused: Int) {
+    ///
+    /// Terminals only: an editor is a view of a file that is saved on its
+    /// own, and a session restores the shells it came from. Nil when only
+    /// editors are left.
+    public var arrangement: (tree: SplitTree<TerminalView>, focused: Int)? {
+        var terminals = self.tree
+        for id in editors.keys {
+            guard let remaining = terminals.removing(id) else { return nil }
+            terminals = remaining
+        }
         let views = self.views
-        let tree = self.tree.map { id in
-            // Every leaf has a view from the moment it joins the tree.
+        let tree = terminals.map { id in
+            // Every terminal leaf has a view from the moment it joins the tree.
             guard let view = views[id] else { preconditionFailure("a pane without a view") }
             return view
         }
-        return (tree, self.tree.leaves.firstIndex(of: focused) ?? 0)
+        let current = views[focused] != nil ? focused : (lastTerminal ?? terminals.leaves[0])
+        return (tree, terminals.leaves.firstIndex(of: current) ?? 0)
     }
 
     @available(*, unavailable)
@@ -128,7 +146,26 @@ public final class PaneContainerView: NSView {
     /// The view for a pane, or nil once it has closed.
     public func view(for id: PaneID) -> TerminalView? { views[id] }
 
-    public var focusedView: TerminalView? { views[focused] }
+    /// The focused terminal, or while an editor has focus, the terminal
+    /// focused last.
+    public var focusedView: TerminalView? {
+        views[focused] ?? lastTerminal.flatMap { views[$0] } ?? tree.leaves.lazy.compactMap { self.views[$0] }.first
+    }
+
+    /// The focused editor, when a file has focus.
+    public var focusedEditor: EditorView? { editors[focused] }
+
+    /// What should take the keyboard when this tab comes back.
+    public var focusedResponder: NSView? { editors[focused]?.textView ?? focusedView }
+
+    /// Every terminal, in the tree's order.
+    public var terminalViews: [TerminalView] { tree.leaves.compactMap { views[$0] } }
+
+    /// Every open file, in the tree's order.
+    public var editorViews: [EditorView] { tree.leaves.compactMap { editors[$0] } }
+
+    /// Open files with edits not yet saved, for a close to ask about.
+    public var unsavedEditors: [EditorView] { editorViews.filter(\.isDirty) }
 
     /// Whether `view` is one of these panes.
     public func contains(_ view: TerminalView) -> Bool { views.values.contains { $0 === view } }
@@ -149,6 +186,10 @@ public final class PaneContainerView: NSView {
 
     private func adopt(_ view: TerminalView, as id: PaneID) {
         views[id] = view
+        view.onOpenFile = { [weak self, weak view] url, location in
+            guard let self else { return false }
+            return self.openFile(url, at: location, beside: view)
+        }
         view.onAttentionChanged = { [weak self] pane, raised in
             self?.placeAttentionRings()
             self?.placeStatusStrips()
@@ -200,6 +241,10 @@ public final class PaneContainerView: NSView {
 
     /// Closes a pane and collapses the split that held it.
     public func close(_ id: PaneID) {
+        if let editor = editors[id] {
+            closeEditor(editor, id: id)
+            return
+        }
         guard views[id] != nil else { return }
 
         guard let remaining = tree.removing(id) else {
@@ -228,6 +273,8 @@ public final class PaneContainerView: NSView {
         view?.session.setExitHandler(nil)
         view?.session.terminate()
         view?.removeFromSuperview()
+        view?.stopWriteWatch()
+        if lastTerminal == id { lastTerminal = nil }
 
         tree = remaining
         if let successor, successor != focused || id == focused { focus(successor) }
@@ -253,8 +300,17 @@ public final class PaneContainerView: NSView {
     }
 
     public func focus(_ id: PaneID) {
+        if let editor = editors[id] {
+            focused = id
+            if window?.firstResponder !== editor.textView, editor.mode == .source {
+                window?.makeFirstResponder(editor.textView)
+            }
+            applyFocusAppearance()
+            return
+        }
         guard let view = views[id] else { return }
         focused = id
+        lastTerminal = id
         window?.makeFirstResponder(view)
         applyFocusAppearance()
         onFocusChanged?(view)
@@ -286,6 +342,9 @@ public final class PaneContainerView: NSView {
         let focusedDim = theme?.focusedDim ?? 0
         for (id, view) in views {
             view.alphaValue = id == focused ? 1 - focusedDim : 1 - unfocused
+        }
+        for (id, editor) in editors {
+            editor.alphaValue = id == focused ? 1 - focusedDim : 1 - unfocused
         }
         placeFocusRing()
         placeAttentionRings()
@@ -359,7 +418,7 @@ public final class PaneContainerView: NSView {
     /// be a frame around the window.
     private func placeFocusRing() {
         guard let color = theme?.focusBorderColor, let width = theme?.focusBorderWidth,
-            width > 0, tree.count > 1, let view = views[focused]
+            width > 0, tree.count > 1, let view = views[focused] ?? editors[focused]
         else {
             focusRing.isHidden = true
             return
@@ -392,6 +451,10 @@ public final class PaneContainerView: NSView {
         for pane in placed.panes {
             var frame = pane.frame
             // A pane too short to spare the room keeps all of it.
+            if let editor = editors[pane.leaf] {
+                editor.frame = frame
+                continue
+            }
             if directoryBar != .off, frame.height > DirectoryBarView.height * 3 {
                 let bar = directoryBars[pane.leaf] ?? DirectoryBarView()
                 let height = DirectoryBarView.height
@@ -463,6 +526,7 @@ public final class PaneContainerView: NSView {
             } ?? 0
         dividerThickness = max(CGFloat(theme.dividerThickness), ornamentThickness)
         for view in views.values { view.apply(theme) }
+        for editor in editors.values { editor.apply(theme) }
         applyFocusAppearance()
         layoutPanes()
     }
@@ -689,5 +753,106 @@ private final class DividerView: NSView {
             ratio = Double((point.y - splitBounds.minY) / splitBounds.height)
         }
         onDrag(splitIndex, ratio)
+    }
+}
+
+// MARK: - Editors
+
+extension PaneContainerView {
+    /// Opens a file in an editor pane beside `view`, or the focused pane,
+    /// and moves the caret to `location`. False when it is not a text file
+    /// the editor can show, so the caller can hand it to another app.
+    ///
+    /// A file already open is shown where it is. Otherwise an editor with
+    /// no unsaved edits takes the new file in place, so following an agent
+    /// from file to file keeps one editor beside it rather than a growing
+    /// row of them.
+    @discardableResult
+    public func openFile(_ url: URL, at location: FileLocation? = nil, beside view: TerminalView? = nil) -> Bool {
+        let target = url.standardizedFileURL.resolvingSymlinksInPath()
+        if let (id, editor) = editors.first(where: { $0.value.url.resolvingSymlinksInPath() == target }) {
+            focus(id)
+            editor.reveal(location)
+            return true
+        }
+        let editor: EditorView
+        do {
+            editor = try EditorView(url: url)
+        } catch {
+            return false
+        }
+        if let theme { editor.apply(theme) }
+        let id: PaneID
+        if let reusable = editorViews.first(where: { !$0.isDirty }),
+            let old = editors.first(where: { $0.value === reusable })?.key
+        {
+            id = old
+            reusable.removeFromSuperview()
+            adoptEditor(editor, as: id)
+            layoutPanes()
+        } else {
+            let anchor = view.flatMap { v in views.first(where: { $0.value === v })?.key } ?? focused
+            id = PaneID()
+            guard let updated = tree.splitting(anchor, with: id, axis: .horizontal, before: false) else { return false }
+            adoptEditor(editor, as: id)
+            tree = updated
+        }
+        focus(id)
+        editor.reveal(location)
+        return true
+    }
+
+    private func adoptEditor(_ editor: EditorView, as id: PaneID) {
+        editors[id] = editor
+        addSubview(editor, positioned: .below, relativeTo: focusRing.superview === self ? focusRing : nil)
+        editor.onFocus = { [weak self] _ in
+            guard let self, self.focused != id else { return }
+            self.focused = id
+            self.applyFocusAppearance()
+        }
+        editor.onClose = { [weak self] _ in self?.close(id) }
+        editor.onOpenFile = { [weak self] _, url, location in
+            guard let self else { return }
+            if !self.openFile(url, at: location) { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+        }
+    }
+
+    /// Closes an editor, asking first when it holds unsaved edits.
+    func closeEditor(_ editor: EditorView, id: PaneID) {
+        guard editor.isDirty else {
+            removeEditor(id)
+            return
+        }
+        let alert = NSAlert()
+        alert.messageText = "Save the changes to \(editor.title)?"
+        alert.informativeText = "Your edits are lost if you close it without saving."
+        alert.addButton(withTitle: "Save")
+        alert.addButton(withTitle: "Don't Save")
+        alert.addButton(withTitle: "Cancel")
+        let decide: (NSApplication.ModalResponse) -> Void = { [weak self, weak editor] response in
+            guard let self, let editor else { return }
+            switch response {
+            case .alertFirstButtonReturn: if editor.save() { self.removeEditor(id) }
+            case .alertSecondButtonReturn: self.removeEditor(id)
+            default: break
+            }
+        }
+        if let window {
+            alert.beginSheetModal(for: window) { response in MainActor.assumeIsolated { decide(response) } }
+        } else {
+            decide(alert.runModal())
+        }
+    }
+
+    private func removeEditor(_ id: PaneID) {
+        guard let editor = editors.removeValue(forKey: id) else { return }
+        editor.removeFromSuperview()
+        guard let remaining = tree.removing(id) else {
+            onEmpty?()
+            return
+        }
+        let successor = id == focused ? (lastTerminal ?? remaining.leaves.first) : focused
+        tree = remaining
+        if let successor { focus(successor) }
     }
 }
