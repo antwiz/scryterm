@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Scry — see what your coding agents are doing</title>
+  <meta name="description" content="Scry is a macOS terminal for working with coding agents. It shows where an agent's changes land and which session needs you, so you read less and keep your place.">
+  <meta property="og:title" content="Scry — see what your coding agents are doing">
+  <meta property="og:description" content="A macOS terminal that shows where your agents' changes land and which session needs you.">
+  <meta property="og:image" content="__SITE__/images/window.webp">
+  <meta name="theme-color" content="#16151d">
+  <link rel="icon" href="favicon.png">
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400..800&family=Geist+Mono:wght@400;500&family=Pixelify+Sans:wght@500;700&display=swap">
+  <link rel="stylesheet" href="style.css">
+  <!-- Sections are hidden only to be revealed by main.js; if it never runs,
+       the timer shows them anyway. -->
+  <script>
+    document.documentElement.classList.add("js");
+    setTimeout(() => window.revealing || document.documentElement.classList.add("ready"), 2500);
+  </script>
+</head>
+<body>
+  <canvas id="field" aria-hidden="true"></canvas>
+
+  <header class="bar">
+    <a class="brand" href="#top" aria-label="Scry, back to top">
+      <img src="icon.png" alt="" width="30" height="30">
+      <span>Scry</span>
+    </a>
+    <nav aria-label="Sections">
+      <a href="#changes">Changes</a>
+      <a href="#focus">Focus</a>
+      <a href="#editor">Editor</a>
+      <a href="vision.html">Vision</a>
+      <a class="button small" href="https://github.com/__REPO__">GitHub</a>
+    </nav>
+  </header>
+
+  <main id="top">
+    <!-- Hero ----------------------------------------------------------------->
+    <section class="hero" aria-labelledby="hero-title">
+      <svg class="px hero-ball" data-px="ball" data-scale="6" viewBox="0 0 12 13" width="72" height="78" shape-rendering="crispEdges" aria-hidden="true"><path fill="var(--dim)" d="M4 0h1v1h-1zM5 0h1v1h-1zM6 0h1v1h-1zM7 0h1v1h-1zM2 1h1v1h-1zM3 1h1v1h-1zM8 1h1v1h-1zM9 1h1v1h-1zM1 2h1v1h-1zM10 2h1v1h-1zM1 3h1v1h-1zM10 3h1v1h-1zM0 4h1v1h-1zM11 4h1v1h-1zM0 5h1v1h-1zM11 5h1v1h-1zM0 6h1v1h-1zM11 6h1v1h-1zM0 7h1v1h-1zM11 7h1v1h-1zM1 8h1v1h-1zM10 8h1v1h-1zM1 9h1v1h-1zM2 9h1v1h-1zM9 9h1v1h-1zM10 9h1v1h-1zM3 10h1v1h-1zM4 10h1v1h-1zM5 10h1v1h-1zM6 10h1v1h-1zM7 10h1v1h-1zM8 10h1v1h-1z"/><path fill="var(--accent)" d="M4 1h1v1h-1zM5 1h1v1h-1zM6 1h1v1h-1zM7 1h1v1h-1zM2 2h1v1h-1zM3 2h1v1h-1zM6 2h1v1h-1zM7 2h1v1h-1zM8 2h1v1h-1zM9 2h1v1h-1zM2 3h1v1h-1zM7 3h1v1h-1zM8 3h1v1h-1zM9 3h1v1h-1zM1 4h1v1h-1zM2 4h1v1h-1zM6 4h1v1h-1zM7 4h1v1h-1zM8 4h1v1h-1zM9 4h1v1h-1zM10 4h1v1h-1zM1 5h1v1h-1zM2 5h1v1h-1zM3 5h1v1h-1zM5 5h1v1h-1zM6 5h1v1h-1zM7 5h1v1h-1zM8 5h1v1h-1zM9 5h1v1h-1zM10 5h1v1h-1zM1 6h1v1h-1zM2 6h1v1h-1zM3 6h1v1h-1zM4 6h1v1h-1zM5 6h1v1h-1zM6 6h1v1h-1zM7 6h1v1h-1zM8 6h1v1h-1zM10 6h1v1h-1zM1 7h1v1h-1zM2 7h1v1h-1zM3 7h1v1h-1zM4 7h1v1h-1zM5 7h1v1h-1zM6 7h1v1h-1zM7 7h1v1h-1zM10 7h1v1h-1zM2 8h1v1h-1zM3 8h1v1h-1zM4 8h1v1h-1zM5 8h1v1h-1zM6 8h1v1h-1zM9 8h1v1h-1zM3 9h1v1h-1zM4 9h1v1h-1zM5 9h1v1h-1zM6 9h1v1h-1zM7 9h1v1h-1zM8 9h1v1h-1z"/><path fill="var(--accent-2)" d="M4 2h1v1h-1zM5 2h1v1h-1zM3 3h1v1h-1zM6 3h1v1h-1zM3 4h1v1h-1zM5 4h1v1h-1zM4 5h1v1h-1zM9 6h1v1h-1zM8 7h1v1h-1zM9 7h1v1h-1zM7 8h1v1h-1zM8 8h1v1h-1z"/><path fill="var(--text)" d="M4 3h1v1h-1zM5 3h1v1h-1zM4 4h1v1h-1z"/><path fill="var(--line-2)" d="M2 10h1v1h-1zM9 10h1v1h-1zM1 11h1v1h-1zM2 11h1v1h-1zM3 11h1v1h-1zM4 11h1v1h-1zM5 11h1v1h-1zM6 11h1v1h-1zM7 11h1v1h-1zM8 11h1v1h-1zM9 11h1v1h-1zM10 11h1v1h-1zM0 12h1v1h-1zM1 12h1v1h-1zM2 12h1v1h-1zM3 12h1v1h-1zM4 12h1v1h-1zM5 12h1v1h-1zM6 12h1v1h-1zM7 12h1v1h-1zM8 12h1v1h-1zM9 12h1v1h-1zM10 12h1v1h-1z"/></svg>
+      <p class="eyebrow">A macOS terminal for coding agents</p>
+      <h1 id="hero-title">See what your agents are doing, <span class="lit">without reading it all.</span></h1>
+      <p class="lede">
+        Agents edit dozens of files while you wait, in several sessions at once.
+        Scry shows where their changes land and which session needs you, so you
+        read less and keep your place.
+      </p>
+      <div class="actions">
+        <a class="button primary" href="https://github.com/__REPO__/releases/latest">Download for Mac</a>
+        <a class="button" href="vision.html">Read the vision</a>
+      </div>
+
+      <figure class="shot shot-wide frame reveal" style="margin-left: auto; margin-right: auto;">
+        <img src="images/window.webp" width="2248" height="978"
+             alt="A Scry window. The sidebar lists four tabs, one line each with a state mark: an agent working, with its two subagents, Explore and Plan, listed beneath it; one waiting on a permission; one finished; a dev server. Two panes show tests passing and an agent adding rate limiting. The side panel lights the files the agent is writing, draws the history as a pixel skyline, and maps the uncommitted changes by size.">
+        <span class="pin" style="--x: 0%; --y: 8%" aria-hidden="true">1</span>
+        <span class="pin" style="--x: 50%; --y: 0%" aria-hidden="true">2</span>
+        <span class="pin" style="--x: 74%; --y: 11.5%" aria-hidden="true">3</span>
+        <span class="pin" style="--x: 74%; --y: 50%" aria-hidden="true">4</span>
+      </figure>
+      <ol class="legend">
+        <li><span class="pin">1</span><div><b>Every session at a glance</b>One mark per tab: working, waiting on you, done, failed. An agent's subagents show beneath it while they run.</div></li>
+        <li><span class="pin">2</span><div><b>The agent, in a real terminal</b>Claude Code, Codex, OpenCode or anything else, as it runs today.</div></li>
+        <li><span class="pin">3</span><div><b>Where it is writing</b>Each file lights in the agent's own colour as it changes.</div></li>
+        <li><span class="pin">4</span><div><b>What it has done</b>The history as a skyline, marking the commits an agent co-wrote.</div></li>
+      </ol>
+    </section>
+
+    <!-- Goal one: changes ----------------------------------------------------->
+    <section id="changes" aria-labelledby="changes-title">
+      <div class="split">
+        <div class="copy reveal">
+          <p class="eyebrow">Goal one</p>
+          <h2 id="changes-title">See where the changes are happening</h2>
+          <p class="lede">
+            When several agents work on one codebase, you stop knowing where
+            anything changed and become a reviewer of output. Scry keeps the
+            codebase in view while they work.
+          </p>
+          <ul class="points">
+            <li><svg class="px" data-px="dot" data-scale="4" viewBox="0 0 4 4" width="16" height="16" shape-rendering="crispEdges" aria-hidden="true"><path fill="var(--accent)" d="M1 0h1v1h-1zM2 0h1v1h-1zM0 1h1v1h-1zM1 1h1v1h-1zM2 1h1v1h-1zM3 1h1v1h-1zM0 2h1v1h-1zM1 2h1v1h-1zM2 2h1v1h-1zM3 2h1v1h-1zM1 3h1v1h-1zM2 3h1v1h-1z"/></svg><div><b>The tree lights up as they write.</b> Each file glows in its agent's colour, with a line down the folders to where it is working.</div></li>
+            <li><svg class="px" data-px="dot" data-scale="4" viewBox="0 0 4 4" width="16" height="16" shape-rendering="crispEdges" aria-hidden="true"><path fill="var(--accent)" d="M1 0h1v1h-1zM2 0h1v1h-1zM0 1h1v1h-1zM1 1h1v1h-1zM2 1h1v1h-1zM3 1h1v1h-1zM0 2h1v1h-1zM1 2h1v1h-1zM2 2h1v1h-1zM3 2h1v1h-1zM1 3h1v1h-1zM2 3h1v1h-1z"/></svg><div><b>The map sizes every change,</b> so a 300-line rewrite stands out from a typo.</div></li>
+            <li><svg class="px" data-px="dot" data-scale="4" viewBox="0 0 4 4" width="16" height="16" shape-rendering="crispEdges" aria-hidden="true"><path fill="var(--accent)" d="M1 0h1v1h-1zM2 0h1v1h-1zM0 1h1v1h-1zM1 1h1v1h-1zM2 1h1v1h-1zM3 1h1v1h-1zM0 2h1v1h-1zM1 2h1v1h-1zM2 2h1v1h-1zM3 2h1v1h-1zM1 3h1v1h-1zM2 3h1v1h-1z"/></svg><div><b>History reads at a glance.</b> A skyline of commit sizes, the branches, and which commits an agent co-wrote. Click one to see the lines it wrote.</div></li>
+            <li><svg class="px" data-px="dot" data-scale="4" viewBox="0 0 4 4" width="16" height="16" shape-rendering="crispEdges" aria-hidden="true"><path fill="var(--accent)" d="M1 0h1v1h-1zM2 0h1v1h-1zM0 1h1v1h-1zM1 1h1v1h-1zM2 1h1v1h-1zM3 1h1v1h-1zM0 2h1v1h-1zM1 2h1v1h-1zM2 2h1v1h-1zM3 2h1v1h-1zM1 3h1v1h-1zM2 3h1v1h-1z"/></svg><div><b>No setup.</b> It reads the repository, not the agent, so it works for every harness.</div></li>
+          </ul>
+        </div>
+        <figure class="shot frame reveal">
+          <img src="images/dashboard.webp" width="1648" height="978" loading="lazy"
+               alt="The dashboard tab: the file tree with the agent's new file lit, the history skyline and commit list, and a treemap of the uncommitted changes beside a list of each changed file and its size.">
+        </figure>
+      </div>
+    </section>
+
+    <!-- Goal two: focus ------------------------------------------------------->
+    <section id="focus" aria-labelledby="focus-title">
+      <div class="split flip">
+        <div class="copy reveal">
+          <p class="eyebrow">Goal two</p>
+          <h2 id="focus-title">Keep your place across sessions</h2>
+          <p class="lede">
+            A frontier model can take minutes to answer, and you have five of
+            them going. Scry keeps each one's state where you can see it, and
+            says nothing when nothing is happening.
+          </p>
+          <ul class="states">
+            <li class="frame"><svg class="px" data-px="spin" data-scale="3" viewBox="0 0 8 7" width="24" height="21" shape-rendering="crispEdges" aria-hidden="true"><path fill="var(--accent)" d="M3 0h1v1h-1zM7 3h1v1h-1z"/><path fill="var(--dim)" d="M1 1h1v1h-1zM0 3h1v1h-1zM1 5h1v1h-1zM5 5h1v1h-1zM3 6h1v1h-1z"/><path fill="var(--accent-2)" d="M5 1h1v1h-1z"/></svg><div><b>Working</b><span>a command or a turn is running</span></div></li>
+            <li class="frame"><svg class="px" data-px="wait" data-scale="3" viewBox="0 0 6 6" width="18" height="18" shape-rendering="crispEdges" aria-hidden="true"><path fill="var(--warn)" d="M2 0h1v1h-1zM3 0h1v1h-1zM1 1h1v1h-1zM2 1h1v1h-1zM3 1h1v1h-1zM4 1h1v1h-1zM0 2h1v1h-1zM1 2h1v1h-1zM2 2h1v1h-1zM3 2h1v1h-1zM4 2h1v1h-1zM5 2h1v1h-1zM0 3h1v1h-1zM1 3h1v1h-1zM2 3h1v1h-1zM3 3h1v1h-1zM4 3h1v1h-1zM5 3h1v1h-1zM1 4h1v1h-1zM2 4h1v1h-1zM3 4h1v1h-1zM4 4h1v1h-1zM2 5h1v1h-1zM3 5h1v1h-1z"/></svg><div><b>Waiting</b><span>it needs a yes or an answer</span></div></li>
+            <li class="frame"><svg class="px" data-px="ring_g" data-scale="2" viewBox="0 0 8 8" width="16" height="16" shape-rendering="crispEdges" aria-hidden="true"><path fill="var(--good)" d="M2 0h1v1h-1zM3 0h1v1h-1zM4 0h1v1h-1zM5 0h1v1h-1zM1 1h1v1h-1zM6 1h1v1h-1zM0 2h1v1h-1zM7 2h1v1h-1zM0 3h1v1h-1zM7 3h1v1h-1zM0 4h1v1h-1zM7 4h1v1h-1zM0 5h1v1h-1zM7 5h1v1h-1zM1 6h1v1h-1zM6 6h1v1h-1zM2 7h1v1h-1zM3 7h1v1h-1zM4 7h1v1h-1zM5 7h1v1h-1z"/></svg><div><b>Done</b><span>finished while you looked away</span></div></li>
+            <li class="frame"><svg class="px" data-px="ring_b" data-scale="2" viewBox="0 0 8 8" width="16" height="16" shape-rendering="crispEdges" aria-hidden="true"><path fill="var(--bad)" d="M2 0h1v1h-1zM3 0h1v1h-1zM4 0h1v1h-1zM5 0h1v1h-1zM1 1h1v1h-1zM6 1h1v1h-1zM0 2h1v1h-1zM7 2h1v1h-1zM0 3h1v1h-1zM7 3h1v1h-1zM0 4h1v1h-1zM7 4h1v1h-1zM0 5h1v1h-1zM7 5h1v1h-1zM1 6h1v1h-1zM6 6h1v1h-1zM2 7h1v1h-1zM3 7h1v1h-1zM4 7h1v1h-1zM5 7h1v1h-1z"/></svg><div><b>Failed</b><span>exited with an error</span></div></li>
+          </ul>
+          <ul class="points">
+            <li><svg class="px" data-px="dot" data-scale="4" viewBox="0 0 4 4" width="16" height="16" shape-rendering="crispEdges" aria-hidden="true"><path fill="var(--accent)" d="M1 0h1v1h-1zM2 0h1v1h-1zM0 1h1v1h-1zM1 1h1v1h-1zM2 1h1v1h-1zM3 1h1v1h-1zM0 2h1v1h-1zM1 2h1v1h-1zM2 2h1v1h-1zM3 2h1v1h-1zM1 3h1v1h-1zM2 3h1v1h-1z"/></svg><div><b>In words, when you ask.</b> Hover a tab or press <kbd>⌘I</kbd> for what each pane is doing, its subagents included.</div></li>
+            <li><svg class="px" data-px="dot" data-scale="4" viewBox="0 0 4 4" width="16" height="16" shape-rendering="crispEdges" aria-hidden="true"><path fill="var(--accent)" d="M1 0h1v1h-1zM2 0h1v1h-1zM0 1h1v1h-1zM1 1h1v1h-1zM2 1h1v1h-1zM3 1h1v1h-1zM0 2h1v1h-1zM1 2h1v1h-1zM2 2h1v1h-1zM3 2h1v1h-1zM1 3h1v1h-1zM2 3h1v1h-1z"/></svg><div><b>A recap when you come back.</b> The turns, files and commands you missed, gone at your first key.</div></li>
+            <li><svg class="px" data-px="dot" data-scale="4" viewBox="0 0 4 4" width="16" height="16" shape-rendering="crispEdges" aria-hidden="true"><path fill="var(--accent)" d="M1 0h1v1h-1zM2 0h1v1h-1zM0 1h1v1h-1zM1 1h1v1h-1zM2 1h1v1h-1zM3 1h1v1h-1zM0 2h1v1h-1zM1 2h1v1h-1zM2 2h1v1h-1zM3 2h1v1h-1zM1 3h1v1h-1zM2 3h1v1h-1z"/></svg><div><b>A notification when it needs you</b> and you are looking somewhere else.</div></li>
+          </ul>
+        </div>
+        <figure class="shot frame reveal">
+          <img src="images/activity.webp" width="1648" height="978" loading="lazy"
+               alt="A tab's activity card, opened beside the sidebar: the agent's task, Add rate limiting, marked Working, with its folder and branch; then a line per pane, a shell sitting idle and Claude working for 11 seconds, with its subagents Explore and Plan beneath it and how long each has run.">
+        </figure>
+      </div>
+    </section>
+
+    <!-- Editor ---------------------------------------------------------------->
+    <section id="editor" aria-labelledby="editor-title">
+      <div class="split">
+        <div class="copy reveal">
+          <p class="eyebrow">Beside the agent</p>
+          <h2 id="editor-title">Touch up what it changed</h2>
+          <p class="lede">
+            ⌘-click a path an agent prints and the file opens in a split beside
+            it, with its changes tinted.
+          </p>
+          <ul class="points">
+            <li><svg class="px" data-px="dot" data-scale="4" viewBox="0 0 4 4" width="16" height="16" shape-rendering="crispEdges" aria-hidden="true"><path fill="var(--accent)" d="M1 0h1v1h-1zM2 0h1v1h-1zM0 1h1v1h-1zM1 1h1v1h-1zM2 1h1v1h-1zM3 1h1v1h-1zM0 2h1v1h-1zM1 2h1v1h-1zM2 2h1v1h-1zM3 2h1v1h-1zM1 3h1v1h-1zM2 3h1v1h-1z"/></svg><div><b>Markdown opens formatted.</b> Edit it as it reads, and the Markdown underneath follows. One click shows the source.</div></li>
+            <li><svg class="px" data-px="dot" data-scale="4" viewBox="0 0 4 4" width="16" height="16" shape-rendering="crispEdges" aria-hidden="true"><path fill="var(--accent)" d="M1 0h1v1h-1zM2 0h1v1h-1zM0 1h1v1h-1zM1 1h1v1h-1zM2 1h1v1h-1zM3 1h1v1h-1zM0 2h1v1h-1zM1 2h1v1h-1zM2 2h1v1h-1zM3 2h1v1h-1zM1 3h1v1h-1zM2 3h1v1h-1z"/></svg><div><b>The file on disk wins.</b> When the agent writes to it, the editor reloads, or asks first if you have edits of your own.</div></li>
+            <li><svg class="px" data-px="dot" data-scale="4" viewBox="0 0 4 4" width="16" height="16" shape-rendering="crispEdges" aria-hidden="true"><path fill="var(--accent)" d="M1 0h1v1h-1zM2 0h1v1h-1zM0 1h1v1h-1zM1 1h1v1h-1zM2 1h1v1h-1zM3 1h1v1h-1zM0 2h1v1h-1zM1 2h1v1h-1zM2 2h1v1h-1zM3 2h1v1h-1zM1 3h1v1h-1zM2 3h1v1h-1z"/></svg><div><b>Saves keep the file as it was:</b> its encoding, line endings and permissions.</div></li>
+          </ul>
+        </div>
+        <figure class="shot frame reveal">
+          <img src="images/editor.webp" width="2568" height="978" loading="lazy"
+               alt="The README the agent edited, open formatted in a split beside the agent, with the new Rate limits section tinted as a change.">
+        </figure>
+      </div>
+    </section>
+
+    <!-- The rest of the panel ------------------------------------------------->
+    <section id="panel" aria-labelledby="panel-title">
+      <div class="section-head reveal">
+        <p class="eyebrow">The side panel</p>
+        <h2 id="panel-title">An IDE's awareness, in a terminal</h2>
+        <p class="lede">
+          Everything in the panel is found, not configured. A section with
+          nothing to say is not drawn, and a closed one stops asking.
+        </p>
+      </div>
+      <div class="tiles">
+        <article class="tile frame reveal"><svg class="px" data-px="lens" data-scale="3" viewBox="0 0 12 11" width="36" height="33" shape-rendering="crispEdges" aria-hidden="true"><path fill="var(--dim)" d="M3 0h1v1h-1zM4 0h1v1h-1zM5 0h1v1h-1zM6 0h1v1h-1zM2 1h1v1h-1zM7 1h1v1h-1zM1 2h1v1h-1zM8 2h1v1h-1zM1 3h1v1h-1zM8 3h1v1h-1zM1 4h1v1h-1zM8 4h1v1h-1zM1 5h1v1h-1zM8 5h1v1h-1zM2 6h1v1h-1zM7 6h1v1h-1zM3 7h1v1h-1zM4 7h1v1h-1zM5 7h1v1h-1zM6 7h1v1h-1z"/><path fill="var(--accent)" d="M3 1h1v1h-1zM4 1h1v1h-1zM5 1h1v1h-1zM6 1h1v1h-1zM2 2h1v1h-1zM5 2h1v1h-1zM6 2h1v1h-1zM7 2h1v1h-1zM2 3h1v1h-1zM4 3h1v1h-1zM5 3h1v1h-1zM6 3h1v1h-1zM7 3h1v1h-1zM2 4h1v1h-1zM3 4h1v1h-1zM4 4h1v1h-1zM5 4h1v1h-1zM6 4h1v1h-1zM7 4h1v1h-1zM2 5h1v1h-1zM3 5h1v1h-1zM4 5h1v1h-1zM5 5h1v1h-1zM6 5h1v1h-1zM7 5h1v1h-1zM3 6h1v1h-1zM4 6h1v1h-1zM5 6h1v1h-1zM6 6h1v1h-1z"/><path fill="var(--accent-2)" d="M3 2h1v1h-1zM3 3h1v1h-1z"/><path fill="var(--text)" d="M4 2h1v1h-1zM7 7h1v1h-1zM8 7h1v1h-1zM7 8h1v1h-1zM8 8h1v1h-1zM9 8h1v1h-1zM8 9h1v1h-1zM9 9h1v1h-1zM10 9h1v1h-1zM9 10h1v1h-1zM10 10h1v1h-1z"/></svg><h3>CI and CD</h3><p>The build for the commit you are on, from GitHub or GitLab, and a notice when it fails.</p></article>
+        <article class="tile frame reveal"><svg class="px" data-px="lens" data-scale="3" viewBox="0 0 12 11" width="36" height="33" shape-rendering="crispEdges" aria-hidden="true"><path fill="var(--dim)" d="M3 0h1v1h-1zM4 0h1v1h-1zM5 0h1v1h-1zM6 0h1v1h-1zM2 1h1v1h-1zM7 1h1v1h-1zM1 2h1v1h-1zM8 2h1v1h-1zM1 3h1v1h-1zM8 3h1v1h-1zM1 4h1v1h-1zM8 4h1v1h-1zM1 5h1v1h-1zM8 5h1v1h-1zM2 6h1v1h-1zM7 6h1v1h-1zM3 7h1v1h-1zM4 7h1v1h-1zM5 7h1v1h-1zM6 7h1v1h-1z"/><path fill="var(--accent)" d="M3 1h1v1h-1zM4 1h1v1h-1zM5 1h1v1h-1zM6 1h1v1h-1zM2 2h1v1h-1zM5 2h1v1h-1zM6 2h1v1h-1zM7 2h1v1h-1zM2 3h1v1h-1zM4 3h1v1h-1zM5 3h1v1h-1zM6 3h1v1h-1zM7 3h1v1h-1zM2 4h1v1h-1zM3 4h1v1h-1zM4 4h1v1h-1zM5 4h1v1h-1zM6 4h1v1h-1zM7 4h1v1h-1zM2 5h1v1h-1zM3 5h1v1h-1zM4 5h1v1h-1zM5 5h1v1h-1zM6 5h1v1h-1zM7 5h1v1h-1zM3 6h1v1h-1zM4 6h1v1h-1zM5 6h1v1h-1zM6 6h1v1h-1z"/><path fill="var(--accent-2)" d="M3 2h1v1h-1zM3 3h1v1h-1z"/><path fill="var(--text)" d="M4 2h1v1h-1zM7 7h1v1h-1zM8 7h1v1h-1zM7 8h1v1h-1zM8 8h1v1h-1zM9 8h1v1h-1zM8 9h1v1h-1zM9 9h1v1h-1zM10 9h1v1h-1zM9 10h1v1h-1zM10 10h1v1h-1z"/></svg><h3>Running</h3><p>The ports your panes are serving, a click from the browser.</p></article>
+        <article class="tile frame reveal"><svg class="px" data-px="lens" data-scale="3" viewBox="0 0 12 11" width="36" height="33" shape-rendering="crispEdges" aria-hidden="true"><path fill="var(--dim)" d="M3 0h1v1h-1zM4 0h1v1h-1zM5 0h1v1h-1zM6 0h1v1h-1zM2 1h1v1h-1zM7 1h1v1h-1zM1 2h1v1h-1zM8 2h1v1h-1zM1 3h1v1h-1zM8 3h1v1h-1zM1 4h1v1h-1zM8 4h1v1h-1zM1 5h1v1h-1zM8 5h1v1h-1zM2 6h1v1h-1zM7 6h1v1h-1zM3 7h1v1h-1zM4 7h1v1h-1zM5 7h1v1h-1zM6 7h1v1h-1z"/><path fill="var(--accent)" d="M3 1h1v1h-1zM4 1h1v1h-1zM5 1h1v1h-1zM6 1h1v1h-1zM2 2h1v1h-1zM5 2h1v1h-1zM6 2h1v1h-1zM7 2h1v1h-1zM2 3h1v1h-1zM4 3h1v1h-1zM5 3h1v1h-1zM6 3h1v1h-1zM7 3h1v1h-1zM2 4h1v1h-1zM3 4h1v1h-1zM4 4h1v1h-1zM5 4h1v1h-1zM6 4h1v1h-1zM7 4h1v1h-1zM2 5h1v1h-1zM3 5h1v1h-1zM4 5h1v1h-1zM5 5h1v1h-1zM6 5h1v1h-1zM7 5h1v1h-1zM3 6h1v1h-1zM4 6h1v1h-1zM5 6h1v1h-1zM6 6h1v1h-1z"/><path fill="var(--accent-2)" d="M3 2h1v1h-1zM3 3h1v1h-1z"/><path fill="var(--text)" d="M4 2h1v1h-1zM7 7h1v1h-1zM8 7h1v1h-1zM7 8h1v1h-1zM8 8h1v1h-1zM9 8h1v1h-1zM8 9h1v1h-1zM9 9h1v1h-1zM10 9h1v1h-1zM9 10h1v1h-1zM10 10h1v1h-1z"/></svg><h3>Containers</h3><p>What Docker or Podman is running, with logs and a shell a click away.</p></article>
+        <article class="tile frame reveal"><svg class="px" data-px="cards" data-scale="3" viewBox="0 0 12 11" width="36" height="33" shape-rendering="crispEdges" aria-hidden="true"><path fill="var(--dim)" d="M2 0h1v1h-1zM3 0h1v1h-1zM4 0h1v1h-1zM5 0h1v1h-1zM6 0h1v1h-1zM7 0h1v1h-1zM8 0h1v1h-1zM9 0h1v1h-1zM2 1h1v1h-1zM9 1h1v1h-1zM0 2h1v1h-1zM1 2h1v1h-1zM2 2h1v1h-1zM3 2h1v1h-1zM4 2h1v1h-1zM5 2h1v1h-1zM6 2h1v1h-1zM7 2h1v1h-1zM8 2h1v1h-1zM9 2h1v1h-1zM0 3h1v1h-1zM9 3h1v1h-1zM0 4h1v1h-1zM2 4h1v1h-1zM3 4h1v1h-1zM4 4h1v1h-1zM5 4h1v1h-1zM6 4h1v1h-1zM7 4h1v1h-1zM9 4h1v1h-1zM0 5h1v1h-1zM9 5h1v1h-1zM0 6h1v1h-1zM1 6h1v1h-1zM2 6h1v1h-1zM3 6h1v1h-1zM4 6h1v1h-1zM5 6h1v1h-1zM6 6h1v1h-1zM7 6h1v1h-1zM8 6h1v1h-1zM9 6h1v1h-1zM0 7h1v1h-1zM10 7h1v1h-1zM0 8h1v1h-1zM2 8h1v1h-1zM3 8h1v1h-1zM4 8h1v1h-1zM5 8h1v1h-1zM6 8h1v1h-1zM7 8h1v1h-1zM9 8h1v1h-1zM0 9h1v1h-1zM10 9h1v1h-1zM0 10h1v1h-1zM1 10h1v1h-1zM2 10h1v1h-1zM3 10h1v1h-1zM4 10h1v1h-1zM5 10h1v1h-1zM6 10h1v1h-1zM7 10h1v1h-1zM8 10h1v1h-1zM9 10h1v1h-1z"/><path fill="var(--accent)" d="M3 1h1v1h-1zM4 1h1v1h-1zM5 1h1v1h-1zM6 1h1v1h-1zM7 1h1v1h-1zM8 1h1v1h-1z"/><path fill="var(--warn)" d="M1 3h1v1h-1zM2 3h1v1h-1zM3 3h1v1h-1zM4 3h1v1h-1zM5 3h1v1h-1zM6 3h1v1h-1zM7 3h1v1h-1zM8 3h1v1h-1zM1 4h1v1h-1zM8 4h1v1h-1zM1 5h1v1h-1zM2 5h1v1h-1zM3 5h1v1h-1zM4 5h1v1h-1zM5 5h1v1h-1zM6 5h1v1h-1zM7 5h1v1h-1zM8 5h1v1h-1z"/><path fill="var(--good)" d="M1 7h1v1h-1zM2 7h1v1h-1zM3 7h1v1h-1zM4 7h1v1h-1zM5 7h1v1h-1zM6 7h1v1h-1zM7 7h1v1h-1zM8 7h1v1h-1zM9 7h1v1h-1zM1 8h1v1h-1zM8 8h1v1h-1zM1 9h1v1h-1zM2 9h1v1h-1zM3 9h1v1h-1zM4 9h1v1h-1zM5 9h1v1h-1zM6 9h1v1h-1zM7 9h1v1h-1zM8 9h1v1h-1zM9 9h1v1h-1z"/></svg><h3>Scheduled jobs</h3><p>An agent on a schedule, each run a tab you can open and carry on.</p></article>
+        <article class="tile frame reveal"><svg class="px" data-px="cards" data-scale="3" viewBox="0 0 12 11" width="36" height="33" shape-rendering="crispEdges" aria-hidden="true"><path fill="var(--dim)" d="M2 0h1v1h-1zM3 0h1v1h-1zM4 0h1v1h-1zM5 0h1v1h-1zM6 0h1v1h-1zM7 0h1v1h-1zM8 0h1v1h-1zM9 0h1v1h-1zM2 1h1v1h-1zM9 1h1v1h-1zM0 2h1v1h-1zM1 2h1v1h-1zM2 2h1v1h-1zM3 2h1v1h-1zM4 2h1v1h-1zM5 2h1v1h-1zM6 2h1v1h-1zM7 2h1v1h-1zM8 2h1v1h-1zM9 2h1v1h-1zM0 3h1v1h-1zM9 3h1v1h-1zM0 4h1v1h-1zM2 4h1v1h-1zM3 4h1v1h-1zM4 4h1v1h-1zM5 4h1v1h-1zM6 4h1v1h-1zM7 4h1v1h-1zM9 4h1v1h-1zM0 5h1v1h-1zM9 5h1v1h-1zM0 6h1v1h-1zM1 6h1v1h-1zM2 6h1v1h-1zM3 6h1v1h-1zM4 6h1v1h-1zM5 6h1v1h-1zM6 6h1v1h-1zM7 6h1v1h-1zM8 6h1v1h-1zM9 6h1v1h-1zM0 7h1v1h-1zM10 7h1v1h-1zM0 8h1v1h-1zM2 8h1v1h-1zM3 8h1v1h-1zM4 8h1v1h-1zM5 8h1v1h-1zM6 8h1v1h-1zM7 8h1v1h-1zM9 8h1v1h-1zM0 9h1v1h-1zM10 9h1v1h-1zM0 10h1v1h-1zM1 10h1v1h-1zM2 10h1v1h-1zM3 10h1v1h-1zM4 10h1v1h-1zM5 10h1v1h-1zM6 10h1v1h-1zM7 10h1v1h-1zM8 10h1v1h-1zM9 10h1v1h-1z"/><path fill="var(--accent)" d="M3 1h1v1h-1zM4 1h1v1h-1zM5 1h1v1h-1zM6 1h1v1h-1zM7 1h1v1h-1zM8 1h1v1h-1z"/><path fill="var(--warn)" d="M1 3h1v1h-1zM2 3h1v1h-1zM3 3h1v1h-1zM4 3h1v1h-1zM5 3h1v1h-1zM6 3h1v1h-1zM7 3h1v1h-1zM8 3h1v1h-1zM1 4h1v1h-1zM8 4h1v1h-1zM1 5h1v1h-1zM2 5h1v1h-1zM3 5h1v1h-1zM4 5h1v1h-1zM5 5h1v1h-1zM6 5h1v1h-1zM7 5h1v1h-1zM8 5h1v1h-1z"/><path fill="var(--good)" d="M1 7h1v1h-1zM2 7h1v1h-1zM3 7h1v1h-1zM4 7h1v1h-1zM5 7h1v1h-1zM6 7h1v1h-1zM7 7h1v1h-1zM8 7h1v1h-1zM9 7h1v1h-1zM1 8h1v1h-1zM8 8h1v1h-1zM1 9h1v1h-1zM2 9h1v1h-1zM3 9h1v1h-1zM4 9h1v1h-1zM5 9h1v1h-1zM6 9h1v1h-1zM7 9h1v1h-1zM8 9h1v1h-1zM9 9h1v1h-1z"/></svg><h3>The dashboard</h3><p>The whole panel, laid out wide in a tab of its own.</p></article>
+        <article class="tile frame reveal"><svg class="px" data-px="cards" data-scale="3" viewBox="0 0 12 11" width="36" height="33" shape-rendering="crispEdges" aria-hidden="true"><path fill="var(--dim)" d="M2 0h1v1h-1zM3 0h1v1h-1zM4 0h1v1h-1zM5 0h1v1h-1zM6 0h1v1h-1zM7 0h1v1h-1zM8 0h1v1h-1zM9 0h1v1h-1zM2 1h1v1h-1zM9 1h1v1h-1zM0 2h1v1h-1zM1 2h1v1h-1zM2 2h1v1h-1zM3 2h1v1h-1zM4 2h1v1h-1zM5 2h1v1h-1zM6 2h1v1h-1zM7 2h1v1h-1zM8 2h1v1h-1zM9 2h1v1h-1zM0 3h1v1h-1zM9 3h1v1h-1zM0 4h1v1h-1zM2 4h1v1h-1zM3 4h1v1h-1zM4 4h1v1h-1zM5 4h1v1h-1zM6 4h1v1h-1zM7 4h1v1h-1zM9 4h1v1h-1zM0 5h1v1h-1zM9 5h1v1h-1zM0 6h1v1h-1zM1 6h1v1h-1zM2 6h1v1h-1zM3 6h1v1h-1zM4 6h1v1h-1zM5 6h1v1h-1zM6 6h1v1h-1zM7 6h1v1h-1zM8 6h1v1h-1zM9 6h1v1h-1zM0 7h1v1h-1zM10 7h1v1h-1zM0 8h1v1h-1zM2 8h1v1h-1zM3 8h1v1h-1zM4 8h1v1h-1zM5 8h1v1h-1zM6 8h1v1h-1zM7 8h1v1h-1zM9 8h1v1h-1zM0 9h1v1h-1zM10 9h1v1h-1zM0 10h1v1h-1zM1 10h1v1h-1zM2 10h1v1h-1zM3 10h1v1h-1zM4 10h1v1h-1zM5 10h1v1h-1zM6 10h1v1h-1zM7 10h1v1h-1zM8 10h1v1h-1zM9 10h1v1h-1z"/><path fill="var(--accent)" d="M3 1h1v1h-1zM4 1h1v1h-1zM5 1h1v1h-1zM6 1h1v1h-1zM7 1h1v1h-1zM8 1h1v1h-1z"/><path fill="var(--warn)" d="M1 3h1v1h-1zM2 3h1v1h-1zM3 3h1v1h-1zM4 3h1v1h-1zM5 3h1v1h-1zM6 3h1v1h-1zM7 3h1v1h-1zM8 3h1v1h-1zM1 4h1v1h-1zM8 4h1v1h-1zM1 5h1v1h-1zM2 5h1v1h-1zM3 5h1v1h-1zM4 5h1v1h-1zM5 5h1v1h-1zM6 5h1v1h-1zM7 5h1v1h-1zM8 5h1v1h-1z"/><path fill="var(--good)" d="M1 7h1v1h-1zM2 7h1v1h-1zM3 7h1v1h-1zM4 7h1v1h-1zM5 7h1v1h-1zM6 7h1v1h-1zM7 7h1v1h-1zM8 7h1v1h-1zM9 7h1v1h-1zM1 8h1v1h-1zM8 8h1v1h-1zM1 9h1v1h-1zM2 9h1v1h-1zM3 9h1v1h-1zM4 9h1v1h-1zM5 9h1v1h-1zM6 9h1v1h-1zM7 9h1v1h-1zM8 9h1v1h-1zM9 9h1v1h-1z"/></svg><h3>Agents can drive it</h3><p><code>scry-ctl</code> lets an agent open a pane for a dev server and read it back, without blocking its own shell.</p></article>
+      </div>
+    </section>
+
+    <!-- Underneath ------------------------------------------------------------>
+    <section id="underneath" aria-labelledby="underneath-title">
+      <div class="section-head reveal">
+        <p class="eyebrow">Underneath</p>
+        <h2 id="underneath-title">A real terminal first</h2>
+        <p class="lede">
+          Scry is built on <strong>libghostty-vt</strong> for the terminal
+          itself and draws every frame with its own Metal renderer. Nothing
+          covers program output, and an idle window costs nothing.
+        </p>
+      </div>
+      <div class="tiles">
+        <article class="tile frame reveal"><h3>Quiet at rest</h3><p>Nothing moves, glows or ticks unless something is happening. The frame loop runs only when there is something to draw.</p></article>
+        <article class="tile frame reveal"><h3>Splits, tabs and sessions</h3><p>A command palette, scrollback search, ⌘-click links, a quick terminal on a hotkey, and everything back after a relaunch.</p></article>
+        <article class="tile frame reveal"><h3>The basics, done properly</h3><p>Input methods, dead keys and dictation; the Kitty keyboard protocol; shell integration without editing your dotfiles.</p></article>
+        <article class="tile frame reveal"><h3>Text files, all the way down</h3><p>Settings and themes are files the windows edit, so a hand edit and a click always agree.</p></article>
+      </div>
+    </section>
+
+    <!-- Install --------------------------------------------------------------->
+    <section id="install" aria-labelledby="install-title">
+      <div class="section-head reveal">
+        <p class="eyebrow">Install</p>
+        <h2 id="install-title">Get Scry</h2>
+      </div>
+      <div class="install-grid">
+        <article class="tile frame">
+          <h3>Download</h3>
+          <p>
+            Get the latest <code>Scry-&lt;version&gt;.zip</code> from the
+            <a href="https://github.com/__REPO__/releases/latest">releases page</a>
+            and move <code>Scry.app</code> to Applications. Scry needs macOS 14
+            or later on Apple Silicon.
+          </p>
+          <p style="margin-top: 1.2rem"><a class="button primary" href="https://github.com/__REPO__/releases/latest">Download for Mac</a></p>
+        </article>
+        <article class="tile frame">
+          <h3>Build from source</h3>
+          <p>Needs Xcode 26. The pinned Zig toolchain and libghostty-vt source are fetched for you.</p>
+          <pre class="term"><code><span class="p">❯</span> git clone https://github.com/__REPO__.git
+<span class="p">❯</span> cd __NAME__
+<span class="p">❯</span> ./scripts/bootstrap.sh
+<span class="p">❯</span> ./scripts/bundle-app.sh --install</code><button class="copy-button" type="button" hidden>Copy</button></pre>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <p class="wordmark" aria-hidden="true">Scry</p>
+    <nav aria-label="More">
+      <a href="vision.html">Vision</a>
+      <a href="https://github.com/__REPO__">GitHub</a>
+      <a href="https://github.com/__REPO__/releases">Releases</a>
+    </nav>
+    <p>
+      Scry is open source under the
+      <a href="https://github.com/__REPO__/blob/main/LICENSE">MIT License</a>.
+      It is built on <a href="https://github.com/ghostty-org/ghostty">libghostty-vt</a>
+      and includes software under
+      <a href="https://github.com/__REPO__/blob/main/THIRD_PARTY_NOTICES.txt">other licenses</a>.
+    </p>
+  </footer>
+
+  <script type="importmap">
+    {
+      "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js" },
+      "integrity": { "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js": "sha384-IDC7sAMAIMB/TZ6dgKKPPAKZ2bXXXP8+FBMBC8cU319eBhKITx+PaalhfDkDNH28" }
+    }
+  </script>
+  <script type="module" src="main.js"></script>
+</body>
+</html>

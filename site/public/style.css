@@ -1,0 +1,334 @@
+/* The page wears Scry's default theme: its colours, and pixel art where the
+   app draws pixel art. Frames, buttons and pins are drawn in whole steps of
+   --px, never rounded corners, so they read as pixels at any size. */
+
+:root {
+  --page: #16151d;
+  --raised: #1f1d29;
+  --sunk: #111017;
+  --line: #2a2836;
+  --line-2: #3a3748;
+  --text: #e4e2ec;
+  --dim: #8e8b9c;
+    --accent: #a690ff;
+  --accent-2: color-mix(in srgb, var(--accent) 55%, white);
+  --good: #7fd88f;
+  --warn: #f2c46d;
+  --bad: #f0707a;
+  --px: 4px;
+  --gutter: max(20px, calc((100vw - 1180px) / 2));
+  --sans: "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --pixel: "Pixelify Sans", var(--mono);
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+/* The page colour is on the root alone: a body background would paint over
+   the field, which sits at a negative z-index. */
+html { background: var(--page); scroll-behavior: smooth; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+body {
+  margin: 0;
+  color: var(--text);
+  font: 17px/1.6 var(--sans);
+  -webkit-font-smoothing: antialiased;
+  overflow-x: clip;
+}
+
+a { color: var(--accent); text-underline-offset: 3px; }
+a:hover { text-decoration-thickness: 2px; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+::selection { background: var(--accent); color: var(--sunk); }
+
+h1, h2, h3 { margin: 0; line-height: 1.08; }
+h1, h2 { font-family: var(--pixel); font-weight: 700; letter-spacing: 0; }
+h2 { font-size: clamp(2.1rem, 4.6vw, 3.4rem); }
+h3 { font-size: 1.08rem; font-weight: 650; letter-spacing: -0.01em; margin-bottom: 0.35rem; }
+p { margin: 0 0 1rem; }
+
+code, kbd {
+  font: 0.86em var(--mono);
+  background: var(--raised);
+  border: 1px solid var(--line);
+  padding: 0.06em 0.36em;
+}
+
+img.sprite, img[src*="sprites/"], .px { image-rendering: pixelated; }
+svg.px { display: inline-block; flex: none; vertical-align: middle; }
+
+.eyebrow {
+  margin: 0 0 1rem;
+  color: var(--accent);
+  font: 500 0.78rem var(--mono);
+  text-transform: uppercase;
+  letter-spacing: 0.16em;
+}
+.lede { color: var(--dim); font-size: 1.15rem; max-width: 660px; }
+.dim { color: var(--dim); }
+
+/* --- Pixel frames ------------------------------------------------------------
+   A frame is four box-shadows a --px out on each side, which leaves each
+   corner's pixel empty: the chamfer pixel art uses for a rounded box. */
+
+.frame {
+  background: var(--raised);
+  box-shadow:
+    0 calc(-1 * var(--px)) 0 0 var(--line-2),
+    0 var(--px) 0 0 var(--line-2),
+    calc(-1 * var(--px)) 0 0 0 var(--line-2),
+    var(--px) 0 0 0 var(--line-2);
+  margin: var(--px);
+}
+.frame.lit {
+  box-shadow:
+    0 calc(-1 * var(--px)) 0 0 var(--accent),
+    0 var(--px) 0 0 var(--accent),
+    calc(-1 * var(--px)) 0 0 0 var(--accent),
+    var(--px) 0 0 0 var(--accent),
+    0 calc(3 * var(--px)) 0 0 color-mix(in srgb, var(--accent) 25%, transparent);
+}
+
+/* --- Background field and the bar ------------------------------------------ */
+
+#field {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  z-index: -1;
+  image-rendering: pixelated;
+  opacity: 0;
+  transition: opacity 1.2s;
+  pointer-events: none;
+}
+#field.on { opacity: 0.85; }
+
+.bar {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 14px var(--gutter);
+  background: color-mix(in srgb, var(--page) 82%, transparent);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--line);
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  color: var(--text);
+  text-decoration: none;
+  font: 700 1.25rem var(--pixel);
+}
+.brand img { image-rendering: pixelated; }
+.bar nav { display: flex; align-items: center; gap: 1.5rem; }
+.bar nav a { color: var(--dim); text-decoration: none; font-size: 0.92rem; }
+.bar nav a:hover, .bar nav a[aria-current] { color: var(--text); }
+@media (max-width: 760px) { .bar nav a:not(.button) { display: none; } }
+
+/* --- Buttons ------------------------------------------------------------------ */
+
+.actions { display: flex; gap: 1.1rem; flex-wrap: wrap; align-items: center; }
+.button {
+  --edge: var(--line-2);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.6rem 1.15rem;
+  margin: var(--px);
+  color: var(--text);
+  background: var(--raised);
+  font: 700 1rem var(--pixel);
+  text-decoration: none;
+  box-shadow:
+    0 calc(-1 * var(--px)) 0 0 var(--edge),
+    0 var(--px) 0 0 var(--edge),
+    calc(-1 * var(--px)) 0 0 0 var(--edge),
+    var(--px) 0 0 0 var(--edge),
+    0 calc(2 * var(--px)) 0 0 var(--sunk);
+  transition: transform 0.08s steps(2);
+}
+.button:hover { text-decoration: none; transform: translateY(-2px); }
+.button:active { transform: translateY(var(--px)); }
+.button.primary { --edge: var(--accent); background: var(--accent); color: var(--sunk); }
+.button.small { padding: 0.3rem 0.8rem; font-size: 0.9rem; }
+
+/* --- Sections ----------------------------------------------------------------- */
+
+main > section { padding: 112px var(--gutter) 0; }
+.section-head { max-width: 760px; margin-bottom: 2.4rem; }
+.section-head h2 { margin-bottom: 1.1rem; }
+
+.hero { padding-top: 88px !important; text-align: center; }
+.hero h1 { font-size: clamp(2.6rem, 7vw, 5.4rem); margin: 0 auto 1.4rem; max-width: 980px; }
+.hero h1 .lit { color: var(--accent); }
+.hero .lede { margin: 0 auto 2rem; }
+.hero .actions { justify-content: center; }
+.hero-ball { margin: 0 auto 1.4rem; display: block; }
+
+/* A screenshot in a frame, with numbered pins over what it points at. */
+.shot { position: relative; padding: 0; overflow: visible; }
+.shot img { display: block; width: 100%; height: auto; }
+.shot-wide { margin-top: 3.6rem; }
+.pin {
+  position: absolute;
+  left: var(--x);
+  top: var(--y);
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  font: 700 0.95rem var(--pixel);
+  color: var(--sunk);
+  background: var(--accent);
+  box-shadow: 0 -3px 0 0 var(--accent), 0 3px 0 0 var(--accent), -3px 0 0 0 var(--accent), 3px 0 0 0 var(--accent),
+    0 6px 0 0 color-mix(in srgb, var(--sunk) 70%, transparent);
+  transform: translate(-50%, -50%);
+}
+.legend {
+  list-style: none;
+  padding: 0;
+  margin: 2.2rem 0 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 1.4rem;
+  text-align: left;
+}
+.legend li { display: flex; gap: 0.9rem; align-items: flex-start; color: var(--dim); }
+.legend b { color: var(--text); display: block; }
+.legend .pin { position: static; transform: none; flex: none; margin: 3px; }
+
+/* Text beside a screenshot, swapping sides down the page. */
+.split {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  gap: clamp(28px, 5vw, 64px);
+  align-items: center;
+}
+.split.flip { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); }
+.split.flip .copy { order: 2; }
+@media (max-width: 900px) {
+  .split, .split.flip { grid-template-columns: 1fr; }
+  .split.flip .copy { order: 0; }
+}
+.copy h2 { margin-bottom: 1.1rem; }
+.points { list-style: none; padding: 0; margin: 1.6rem 0 0; display: grid; gap: 1rem; }
+.points li { display: grid; grid-template-columns: 28px 1fr; gap: 0.8rem; color: var(--dim); }
+.points li b { color: var(--text); }
+.points svg { margin-top: 5px; }
+
+/* The state vocabulary, as the chrome draws it. */
+.states {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 14px;
+  margin: 1.8rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+.states li { padding: 14px 16px; display: flex; align-items: center; gap: 12px; font-size: 0.92rem; }
+.states li span { color: var(--dim); display: block; font-size: 0.82rem; line-height: 1.35; }
+.states li b { font-weight: 600; }
+
+/* Tiles: the rest of the panel. */
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+  gap: 18px;
+}
+.tile { padding: 22px 22px 18px; }
+.tile p { color: var(--dim); font-size: 0.95rem; margin: 0; }
+.tile .px { margin-bottom: 0.9rem; }
+
+/* --- Install and footer ------------------------------------------------------ */
+
+.install-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 22px; }
+.term {
+  margin: 1rem 0 0;
+  padding: 14px 16px;
+  background: var(--sunk);
+  font: 0.86rem/1.7 var(--mono);
+  overflow-x: auto;
+  position: relative;
+}
+.term .p { color: var(--accent); }
+.copy-button {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  font: 600 0.75rem var(--mono);
+  color: var(--dim);
+  background: var(--raised);
+  border: 1px solid var(--line-2);
+  padding: 2px 8px;
+  cursor: pointer;
+}
+
+.foot {
+  margin-top: 140px;
+  padding: 56px var(--gutter) 48px;
+  border-top: 1px solid var(--line);
+  display: grid;
+  gap: 1.2rem;
+  justify-items: center;
+  text-align: center;
+  color: var(--dim);
+  font-size: 0.9rem;
+}
+.foot .wordmark { font: 700 clamp(3rem, 10vw, 7rem) var(--pixel); color: var(--line-2); line-height: 1; margin: 0; }
+.foot nav { display: flex; gap: 1.4rem; }
+.foot nav a { color: var(--dim); }
+
+/* --- The vision page ------------------------------------------------------------ */
+
+.doc { max-width: 860px; margin: 0 auto; padding: 0 20px; }
+main.doc > section { padding: 88px 0 0; }
+.doc h2 { font-size: clamp(1.8rem, 3.6vw, 2.6rem); margin-bottom: 1.2rem; }
+.doc p, .doc li { color: color-mix(in srgb, var(--text) 82%, var(--dim)); }
+.doc blockquote {
+  margin: 1.6rem 0;
+  padding: 18px 22px;
+  font-size: 1.12rem;
+  color: var(--text);
+}
+.goals { display: grid; gap: 22px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); margin-top: 1.6rem; }
+.goal { padding: 26px; }
+.goal h3 { font: 700 1.3rem var(--pixel); margin: 0.8rem 0 0.6rem; }
+.principles { list-style: none; counter-reset: principle; padding: 0; display: grid; gap: 16px; }
+.principles li { counter-increment: principle; padding: 18px 22px 16px 70px; position: relative; }
+.principles li::before {
+  content: counter(principle);
+  position: absolute;
+  left: 22px;
+  top: 14px;
+  font: 700 1.8rem var(--pixel);
+  color: var(--accent);
+}
+.principles b { color: var(--text); display: block; margin-bottom: 0.2rem; }
+table { width: 100%; border-collapse: collapse; font-size: 0.92rem; margin: 1.2rem 0; }
+th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font: 700 0.95rem var(--pixel); color: var(--dim); }
+td:first-child { color: var(--text); white-space: nowrap; }
+.table-wrap { overflow-x: auto; }
+.horizons { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+.horizons .tile h3 { font-family: var(--pixel); color: var(--accent); }
+
+/* --- Motion -------------------------------------------------------------------
+   Things arrive in steps, the way a sprite moves, not on a smooth curve.
+   Hidden only by script, and only to show again; without it, or with
+   reduced motion, the page is as written. */
+
+.js .reveal { opacity: 0; transform: translateY(16px); }
+.js.ready .reveal { opacity: 1; transform: none; }
+.js .reveal.in { opacity: 1; transform: none; transition: opacity 0.4s steps(4), transform 0.4s steps(4); }
+@media (prefers-reduced-motion: reduce) {
+  .js .reveal { opacity: 1; transform: none; }
+  .button { transition: none; }
+}

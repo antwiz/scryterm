@@ -60,9 +60,10 @@ the detail.
   `Info.plist`, the entitlements and the generator of the icon.
 - `scripts/release.sh` — a signed, notarized zip to hand out;
   `scripts/notices.sh` writes `THIRD_PARTY_NOTICES.txt`.
-- `site` — the website, static, published to GitHub Pages by
-  `.github/workflows/pages.yml`. The README's screenshots live there too.
-  `scripts/site-sprites.sh` writes its sprites.
+- `site` — the website, with its own `CLAUDE.md`: `site/public` is the
+  page, deployed to a Cloudflare Worker by `.github/workflows/site.yml`.
+  `scripts/demo/shoot.sh` and `scripts/site-sprites.sh` write its
+  screenshots and sprites. The README's images are in `docs/images`.
 - `shell-integration` — the scripts a shell loads to report prompts,
   commands and its directory; shipped in the app's Resources.
 - `docs/explainers` — a short note per feature on how it works. Read the one
@@ -1137,22 +1138,14 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
 - Screenshots come from a scripted demo set as the `command` setting,
   never a real shell: a prompt, a tab's directory and a window title all
   show whoever took them. A tab shows its pane's OSC 7 directory.
-- The website's sprites come from `scripts/site-sprites.sh`: lossless
-  animated WebP with clear backgrounds, and a still `.png` for reduced
-  motion. A GIF with transparency is whole frames and ten times the size.
-  Show a sprite at a whole multiple of its art (`--n` is its width in art
-  pixels), or the browser resamples it.
-  Its links say `__REPO__`, `__NAME__` and `__SITE__`; the Pages workflow
-  fills them in, so never write the repository's address into the page.
-- **The page reads complete without its script.** GSAP, Lenis and Three.js
-  come from a CDN, pinned with integrity hashes; every scene is built in
-  `gsap.matchMedia`, so reduced motion and narrow screens revert to the
-  markup. Hide something only from script, and only to animate it in.
-- Pins are made in page order: ScrollTrigger lays a pin out after those made
-  before it, and one made early starts in the wrong place.
-- The background field renders one pixel per cell and is enlarged with
-  nearest sampling; it must stay that cheap, because it runs while the page
-  is open.
+- **Retake the website's screenshots after a change to what the window
+  shows**, with the `site-screenshots` skill
+  (`.claude/skills/site-screenshots`): `scripts/demo/shoot.sh` takes them
+  into `site/public/images`, and the page's sizes, alt text and pins are
+  brought in line by hand. A feature the demo cannot show is taught to
+  `scripts/demo/pane.py`, never staged by hand.
+- The website's own rules -- its links, its script, the background field,
+  its deploy -- are in `site/CLAUDE.md`.
 
 ## Benchmarking
 

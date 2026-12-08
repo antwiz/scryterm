@@ -1,0 +1,57 @@
+name: Website
+
+# The website in site/ is a Cloudflare Worker with static assets. Every pull
+# request and push that touches it builds the site and checks the Worker's
+# config with a dry run, which needs no account. A push to main then deploys
+# that same build to the Worker, and with it scryterm.com.
+#
+# Two repository secrets: CLOUDFLARE_API_TOKEN, a token made from the "Edit
+# Cloudflare Workers" template and scoped to the account and the
+# scryterm.com zone, and CLOUDFLARE_ACCOUNT_ID.
+on:
+  push:
+    branches: [main]
+    paths: [site/**, .github/workflows/site.yml]
+  pull_request:
+    paths: [site/**, .github/workflows/site.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One deploy at a time, and never cancelled halfway: a newer push waits.
+concurrency:
+  group: site-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # Pinned, so a Wrangler release cannot change a deploy nobody changed.
+  WRANGLER: wrangler@4.172.0
+  WRANGLER_SEND_METRICS: "false"
+
+defaults:
+  run:
+    working-directory: site
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+
+      # Runs tools/build.sh through wrangler.jsonc's build command, which
+      # fills in the page's links and fails on any it leaves unfilled.
+      - name: Build and check
+        run: npx --yes "$WRANGLER" deploy --dry-run
+
+      - name: Deploy
+        if: github.event_name != 'pull_request'
+        run: npx --yes "$WRANGLER" deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

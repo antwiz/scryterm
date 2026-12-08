@@ -1,4 +1,4 @@
-"""Draws the app's icon: a prompt seen through an amber lens.
+"""Draws the app's icon: a prompt seen through a violet lens.
 
 The app is for seeing what is going on without reading it all, so the icon
 is a lens held over a terminal. No letter in it: the name may change and
@@ -10,6 +10,10 @@ in the 1024-pixel canvas with the margin macOS expects round an icon, so it
 stays pixel art at full size and still reads once it is shrunk for the Dock.
 
     python3 scripts/app/icon.py AppIcon.png
+
+`scripts/bundle-app.sh` runs it for the app. The website's
+`site/public/icon.png` (256 pixels) and `site/public/favicon.png` (64) are
+its output shrunk with `sips -z`; rewrite them after changing the drawing.
 
 Only the standard library: a PNG is a header and some deflated rows.
 """
@@ -27,18 +31,20 @@ GRID = 40
 ENLARGE = 20
 SIZE = 1024
 
-# The tile, and the light along its top edge.
-NIGHT = ("#2a3247", "#141926")
-# Amber light spilling from the rim onto the tile.
-HALO = "#1e1e26"
-# The rim, dark to lit, plus its glint.
-RIM = ("#7a3f10", "#c56f1c", "#f29d2f", "#ffc764")
-GLINT = "#fff1c9"
+# The palette is the default theme's (themes/scry.css), as the website's
+# is, so the icon, the page and the app at first launch are one family.
+# The tile, and the light along its top edge: the page and its line.
+NIGHT = ("#2a2836", "#16151d")
+# Violet light spilling from the rim onto the tile.
+HALO = "#211d31"
+# The rim, dark to lit, in the accent, plus its glint.
+RIM = ("#3f2f8a", "#7560d6", "#a690ff", "#cec2ff")
+GLINT = "#f4f0ff"
 # The glass, and the sheen across its top left.
-GLASS = "#0c111c"
-SHEEN = "#16203a"
-PROMPT = ("#1c8a80", "#45dcc8")
-CURSOR = ("#b9ab95", "#f4e8d3")
+GLASS = "#0f0e16"
+SHEEN = "#1f1b33"
+PROMPT = ("#7560d6", "#cec2ff")
+CURSOR = ("#8e8b9c", "#e4e2ec")
 
 CX = CY = 19.5
 

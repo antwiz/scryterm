@@ -1,9 +1,11 @@
 // The page's background: a grid of terminal cells, drawn by a shader.
 //
-// It renders at one pixel per cell and the browser enlarges it with nearest
-// sampling, so the shader runs a few thousand times a frame rather than a few
-// million, and every cell comes out a hard-edged pixel. Brightness is
-// quantized with an ordered dither, which is how pixel art shades.
+// A cell is CELL CSS pixels, enlarged by the browser with nearest sampling, so
+// every cell comes out a hard-edged pixel. At two CSS pixels per cell the
+// shader runs about half a million times a frame on a large window, at most 30
+// frames a second; the count goes as one over CELL squared.
+// Brightness is quantized with an ordered dither, which is how pixel art
+// shades.
 //
 // The pointer leaves a trail that glows and fades, the way Scry's recency
 // glow lights new output; a click throws a ring, the way a command's
@@ -11,7 +13,8 @@
 
 import * as THREE from "three";
 
-const CELL = 12;          // CSS pixels per cell
+const CELL = 2;           // CSS pixels per cell: the size of a pixel
+const SHAPE = 12;         // CSS pixels the clouds, trail and rings are scaled to
 const TRAIL = 24;
 const RIPPLES = 6;
 const FRAME_MS = 1000 / 30;
@@ -30,10 +33,12 @@ const fragmentShader = /* glsl */ `
   uniform float uTime;
   uniform vec2  uGrid;
   uniform vec3  uTrail[${TRAIL}];
+  uniform vec3  uMotion[${TRAIL}];
   uniform vec3  uRipples[${RIPPLES}];
   uniform vec3  uAccent;
   uniform float uScroll;
   uniform float uCalm;
+  uniform float uShape;
 
   varying vec2 vUv;
 
@@ -62,39 +67,78 @@ const fragmentShader = /* glsl */ `
 
   void main() {
     vec2 cell = floor(vUv * uGrid);
-    vec2 p = cell + 0.5;
+    // Shapes are measured in units of SHAPE CSS pixels, so a finer grid
+    // draws the same clouds and trail with smaller pixels.
+    vec2 p = (cell + 0.5) * uShape;
 
-    // Slow clouds that drift, and scroll with the page at a third its speed.
-    vec2 q = vec2(p.x, p.y - uScroll * 0.33) * 0.055;
-    float clouds = smoothstep(0.5, 0.86, fbm(q + vec2(uTime * 0.02, uTime * 0.012)));
+    // Mist over the whole page, as in a crystal ball at rest: a thin haze
+    // everywhere and thicker wisps folding slowly into one another. One
+    // noise bends the other, which is what makes it fold rather than slide.
+    // It scrolls with the page at a third its speed.
+    vec2 q = vec2(p.x, p.y - uScroll * uShape * 0.33) * 0.05;
+    vec2 flow = vec2(uTime * 0.02, uTime * 0.012);
+    float fold = fbm(q * 1.4 - flow * 1.5);
+    float drift = fbm(q + flow + 1.3 * vec2(fold, 1.0 - fold));
+    float haze = smoothstep(0.25, 0.65, drift);
+    float wisp = smoothstep(0.5, 0.8, drift);
 
     // Quieter down the middle, where the words are.
     float side = smoothstep(0.1, 0.5, abs(vUv.x - 0.5));
-    float v = clouds * mix(0.3, 0.85, side) * (1.0 - 0.55 * uCalm);
+    float v = (haze * 0.34 + wisp * 0.5) * mix(0.55, 1.0, side) * (1.0 - 0.4 * uCalm);
+    float pale = wisp * side * 0.4;
 
     // The odd cell sparks, like a crumb thrown from a cursor.
     v += step(0.9978, hash(cell + floor(uTime * 1.4))) * 0.75;
 
+    // The pointer stirs mist, as in a crystal ball: where it has been, the
+    // page clouds over with wisps that curl round its path and slowly
+    // settle. Each trail point adds presence and a swirl about itself; the
+    // swirl bends the noise the wisps are cut from, so they turn as they
+    // fade. A quick pointer stirs more than a slow one.
+    float presence = 0.0;
+    vec2 swirl = vec2(0.0);
     for (int i = 0; i < ${TRAIL}; i++) {
       vec3 t = uTrail[i];
+      vec3 m = uMotion[i];
       float age = uTime - t.z;
-      if (age < 0.0 || age > 1.4) continue;
-      vec2 d = p - t.xy;
-      float r = 2.4 + age * 2.2;
-      v += exp(-dot(d, d) / (r * r)) * (1.0 - age / 1.4) * 0.6;
+      if (age < 0.0 || age > 2.8) continue;
+      float coast = (1.0 - exp(-age * 2.0)) / 2.0;
+      vec2 c = t.xy * uShape + m.xy * coast + vec2(0.0, age * 0.7);
+      vec2 d = p - c;
+      float r = 2.6 + age * 2.4;
+      float fade = 1.0 - age / 2.8;
+      float w = exp(-dot(d, d) / (r * r)) * fade * fade * (0.35 + 0.65 * m.z);
+      presence += w;
+      // Alternate points turn opposite ways, so the mist folds over itself.
+      float turn = mod(float(i), 2.0) * 2.0 - 1.0;
+      swirl += vec2(-d.y, d.x) * w * turn * (0.6 + age * 0.8);
+    }
+    if (presence > 0.01) {
+      vec2 q = p * 0.16 + swirl * 0.2 + vec2(uTime * 0.05, uTime * 0.08);
+      float mist = fbm(q + 1.6 * fbm(q * 1.7 - uTime * 0.12));
+      float wisps = smoothstep(0.38, 0.78, mist);
+      float veil = min(presence, 1.0);
+      v += veil * (0.16 + wisps * 0.58);
+      // The densest wisps catch the light, paler than the rest; now and
+      // then a glint deep in the mist.
+      float lit = veil * smoothstep(0.6, 0.85, mist);
+      pale = max(pale, lit);
+      v += step(0.993, hash(cell + floor(uTime * 8.0))) * lit * 0.8;
     }
 
+    // A click's ring, faint and wavering.
     for (int i = 0; i < ${RIPPLES}; i++) {
       vec3 r = uRipples[i];
       float age = uTime - r.z;
       if (age < 0.0 || age > 1.6) continue;
-      float ring = 1.0 - smoothstep(0.0, 1.6, abs(length(p - r.xy) - age * 30.0));
-      v += ring * (1.0 - age / 1.6);
+      float wobble = (noise(p * 0.35 + uTime * 2.0) - 0.5) * 3.0;
+      float ring = 1.0 - smoothstep(0.0, 1.6, abs(length(p - r.xy * uShape) - age * 30.0 + wobble));
+      v += ring * (1.0 - age / 1.6) * 0.45;
     }
 
     float level = clamp(floor(v * 3.0 + bayer4(cell)), 0.0, 3.0);
     float alpha = level == 0.0 ? 0.0 : level == 1.0 ? 0.16 : level == 2.0 ? 0.42 : 0.9;
-    vec3 color = level == 3.0 ? mix(uAccent, vec3(1.0), 0.3) : uAccent;
+    vec3 color = mix(uAccent, vec3(1.0), (level == 3.0 ? 0.3 : 0.0) + pale * 0.35);
     gl_FragColor = vec4(color * alpha, alpha);
   }
 `;
@@ -117,10 +161,12 @@ export function startField(canvas, { accent, still }) {
     uTime: { value: 0 },
     uGrid: { value: new THREE.Vector2(1, 1) },
     uTrail: { value: Array.from({ length: TRAIL }, () => new THREE.Vector3(0, 0, -99)) },
+    uMotion: { value: Array.from({ length: TRAIL }, () => new THREE.Vector3(0, 0, 0)) },
     uRipples: { value: Array.from({ length: RIPPLES }, () => new THREE.Vector3(0, 0, -99)) },
     uAccent: { value: rgb(accent) },
     uScroll: { value: 0 },
     uCalm: { value: 0 },
+    uShape: { value: CELL / SHAPE },
   };
   const scene = new THREE.Scene();
   scene.add(new THREE.Mesh(
@@ -168,10 +214,21 @@ export function startField(canvas, { accent, still }) {
   } else {
     addEventListener("pointermove", (e) => {
       const [x, y] = toCell(e.clientX, e.clientY);
-      if (lastCell && Math.hypot(x - lastCell[0], y - lastCell[1]) < 0.7) return;
-      lastCell = [x, y];
-      uniforms.uTrail.value[trailHead].set(x, y, clock.getElapsedTime());
+      // Spaced in shape units, so the trail is as long at any pixel size.
+      const scale = CELL / SHAPE;
+      const now = clock.getElapsedTime();
+      const moved = lastCell ? Math.hypot(x - lastCell[0], y - lastCell[1]) * scale : 0;
+      if (lastCell && moved < 0.7) return;
+      // Speed in shape units a second; a pause between moves starts afresh.
+      const dt = lastCell ? Math.max(now - lastCell[2], 1 / 120) : 1;
+      const speed = dt > 0.25 ? 0 : moved / dt;
+      const angle = lastCell ? Math.atan2(y - lastCell[1], x - lastCell[0]) + (Math.random() - 0.5) * 1.2 : 0;
+      const throwSpeed = Math.min(speed, 60) * 0.12;
+      uniforms.uTrail.value[trailHead].set(x, y, now);
+      uniforms.uMotion.value[trailHead].set(
+        Math.cos(angle) * throwSpeed, Math.sin(angle) * throwSpeed, Math.min(1, speed / 40));
       trailHead = (trailHead + 1) % TRAIL;
+      lastCell = [x, y, now];
     }, { passive: true });
     addEventListener("pointerdown", (e) => {
       const [x, y] = toCell(e.clientX, e.clientY);

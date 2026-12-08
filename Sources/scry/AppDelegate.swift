@@ -623,7 +623,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func runCaptureHooks(_ window: TerminalWindow) {
         if options.showChanges { window.toggleChanges() }
         if options.showFiles { window.toggleFiles() }
-        if options.showDashboard { window.toggleDashboard() }
         if !options.splits.isEmpty || options.extraTabs > 0 {
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(600))
@@ -631,11 +630,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     if split == "down" { window.splitDown() } else { window.splitRight() }
                     try? await Task.sleep(for: .milliseconds(400))
                 }
+                // Behind the first, so the capture shows the tab the
+                // splits were made in, with the others in the bar.
                 for _ in 0..<self.options.extraTabs {
-                    window.newTab()
+                    window.host.openTab(select: false)
                     try? await Task.sleep(for: .milliseconds(500))
                 }
+                // Last, so the splits and tabs go where they would by hand.
+                if self.options.showDashboard { window.toggleDashboard() }
             }
+        } else if options.showDashboard {
+            window.toggleDashboard()
         }
 
         if let path = options.captureSettings {

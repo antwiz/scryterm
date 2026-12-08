@@ -30,3 +30,7 @@ DerivedData/
 # Local development notes, kept out of the repository.
 /docs/internal/
 /CLAUDE.local.md
+
+# The website's build output and Wrangler's local state.
+/site/dist/
+/site/.wrangler/

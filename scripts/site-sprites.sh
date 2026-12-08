@@ -12,7 +12,8 @@
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
-out="$root/site/sprites"
+out="$root/site/public/sprites"
+[ -d "$root/site/public" ] || { echo "site/public is missing" >&2; exit 1; }
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
