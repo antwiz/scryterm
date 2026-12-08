@@ -54,6 +54,10 @@ The first public release.
   there, the source following each keystroke; ⌥⌘P shows the source. A
   change on disk reloads it, or asks when you have unsaved edits
   (`file-links`).
+- A History section in the panel: a pixel skyline of the commits, a
+  track of lanes and merges with agents' commits marked, and each commit's
+  files as a mosaic. A file from a commit opens in the editor with the
+  lines that commit wrote picked out.
 - A click on a changed file in the changes panel opens it at its first
   change, the changed lines tinted, instead of a diff in a new split.
 - Recaps: coming back to a pane shows what its agent did while you were

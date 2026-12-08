@@ -150,6 +150,10 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
             self?.followAgents()
         }
         host.changesPanel.onOpen = { [weak self] root, file in self?.openChange(root: root, file: file) }
+        host.historyPanel.onOpenFile = { [weak self] root, commit, file in
+            self?.openCommitFile(root: root, commit: commit, file: file)
+        }
+        host.historyPanel.onShowCommit = { [weak self] root, commit in self?.showCommit(root: root, commit: commit) }
         host.changesPanel.files.onInsert = { [weak self] path in self?.insert(path: path) }
         host.changesPanel.files.onOpenFile = { [weak self] url in
             guard let self, self.view.opensFilesInEditor else { return false }
@@ -589,6 +593,35 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
             if openFile(url, at: line.map { FileLocation(path: url.path, line: $0) }) { return }
         }
         openDiff(root: root, file: file)
+    }
+
+    /// Opens a file from a commit in the editor, with the lines that commit
+    /// wrote picked out in the file as it is now. A file the commit deleted,
+    /// or one gone since, has nothing to open: the commit's change to it is
+    /// shown in a split.
+    func openCommitFile(root: String, commit: Commit, file: FileChange) {
+        let url = URL(fileURLWithPath: root).appendingPathComponent(file.path)
+        if file.status != .deleted, !file.isBinary, FileManager.default.fileExists(atPath: url.path),
+            openFile(url), let editor = panes.focusedEditor
+        {
+            editor.pick(commit)
+            return
+        }
+        guard GitChanges.isCommitHash(commit.hash) else { return }
+        let unsafe = { (text: String) in text.unicodeScalars.contains { $0.value < 0x20 || $0.value == 0x7f } }
+        guard !unsafe(root), !unsafe(file.path) else { return }
+        run("git -C \(Self.quoted(root)) show \(commit.hash) -- \(Self.quoted(file.path))", in: root)
+    }
+
+    /// A whole commit, as a diff typed into a split.
+    func showCommit(root: String, commit: Commit) {
+        guard GitChanges.isCommitHash(commit.hash) else { return }
+        guard !root.unicodeScalars.contains(where: { $0.value < 0x20 || $0.value == 0x7f }) else { return }
+        run("git -C \(Self.quoted(root)) show --stat --patch \(commit.hash)", in: root)
+    }
+
+    private static func quoted(_ text: String) -> String {
+        "'" + text.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
 
     func openDiff(root: String, file: FileChange) {

@@ -790,6 +790,20 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
 - The agent's mark and its path show only mid-turn (working or waiting).
   At rest the tree is plain: state shows while it changes, and nothing at rest.
 
+## Working with history
+
+- **History reads git only while its section is open**, and again only
+  when HEAD or the branch moves; the Changes snapshot is its cue and its
+  source of uncommitted counts. Never poll `git log`, never per pane.
+- **A commit's lines in the editor come from blame on the file as it is
+  now** (`GitChanges.lines(introducedBy:)`), never from the commit's own
+  hunks, whose line numbers are the file as it was.
+- A hash is the only thing from a commit that goes on a command line
+  (`GitChanges.isCommitHash`); everything else in a commit is program text
+  and goes through `Untrusted.text`.
+- The first parent stays in its commit's lane (`CommitGraph`), and lines
+  heading for one commit meet there.
+
 ## Working with the editor
 
 - **An editor is a leaf of the pane tree, never a second window or panel**

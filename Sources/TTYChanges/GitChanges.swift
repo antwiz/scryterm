@@ -134,6 +134,27 @@ public struct GitChanges: Sendable {
         return data
     }
 
+    // MARK: - History
+
+    /// The newest commits of HEAD and the local branches, newest first.
+    /// Empty in a repository with no commit yet.
+    public func log(root: String, limit: Int = 150) throws -> [Commit] {
+        guard let output = try? run(CommitLog.arguments(limit: limit), in: root) else { return [] }
+        return CommitLog.parse(String(decoding: output, as: UTF8.self))
+    }
+
+    /// What one commit changed, file by file, against its first parent; a
+    /// root commit against nothing.
+    public func files(ofCommit hash: String, root: String) throws -> [FileChange] {
+        guard Self.isCommitHash(hash) else { return [] }
+        let output = try run(
+            [
+                "show", "-U0", "--format=", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames",
+                "--first-parent", "-m", hash, "--",
+            ], in: root)
+        return DiffParser.parse(String(decoding: output, as: UTF8.self))
+    }
+
     /// The lines of a file, as it is on disk now, that `hash` wrote and no
     /// later change has rewritten: how a commit is shown in the file it
     /// belongs to, however much has changed around it since.

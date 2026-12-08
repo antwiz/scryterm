@@ -9,7 +9,7 @@ opens it, and ⇧⌘E opens it on Changes. ⌥⌘B opens a dashboard tab.
 ## Sections
 
 The panel is a stack of sections: Files, CI, Running, Containers,
-Scheduled (`scheduled-jobs.md`) and Changes. Each has a header that opens
+Scheduled (`scheduled-jobs.md`), History (`history.md`) and Changes. Each has a header that opens
 and closes it, and a mark at the header's right drawn from the shared
 state vocabulary. While CI runs its
 header shows the spinner, a failure shows a red ring, and Running shows

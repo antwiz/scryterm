@@ -42,7 +42,7 @@ public final class ChangesView: NSView {
 
     /// The panel's sections, top to bottom. Files and Changes are drawn
     /// here; the rest are bodies installed by whoever owns their source.
-    public enum Section: CaseIterable, Sendable { case files, ci, running, containers, jobs, changes }
+    public enum Section: CaseIterable, Sendable { case files, ci, running, containers, jobs, history, changes }
     /// Open sections. Several at once, so the tree and the build for the
     /// same commit sit together.
     /// The panel laid over the panes, its sections in three columns, all
@@ -56,7 +56,7 @@ public final class ChangesView: NSView {
         }
     }
     var expanded: Set<Section> { expandedStorage }
-    var expandedStorage: Set<Section> = [.files, .ci, .running, .containers, .jobs]
+    var expandedStorage: Set<Section> = [.files, .ci, .running, .containers, .jobs, .history]
     var bodies: [Section: PanelBody] { bodiesStorage }
     var bodiesStorage: [Section: PanelBody] = [:]
     var headerRects: [(rect: CGRect, section: Section)] { headerRectsStorage }
@@ -137,6 +137,12 @@ public final class ChangesView: NSView {
         needsDisplay = true
         needsLayout = true
         if isActive { startGlowIfNeeded() }
+        // History reads the same snapshot for what is not committed yet,
+        // and hears from it that HEAD may have moved.
+        if let history = bodies[.history] as? HistoryView {
+            history.working = controller.history.files
+            history.repositoryChanged()
+        }
         onChanges?()
     }
 

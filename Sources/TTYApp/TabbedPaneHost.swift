@@ -96,6 +96,8 @@ public final class TabbedPaneHost: NSView {
     let containersPanel = ContainersView()
     /// The panel's Scheduled section: the app's jobs and their runs.
     let jobsPanel = JobsView()
+    /// The panel's History section: the repository's commits.
+    let historyPanel = HistoryView()
     /// Repository roots by directory, for following CI with the panel shut.
     var repositoryRoots: [String: String?] = [:]
 
@@ -168,6 +170,7 @@ public final class TabbedPaneHost: NSView {
         changesPanel.install(runningPanel, as: .running)
         changesPanel.install(containersPanel, as: .containers)
         changesPanel.install(jobsPanel, as: .jobs)
+        changesPanel.install(historyPanel, as: .history)
         runningPanel.containerForPort = { [weak self] port in self?.containersPanel.container(publishing: port) }
         runningPanel.panes = { [weak self] in self?.runningPanes() ?? [] }
         ciPanel.agentForPush = { [weak self] root in self?.agentWorking(in: root) }

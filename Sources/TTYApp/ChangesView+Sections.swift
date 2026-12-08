@@ -77,7 +77,7 @@ extension ChangesView {
         var rects: [(CGRect, Section)] = []
         var changes = CGRect.zero
         if isDashboard {
-            let columns = [[Section.files], [.ci, .changes], [.running, .containers, .jobs]]
+            let columns = [[Section.files, .history], [.ci, .changes], [.running, .containers, .jobs]]
                 .map { $0.filter(shown.contains) }.filter { !$0.isEmpty }
             let gap: CGFloat = 1
             let width = ((bounds.width - gap * CGFloat(columns.count - 1)) / CGFloat(max(1, columns.count))).rounded(
@@ -215,12 +215,14 @@ extension ChangesView {
             text.draw(with: pill.insetBy(dx: 5, dy: 2), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
             x = pill.maxX + 8
         }
-        drawMark(mark(of: section), right: rect.maxX - 14, mid: mid, p)
+        drawMark(mark(of: section), right: rect.maxX - 14, left: x, mid: mid, p)
     }
 
     /// The mark at a header's right edge, drawn right to left: the state
-    /// last, at the edge, where every header's lines up.
-    private func drawMark(_ mark: SectionMark, right: CGFloat, mid: CGFloat, _ p: Palette) {
+    /// last, at the edge, where every header's lines up. What does not fit
+    /// before `left`, the title and badge's end, is left out, least
+    /// important first: the bar, then the label.
+    private func drawMark(_ mark: SectionMark, right: CGFloat, left: CGFloat, mid: CGFloat, _ p: Palette) {
         var x = right
         switch mark.state {
         case .idle: break
@@ -245,6 +247,7 @@ extension ChangesView {
                     .font: NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .medium), .foregroundColor: p.ink(0.55),
                 ])
             let width = ceil(text.size().width)
+            guard x - width >= left else { return }
             text.draw(at: CGPoint(x: x - width, y: mid - text.size().height / 2))
             x -= width + 8
         }
@@ -254,7 +257,7 @@ extension ChangesView {
                 .fill()
             x -= 17
         }
-        if let bar = mark.bar {
+        if let bar = mark.bar, x - 60 >= left {
             let track = CGRect(x: x - 60, y: mid - 2.5, width: 60, height: 5)
             let total = max(1, bar.added + bar.removed)
             NSGraphicsContext.saveGraphicsState()
