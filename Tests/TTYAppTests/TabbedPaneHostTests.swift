@@ -651,6 +651,27 @@ private func mouse(_ type: NSEvent.EventType, at point: CGPoint, clicks: Int = 1
 }
 
 @MainActor
+@Test func theActivityCardNeverCutsAFolderBarInHalf() throws {
+    for placement in [DirectoryBarPlacement.top, .bottom] {
+        let host = try makeHost()
+        defer { teardown(host) }
+        host.openTab()
+        let panes = try #require(host.activePanes)
+        panes.directoryBar = placement
+        host.layoutSubtreeIfNeeded()
+        host.toggleTabActivity()
+        let card = host.activityCard.frame
+        let bars = host.activePanes?.visibleDirectoryBars ?? []
+        #expect(!bars.isEmpty)
+        for bar in bars {
+            let edge = host.convert(bar.frame, from: bar.superview)
+            let clear = !edge.intersects(card) || (edge.minY >= card.minY && edge.maxY <= card.maxY)
+            #expect(clear, "\(placement): bar \(edge) is cut by the card \(card)")
+        }
+    }
+}
+
+@MainActor
 @Test func pickingAPaneOnTheCardBringsItForward() throws {
     let host = try makeHost()
     defer { teardown(host) }

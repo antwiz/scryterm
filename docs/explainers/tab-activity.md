@@ -114,6 +114,9 @@ at once. Both are AppKit views, never renderer passes.
 **Gotchas**
 - The card covers output while open, as the palette does. That is why it
   opens only on request and closes on its own.
+- It never cuts a pane's folder bar in half: one under its top or bottom
+  edge moves the card clear of it, since half a path showing past the
+  card reads as a torn strip. A bar wholly under it is covered.
 - Escape is taken only while a pinned card is showing; at any other time
   it is the program's.
 - A subagent killed without its stop hook stays listed until the agent's

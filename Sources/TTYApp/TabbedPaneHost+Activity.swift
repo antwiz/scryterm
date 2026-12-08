@@ -86,10 +86,23 @@ extension TabbedPaneHost {
             case .hidden: break
             }
         }
+        // A folder bar cut by the card's edge reads as a torn strip, half a
+        // path showing above the card. Clear the bar instead; one wholly
+        // under the card is covered like any output.
+        var card = CGRect(origin: origin, size: size)
+        for bar in activePanes?.visibleDirectoryBars ?? [] where !bar.isHidden {
+            let edge = convert(bar.frame, from: bar.superview)
+            guard edge.intersects(card) else { continue }
+            if edge.minY < card.minY {
+                card.origin.y = edge.maxY + 6
+            } else if edge.maxY > card.maxY {
+                card.origin.y = edge.minY - 6 - card.height
+            }
+        }
         let room = bounds.insetBy(dx: 8, dy: 8)
-        origin.x = min(max(origin.x, room.minX), room.maxX - size.width)
-        origin.y = min(max(origin.y, room.minY), room.maxY - size.height)
-        activityCard.frame = CGRect(origin: origin, size: size)
+        card.origin.x = min(max(card.minX, room.minX), room.maxX - size.width)
+        card.origin.y = min(max(card.minY, room.minY), room.maxY - size.height)
+        activityCard.frame = card
         if subviews.last !== activityCard { addSubview(activityCard, positioned: .above, relativeTo: nil) }
     }
 

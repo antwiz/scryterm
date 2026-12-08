@@ -74,5 +74,10 @@ The first public release.
 
 ### Fixed
 
+- The tab activity card no longer covers half of a pane's folder bar;
+  it opens clear of it.
+- In a short side panel, the changes map no longer runs under the
+  activity chart at the bottom, whose time labels were drawn over its
+  tiles.
 - Arrow keys reach programs that turn on the Kitty keyboard protocol,
   Claude Code among them.

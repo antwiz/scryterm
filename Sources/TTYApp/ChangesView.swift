@@ -250,21 +250,36 @@ public final class ChangesView: NSView {
         needsLayout = true
     }
 
-    private struct Areas {
+    struct Areas {
         var map: CGRect
         var list: CGRect
         var activity: CGRect
     }
 
     private func areas(fileCount: Int) -> Areas {
-        let section = changesBody
+        Self.areas(in: changesBody, fileCount: fileCount, activity: activityHeight, pad: pad, rowHeight: rowHeight)
+    }
+
+    /// Below this a map's tiles are too small to name a file.
+    static let minimumMapHeight: CGFloat = 60
+
+    /// Splits the section between the map, the list and the activity strip.
+    /// Every area stays inside the section and none overlaps another: a
+    /// short section gives up the strip first, then squeezes the map, rather
+    /// than drawing one over the other.
+    static func areas(
+        in section: CGRect, fileCount: Int, activity wanted: CGFloat, pad: CGFloat = 14, rowHeight: CGFloat = 32
+    ) -> Areas {
+        let needed = fileCount == 0 ? 0 : minimumMapHeight
+        let activityHeight = section.height >= wanted + 16 + needed ? wanted : 0
         let body = CGRect(
             x: section.minX + pad, y: section.minY + 6, width: section.width - pad * 2,
             height: max(0, section.height - activityHeight - 10))
         // The map takes what it needs to read, up to a little under half;
         // the list gets the rest, and is the part that scrolls.
-        let wanted = min(body.width * 0.85, body.height * 0.45)
-        let mapHeight = fileCount == 0 ? 0 : max(min(wanted, body.height - rowHeight * 2), 60)
+        let share = min(body.width * 0.85, body.height * 0.45)
+        let mapHeight =
+            fileCount == 0 ? 0 : min(max(min(share, body.height - rowHeight * 2), minimumMapHeight), body.height)
         let map = CGRect(x: body.minX, y: body.minY, width: body.width, height: mapHeight)
         let listTop = map.maxY + (mapHeight > 0 ? 12 : 0)
         let list = CGRect(x: body.minX, y: listTop, width: body.width, height: max(0, body.maxY - listTop))
@@ -454,7 +469,8 @@ public final class ChangesView: NSView {
     private enum EmptySymbol { case folder, check, warning }
 
     private func drawEmpty(symbol: EmptySymbol, line: String, _ p: Palette) {
-        let centre = CGPoint(x: changesBody.midX, y: changesBody.minY + (changesBody.height - activityHeight) * 0.4)
+        let strip = areas(fileCount: 0).activity.height
+        let centre = CGPoint(x: changesBody.midX, y: changesBody.minY + (changesBody.height - strip) * 0.4)
         let colour = symbol == .check ? p.added : p.ink(0.35)
         colour.setStroke()
         let path: NSBezierPath
@@ -760,6 +776,7 @@ public final class ChangesView: NSView {
     }
 
     private func drawActivity(_ history: ChangeHistory, in area: CGRect, _ p: Palette) {
+        guard area.height > 0 else { return }
         p.ink(0.08).setFill()
         CGRect(x: area.minX, y: area.minY, width: area.width, height: 1).fill()
         let slices = 60

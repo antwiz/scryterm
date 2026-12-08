@@ -69,9 +69,11 @@ until the agent leaves. `changes-panel = manual` turns this off.
 | A bar chart along the bottom | Bursts of writing over the last fifteen minutes |
 
 The words are the file names and the counts; the rest is shape and colour,
-with the detail in a tooltip. A click opens the file in the editor, at its
-first change, with its changed lines tinted and marked in the gutter: a
-change is read in the file it belongs to. A deleted or binary file has
+with the detail in a tooltip. A section too short for all of it gives up
+the bar chart first and then squeezes the map (`ChangesView.areas`); no
+part is ever drawn over another. A click opens the file in the editor, at
+its first change, with its changed lines tinted and marked in the gutter:
+a change is read in the file it belongs to. A deleted or binary file has
 nothing to open, so its diff runs in a new split, typed into its shell
 (`git -C <root> diff HEAD -- <file>`) so it is plain what ran.
 
