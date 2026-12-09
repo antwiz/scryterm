@@ -9,13 +9,14 @@ agent itself, and the sprites, badges and rings act it out.
 ## What each agent tells a terminal
 
 Checked against each agent's own code (Claude Code 2.1.289, Codex's
-`terminal_title.rs`), not its documentation:
+`terminal_title.rs`, pi 1.8.0), not its documentation:
 
 | Agent | Working | Waiting on you | Replied |
 | --- | --- | --- | --- |
 | Claude Code | title `◐ task` / `◑ task`, alternating | title `✳ task`; a notification, *if it was told how* | title `✳ task` |
 | Codex | title starts with a braille spinner `⠋ project` | title `[ ! ] Action Required` | title drops back to `project` |
 | OpenCode | nothing (its title is fixed for a session) | nothing | nothing |
+| pi | OSC 7501 `state=working:app=pi`, also while it compacts | `state=blocked` with a kind, while a dialog waits | `state=done`, or `error` with its message |
 | anything, with hooks | OSC 7501 `state=working` | `state=blocked` | `state=done` |
 
 Claude Code sends desktop notifications and OSC 9;4 progress only to
@@ -89,6 +90,13 @@ its title. For waiting, either:
 `notify` setting at `scry-status` -- it fires only at the end of a turn,
 and an agent that reports anything is believed over its title, so the
 spinner would never be read again.
+
+**pi** needs nothing: it asks the terminal whether it takes program
+status reports (`OSC 7501 ; ?`), Scry answers through libghostty-vt, and
+pi reports every state itself. `PI_PROGRAM_STATUS=0` turns its reports
+off, and `=1` sends them without asking. Run against pi 1.8.0 in Scry:
+the tab followed its turns, working and then replied, and the files it
+wrote lit in its colour.
 
 **OpenCode** needs the plugin: copy `scripts/agents/opencode-scry.js`
 into `~/.config/opencode/plugin/`. It is written against OpenCode's
