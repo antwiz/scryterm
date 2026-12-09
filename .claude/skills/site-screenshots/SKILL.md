@@ -20,8 +20,9 @@ whoever took it.
 | `dashboard` | the dashboard tab: history, changes map, sections  | `#changes`         |
 | `editor`    | a Markdown file the agent changed, formatted       | `#editor`          |
 
-The theme images the README shows (`fantasy.jpg`, `cozy.jpg` and the rest)
-are not taken by `shoot.sh`. Leave them alone unless asked.
+The README shows these same files, so a retake updates it too. Both show
+the default theme only: the demo's config names no theme, and the other
+themes stay out of the website and the README.
 
 ## 1. Before you shoot
 

@@ -63,7 +63,10 @@ the detail.
 - `site` — the website, with its own `CLAUDE.md`: `site/public` is the
   page, deployed to a Cloudflare Worker by `.github/workflows/site.yml`.
   `scripts/demo/shoot.sh` and `scripts/site-sprites.sh` write its
-  screenshots and sprites. The README's images are in `docs/images`.
+  screenshots and sprites. The README shows those screenshots from
+  `site/public/images`, in the default theme only, like the website. It is
+  the front page; reference goes in `docs/guide.md` (using Scry, every
+  setting), `docs/themes.md` and `docs/development.md`.
 - `shell-integration` — the scripts a shell loads to report prompts,
   commands and its directory; shipped in the app's Resources.
 - `docs/explainers` — a short note per feature on how it works. Read the one
