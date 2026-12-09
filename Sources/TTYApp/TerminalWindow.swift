@@ -337,16 +337,19 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
         set {
             host.jobsPanel.scheduler = newValue
             host.jobsPanel.onEdit = { [weak self] job in self?.presentJobSheet(editing: job) }
+            host.onShowJob = { [weak self] name in self?.showScheduledJobs(selecting: name) }
         }
     }
 
     /// Opens the New job sheet, starting in the focused pane's folder.
     public func newScheduledJob() { presentJobSheet(editing: nil) }
 
-    /// Opens the side panel with its Scheduled section open.
-    public func showScheduledJobs() {
+    /// Opens the side panel with its Scheduled section open, and a job in
+    /// it selected when one is named.
+    public func showScheduledJobs(selecting name: String? = nil) {
         if !showsChanges { toggleFiles() }
         host.changesPanel.expand(.jobs)
+        if let name { host.jobsPanel.select(name) }
     }
 
     private func presentJobSheet(editing job: Job?) {

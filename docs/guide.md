@@ -184,6 +184,12 @@ for Approve or Run Now. Missed runs while the Mac slept catch up once, up
 to a week back. Scry never signs an agent in: when its CLI is signed out,
 it types the CLI's own sign-in into a tab for you.
 
+With the tabs down the side, your jobs are listed under them: a small
+clock, the job's name, and when it next runs -- or `running`, `waiting`,
+`paused` or `needs approval`. A job whose last run failed is red until
+the next one. Click a job to go to its run's tab while it runs, or to
+see the job in the side panel's Scheduled section otherwise.
+
 The full rules are in [scheduled-jobs.md](explainers/scheduled-jobs.md).
 
 ## Agents driving Scry

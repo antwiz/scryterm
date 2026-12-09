@@ -257,6 +257,31 @@ jobs or a broken job file.
 Nothing animates at rest. The clocks move once a minute, on a timer that
 exists only while the section is open.
 
+## In the sidebar
+
+When the tabs run down a side, the jobs are listed under them, below a
+quiet `SCHEDULED` heading: a line each, with a small clock, the name and a
+word or two at the trailing edge -- when it runs next, or `running`,
+`waiting`, `paused` or `needs approval`. Across the top or bottom there is
+no room; the side panel has them.
+
+- **A line says what the panel would, in the state vocabulary's colours**:
+  accent while a run works, amber while one waits or the file needs
+  approval, red after a run that failed until the next. A run that went
+  well says nothing, as a tab at rest does, and a paused job is faint.
+- **A click goes where the job is happening**: to its run's tab while a
+  run is live, otherwise to the job, selected, in the side panel's
+  Scheduled section. The run is already a tab in the list above; the line
+  does not repeat it.
+- **The bar's width never moves**, and the names line up with the tabs'
+  titles. More than six jobs and the sixth line counts the rest.
+- **It reads the ledger, never `JobScheduler.runs(of:)`**: the list is
+  rebuilt on the tab bar's one-second beat, and `runs(of:)` may refresh
+  runs. The clock's hand moves in 48ths and the countdown by the minute,
+  so the bar redraws only when a line changed.
+- `TabbedPaneHost.scheduledJobs` builds the lines; `TabBarView` draws
+  them.
+
 ## Not built yet
 
 Runs while Scry is closed, through a Login Item helper that starts Scry

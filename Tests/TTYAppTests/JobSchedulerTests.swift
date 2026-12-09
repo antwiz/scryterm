@@ -578,4 +578,53 @@ struct JobSchedulerTests {
         pane.handle(key, action: .press)
         #expect(pane.userInputCount == 1)
     }
+
+    /// The sidebar lists each job under the tabs: when it runs next, or
+    /// why it will not, and a click goes where the job is happening.
+    @Test func theSidebarListsEachJobAndAClickGoesToItsRun() throws {
+        let harness = try Harness(at: Date())
+        defer { harness.teardown() }
+        #expect(TabbedPaneHost.scheduledJobs(harness.scheduler, at: harness.clock).isEmpty, "not started")
+
+        harness.clock = harness.date(2026, 12, 1, 10)
+        try harness.write("triage", schedule: "0 9 * * *")
+        try harness.write("sweep", schedule: "0 * * * *")
+        try harness.drop("dropped", schedule: "0 9 * * *")
+        harness.scheduler.start()
+        func line(_ name: String) -> TabBarView.ScheduledJob? {
+            TabbedPaneHost.scheduledJobs(harness.scheduler, at: harness.clock).first { $0.name == name }
+        }
+        #expect(line("triage")?.label == "in 23h")
+        #expect(line("triage")?.mood == .idle)
+        #expect(line("sweep")?.label == "in 1h")
+        #expect(line("dropped")?.label == "needs approval")
+        #expect(line("dropped")?.mood == .waiting)
+
+        harness.scheduler.setPaused(true, "sweep")
+        #expect(line("sweep")?.label == "paused")
+        #expect(line("sweep")?.paused == true)
+
+        // With its run live, the line says so, and a click brings the run's
+        // tab forward rather than opening the panel.
+        var shown: [String?] = []
+        harness.host.jobsPanel.scheduler = harness.scheduler
+        harness.host.onShowJob = { shown.append($0) }
+        harness.scheduler.revealPane = { pane in
+            @MainActor func holds(_ panes: PaneContainerView) -> Bool {
+                panes.tree.leaves.contains { panes.view(for: $0) === pane }
+            }
+            if let index = harness.host.allPanes.firstIndex(where: holds) { harness.host.select(index) }
+        }
+        harness.scheduler.runNow("triage")
+        #expect(line("triage")?.label == "running")
+        #expect(line("triage")?.mood == .working)
+        #expect(harness.host.activeTabIndex == 0)
+        harness.host.selectJob("triage")
+        #expect(harness.host.activeTabIndex == 1)
+        #expect(shown.isEmpty)
+
+        // With none, the job is shown in the panel.
+        harness.host.selectJob("sweep")
+        #expect(shown == ["sweep"])
+    }
 }

@@ -99,6 +99,15 @@ final class JobsView: NSView, PanelBody {
         onChange?()
     }
 
+    /// Selects a job, showing its runs and actions, as a click on its row
+    /// does.
+    func select(_ name: String) {
+        guard jobs.contains(where: { $0.name == name }) else { return }
+        selected = name
+        needsDisplay = true
+        onChange?()
+    }
+
     private func startMinuteTimer() {
         stopMinuteTimer()
         // On the minute, so every clock's hand and countdown move together.

@@ -586,3 +586,60 @@ private func bannerBar(
     #expect(TabBarView.pixelGlyph(for: badge) == ["xx", "xx"], "a small one is a block")
     #expect(TabBarView.pixelCross != TabBarView.pixelGlyph(for: badge), "a failure is its own shape")
 }
+
+@MainActor
+@Test func scheduledJobsAreListedUnderTheTabsDownASideOnly() throws {
+    var style = TabBarStyle()
+    style.position = .left
+    style.size = 200
+    let view = bar(style: style, size: CGSize(width: 200, height: 500))
+    view.jobs = [
+        .init(name: "triage", label: "in 23h"),
+        .init(name: "sweep", label: "running", mood: .working, progress: 0.5),
+        .init(name: "nightly", label: "paused", paused: true),
+    ]
+    var picked: [String?] = []
+    view.onSelectJob = { picked.append($0) }
+    let rep = try #require(render(view))
+    if let folder = ProcessInfo.processInfo.environment["SCRY_SHOTS"] {
+        try rep.representation(using: .png, properties: [:])?
+            .write(to: URL(fileURLWithPath: folder).appendingPathComponent("sidebar-jobs.png"))
+    }
+
+    let lastTab = try #require(view.frame(ofTab: 2))
+    let triage = try #require(view.frame(ofJob: "triage"))
+    let nightly = try #require(view.frame(ofJob: "nightly"))
+    #expect(triage.minY > lastTab.maxY, "under the tabs")
+    #expect(nightly.minY > triage.maxY, "in the scheduler's order")
+    #expect(view.tabIndex(at: CGPoint(x: triage.midX, y: triage.midY)) == nil)
+
+    // A click on a job's line is the job's, not a tab's.
+    var selected: [Int] = []
+    view.onSelect = { selected.append($0) }
+    let event = try #require(
+        NSEvent.mouseEvent(
+            with: .leftMouseDown, location: view.convert(CGPoint(x: triage.midX, y: triage.midY), to: nil),
+            modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, eventNumber: 0, clickCount: 1,
+            pressure: 1))
+    view.mouseDown(with: event)
+    #expect(picked == ["triage"])
+    #expect(selected.isEmpty)
+
+    // Across the top there is no room: the side panel has them.
+    style.position = .top
+    style.size = 30
+    view.style = style
+    #expect(view.frame(ofJob: "triage") == nil)
+}
+
+@MainActor
+@Test func moreJobsThanTheLimitAreCountedOnTheLastLine() throws {
+    var style = TabBarStyle()
+    style.position = .left
+    style.size = 200
+    let view = bar(style: style, size: CGSize(width: 200, height: 700))
+    view.jobs = (1...9).map { .init(name: "job-\($0)", label: "in 1h") }
+    #expect(view.frame(ofJob: "job-5") != nil)
+    #expect(view.frame(ofJob: "job-6") == nil)
+    #expect(view.frame(ofJob: nil) != nil, "the rest counted")
+}

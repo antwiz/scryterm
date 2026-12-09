@@ -68,6 +68,43 @@ public final class TabBarView: NSView {
         }
     }
 
+    /// A scheduled job, listed under the tabs down a side. Its runs are tabs
+    /// of their own, above; this says when it next runs, or why it will not.
+    public struct ScheduledJob: Equatable {
+        public let name: String
+        /// "in 2h", "paused", "running": a word or two, never a sentence.
+        public let label: String
+        /// Its latest run's state, or waiting while its file needs approval.
+        public let mood: PaneAttention.Mood
+        /// How far it is from its last due time to its next, for the clock's
+        /// hand.
+        public let progress: Double
+        public let paused: Bool
+
+        public init(
+            name: String, label: String, mood: PaneAttention.Mood = .idle, progress: Double = 0, paused: Bool = false
+        ) {
+            self.name = name
+            self.label = label
+            self.mood = mood
+            self.progress = progress
+            self.paused = paused
+        }
+    }
+
+    /// The app's scheduled jobs, drawn under the tabs when the bar runs down
+    /// a side; across the top there is no room, and the side panel has them.
+    public var jobs: [ScheduledJob] = [] {
+        didSet { if jobs != oldValue { needsDisplay = true } }
+    }
+    /// A job's line was clicked, with its name; nil for the line counting
+    /// the ones not listed.
+    var onSelectJob: ((String?) -> Void)?
+    /// Where each job's line landed, by name (nil for the count), from the
+    /// last draw.
+    private var jobFrames: [(rect: CGRect, name: String?)] = []
+    private var hoveredJob: CGRect?
+
     public var tabs: [Tab] = [] {
         didSet {
             needsDisplay = true
@@ -281,6 +318,29 @@ public final class TabBarView: NSView {
         }
     }
 
+    /// More jobs than this and the last line counts the rest, which the side
+    /// panel lists: the tabs come first.
+    static let jobLimit = 6
+
+    private var jobRowHeight: CGFloat { max(20, rowHeight + 6) }
+
+    /// The heading and a line per job, below the last tab; nothing across
+    /// the top or bottom, or with no jobs.
+    private func layoutJobs(below tabs: [CGRect]) -> (heading: CGRect, rows: [(rect: CGRect, name: String?)])? {
+        guard style.isVertical, !jobs.isEmpty else { return nil }
+        let area = bounds.insetBy(dx: CGFloat(style.barPadding), dy: CGFloat(style.barPadding))
+        var y = (tabs.last?.maxY ?? area.minY) + 14
+        let heading = CGRect(x: area.minX, y: y, width: area.width, height: rowHeight + 4)
+        y = heading.maxY
+        let listed: [String?] =
+            jobs.count > Self.jobLimit ? jobs.prefix(Self.jobLimit - 1).map(\.name) + [nil] : jobs.map(\.name)
+        let rows = listed.map { name in
+            defer { y += jobRowHeight }
+            return (rect: CGRect(x: area.minX, y: y, width: area.width, height: jobRowHeight), name: name)
+        }
+        return (heading, rows)
+    }
+
     // MARK: - Drawing
 
     public override func draw(_ dirtyRect: NSRect) {
@@ -438,6 +498,9 @@ public final class TabBarView: NSView {
                 drawProgress(progress, in: frame, accent: accent, painter: painter)
             }
         }
+        drawJobs(
+            color: inactiveForeground, accent: accent, radius: radius,
+            leading: column + Self.swatchesWidth(squares), painter: painter)
 
         if let border = style.borderColor.map(Self.color), style.borderWidth > 0 {
             let width = CGFloat(style.borderWidth)
@@ -644,6 +707,117 @@ public final class TabBarView: NSView {
             painter.fill(
                 .ellipse(CGRect(x: p.x - dot / 2, y: p.y - dot / 2, width: dot, height: dot)),
                 color.withAlphaComponent(alpha))
+        }
+    }
+
+    // MARK: - Scheduled jobs
+
+    /// The jobs under the tabs: a quiet heading, then a clock, a name and
+    /// when, per job. The names line up with the tabs' titles.
+    private func drawJobs(
+        color: NSColor, accent: NSColor, radius: CGFloat, leading: CGFloat, painter: ChromePainter
+    ) {
+        guard let layout = layoutJobs(below: tabFrames) else {
+            jobFrames = []
+            return
+        }
+        jobFrames = layout.rows
+        let inset = max(6, CGFloat(style.padding) / 2)
+        let quiet = color.withAlphaComponent(color.alphaComponent * 0.8)
+        painter.fill(
+            .rect(
+                snap(
+                    CGRect(
+                        x: layout.heading.minX + inset, y: layout.heading.minY - 7,
+                        width: layout.heading.width - inset * 2, height: 1))),
+            color.withAlphaComponent(0.12))
+        let heading = NSAttributedString(
+            string: "SCHEDULED",
+            attributes: [
+                .font: Self.font(family: style.fontFamily, size: max(8, CGFloat(style.fontSize) - 3), bold: true),
+                .foregroundColor: quiet, .kern: 0.8,
+            ])
+        let headingSize = heading.size()
+        painter.draw(
+            heading,
+            in: CGRect(
+                x: layout.heading.minX + inset, y: (layout.heading.midY - ceil(headingSize.height) / 2).rounded(),
+                width: ceil(headingSize.width), height: ceil(headingSize.height)))
+
+        let font = Self.font(for: .directory, style: style, bold: false)
+        let textX = layout.heading.minX + CGFloat(style.padding) + max(0, leading - CGFloat(style.padding) / 2)
+        for (rect, name) in layout.rows {
+            if rect == hoveredJob { painter.fill(.rect(rect, radius: radius), color.withAlphaComponent(0.08)) }
+            let job = name.flatMap { name in jobs.first { $0.name == name } }
+            let tint = jobTint(job?.mood ?? .idle, color: color, accent: accent)
+            let centre = CGPoint(x: rect.minX + inset + Self.spinnerSize / 2, y: rect.midY)
+            if let job {
+                drawClock(
+                    job.progress, centre: centre, color: job.paused ? color.withAlphaComponent(0.3) : tint,
+                    painter: painter)
+            }
+            // When, at the trailing edge, in the state's colour while it says
+            // something; the name truncates before it.
+            let label = NSAttributedString(
+                string: job?.label ?? "",
+                attributes: [.font: font, .foregroundColor: job?.mood == .idle || job == nil ? quiet : tint])
+            let labelWidth = ceil(label.size().width)
+            let right = rect.maxX - inset
+            let nameText = NSAttributedString(
+                string: job?.name ?? "\(jobs.count - (Self.jobLimit - 1)) more",
+                attributes: [
+                    .font: font,
+                    .foregroundColor: job.map {
+                        $0.paused ? color.withAlphaComponent(color.alphaComponent * 0.6) : color
+                    } ?? quiet,
+                    .paragraphStyle: {
+                        let p = NSMutableParagraphStyle()
+                        p.lineBreakMode = .byTruncatingTail
+                        return p
+                    }(),
+                ])
+            let height = ceil(nameText.size().height)
+            let y = (rect.midY - height / 2).rounded()
+            let width = max(0, right - labelWidth - 8 - textX)
+            painter.draw(
+                nameText, in: CGRect(x: textX, y: y, width: min(ceil(nameText.size().width), width), height: height))
+            if labelWidth > 0 {
+                painter.draw(label, in: CGRect(x: right - labelWidth, y: y, width: labelWidth, height: height))
+            }
+        }
+    }
+
+    /// A job's colour: the state vocabulary's, as a tab's marks use it.
+    private func jobTint(_ mood: PaneAttention.Mood, color: NSColor, accent: NSColor) -> NSColor {
+        switch mood {
+        case .working: style.indicatorColor.map(Self.color) ?? accent
+        case .waiting: style.badges.attention.color.map(Self.color) ?? .systemOrange
+        case .done: style.badges.finished.color.map(Self.color) ?? .systemGreen
+        case .failed: failureColour
+        case .idle: color
+        }
+    }
+
+    /// A small clock whose hand points at how far the job is to its next
+    /// run: a ring and a hand of dots, or in pixel marks a five-pixel ring
+    /// with its hand one pixel out from the middle, in one of eight ways.
+    private func drawClock(_ progress: Double, centre: CGPoint, color: NSColor, painter: ChromePainter) {
+        let angle = progress * 2 * .pi - .pi / 2
+        if style.pixelMarks {
+            var grid = [".xxx.", "x...x", "x.x.x", "x...x", ".xxx."].map(Array.init)
+            grid[2 + Int(sin(angle).rounded())][2 + Int(cos(angle).rounded())] = "x"
+            drawPixels(grid.map { String($0) }, centre: centre, cell: markCell(painter), color: color, painter: painter)
+            return
+        }
+        let size = Self.spinnerSize
+        painter.stroke(
+            .ellipse(CGRect(x: centre.x - size / 2, y: centre.y - size / 2, width: size, height: size)), width: 1.2,
+            color)
+        let dot: CGFloat = 1.6
+        for step in 0...4 {
+            let t = CGFloat(step) * 0.8
+            let p = CGPoint(x: centre.x + cos(angle) * t, y: centre.y + sin(angle) * t)
+            painter.fill(.ellipse(CGRect(x: p.x - dot / 2, y: p.y - dot / 2, width: dot, height: dot)), color)
         }
     }
 
@@ -1204,6 +1378,11 @@ public final class TabBarView: NSView {
     /// Lights the tab under `point`, and its close button when the point is
     /// on it. Redraws only for a change.
     func hover(at point: CGPoint?) {
+        let job = point.flatMap { p in jobFrames.first { $0.rect.contains(p) }?.rect }
+        if job != hoveredJob {
+            hoveredJob = job
+            needsDisplay = true
+        }
         let index = point.flatMap { p in tabFrames.firstIndex { $0.contains(p) } }
         let onClose =
             index.map { tabs.count > 1 && closeRect(in: head(ofTab: $0)).insetBy(dx: -2, dy: -2).contains(point!) }
@@ -1217,6 +1396,10 @@ public final class TabBarView: NSView {
 
     public override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
+        if let job = jobFrames.first(where: { $0.rect.contains(point) }) {
+            onSelectJob?(job.name)
+            return
+        }
         guard let index = tabFrames.firstIndex(where: { $0.contains(point) })
         else { return }
 
@@ -1236,6 +1419,12 @@ public final class TabBarView: NSView {
         // Laid out afresh: the drawn frames lag a resize until the next draw.
         let frames = layoutTabs()
         return frames.indices.contains(index) ? frames[index] : nil
+    }
+
+    /// Where a job's line is drawn, by name, in the bar's coordinates; the
+    /// count's line for nil.
+    func frame(ofJob name: String?) -> CGRect? {
+        layoutJobs(below: layoutTabs())?.rows.first { $0.name == name }?.rect
     }
 
     /// The tab at a point, for tests and hit-testing callers.

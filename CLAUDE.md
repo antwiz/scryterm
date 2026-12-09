@@ -958,6 +958,9 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
 - **The scheduler runs only in the app's own session**, the same test as
   saving the session: never in a capture, a test or `swift run` with a
   command, where a firing job would start an agent nobody asked for.
+- **The sidebar lists jobs from the ledger** (`TabbedPaneHost.scheduledJobs`),
+  never through `runs(of:)`, which may refresh runs: it is rebuilt every
+  beat. A click goes to a live run's tab, else the job in the panel.
 - "Is a run's tab open" is whether its pane has a `TabbedPaneHost`
   above it (`JobScheduler.isOpen`). A closed tab's container keeps its
   panes, so a superview check says yes.

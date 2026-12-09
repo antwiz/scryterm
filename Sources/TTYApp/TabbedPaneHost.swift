@@ -2,6 +2,7 @@ import AppKit
 import TTYAttention
 import TTYChanges
 import TTYPanes
+import TTYSchedule
 import TTYTheme
 
 /// A window's tabs: a bar, and one pane tree per tab.
@@ -73,6 +74,10 @@ public final class TabbedPaneHost: NSView {
     /// Called on the title timer's beat, for what else polls on it: a
     /// directory changes without telling anyone.
     public var onBeat: (() -> Void)?
+    /// Asked to show a job in the side panel's Scheduled section, or the
+    /// section alone for nil: a click on a job under the tabs with no run
+    /// open.
+    var onShowJob: ((String?) -> Void)?
 
     /// The panel beside the panes: the focused pane's repository -- or its
     /// folder, outside one -- as a tree with each change lit where it
@@ -157,6 +162,7 @@ public final class TabbedPaneHost: NSView {
         activityCard.onPick = { [weak self] index in self?.pickActivityPane(index) }
         activityCard.isHidden = true
         tabBar.onClose = { [weak self] index in self?.requestClose(tabAt: index) }
+        tabBar.onSelectJob = { [weak self] name in self?.selectJob(name) }
         tabBar.spriteFacts = { [weak self] index in
             guard let self, self.tabs.indices.contains(index), let panes = self.tabs[index].panes else { return [:] }
             return TabDetails.facts(for: panes.focusedView, in: panes)
@@ -517,6 +523,9 @@ public final class TabbedPaneHost: NSView {
         // Assigning redraws the bar; on the one-second beat nothing has
         // usually changed, and an unchanged bar should cost nothing.
         if updated != tabBar.tabs { tabBar.tabs = updated }
+        // On the beat as well, so a countdown moves and a paused job dims
+        // within a second; the bar redraws only when a line changed.
+        tabBar.jobs = Self.scheduledJobs(jobsPanel.scheduler, at: Date())
         refreshActivity()
         // An agent starting or ending its turn shows or hides its mark.
         refreshFilesLight()
