@@ -15,7 +15,7 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
       # Swift 6 and xcodebuild come from Xcode 26 (docs/building.md); take the
       # newest the runner image has rather than pinning a point release that
@@ -29,7 +29,7 @@ jobs:
       # The pinned Zig, ghostty checkout and its packages, keyed on the one
       # file that pins them all.
       - name: Cache toolchain and ghostty
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             .toolchain
