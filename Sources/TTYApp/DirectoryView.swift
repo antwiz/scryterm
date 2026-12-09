@@ -207,6 +207,9 @@ public final class DirectoryView: NSView, NSDraggingSource {
     private var hovered: String?
     private var selected: String?
     private var firstRow = 0
+    /// The entry the view starts at, so it stays put when a folder above it
+    /// is listed or opened: rows arrive whenever a listing does.
+    private var topPath: String?
     private var wheel: CGFloat = 0
     private var rows: [(rect: CGRect, entry: DirectoryEntry)] = []
     private var tracking: NSTrackingArea?
@@ -323,6 +326,7 @@ public final class DirectoryView: NSView, NSDraggingSource {
         if controller.tree?.root != lastRoot {
             lastRoot = controller.tree?.root
             firstRow = 0
+            topPath = nil
             selected = nil
             showChanges()
         }
@@ -412,22 +416,30 @@ public final class DirectoryView: NSView, NSDraggingSource {
         let fitting = max(1, Int(area.height / rowHeight))
         let date = now()
         let changes = changedFiles
+        func row(of path: String) -> Int? {
+            all.firstIndex { if case .entry(let e, _) = $0 { e.path == path } else { false } }
+        }
+        if let topPath, let top = row(of: topPath) { firstRow = top }
         // Follow the agent: bring the file changed last into view, unless
-        // the user scrolled lately; inside a closed folder, the folder
-        // lights up instead.
+        // the user scrolled lately.
         if let light, let newest = light.history.changedAt.max(by: { $0.value < $1.value }),
             newest.value != followed
         {
-            followed = newest.value
             let path = light.absolute(newest.key)
-            if date.timeIntervalSince(lastScroll) > 4,
-                let index = all.firstIndex(where: { if case .entry(let e, _) = $0 { e.path == path } else { false } }),
-                index < firstRow || index >= firstRow + fitting
-            {
-                firstRow = index - fitting / 3
+            if date.timeIntervalSince(lastScroll) <= 4 {
+                followed = newest.value
+            } else if let index = row(of: path) {
+                followed = newest.value
+                if index < firstRow || index >= firstRow + fitting { firstRow = index - fitting / 3 }
+            } else if tree.closedByUser.contains(where: { path.hasPrefix($0 + "/") }) {
+                // Inside a folder the user closed, the folder lights up instead.
+                followed = newest.value
             }
+            // Otherwise its folder is not listed yet, which a new file's
+            // often is not: follow it once the listing arrives.
         }
         firstRow = min(max(0, firstRow), max(0, all.count - fitting))
+        if case .entry(let top, _) = all.dropFirst(firstRow).first { topPath = top.path } else { topPath = nil }
         let lit = Lighting(light, tree: tree, rows: all, palette: p, at: date)
         for (offset, row) in all.dropFirst(firstRow).prefix(fitting).enumerated() {
             let index = firstRow + offset
@@ -761,6 +773,7 @@ public final class DirectoryView: NSView, NSDraggingSource {
         guard steps != 0 else { return }
         wheel -= CGFloat(steps) * rowHeight
         firstRow += steps
+        topPath = nil
         lastScroll = now()
         needsDisplay = true
     }

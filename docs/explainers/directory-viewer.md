@@ -69,6 +69,16 @@ It moves, renames and deletes nothing: Scry is not a file manager.
   an event for `/private/tmp/x`, so every folder is keyed by its
   `realpath`.
 - **Folder events end in a slash.** Listings are keyed without one.
+- **A new file is often newer than its folder's listing.** The tree
+  scrolls to the file changed last, and that file is usually in a folder
+  the reveal is still reading. Marking the change followed when the row
+  was not there yet left the view wherever an earlier change put it --
+  in a short Files section, three rows of untouched names. A change is
+  followed once its row exists, unless it is under a folder the user
+  closed, where the folder lights up instead.
+- **The view is anchored to an entry, not a row number.** Listings arrive
+  whenever they do, and a folder listed above the top row pushed every
+  name down while the view stayed at the same number.
 
 ## Where the agents are
 

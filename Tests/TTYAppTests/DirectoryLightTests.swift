@@ -149,3 +149,47 @@ private func teal(in rep: NSBitmapImageRep, x: ClosedRange<Int>, y: ClosedRange<
     let rep = render(view)
     #expect(teal(in: rep, x: 0...rep.pixelsWide - 1, y: 0...rep.pixelsHigh - 1) > 100)
 }
+
+@MainActor
+@Test func aShortTreeFollowsANewFolderOnceItIsListed() async throws {
+    let (view, root) = try await viewer()
+    defer { try? FileManager.default.removeItem(atPath: root) }
+    // Three rows: docs, Sources, App, Bar, Host, Core do not fit.
+    view.frame.size.height = 22 * 3 + 8
+    let now = Date()
+    view.now = { now }
+    // A write nobody claims, so it lights in the accent: Host.swift, low in
+    // the tree, which the view scrolls down to.
+    let host = FileChange(
+        path: "Sources/App/Host.swift", status: .modified,
+        hunks: [Hunk(oldStart: 1, oldCount: 0, newStart: 1, newCount: 2)], added: 2, lineCount: 3)
+    var history = ChangeHistory()
+    history.update([], at: now.addingTimeInterval(-10))
+    history.update([host], at: now.addingTimeInterval(-5))
+    let agent = DirectoryLight.Agent(
+        colour: NSColor(srgbRed: 0.1, green: 0.85, blue: 0.75, alpha: 1), glyph: "✳", present: true, working: true)
+    view.light = DirectoryLight(root: root, history: history, trails: AgentTrails(), agents: [7: agent])
+    _ = render(view)
+
+    // Then the agent creates a file in a folder that sorts above everything
+    // and has not been listed. The frame drawn before its listing arrives
+    // cannot find it; the tree has to follow it once it can.
+    try FileManager.default.createDirectory(atPath: root + "/Alpha", withIntermediateDirectories: true)
+    try Data("a\nb\n".utf8).write(to: URL(fileURLWithPath: root + "/Alpha/Fresh.swift"))
+    let fresh = FileChange(
+        path: "Alpha/Fresh.swift", status: .untracked,
+        hunks: [Hunk(oldStart: 0, oldCount: 0, newStart: 1, newCount: 2)], added: 2, lineCount: 2)
+    history.update([host, fresh], at: now.addingTimeInterval(-1))
+    var trails = AgentTrails()
+    trails.record([fresh.path], by: 7, at: now.addingTimeInterval(-1))
+    view.light = DirectoryLight(root: root, history: history, trails: trails, agents: [7: agent])
+    _ = render(view)
+
+    try await settle {
+        view.controller.tree?.rows.contains {
+            if case .entry(let entry, _) = $0 { entry.path == root + "/Alpha/Fresh.swift" } else { false }
+        } == true
+    }
+    let rep = render(view)
+    #expect(teal(in: rep, x: 0...rep.pixelsWide - 1, y: 0...rep.pixelsHigh - 1) > 100)
+}
