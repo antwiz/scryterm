@@ -254,8 +254,12 @@ private let rulerProgram = #"""
     let fitting = view.fittingSize(columns: 40, rows: 8)
     #expect(fitting.width > 0)
     #expect(fitting.height > 0)
-    // Points, not pixels: on a 2x display the surface is twice this.
-    #expect(fitting.width < Double(view.renderer.surfaceSize(columns: 40, rows: 8).width))
+    // Points, not pixels: the surface is this times the backing scale. A
+    // headless runner's display is 1x, where the two are equal, so compare
+    // through the scale rather than asking for the points to be smaller.
+    let surface = view.renderer.surfaceSize(columns: 40, rows: 8)
+    #expect(abs(fitting.width * view.backingScale - Double(surface.width)) < 0.01)
+    #expect(abs(fitting.height * view.backingScale - Double(surface.height)) < 0.01)
 }
 
 @MainActor
