@@ -116,9 +116,34 @@ is not drawn, and a folded one stops asking.
 Scry needs **macOS 14 or later on Apple Silicon**.
 
 **Download** the latest `Scry-<version>.zip` from
-[Releases](../../releases), unzip it and move `Scry.app` to Applications.
-Releases are betas, and not notarized yet, so macOS stops the first
-launch: right-click the app and choose **Open**.
+[Releases](../../releases) and check it before you open it. Each release
+lists its SHA-256; compare it with the hash of your download:
+
+```bash
+shasum -a 256 ~/Downloads/Scry-<version>.zip
+```
+
+Unzip the file and move `Scry.app` to Applications.
+
+Betas are signed ad hoc and not notarized by Apple, so macOS blocks the
+first launch with a warning that it cannot check the app for malware. To
+open it anyway:
+
+1. Double-click `Scry.app` and dismiss the warning.
+2. Open **System Settings → Privacy & Security**, scroll to the message
+   about Scry, and click **Open Anyway**. Confirm with your password or
+   Touch ID.
+
+Or remove the download quarantine flag in Terminal, which skips the
+warning for this copy:
+
+```bash
+xattr -dr com.apple.quarantine /Applications/Scry.app
+```
+
+Only do either for a zip whose hash matches the release. Scry is GPL-3.0
+and its source is in this repository, so you can also
+[build it](#install) yourself.
 
 **Or build it**, with Xcode 26. The pinned Zig toolchain and libghostty-vt
 source are fetched for you, so nothing else needs installing:
