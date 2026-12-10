@@ -12,8 +12,10 @@ notes, drafts and tools out of `public/`.
   on a scripted demo and writes them here, and the page's sizes, alt text
   and pins are brought in line by hand. Never take one from a real shell: a
   prompt, a directory or a window title shows whoever took it.
-- **Sprites** (`public/sprites`) come from `scripts/site-sprites.sh`:
-  lossless animated WebP with clear backgrounds,
+- **Sprites** are not on the site for now. `scripts/site-sprites.sh`
+  writes them to `build/site-sprites`, unpublished; a page that shows one
+  copies it into `public/sprites`. Each is a
+  lossless animated WebP with a clear background,
   and a still `.png` for reduced motion. A GIF with transparency is whole
   frames and ten times the size. Show a sprite at a whole multiple of its
   art (`--n` is its width in art pixels), or the browser resamples it.
@@ -33,14 +35,23 @@ notes, drafts and tools out of `public/`.
   from a CDN, pinned with an integrity hash. A section is hidden only under
   the `.js` class the head sets, and a timer there shows everything if the
   script never runs. Reduced motion reveals everything at once.
+- **Fonts are served from the site** (`public/fonts`), never a font
+  service, so no font service learns who reads the page. Each family's license
+  (all SIL OFL 1.1) sits beside its files and must travel with them; the
+  `@font-face` rules are at the top of `style.css`. A new font goes in only
+  under a license that allows serving it, with its license file.
 - **The pixel icons in the pages are drawn by `tools/icons.py`.** Edit a
   drawing there and rerun it; a hand edit to the SVG in a page is lost.
 - **The background field** (`field.js`) renders one shader pass per cell,
   `CELL` CSS pixels square, enlarged with nearest sampling. Its mist, trail
   and rings are measured in `SHAPE` pixels, so the pixel size changes
-  without the shapes changing. It runs while the page is open, capped at 30
-  frames a second: at two CSS pixels per cell, keep its per-pixel work as
-  small as it is now, and skip the pointer's mist where nothing stirred it.
+  without the shapes changing. It settles: the drift slows for about forty
+  seconds, the mist sinks to the bottom of the window, and then no frame is
+  drawn until the pointer stirs it, a click, a scroll or a resize, and none
+  again once that has faded. Never make the loop unconditional. While it
+  runs it is capped at 30 frames a second and sleeps on a timer between
+  them; at two CSS pixels per cell, keep its per-pixel work as small as it
+  is now, and skip the pointer's mist where nothing stirred it.
 - Frames, buttons and pins are drawn in whole steps of `--px`, never
   rounded corners, so they read as pixels at any size.
 - The page states Scry's design and its reasons, and names no other

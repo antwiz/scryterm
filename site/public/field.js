@@ -10,6 +10,13 @@
 // The pointer leaves a trail that glows and fades, the way Scry's recency
 // glow lights new output; a click throws a ring, the way a command's
 // particles burst from the cursor.
+//
+// The mist settles, as the app goes quiet at rest: it drifts slower and
+// slower and sinks to the bottom of the window, and once it has settled no
+// frame is drawn at all. Frames come back only for something new -- the
+// pointer stirring it, a click, a scroll, a resize -- and stop again once
+// that has faded. Settling is time measured on its own clock, so a stir does
+// not wake the drift: it lights the mist round the pointer and lets it lie.
 
 import * as THREE from "three";
 
@@ -18,6 +25,9 @@ const SHAPE = 12;         // CSS pixels the clouds, trail and rings are scaled t
 const TRAIL = 24;
 const RIPPLES = 6;
 const FRAME_MS = 1000 / 30;
+const SETTLE_S = 12;      // seconds for the drift to slow to a third
+const STILL = 0.03;       // the drift's speed at which it counts as settled
+const STIR_S = 3;         // how long a stir or a click keeps frames coming
 
 const vertexShader = /* glsl */ `
   varying vec2 vUv;
@@ -30,7 +40,9 @@ const vertexShader = /* glsl */ `
 const fragmentShader = /* glsl */ `
   precision highp float;
 
-  uniform float uTime;
+  uniform float uTime;   // seconds, for the trail and rings
+  uniform float uDrift;  // seconds as the mist feels them, slowing to a stop
+  uniform float uSettle; // 0 while the mist drifts, 1 once it lies at the bottom
   uniform vec2  uGrid;
   uniform vec3  uTrail[${TRAIL}];
   uniform vec3  uMotion[${TRAIL}];
@@ -74,9 +86,9 @@ const fragmentShader = /* glsl */ `
     // Mist over the whole page, as in a crystal ball at rest: a thin haze
     // everywhere and thicker wisps folding slowly into one another. One
     // noise bends the other, which is what makes it fold rather than slide.
-    // It scrolls with the page at a third its speed.
-    vec2 q = vec2(p.x, p.y - uScroll * uShape * 0.33) * 0.05;
-    vec2 flow = vec2(uTime * 0.02, uTime * 0.012);
+    // It scrolls with the page at a third its speed, and sinks as it settles.
+    vec2 q = vec2(p.x, p.y - uScroll * uShape * 0.33 + uSettle * 40.0) * 0.05;
+    vec2 flow = vec2(uDrift * 0.02, uDrift * 0.012);
     float fold = fbm(q * 1.4 - flow * 1.5);
     float drift = fbm(q + flow + 1.3 * vec2(fold, 1.0 - fold));
     float haze = smoothstep(0.25, 0.65, drift);
@@ -84,11 +96,15 @@ const fragmentShader = /* glsl */ `
 
     // Quieter down the middle, where the words are.
     float side = smoothstep(0.1, 0.5, abs(vUv.x - 0.5));
-    float v = (haze * 0.34 + wisp * 0.5) * mix(0.55, 1.0, side) * (1.0 - 0.4 * uCalm);
-    float pale = wisp * side * 0.4;
+    // Settled, it lies in a bank along the bottom of the window, thickest at
+    // the edge.
+    float low = smoothstep(0.45, 0.0, vUv.y) * 1.3;
+    float sink = mix(1.0, low, uSettle);
+    float v = (haze * 0.34 + wisp * 0.5) * mix(0.55, 1.0, side) * (1.0 - 0.4 * uCalm) * sink;
+    float pale = wisp * side * 0.4 * sink;
 
-    // The odd cell sparks, like a crumb thrown from a cursor.
-    v += step(0.9978, hash(cell + floor(uTime * 1.4))) * 0.75;
+    // The odd cell sparks, like a crumb thrown from a cursor, until it settles.
+    v += step(0.9978, hash(cell + floor(uDrift * 1.4))) * 0.75 * (1.0 - uSettle);
 
     // The pointer stirs mist, as in a crystal ball: where it has been, the
     // page clouds over with wisps that curl round its path and slowly
@@ -159,6 +175,8 @@ export function startField(canvas, { accent, still }) {
 
   const uniforms = {
     uTime: { value: 0 },
+    uDrift: { value: 0 },
+    uSettle: { value: 0 },
     uGrid: { value: new THREE.Vector2(1, 1) },
     uTrail: { value: Array.from({ length: TRAIL }, () => new THREE.Vector3(0, 0, -99)) },
     uMotion: { value: Array.from({ length: TRAIL }, () => new THREE.Vector3(0, 0, 0)) },
@@ -177,13 +195,75 @@ export function startField(canvas, { accent, still }) {
 
   const target = uniforms.uAccent.value.clone();
   const clock = new THREE.Clock();
-  let trailHead = 0, rippleHead = 0, last = -Infinity, lastCell = null;
+  let trailHead = 0, rippleHead = 0, lastCell = null;
+  let before = 0, stirred = -Infinity, scheduled = false, running = false, timer = 0, slow = false;
+
+  // The drift's speed at `t` seconds: falling away from 1 towards 0.
+  const speed = (t) => (still ? 0 : Math.exp(-t / SETTLE_S));
+
+  function render() {
+    const t = clock.getElapsedTime();
+    // The mist's own clock runs at the drift's speed, so it slows to a halt
+    // rather than freezing mid-fold.
+    uniforms.uDrift.value += (t - before) * speed(t);
+    before = t;
+    uniforms.uTime.value = t;
+    uniforms.uSettle.value = 1 - speed(t);
+    uniforms.uScroll.value = scrollY / CELL;
+    uniforms.uAccent.value.lerp(target, 0.08);
+    renderer.render(scene, camera);
+  }
+
+  // Frames while the mist drifts or something stirred it, fewer as the
+  // drift slows; none once both are over. Between frames the loop sleeps on
+  // a timer rather than waking at the display's rate to skip most of them.
+  function frame() {
+    const t = clock.getElapsedTime();
+    const stirring = t - stirred < STIR_S;
+    const s = speed(t);
+    render();
+    if (!stirring && s < STILL) {
+      running = false;
+      return;
+    }
+    const interval = stirring || s > 0.5 ? FRAME_MS : s > 0.15 ? FRAME_MS * 2 : FRAME_MS * 4;
+    slow = interval > FRAME_MS;
+    timer = setTimeout(() => {
+      timer = 0;
+      requestAnimationFrame(frame);
+    }, interval);
+  }
+
+  // Stirred during a slow frame's wait, the loop draws at once rather than
+  // finish it; at full rate it keeps its pace.
+  function wake() {
+    if (running) {
+      if (timer && slow) {
+        clearTimeout(timer);
+        timer = 0;
+        requestAnimationFrame(frame);
+      }
+      return;
+    }
+    running = true;
+    requestAnimationFrame(frame);
+  }
+
+  // One frame for a change that moves nothing by itself: a scroll, a resize.
+  function redraw() {
+    if (running || scheduled) return;
+    scheduled = true;
+    requestAnimationFrame(() => {
+      scheduled = false;
+      render();
+    });
+  }
 
   function resize() {
     const w = Math.ceil(innerWidth / CELL), h = Math.ceil(innerHeight / CELL);
     renderer.setSize(w, h, false);
     uniforms.uGrid.value.set(w, h);
-    if (still) render();
+    redraw();
   }
 
   function toCell(x, y) {
@@ -191,25 +271,13 @@ export function startField(canvas, { accent, still }) {
     return [(x / innerWidth) * g.x, (1 - y / innerHeight) * g.y];
   }
 
-  function render() {
-    uniforms.uTime.value = clock.getElapsedTime();
-    uniforms.uScroll.value = scrollY / CELL;
-    uniforms.uAccent.value.lerp(target, 0.08);
-    renderer.render(scene, camera);
-  }
-
-  function frame(now) {
-    requestAnimationFrame(frame);
-    if (now - last < FRAME_MS) return;
-    last = now;
-    render();
-  }
-
   addEventListener("resize", resize);
+  addEventListener("scroll", redraw, { passive: true });
   resize();
 
   if (still) {
-    // Reduced motion: one quiet frame, no trail and no drift.
+    // Reduced motion: the mist as it lies once settled, one frame, and no
+    // trail.
     render();
   } else {
     addEventListener("pointermove", (e) => {
@@ -229,13 +297,18 @@ export function startField(canvas, { accent, still }) {
         Math.cos(angle) * throwSpeed, Math.sin(angle) * throwSpeed, Math.min(1, speed / 40));
       trailHead = (trailHead + 1) % TRAIL;
       lastCell = [x, y, now];
+      stirred = now;
+      wake();
     }, { passive: true });
     addEventListener("pointerdown", (e) => {
       const [x, y] = toCell(e.clientX, e.clientY);
-      uniforms.uRipples.value[rippleHead].set(x, y, clock.getElapsedTime());
+      const now = clock.getElapsedTime();
+      uniforms.uRipples.value[rippleHead].set(x, y, now);
       rippleHead = (rippleHead + 1) % RIPPLES;
+      stirred = now;
+      wake();
     }, { passive: true });
-    requestAnimationFrame(frame);
+    wake();
   }
 
   canvas.classList.add("on");
@@ -243,8 +316,10 @@ export function startField(canvas, { accent, still }) {
   return {
     setAccent(hex) {
       target.copy(rgb(hex));
-      if (still) { uniforms.uAccent.value.copy(target); render(); }
+      uniforms.uAccent.value.copy(target);
+      redraw();
     },
+    // Called on scroll, which already asks for a frame.
     setCalm(value) { uniforms.uCalm.value = value; },
   };
 }

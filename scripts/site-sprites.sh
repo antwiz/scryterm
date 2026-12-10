@@ -8,12 +8,15 @@
 # a GIF and ffmpeg re-encodes it losslessly: a GIF with transparency is
 # stored as whole frames, and came out more than ten times the size.
 #
+# The site shows no sprites for now, so they go to build/site-sprites, which
+# is not published; copy the ones a page uses into site/public/sprites.
+#
 #   scripts/site-sprites.sh
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
-out="$root/site/public/sprites"
-[ -d "$root/site/public" ] || { echo "site/public is missing" >&2; exit 1; }
+out="$root/build/site-sprites"
+mkdir -p "$out"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 

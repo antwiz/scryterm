@@ -98,9 +98,8 @@ For each shot that changed, read its `<figure>` and the text beside it in
   `tools/build.sh` fills them in from its `site.env` when it is built.
   Never write the repository's address into a page.
 
-Run the website's `tools/icons.py` if you changed a pixel icon in it and
-`scripts/site-sprites.sh` if a shipped sprite changed; neither is needed
-for screenshots alone.
+Run the website's `tools/icons.py` if you changed a pixel icon in it; it
+is not needed for screenshots alone.
 
 ## 5. Preview the page
 

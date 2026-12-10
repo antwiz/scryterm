@@ -62,8 +62,9 @@ the detail.
   `scripts/notices.sh` writes `THIRD_PARTY_NOTICES.txt`.
 - `site` — the website, with its own `CLAUDE.md`: `site/public` is the
   page, deployed to a Cloudflare Worker by `.github/workflows/site.yml`.
-  `scripts/demo/shoot.sh` and `scripts/site-sprites.sh` write its
-  screenshots and sprites. The README shows those screenshots from
+  `scripts/demo/shoot.sh` writes its screenshots; `scripts/site-sprites.sh`
+  renders sprites for it, unpublished for now. The README shows those
+  screenshots from
   `site/public/images`, in the default theme only, like the website. It is
   the front page; reference goes in `docs/guide.md` (using Scry, every
   setting), `docs/themes.md` and `docs/development.md`.
