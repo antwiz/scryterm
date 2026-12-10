@@ -17,6 +17,11 @@
   <a href="CHANGELOG.md">Changelog</a>
 </p>
 
+> [!NOTE]
+> **Scry is in beta.** It is good enough to work in every day, with rough
+> edges still to find. Things will change, and some will break; please
+> [open an issue](../../issues) when they do.
+
 ![A Scry window: a sidebar of tabs, each one line with a state mark; an agent working beside a test run; and the side panel lighting the files the agent is writing, its history as a pixel skyline, and the uncommitted changes as a map.](site/public/images/window.webp)
 
 Agents edit dozens of files while you wait, in several sessions at once.
@@ -112,8 +117,8 @@ Scry needs **macOS 14 or later on Apple Silicon**.
 
 **Download** the latest `Scry-<version>.zip` from
 [Releases](../../releases), unzip it and move `Scry.app` to Applications.
-Builds are not notarized yet, so macOS stops the first launch: right-click
-the app and choose **Open**.
+Releases are betas, and not notarized yet, so macOS stops the first
+launch: right-click the app and choose **Open**.
 
 **Or build it**, with Xcode 26. The pinned Zig toolchain and libghostty-vt
 source are fetched for you, so nothing else needs installing:
@@ -168,10 +173,19 @@ theme-rule = host prod-* -> red-alert    # a red pane while on production
 
 ## Status
 
-Scry is new: version 0.1, used daily by its author, and still moving.
-[CHANGELOG.md](CHANGELOG.md) says what each version brought. Bug reports,
-ideas and pull requests are welcome; [CONTRIBUTING.md](CONTRIBUTING.md) says
-how, and [SECURITY.md](SECURITY.md) what each integration reads and sends.
+Scry is a beta: version 0.1, used daily by its author, and still moving.
+[CHANGELOG.md](CHANGELOG.md) says what each version brought, and
+[SECURITY.md](SECURITY.md) what each integration reads and sends.
+
+## Contributions welcome
+
+Scry is open source, and it will stay open source: free software under the
+GPL, built in the open, every release built from its tagged source.
+
+Bug reports, theme ideas and pull requests are all welcome.
+[CONTRIBUTING.md](CONTRIBUTING.md)
+says how to build, test and send a change; an issue is the place to start
+if you are not sure where something belongs.
 
 ## License
 

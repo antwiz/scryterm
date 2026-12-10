@@ -51,9 +51,10 @@
         read less and keep your place.
       </p>
       <div class="actions">
-        <a class="button primary" href="https://github.com/__REPO__/releases/latest">Download for Mac</a>
+        <a class="button primary" href="https://github.com/__REPO__/releases">Download for Mac</a>
         <a class="button" href="vision.html">Read the vision</a>
       </div>
+      <p class="beta"><span class="beta-tag">Beta</span> Scry is in beta: good enough to work in every day, with rough edges still to find. Things will change, and some will break.</p>
 
       <figure class="shot shot-wide frame reveal" style="margin-left: auto; margin-right: auto;">
         <img src="images/window.webp" width="2248" height="978"
@@ -188,6 +189,26 @@
       </div>
     </section>
 
+    <!-- Open source ----------------------------------------------------------->
+    <section id="open" aria-labelledby="open-title">
+      <div class="section-head reveal">
+        <p class="eyebrow">Open source</p>
+        <h2 id="open-title">Contributions welcome</h2>
+        <p class="lede">
+          Scry is open source, and it will stay open source: free software
+          under the GNU GPL, built in the open, every release built from its
+          tagged source.
+        </p>
+        <p class="lede">
+          Bug reports, theme ideas and pull requests are all welcome.
+        </p>
+        <div class="actions" style="margin-top: 1.6rem">
+          <a class="button primary" href="https://github.com/__REPO__/blob/main/CONTRIBUTING.md">How to contribute</a>
+          <a class="button" href="https://github.com/__REPO__/issues">Open an issue</a>
+        </div>
+      </div>
+    </section>
+
     <!-- Install --------------------------------------------------------------->
     <section id="install" aria-labelledby="install-title">
       <div class="section-head reveal">
@@ -199,11 +220,15 @@
           <h3>Download</h3>
           <p>
             Get the latest <code>Scry-&lt;version&gt;.zip</code> from the
-            <a href="https://github.com/__REPO__/releases/latest">releases page</a>
+            <a href="https://github.com/__REPO__/releases">releases page</a>
             and move <code>Scry.app</code> to Applications. Scry needs macOS 14
             or later on Apple Silicon.
           </p>
-          <p style="margin-top: 1.2rem"><a class="button primary" href="https://github.com/__REPO__/releases/latest">Download for Mac</a></p>
+          <p style="margin-top: 0.8rem">
+            Releases are betas, and not notarized yet, so macOS stops the
+            first launch: right-click the app and choose <b>Open</b>.
+          </p>
+          <p style="margin-top: 1.2rem"><a class="button primary" href="https://github.com/__REPO__/releases">Download for Mac</a></p>
         </article>
         <article class="tile frame">
           <h3>Build from source</h3>
