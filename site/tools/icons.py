@@ -31,32 +31,6 @@ daaaaaaaAAad
 .llllllllll.
 lllllllllll.
 """,
-"lens": """
-...dddd.....
-..daaaad....
-.daAtaaad...
-.daAaaaad...
-.daaaaaad...
-.daaaaaad...
-..daaaad....
-...ddddtt...
-.......ttt..
-........ttt.
-.........tt.
-""",
-"cards": """
-..dddddddd..
-..daaaaaad..
-dddddddddd..
-dwwwwwwwwd..
-dwddddddwd..
-dwwwwwwwwd..
-dddddddddd..
-dgggggggggd.
-dgddddddgd..
-dgggggggggd.
-dddddddddd..
-""",
 "dot": """
 .aa.
 aaaa
@@ -106,10 +80,111 @@ d......a
 .d...d..
 ...d....
 """,
+# A dev server: the Running section's tower, its lights lit green.
+"tower": """
+111111111111
+122222222221
+123333333321
+123g34444421
+123333333321
+122222222221
+123333333321
+123G34444421
+123333333321
+122222222221
+123333333321
+123H34444421
+123333333321
+122222222221
+111111111111
+.11......11.
+""",
+# A container: a shipping box, in the engine's blues.
+"crate": """
+NNNNNNNNNNNNNNNN
+NQQQQQQQQQQQQQQN
+NPOPOPOPOPORRORN
+NPOPOPOPOPORRORN
+NPOPOPOPOPORRSRN
+NPOPOPOPOPORRSRN
+NPOPOPOPOPORRORN
+NPOPOPOPOPORRORN
+NOOOOOOOOOOOOOON
+NNNNNNNNNNNNNNNN
+.NN..........NN.
+""",
+# A scheduled job: the alarm clock, its hand counting to the next run.
+"clock": """
+...............
+..66...6...66..
+.666.55555.666.
+...557787755...
+..55777777755..
+..57777777775..
+.57777777aa775.
+.5777777aa7775.
+.587777aa77785.
+.5777777777775.
+.5777777777775.
+..57777777775..
+..55777777755..
+...557787755...
+.....55555.....
+...55.....55...
+""",
+# One run: a small terminal, working.
+"monitor": """
+555555555555
+544444444445
+54a9aaaa9945
+549999999945
+54a9aaa99945
+549999999945
+54a9a9999945
+544444444445
+555555555555
+.....55.....
+...555555...
+""",
+# CI: a pipeline's jobs as square dots -- done, done, running, queued.
+"pipeline": """
+............hhhhhh......
+.gggg..gggg.haaaah.qqqq.
+.gggg..gggg.haaaah.q..q.
+.gggg..gggg.haaaah.q..q.
+.gggg..gggg.haaaah.qqqq.
+............hhhhhh......
+""",
+# The dashboard's history: a commit, an agent's spark, a merge, on a lane.
+"history": """
+...........u...........
+..xxx.....uau.....xxx..
+.xzyyx...uaAau...xyyyx.
+lxyyyxlluaAaaaullxykyxl
+.xyyyx...uaaau...xyyyx.
+..xxx.....uau.....xxx..
+...........u...........
+""",
 "bar": """
 aaaaaaaaaaaaaaaaaaadddddddddddd
 """,
 }
+
+# The side panel's drawings are the app's own (Sources/TTYApp/PixelArt.swift,
+# HistoryView.swift, CIView.swift), in its colours: ink at a strength over
+# whatever is behind, the state colours, and the shipping box's own blues.
+def ink(n): return f"color-mix(in srgb, var(--text) {n}%, transparent)"
+C.update({
+    "1": ink(18), "2": ink(34), "3": ink(50), "4": ink(12),
+    "5": ink(32), "6": ink(50), "7": ink(8), "8": ink(40), "q": ink(22),
+    "9": "color-mix(in srgb, var(--accent) 16%, transparent)",
+    "h": "color-mix(in srgb, var(--accent) 35%, transparent)",
+    "G": "color-mix(in srgb, var(--good) 60%, transparent)",
+    "H": "color-mix(in srgb, var(--good) 35%, transparent)",
+    "N": "#1e3a8a", "O": "#2563eb", "P": "#3b82f6", "Q": "#93c5fd", "R": "#1d4ed8", "S": "#bfdbfe",
+    "x": "color-mix(in srgb, var(--text) 47%, var(--page))", "y": ink(85), "z": "var(--text)",
+    "u": "color-mix(in srgb, var(--accent) 55%, var(--page))",
+})
 
 
 def svg(name, scale, classes=""):
