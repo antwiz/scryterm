@@ -10,7 +10,7 @@
   --line-2: #3a3748;
   --text: #e4e2ec;
   --dim: #8e8b9c;
-    --accent: #a690ff;
+  --accent: #a690ff;
   --accent-2: color-mix(in srgb, var(--accent) 55%, white);
   --good: #7fd88f;
   --warn: #f2c46d;
@@ -59,7 +59,7 @@ code, kbd {
   padding: 0.06em 0.36em;
 }
 
-img.sprite, img[src*="sprites/"], .px { image-rendering: pixelated; }
+img[src*="sprites/"], .px { image-rendering: pixelated; }
 svg.px { display: inline-block; flex: none; vertical-align: middle; }
 
 .eyebrow {
@@ -134,7 +134,11 @@ svg.px { display: inline-block; flex: none; vertical-align: middle; }
 .bar nav { display: flex; align-items: center; gap: 1.5rem; }
 .bar nav a { color: var(--dim); text-decoration: none; font-size: 0.92rem; }
 .bar nav a:hover, .bar nav a[aria-current] { color: var(--text); }
-@media (max-width: 760px) { .bar nav a:not(.button) { display: none; } }
+/* The GitHub button keeps its own colours, and its pixel font is set larger
+   than the text links beside it. */
+.bar nav .button { color: var(--text); font-size: 1.15rem; }
+/* On a narrow screen the home page's sections go; the vision stays. */
+@media (max-width: 760px) { .bar nav a.section { display: none; } }
 
 /* --- Buttons ------------------------------------------------------------------ */
 
@@ -262,7 +266,6 @@ main > section { padding: 112px var(--gutter) 0; }
 }
 .tile { padding: 22px 22px 18px; }
 .tile p { color: var(--dim); font-size: 0.95rem; margin: 0; }
-.tile .px { margin-bottom: 0.9rem; }
 /* A row of tiles keeps its titles level, whatever each drawing's height. */
 .tile-art { height: 48px; display: flex; align-items: flex-end; margin-bottom: 0.9rem; }
 .tile-art .px { margin: 0; }
