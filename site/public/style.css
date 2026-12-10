@@ -285,40 +285,70 @@ main > section { padding: 112px var(--gutter) 0; }
 .foot .wordmark { font: 700 clamp(3rem, 10vw, 7rem) var(--pixel); color: var(--line-2); line-height: 1; margin: 0; }
 .foot nav { display: flex; gap: 1.4rem; }
 .foot nav a { color: var(--dim); }
+.foot .thanks { color: var(--dim); font-size: 0.9rem; max-width: 520px; }
 
-/* --- The vision page ------------------------------------------------------------ */
+/* --- The vision page ------------------------------------------------------------
+   The vision is a note typed into a terminal: a window, the command that
+   shows it, the note, and a fresh prompt with its cursor waiting. All of it
+   is CSS, so the text is there without script; reduced motion types nothing
+   and the cursor holds still. */
 
 .doc { max-width: 860px; margin: 0 auto; padding: 0 20px; }
 main.doc > section { padding: 88px 0 0; }
-.doc h2 { font-size: clamp(1.8rem, 3.6vw, 2.6rem); margin-bottom: 1.2rem; }
-.doc p, .doc li { color: color-mix(in srgb, var(--text) 82%, var(--dim)); }
-.doc blockquote {
-  margin: 1.6rem 0;
-  padding: 18px 22px;
-  font-size: 1.12rem;
-  color: var(--text);
+.doc h1 { font-size: clamp(2.1rem, 4.6vw, 3.4rem); margin-bottom: 1.6rem; }
+
+.note { background: var(--sunk); }
+.note-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 16px;
+  background: var(--raised);
+  border-bottom: var(--px) solid var(--line-2);
+  font: 0.8rem var(--mono);
+  color: var(--dim);
 }
-.goals { display: grid; gap: 22px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); margin-top: 1.6rem; }
-.goal { padding: 26px; }
-.goal h3 { font: 700 1.3rem var(--pixel); margin: 0.8rem 0 0.6rem; }
-.principles { list-style: none; counter-reset: principle; padding: 0; display: grid; gap: 16px; }
-.principles li { counter-increment: principle; padding: 18px 22px 16px 70px; position: relative; }
-.principles li::before {
-  content: counter(principle);
-  position: absolute;
-  left: 22px;
-  top: 14px;
-  font: 700 1.8rem var(--pixel);
-  color: var(--accent);
+.note-bar i { width: calc(2 * var(--px)); height: calc(2 * var(--px)); background: var(--line-2); }
+.note-bar span { margin-left: 6px; }
+.note-body {
+  padding: 26px clamp(18px, 4vw, 34px) 30px;
+  font: 0.98rem/1.75 var(--mono);
+  color: color-mix(in srgb, var(--text) 86%, var(--dim));
 }
-.principles b { color: var(--text); display: block; margin-bottom: 0.2rem; }
-table { width: 100%; border-collapse: collapse; font-size: 0.92rem; margin: 1.2rem 0; }
-th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
-th { font: 700 0.95rem var(--pixel); color: var(--dim); }
-td:first-child { color: var(--text); white-space: nowrap; }
-.table-wrap { overflow-x: auto; }
-.horizons { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
-.horizons .tile h3 { font-family: var(--pixel); color: var(--accent); }
+.note-body p { margin: 0 0 1.25rem; max-width: 68ch; }
+.note-body b { color: var(--accent-2); font-weight: 500; }
+.note .prompt { margin: 0 0 1.25rem; color: var(--text); white-space: nowrap; }
+.note .prompt::before { content: "~/scry "; color: var(--accent); }
+.note .dollar { color: var(--dim); }
+.note .sign { color: var(--text); margin-top: 1.8rem; }
+.note .sign a { color: var(--accent); }
+.note .output > :last-child { margin-bottom: 0; }
+
+/* The command types itself out, then the note appears under it. */
+.note .typed {
+  display: inline-block;
+  overflow: hidden;
+  vertical-align: bottom;
+  width: 13ch;
+  animation: type 0.9s steps(13) 0.3s both;
+}
+.note .output { animation: arrive 0.2s steps(2) 1.3s both; }
+@keyframes type { from { width: 0; } }
+@keyframes arrive { from { opacity: 0; } }
+
+.cursor {
+  display: inline-block;
+  width: 1ch;
+  height: 1.2em;
+  vertical-align: -0.2em;
+  background: var(--accent);
+  animation: blink 1.06s steps(1) infinite;
+}
+@keyframes blink { 50% { opacity: 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .note .typed, .note .output, .cursor { animation: none; }
+}
 
 /* --- Motion -------------------------------------------------------------------
    Things arrive in steps, the way a sprite moves, not on a smooth curve.
