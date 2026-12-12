@@ -22,6 +22,8 @@ final class ContainersView: NSView, PanelBody {
     private var burstTimer: Timer?
     private var repository: String?
     private var theme: ResolvedTheme?
+    /// The theme's own drawings, for the parts it redraws.
+    private var icons: ThemeIcons?
     private var monitor: Task<Void, Never>?
     private var rows: [(rect: CGRect, container: DockerContainer?, url: URL?)] = []
     private var imagesRect: CGRect?
@@ -66,6 +68,7 @@ final class ContainersView: NSView, PanelBody {
 
     func apply(_ theme: ResolvedTheme) {
         self.theme = theme
+        icons = ThemeIcons(theme.icons)
         needsDisplay = true
     }
 
@@ -214,7 +217,9 @@ final class ContainersView: NSView, PanelBody {
 
     /// One art pixel: 1.5 points, three device pixels on a Retina display.
     private var artPixel: CGFloat { PixelArt.pixel(1.5, scale: window?.backingScaleFactor ?? 2) }
-    private var boxWidth: CGFloat { PixelArt.size(of: PixelArt.crate, pixel: artPixel).width }
+    private var boxWidth: CGFloat {
+        PixelArt.size(of: icons?.rows(.container) ?? PixelArt.crate, pixel: artPixel).width
+    }
 
     /// A container as a shipping box: blue while it runs, half stacked
     /// while it starts, red while it fails, grey once stopped. A change
@@ -222,7 +227,13 @@ final class ContainersView: NSView, PanelBody {
     /// restarting shakes as each restart lands. At rest it is still.
     private func drawBox(_ container: DockerContainer, in rect: CGRect) {
         let pixel = artPixel
-        let size = PixelArt.size(of: PixelArt.crate, pixel: pixel)
+        let starting = container.health == .starting || container.state == .created
+        let part: IconPart =
+            container.isFailing
+            ? .containerFailed
+            : starting ? .containerStarting : container.state == .running ? .container : .containerStopped
+        let themed = icons?.rows(part)
+        let size = PixelArt.size(of: themed ?? PixelArt.crate, pixel: pixel)
         var origin = CGPoint(x: rect.minX, y: (rect.midY - size.height / 2).rounded())
         let age = 1 - recency.glow(of: container.id, at: Date(), fade: Self.burst)
         let changed = age < 1
@@ -230,16 +241,29 @@ final class ContainersView: NSView, PanelBody {
             // Three steps of shake, whole art pixels, as pixel art moves.
             origin.x += [0, -pixel, pixel, 0][Int(age * 12) % 4]
         }
-        let starting = container.health == .starting || container.state == .created
         let ramp: PixelArt.Ramp =
             container.isFailing ? .red : container.state == .running || starting ? .blue : .grey
-        PixelArt.draw(
-            starting ? PixelArt.crateStarting : PixelArt.crate, colours: PixelArt.crateColours(ramp), at: origin,
-            pixel: pixel)
+        var sparks = PixelArt.crateColours(.blue)
+        if let icons, let themed {
+            var colours = icons.colours(part, roles: [:])
+            // A sheet that drew only the running container says the other
+            // states the way the built-in grey does: faded. Failing still
+            // shakes, below.
+            if !icons.drawsOwn(part), part == .containerStopped || part == .containerStarting {
+                colours = colours.mapValues { $0.withAlphaComponent(0.45) }
+            }
+            PixelArt.draw(themed, colours: colours, at: origin, pixel: pixel)
+            sparks = ["d": palette.accent, "f": palette.ink]
+        } else {
+            PixelArt.draw(
+                starting ? PixelArt.crateStarting : PixelArt.crate, colours: PixelArt.crateColours(ramp), at: origin,
+                pixel: pixel)
+        }
         guard changed, ramp == .blue else { return }
         // A few pixels rising off the lid, each from its own column.
-        let colours = PixelArt.crateColours(.blue)
-        for (index, column) in [3, 8, 12].enumerated() {
+        let colours = sparks
+        let width = (themed ?? PixelArt.crate).map(\.count).max() ?? 16
+        for (index, column) in [width / 5, width / 2, width * 3 / 4].enumerated() {
             let t = age - CGFloat(index) * 0.12
             guard t > 0, t < 0.85 else { continue }
             let rise = (t * 26 / pixel).rounded() * pixel

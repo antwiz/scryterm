@@ -54,6 +54,8 @@ final class RunningView: NSView, PanelBody {
     private var beat = 0
     private var scanning = false
     private var theme: ResolvedTheme?
+    /// The theme's own drawings, for the parts it redraws.
+    private var icons: ThemeIcons?
     private var showsHosts = false
     private var rows: [(rect: CGRect, action: Action)] = []
     private var clients: [String: String] = [:]
@@ -87,6 +89,7 @@ final class RunningView: NSView, PanelBody {
 
     func apply(_ theme: ResolvedTheme) {
         self.theme = theme
+        icons = ThemeIcons(theme.icons)
         needsDisplay = true
     }
 
@@ -235,18 +238,9 @@ final class RunningView: NSView, PanelBody {
                 NSBezierPath(roundedRect: rect, xRadius: 6, yRadius: 6).fill()
                 // The same server, its light red: the port it wanted is taken.
                 let pixel = PixelArt.pixel(1, scale: window?.backingScaleFactor ?? 2)
-                let size = PixelArt.size(of: PixelArt.tower, pixel: pixel)
+                let size = PixelArt.size(of: icons?.rows(.server) ?? PixelArt.tower, pixel: pixel)
                 let origin = CGPoint(x: rect.minX + 8, y: (rect.midY - size.height / 2).rounded())
-                PixelArt.draw(
-                    PixelArt.tower, colours: PixelArt.towerColours(ink: p.ink, paper: p.paper), at: origin, pixel: pixel
-                )
-                p.removed.setFill()
-                for spot in PixelArt.towerLights {
-                    CGRect(
-                        x: origin.x + CGFloat(spot.0) * pixel, y: origin.y + CGFloat(spot.1) * pixel, width: pixel,
-                        height: pixel
-                    ).fill()
-                }
+                drawServer(at: origin, pixel: pixel, light: p.removed, fading: false, p)
                 let who =
                     holder.map { "held by " + Untrusted.text($0.pane.title, limit: 40) } ?? "held by another program"
                 text(
@@ -291,6 +285,32 @@ final class RunningView: NSView, PanelBody {
 
     /// A server row: the pixel server with its light -- amber while it
     /// boots, green once the port is open -- who can reach it, and where
+    /// A server, the theme's or the built-in, its lights in `light`: from
+    /// bright to dim down the bays when `fading`, as a running server's
+    /// are, or all bright, as a conflict's.
+    private func drawServer(
+        at origin: CGPoint, pixel: CGFloat, light: NSColor, fading: Bool, _ p: ChangesView.Palette
+    ) {
+        let strengths: [CGFloat] = fading ? [1, 0.6, 0.35] : [1, 1, 1]
+        if let icons, let rows = icons.rows(.server) {
+            let roles: [Character: NSColor] = [
+                "l": light.withAlphaComponent(strengths[0]), "m": light.withAlphaComponent(strengths[1]),
+                "n": light.withAlphaComponent(strengths[2]),
+            ]
+            PixelArt.draw(rows, colours: icons.colours(.server, roles: roles), at: origin, pixel: pixel)
+            return
+        }
+        PixelArt.draw(
+            PixelArt.tower, colours: PixelArt.towerColours(ink: p.ink, paper: p.paper), at: origin, pixel: pixel)
+        for (index, spot) in PixelArt.towerLights.enumerated() {
+            light.withAlphaComponent(strengths[index]).setFill()
+            CGRect(
+                x: origin.x + CGFloat(spot.0) * pixel, y: origin.y + CGFloat(spot.1) * pixel, width: pixel,
+                height: pixel
+            ).fill()
+        }
+    }
+
     /// to open it. Pixels run along the cable when its connections change.
     private func drawServer(
         _ server: PaneNetwork.Server, pane: RunningPane, at y: CGFloat, glow: Double, _ p: ChangesView.Palette
@@ -300,18 +320,9 @@ final class RunningView: NSView, PanelBody {
         NSBezierPath(roundedRect: rect, xRadius: 7, yRadius: 7).fill()
 
         let pixel = PixelArt.pixel(2, scale: window?.backingScaleFactor ?? 2)
-        let size = PixelArt.size(of: PixelArt.tower, pixel: pixel)
+        let size = PixelArt.size(of: icons?.rows(.server) ?? PixelArt.tower, pixel: pixel)
         let origin = CGPoint(x: rect.minX + 8, y: (rect.midY - size.height / 2).rounded())
-        PixelArt.draw(
-            PixelArt.tower, colours: PixelArt.towerColours(ink: p.ink, paper: p.paper), at: origin, pixel: pixel)
-        let light = server.starting ? p.mixed : p.added
-        for (index, spot) in PixelArt.towerLights.enumerated() {
-            light.withAlphaComponent([1, 0.6, 0.35][index]).setFill()
-            CGRect(
-                x: origin.x + CGFloat(spot.0) * pixel, y: origin.y + CGFloat(spot.1) * pixel, width: pixel,
-                height: pixel
-            ).fill()
-        }
+        drawServer(at: origin, pixel: pixel, light: server.starting ? p.mixed : p.added, fading: true, p)
 
         // The cable: dashed, with pixels running out along it while a
         // change in connections is fresh.

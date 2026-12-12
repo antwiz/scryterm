@@ -46,6 +46,8 @@ final class JobsView: NSView, PanelBody {
     private var observer: NSObjectProtocol?
     private var minuteTimer: Timer?
     private var theme: ResolvedTheme?
+    /// The theme's own drawings, for the parts it redraws.
+    private var icons: ThemeIcons?
     private var selected: String?
     private var targets: [(rect: CGRect, action: Action)] = []
     private var tracking: NSTrackingArea?
@@ -87,6 +89,7 @@ final class JobsView: NSView, PanelBody {
 
     func apply(_ theme: ResolvedTheme) {
         self.theme = theme
+        icons = ThemeIcons(theme.icons)
         needsDisplay = true
     }
 
@@ -191,18 +194,31 @@ final class JobsView: NSView, PanelBody {
         let latest = runs.first
         let working = latest?.isLive == true
         let pixel = PixelArt.pixel(2, scale: scale)
-        let art = PixelArt.clock(progress: JobPlanner.progress(of: job, now: date))
-        let size = PixelArt.size(of: art, pixel: pixel)
-        let origin = CGPoint(x: pad, y: (rect.midY - size.height / 2).rounded())
+        let progress = JobPlanner.progress(of: job, now: date)
+        let themed = icons?.rows(.clock, fraction: progress)
+        let art = themed ?? PixelArt.clock(progress: progress)
+        // The column the names start in is the built-in clock's, so a
+        // sheet's clock does not move them.
+        let size = PixelArt.size(of: PixelArt.clock(progress: 0), pixel: pixel)
+        let drawn = PixelArt.size(of: art, pixel: pixel)
+        let origin = CGPoint(
+            x: pad + ((size.width - drawn.width) / 2 / pixel).rounded() * pixel,
+            y: (rect.midY - drawn.height / 2).rounded())
         let faint = job.paused
-        let colours: [Character: NSColor] = [
+        let hand = faint ? p.ink(0.25) : working ? p.accent : p.ink(0.9)
+        var colours: [Character: NSColor] = [
             "a": p.ink(faint ? 0.15 : 0.32), "b": p.ink(faint ? 0.15 : 0.5),
             "c": p.paper.blended(withFraction: 0.08, of: p.ink) ?? p.paper, "d": p.ink(faint ? 0.15 : 0.4),
-            "h": faint ? p.ink(0.25) : working ? p.accent : p.ink(0.9),
+            "h": hand,
         ]
+        if let icons, themed != nil {
+            colours = icons.colours(.clock, roles: ["h": hand])
+            // A paused job's clock is faded, whoever drew it.
+            if faint { colours = colours.mapValues { $0 == hand ? $0 : $0.withAlphaComponent(0.4) } }
+        }
         PixelArt.draw(art, colours: colours, at: origin, pixel: pixel)
 
-        var x = origin.x + size.width + 10
+        var x = pad + size.width + 10
         let top = rect.minY + 5
         colour.withAlphaComponent(faint ? 0.4 : 1).setFill()
         CGRect(x: x, y: top + 4, width: 7, height: 7).fill()
@@ -243,7 +259,7 @@ final class JobsView: NSView, PanelBody {
     /// The selected job's runs as small terminals, the next one first.
     private func drawRuns(of job: Job, at y: CGFloat, date: Date, _ p: ChangesView.Palette) {
         let pixel = PixelArt.pixel(2, scale: scale)
-        let size = PixelArt.size(of: PixelArt.monitor(.next), pixel: pixel)
+        let size = PixelArt.size(of: icons?.rows(.runNext) ?? PixelArt.monitor(.next), pixel: pixel)
         let cell = size.width + 12
         var x = pad + 4
         let fits = max(1, Int((bounds.width - pad * 2) / cell))
@@ -256,8 +272,7 @@ final class JobsView: NSView, PanelBody {
         }
         for item in shown {
             let origin = CGPoint(x: x, y: y + 6)
-            PixelArt.draw(
-                PixelArt.monitor(item.glyph), colours: monitorColours(item.glyph, p), at: origin, pixel: pixel)
+            drawRun(item.glyph, at: origin, pixel: pixel, p)
             let label = item.label
             let width = textWidth(label, size: 9.5, mono: true)
             text(
@@ -305,6 +320,27 @@ final class JobsView: NSView, PanelBody {
         case .done: p.added
         case .failed: p.removed
         case .idle: p.ink(0.35)
+        }
+    }
+
+    /// A run's screen: the theme's when its sheet draws that state, else
+    /// the built-in.
+    private func drawRun(_ glyph: PixelArt.MonitorGlyph, at origin: CGPoint, pixel: CGFloat, _ p: ChangesView.Palette) {
+        let colours = monitorColours(glyph, p)
+        let part: IconPart =
+            switch glyph {
+            case .next: .runNext
+            case .working: .runWorking
+            case .waiting: .runWaiting
+            case .done: .runDone
+            case .failed: .runFailed
+            case .missed: .runMissed
+            case .stopped: .runStopped
+            }
+        if let icons, let rows = icons.rows(part) {
+            PixelArt.draw(rows, colours: icons.colours(part, roles: colours), at: origin, pixel: pixel)
+        } else {
+            PixelArt.draw(PixelArt.monitor(glyph), colours: colours, at: origin, pixel: pixel)
         }
     }
 

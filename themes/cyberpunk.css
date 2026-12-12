@@ -55,6 +55,11 @@ ornament.divider { source: "ornaments/neon-tube.sprite"; }
 ornament.tab     { source: "ornaments/neon-tick.sprite"; }
 ornament.tabbar  { source: "ornaments/neon-trace.sprite"; }
 
+/* Hardware in the side panel: a neon-banded cargo pod for each container,
+   a rack of blades for a dev server, a holographic dial for a job, CRTs for
+   its runs, and chips and bolts down the commit graph. */
+icons { source: "icons/cyberpunk.sprite"; }
+
 /* A row of glowing signs along the bottom edge. */
 tabbar {
   position: bottom;
@@ -124,7 +129,7 @@ tab:active { indicator-glow: 14; indicator-glow-color: var(--neon); indicator-gl
 
 /* The bar is pixel art: crisp blocks, haloes in flat bands. Its words are
    drawn sharp over it; `pixel-text: true` would letter them in blocks too. */
-tabbar { pixel: 2; }
+tabbar { pixel: 2; marks: pixel; }
 
 /* Each tab says where it is and, when something wants you, why, on dim
    violet pills with a neon edge only on the open tab's. */

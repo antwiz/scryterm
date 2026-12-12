@@ -72,6 +72,10 @@ public struct SpriteSheet: Sendable, Equatable {
         public var fps: Double
         /// The bursts each frame throws when it is shown, one list per frame.
         public var emits: [[Emit]] = []
+        /// Each frame as written: rows of palette keys, `.` for clear, every
+        /// row the animation's width. An icon sheet's parts are drawn from
+        /// these, so the app can give a key a colour of its own.
+        public var rows: [[String]] = []
 
         public func emits(at frame: Int) -> [Emit] {
             frame < emits.count ? emits[frame] : []
@@ -130,6 +134,8 @@ public struct SpriteSheet: Sendable, Equatable {
     public let height: Int
     public let animations: [String: Animation]
     public let emitters: [String: Emitter]
+    /// The palette, by key, as the `colors` section wrote it.
+    public let colors: [Character: ThemeColor]
     /// Lines by topic: a mood's name, or `any`.
     public let says: [String: [String]]
 
@@ -302,6 +308,16 @@ public struct SpriteSheet: Sendable, Equatable {
             guard width > 0, width <= 128, height <= 128 else {
                 throw ParseError(line: 1, message: "'\(name)': frames must be 1-128 pixels on a side")
             }
+            let written = frames.map { rows in
+                (0..<height).map { row -> String in
+                    let characters = row < rows.count ? Array(rows[row]) : []
+                    return String(
+                        (0..<width).map { column -> Character in
+                            let character = column < characters.count ? characters[column] : "."
+                            return character == " " ? "." : character
+                        })
+                }
+            }
             animations[name] = Animation(
                 width: width, height: height,
                 frames: try frames.map { rows in
@@ -321,12 +337,13 @@ public struct SpriteSheet: Sendable, Equatable {
                         }
                     }
                     return pixels
-                }, fps: fps, emits: emits)
+                }, fps: fps, emits: emits, rows: written)
         }
         self.width = animations[first]!.width
         self.height = animations[first]!.height
         self.animations = animations
         self.emitters = emitters
+        self.colors = colors
         self.says = says
     }
 

@@ -85,6 +85,11 @@ ornament.divider { source: "ornaments/knit-cord.sprite"; }
 ornament.tab     { source: "ornaments/paw.sprite"; }
 ornament.tabbar  { source: "ornaments/stitch.sprite"; }
 
+/* The side panel is a kitchen: a picnic basket for each container, a
+   dresser for a dev server, a cat's kitchen clock for a job, embroidery
+   hoops for its runs, and buttons and hearts down the commit graph. */
+icons { source: "icons/cozy.sprite"; }
+
 /* Rounded oatmeal tabs along the top, each with a cat loafed in its
    corner. The open one is cream, underlined in rose. */
 tabbar {
@@ -95,6 +100,8 @@ tabbar {
   border-color: var(--oat-deep);
   show-single: true;
   pixel: 2;
+  /* A heart for a tab that wants you, a ring when it is done. */
+  marks: pixel;
 }
 
 tab {

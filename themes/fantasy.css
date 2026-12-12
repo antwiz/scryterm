@@ -82,6 +82,11 @@ ornament.divider { source: "ornaments/gilt-rod.sprite"; }
 ornament.tab     { source: "ornaments/fleuron.sprite"; }
 ornament.tabbar  { source: "ornaments/gilt-cord.sprite"; }
 
+/* The side panel is the scriptorium's: a gold-bound chest for each
+   container, a wizard's tower for a dev server, an hourglass for a job,
+   scrying glasses for its runs, and gems and seals down the commit graph. */
+icons { source: "icons/fantasy.sprite"; }
+
 /* The ledger: a leather column down the left margin, ruled in gold, with
    each open page entered by place, branch and any summons waiting. */
 tabbar {
@@ -95,6 +100,8 @@ tabbar {
   /* Pixel art, like the particles: crisp blocks and stepped corners. The
      lettering stays sharp; `pixel-text: true` would make it blocks too. */
   pixel: 2;
+  /* A candle flame for a tab that wants you, a star when it is done. */
+  marks: pixel;
 }
 
 tab {

@@ -30,6 +30,8 @@ public final class TabActivityView: NSView {
     var fontFamily: String?
     /// Whether the marks are pixel art, as the theme's tab marks are.
     var pixelMarks = false
+    /// The theme's own marks, for the ones its sheet redraws.
+    var icons: ThemeIcons?
 
     /// A pane was clicked, by its position in `activity.panes`.
     var onPick: ((Int) -> Void)?
@@ -221,7 +223,15 @@ public final class TabActivityView: NSView {
     private func drawMark(_ mood: PaneAttention.Mood, centre: CGPoint, size: CGFloat) {
         let tint = colour(for: mood) ?? foreground.withAlphaComponent(0.35)
         if pixelMarks {
-            let glyph: [String] =
+            let themed: [String]? =
+                size > 6
+                ? icons?.rows(
+                    mood == .working
+                        ? .markWorking
+                        : mood == .waiting
+                            ? .markWaiting : mood == .done ? .markDone : mood == .failed ? .markFailed : .markActivity)
+                : icons?.rows(TabBarView.rowPart(mood))
+            let builtIn: [String] =
                 switch mood {
                 case .working: size > 6 ? ["xxxx", "x..x", "x..x", "xxxx"] : ["xxx", "x.x", "xxx"]
                 case .waiting: size > 6 ? [".xx.", "xxxx", "xxxx", ".xx."] : [".x.", "xxx", ".x."]
@@ -229,14 +239,17 @@ public final class TabActivityView: NSView {
                 case .failed: size > 6 ? ["x..x", ".xx.", ".xx.", "x..x"] : ["x.x", ".x.", "x.x"]
                 case .idle: ["xx", "xx"]
                 }
+            let glyph = themed ?? builtIn
+            let tones = ThemeIcons.tones(tint)
             let cell: CGFloat = 2
             let scale = window?.backingScaleFactor ?? 2
             func snap(_ v: CGFloat) -> CGFloat { (v * scale).rounded() / scale }
-            let x0 = snap(centre.x - CGFloat(glyph[0].count) * cell / 2)
+            let x0 = snap(centre.x - CGFloat(glyph.map(\.count).max() ?? 0) * cell / 2)
             let y0 = snap(centre.y - CGFloat(glyph.count) * cell / 2)
-            tint.setFill()
             for (row, pixels) in glyph.enumerated() {
-                for (column, pixel) in pixels.enumerated() where pixel == "x" {
+                for (column, pixel) in pixels.enumerated() {
+                    guard let tone = tones[pixel] else { continue }
+                    tone.setFill()
                     NSBezierPath(
                         rect: CGRect(
                             x: x0 + CGFloat(column) * cell, y: y0 + CGFloat(row) * cell, width: cell, height: cell)
@@ -312,6 +325,7 @@ public final class TabActivityView: NSView {
         foreground = colour(theme.foreground)
         fontFamily = theme.tabs.fontFamily
         pixelMarks = theme.tabs.pixelMarks
+        icons = ThemeIcons(theme.icons)
         needsDisplay = true
     }
 }

@@ -54,6 +54,7 @@ ornament.window  { source: "ornaments/knit-frame-night.sprite"; }
 ornament.divider { source: "ornaments/knit-cord-night.sprite"; }
 ornament.tab     { source: "ornaments/paw-night.sprite"; }
 ornament.tabbar  { source: "ornaments/stitch-night.sprite"; }
+icons            { source: "icons/cozy-night.sprite"; }
 
 tab             { background: #33251f; color: #b39c86; }
 tab:active      { background: #46342c; color: var(--cocoa); }

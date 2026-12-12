@@ -145,6 +145,10 @@ public final class TabBarView: NSView {
     var seam: Ornament? {
         didSet { needsDisplay = true }
     }
+    /// The theme's own marks, drawn in place of the built-in pixel marks.
+    var icons: ThemeIcons? {
+        didSet { needsDisplay = true }
+    }
 
     /// Points per ornament pixel. A pixel-art bar paints at a point per
     /// bitmap pixel, so there an ornament pixel is whole points; elsewhere,
@@ -479,7 +483,11 @@ public final class TabBarView: NSView {
             } else if let badge {
                 drawBadge(
                     badge, in: frame, centreY: markY, fade: tab.mood == .failed ? failureColour : color,
-                    painter: painter, failed: tab.mood == .failed)
+                    painter: painter, failed: tab.mood == .failed,
+                    part: tab.mood == .failed
+                        ? .markFailed
+                        : tab.attention == .alert
+                            ? .markWaiting : tab.attention == .finished ? .markDone : .markActivity)
             }
             let inset = max(6, CGFloat(style.padding) / 2)
             for (i, swatch) in swatches.enumerated() {
@@ -626,7 +634,7 @@ public final class TabBarView: NSView {
     /// belong to it.
     private func drawBadge(
         _ badge: BadgeStyle, in frame: CGRect, centreY: CGFloat, fade: NSColor, painter: ChromePainter,
-        failed: Bool = false
+        failed: Bool = false, part: IconPart
     ) {
         // A failure overrides the theme's colour: whatever shape a theme
         // gives "finished", red is what says it went wrong.
@@ -642,6 +650,10 @@ public final class TabBarView: NSView {
                 badge.position == .leading
                 ? CGPoint(x: frame.minX + max(6, CGFloat(style.padding) / 2) + Self.spinnerSize / 2, y: centreY)
                 : CGPoint(x: rect.midX, y: centreY)
+            if let icons, let rows = icons.rows(part) {
+                return drawPixels(
+                    rows, centre: centre, cell: markCell(painter), colours: ThemeIcons.tones(color), painter: painter)
+            }
             let glyph = failed ? Self.pixelCross : Self.pixelGlyph(for: badge)
             return drawPixels(glyph, centre: centre, cell: markCell(painter), color: color, painter: painter)
         }
@@ -695,6 +707,10 @@ public final class TabBarView: NSView {
         let inset = max(6, CGFloat(style.padding) / 2)
         let centre = CGPoint(x: frame.minX + inset + size / 2, y: centreY)
         if style.pixelMarks {
+            if let icons, let rows = icons.rows(.markWorking, step: spinnerPhase) {
+                return drawPixels(
+                    rows, centre: centre, cell: markCell(painter), colours: ThemeIcons.tones(color), painter: painter)
+            }
             return drawPixelSpinner(side: 4, centre: centre, cell: markCell(painter), color: color, painter: painter)
         }
         let dot = max(2, size / 4)
@@ -803,6 +819,11 @@ public final class TabBarView: NSView {
     /// with its hand one pixel out from the middle, in one of eight ways.
     private func drawClock(_ progress: Double, centre: CGPoint, color: NSColor, painter: ChromePainter) {
         let angle = progress * 2 * .pi - .pi / 2
+        if style.pixelMarks, let icons, let rows = icons.rows(.markJob, fraction: progress) {
+            drawPixels(
+                rows, centre: centre, cell: markCell(painter), colours: ThemeIcons.tones(color), painter: painter)
+            return
+        }
         if style.pixelMarks {
             var grid = [".xxx.", "x...x", "x.x.x", "x...x", ".xxx."].map(Array.init)
             grid[2 + Int(sin(angle).rounded())][2 + Int(cos(angle).rounded())] = "x"
@@ -844,13 +865,22 @@ public final class TabBarView: NSView {
     private func drawPixels(
         _ glyph: [String], centre: CGPoint, cell: CGFloat, color: NSColor, painter: ChromePainter
     ) {
+        drawPixels(glyph, centre: centre, cell: cell, colours: ["x": color], painter: painter)
+    }
+
+    /// Rows of keys centred on a point, each key in its colour; a key with
+    /// none is clear.
+    private func drawPixels(
+        _ glyph: [String], centre: CGPoint, cell: CGFloat, colours: [Character: NSColor], painter: ChromePainter
+    ) {
         let rows = CGFloat(glyph.count)
         let columns = CGFloat(glyph.map(\.count).max() ?? 0)
         let origin = snap(
             CGRect(x: centre.x - columns * cell / 2, y: centre.y - rows * cell / 2, width: cell, height: cell)
         ).origin
         for (row, pixels) in glyph.enumerated() {
-            for (column, pixel) in pixels.enumerated() where pixel == "x" {
+            for (column, pixel) in pixels.enumerated() {
+                guard let color = colours[pixel] else { continue }
                 painter.fill(
                     .rect(
                         CGRect(
@@ -959,6 +989,10 @@ public final class TabBarView: NSView {
             case .failed: failureColour
             case .idle: color.withAlphaComponent(0.5)
             }
+        if style.pixelMarks, let icons, let rows = icons.rows(Self.rowPart(mood), step: spinnerPhase) {
+            drawPixels(rows, centre: centre, cell: markCell(painter), colours: ThemeIcons.tones(tint), painter: painter)
+            return
+        }
         if style.pixelMarks {
             let cell = markCell(painter)
             switch mood {
@@ -976,6 +1010,17 @@ public final class TabBarView: NSView {
             painter.stroke(.ellipse(rect), width: 1, tint)
         } else {
             painter.fill(.ellipse(rect), tint)
+        }
+    }
+
+    /// The icon part a row's mark is in a theme's sheet.
+    static func rowPart(_ mood: PaneAttention.Mood) -> IconPart {
+        switch mood {
+        case .working: .rowWorking
+        case .waiting: .rowWaiting
+        case .done: .rowDone
+        case .failed: .rowFailed
+        case .idle: .rowIdle
         }
     }
 

@@ -142,7 +142,13 @@ named volume.
 ## How each thing is drawn
 
 Each of these is drawn as what it is (`PixelArt`), in art pixels snapped
-to whole device pixels.
+to whole device pixels. What follows is the built-in art. A theme can
+redraw any of it with an icon sheet (`ThemeIcons`, and the Icons section
+of [themes.md](../themes.md)): a chest for the box, a tower for the
+server. Its drawing keeps the state the built-in shows, because the keys
+with a role -- a server's lights, a screen's glyph -- are coloured by the
+app, and a container state the sheet does not draw falls back to its
+running one, faded.
 
 - **A container is a shipping box**, in the engine's blue while it runs,
   half stacked while it starts, red while it fails and grey once stopped.

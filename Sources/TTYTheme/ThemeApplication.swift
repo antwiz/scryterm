@@ -55,6 +55,9 @@ public struct ResolvedTheme: Equatable, Sendable {
     public var sprites: [SpriteAnchor: SpriteStyle]
     /// Ornaments by the chrome they decorate. Empty, unless a theme asks.
     public var ornaments: [OrnamentAnchor: OrnamentStyle]
+    /// The `.sprite` file whose parts redraw the app's small drawings
+    /// (`IconPart`); nil draws every one as built in.
+    public var icons: String?
     /// What a clicked sprite speaks in.
     public var bubble: BubbleStyle
     public var effectsEnabled: Bool
@@ -95,6 +98,7 @@ public struct ResolvedTheme: Equatable, Sendable {
         particles = [:]
         sprites = [:]
         ornaments = [:]
+        icons = nil
         bubble = BubbleStyle()
         effectsEnabled = false
         minimumContrast = 1

@@ -38,7 +38,8 @@ the detail.
   project exists to own.
 - `Sources/ttysprite` — renders a `.sprite` file to a contact sheet.
 - `scripts/sprites` — the generators the shipped `.sprite` files come from:
-  the casts in `themes/sprites` and the ornaments in `themes/ornaments`.
+  the casts in `themes/sprites`, the ornaments in `themes/ornaments` and
+  the icon sheets in `themes/icons`.
 - `Sources/ttyshot` — renders a frame to a PNG. Use it to *look* at renderer
   changes; a screenshot catches what a test does not think to assert.
 - `Sources/TTYPanes` — the pane layout tree. Pure value logic, no AppKit, so
@@ -750,6 +751,28 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   colour, which is also what lets a capture composite them.
 - `everyShippedThemesOrnamentsExistAndHaveTheirParts` checks a shipped
   theme's ornaments: a frame needs four edges, a rule both directions.
+
+## Working with icons
+
+- **A theme's icon sheet redraws the app's small drawings by part name**
+  (`IconPart`): the side panel's pictures, the commit graph's nodes, CI
+  marks and the tab bar's pixel marks. A part it lacks is the built-in;
+  every drawing site asks `ThemeIcons` first and falls back.
+- **A part is drawn from its keys, not a rasterized image.** Some keys
+  have a role the app colours -- a server's lights, a commit's body, a
+  mark's tones -- so the theme's chest keeps its gold and its lock still
+  says the container's state. `SpriteSheet` keeps each frame's rows and
+  the palette for this.
+- **A part is no larger than its room** (`IconPart.maxSize`): a commit's
+  node sits in a seven-pixel lane, a tab's mark in a column every tab
+  reserves. A larger one is drawn as built in, and
+  `everyShippedThemesIconsExistAndFit` fails for a shipped one.
+- **The sheets are generated** by `scripts/sprites/icons_<theme>.py`
+  through `icons.py`, which writes role keys as their letters; `pixel.write`
+  assigns keys by colour and would scramble them. A night sheet is the
+  day's drawing recoloured, roles untouched.
+- A drawing site keeps its built-in's layout column (a job's name, a
+  container's), so a sheet's drawing a pixel wider does not move text.
 
 ## Working with the changes panel
 

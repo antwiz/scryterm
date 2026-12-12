@@ -63,6 +63,8 @@ final class HistoryView: NSView, PanelBody {
     private var pending = false
     private var offset: CGFloat = 0
     private var theme: ResolvedTheme?
+    /// The theme's own drawings, for the parts it redraws.
+    private var icons: ThemeIcons?
     private var targets: [(rect: CGRect, action: Action)] = []
     private var tracking: NSTrackingArea?
 
@@ -101,6 +103,7 @@ final class HistoryView: NSView, PanelBody {
 
     func apply(_ theme: ResolvedTheme) {
         self.theme = theme
+        icons = ThemeIcons(theme.icons)
         needsDisplay = true
     }
 
@@ -296,7 +299,7 @@ final class HistoryView: NSView, PanelBody {
         let lane = laneCentre(0)
         // A line down to HEAD, dotted: it is not history yet.
         for dot in stride(from: mid + 3, to: rowArt, by: 2) { canvas.fill(lane, dot, width: 1, height: 1, p.ink(0.35)) }
-        canvas.draw(PixelArt.uncommitted, at: (lane - 2, mid - 2), colours: ["a": p.mixed])
+        drawNode(.uncommitted, PixelArt.uncommitted, on: canvas, centre: (lane, mid), colours: ["a": p.mixed])
         let added = working.reduce(0) { $0 + $1.added }
         let removed = working.reduce(0) { $0 + $1.removed }
         let x = pad + graphWidth + 6
@@ -337,11 +340,11 @@ final class HistoryView: NSView, PanelBody {
             canvas.line(from: node, to: (laneCentre(lane), rowArt - 1), laneColour(lane, p))
         }
         if commit.isMerge {
-            canvas.draw(PixelArt.mergeRing, at: (node.x - 2, node.y - 2), colours: nodeColours(commit, p))
+            drawNode(.merge, PixelArt.mergeRing, on: canvas, centre: node, colours: nodeColours(commit, p))
         } else if commit.agent != nil {
-            canvas.draw(PixelArt.spark, at: (node.x - 3, node.y - 3), colours: nodeColours(commit, p))
+            drawNode(.commitAgent, PixelArt.spark, on: canvas, centre: node, colours: nodeColours(commit, p))
         } else {
-            canvas.draw(PixelArt.coin, at: (node.x - 2, node.y - 2), colours: nodeColours(commit, p))
+            drawNode(.commit, PixelArt.coin, on: canvas, centre: node, colours: nodeColours(commit, p))
         }
 
         var x = pad + graphWidth + 6
@@ -365,6 +368,22 @@ final class HistoryView: NSView, PanelBody {
         text(
             Untrusted.text(commit.subject, limit: 200), at: CGPoint(x: x, y: y + rowHeight / 2 - 7.5), size: 11.5,
             colour: p.ink(isSelected ? 0.95 : 0.85), weight: isSelected ? .medium : .regular, maxWidth: right - 8 - x)
+    }
+
+    /// A node of the graph centred on its lane: the theme's drawing of
+    /// `part` when its sheet has one, else `builtIn`.
+    private func drawNode(
+        _ part: IconPart, _ builtIn: [String], on canvas: PixelCanvas, centre: (x: Int, y: Int),
+        colours: [Character: NSColor]
+    ) {
+        var rows = builtIn
+        var palette = colours
+        if let icons, let themed = icons.rows(part) {
+            rows = themed
+            palette = icons.colours(part, roles: colours)
+        }
+        let width = rows.map(\.count).max() ?? 0
+        canvas.draw(rows, at: (centre.x - width / 2, centre.y - rows.count / 2), colours: palette)
     }
 
     private func nodeColours(_ commit: Commit, _ p: ChangesView.Palette) -> [Character: NSColor] {
@@ -531,8 +550,12 @@ final class HistoryView: NSView, PanelBody {
             file.status == .added || file.status == .untracked
             ? p.added : file.status == .deleted ? p.removed : p.colour(for: file)
         let canvas = PixelCanvas(origin: CGPoint(x: left, y: y), px: px)
-        canvas.draw(
-            PixelArt.page, at: (0, 1), colours: ["a": colour, "b": colour.withAlphaComponent(0.35), "c": p.paper])
+        let page: [Character: NSColor] = ["a": colour, "b": colour.withAlphaComponent(0.35), "c": p.paper]
+        if let icons, let rows = icons.rows(.file) {
+            canvas.draw(rows, at: (0, 1), colours: icons.colours(.file, roles: page))
+        } else {
+            canvas.draw(PixelArt.page, at: (0, 1), colours: page)
+        }
         let right = drawBricks(
             added: file.added, removed: file.removed, rightEdge: bounds.width - pad, y: y - 2 * px, p)
         let name = Untrusted.text(file.name, limit: 120)

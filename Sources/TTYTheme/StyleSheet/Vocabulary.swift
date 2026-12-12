@@ -330,6 +330,9 @@ public enum ThemeVocabulary {
             classes: Set(OrnamentAnchor.allCases.map(\.rawValue)),
             states: []
         ),
+        // A sheet of parts redrawing the side panel's pictures, the commit
+        // graph's marks and the tab bar's pixel marks (`IconPart`).
+        ElementSchema(element: "icons", properties: ["source": .text], classes: [], states: []),
         // The thought cloud a clicked sprite speaks in.
         ElementSchema(
             element: "bubble",

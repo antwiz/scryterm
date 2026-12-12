@@ -75,5 +75,7 @@ particles.failure { color: #5e1c10; }
    are drawn for it: an outline meant for parchment is lost on this sheet. */
 sprite.window { source: "sprites/owl-night.sprite"; }
 sprite.pane   { source: "sprites/candle-night.sprite"; }
+/* The side panel's things, their inks lightened for the same page. */
+icons         { source: "icons/fantasy-night.sprite"; }
 
 bubble { background: #2c1c12; color: var(--paper-hi); border-color: var(--gold); }

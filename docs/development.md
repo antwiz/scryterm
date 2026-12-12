@@ -210,6 +210,14 @@ light: `lit_by` in `pixel.py` changes the palette and leaves the frames
 alone. The ornaments come from `gilt.py`, `neon.py`, `knit.py` and
 `trim.py` the same way.
 
+The themes' icon sheets come from `icons_fantasy.py`, `icons_cyberpunk.py`
+and `icons_cozy.py`, through `icons.py`. They are small enough to draw as
+maps, one character a pixel, and a key with a role (a server's lights, a
+mark's tones) must keep its letter, so `icons.py` writes them itself:
+`Role` is such a key, and every other colour gets a letter no role uses.
+`ttysprite` shows a sheet's parts too, with the role keys in the preview
+colours the script gave them.
+
 To see a sprite while you draw it, `ttysprite` renders every animation as a
 contact sheet, optionally on the theme's background; name a `.gif` instead
 and it plays every animation in turn, with its particles:
@@ -253,7 +261,7 @@ Sources/TTYApp/            Metal-backed view, frame loop, key encoding, window
 Sources/scry/              the terminal, in a window
 Sources/ttybench/          release-mode benchmark
 benchmarks/baseline.json   the numbers a change is compared against
-themes/                    the shipped stylesheets, sprites and ornaments
+themes/                    the shipped stylesheets, sprites, ornaments and icons
 shell-integration/         what a shell loads to report prompts and commands
 site/                      the website
 Tests/                     one test target per source target

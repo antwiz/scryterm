@@ -211,6 +211,8 @@ extension ResolvedTheme {
             ornaments[anchor] = ornament
         }
 
+        icons = reader.path(reader.style("icons"), "source")
+
         let bubbleStyle = reader.style("bubble")
         bubble.background = reader.color(bubbleStyle, "background") ?? bubble.background
         bubble.color = reader.color(bubbleStyle, "color") ?? bubble.color

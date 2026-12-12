@@ -26,6 +26,9 @@
   --violet: #b9b3cc;
 }
 
+/* The side panel's hardware on the pale page, in the deeper neon. */
+icons { source: "icons/cyberpunk-day.sprite"; }
+
 terminal {
   min-contrast: 4.5;
   recency-glow: 0;

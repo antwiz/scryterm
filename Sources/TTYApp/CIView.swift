@@ -41,6 +41,8 @@ final class CIView: NSView, PanelBody {
     private var recency = Recency<String, CIState>()
     private var pushedBy: (sha: String, colour: NSColor, name: String)?
     private var theme: ResolvedTheme?
+    /// The theme's own drawings, for the parts it redraws.
+    private var icons: ThemeIcons?
     private var segments: [(rect: CGRect, job: CIJob, pipeline: CIPipeline)] = []
     private var names: [(rect: CGRect, pipeline: CIPipeline)] = []
     private var reviewRect: CGRect?
@@ -116,6 +118,7 @@ final class CIView: NSView, PanelBody {
 
     func apply(_ theme: ResolvedTheme) {
         self.theme = theme
+        icons = ThemeIcons(theme.icons)
         needsDisplay = true
     }
 
@@ -421,6 +424,30 @@ final class CIView: NSView, PanelBody {
     /// A state as a square dot, pixel art's circle: filled when done, a
     /// frame when queued, pulsing while it runs.
     private func drawDot(_ state: CIState, in rect: CGRect, glow: Double, alpha: CGFloat, _ p: ChangesView.Palette) {
+        let hollow = state == .queued || state == .skipped || state == .cancelled
+        let part: IconPart = hollow ? .ciQueued : .ciJob
+        if let icons, let rows = icons.rows(part) {
+            // The sheet's shape, in the state's colour; a running job still
+            // pulses round it.
+            let tint: NSColor =
+                state == .running
+                ? p.accent : colour(state, p).withAlphaComponent(state == .queued || !hollow ? 1 : 0.6)
+            let pixel = PixelArt.pixel(1, scale: window?.backingScaleFactor ?? 2)
+            let size = PixelArt.size(of: rows, pixel: pixel)
+            let origin = CGPoint(
+                x: (rect.midX - size.width / 2).rounded(), y: (rect.midY - size.height / 2).rounded())
+            PixelArt.draw(
+                rows, colours: ThemeIcons.tones(tint.withAlphaComponent(tint.alphaComponent * alpha)), at: origin,
+                pixel: pixel)
+            if state == .running {
+                let pulse = [0, 1, 2, 1][Int(stripePhase) / 3 % 4]
+                p.accent.withAlphaComponent(0.35 * alpha).setStroke()
+                let halo = NSBezierPath(rect: rect.insetBy(dx: -CGFloat(pulse) - 1, dy: -CGFloat(pulse) - 1))
+                halo.lineWidth = 1
+                if pulse > 0 { halo.stroke() }
+            }
+            return
+        }
         switch state {
         case .queued, .skipped, .cancelled:
             colour(state, p).withAlphaComponent(state == .queued ? 0.9 * alpha : 0.6 * alpha).setStroke()
