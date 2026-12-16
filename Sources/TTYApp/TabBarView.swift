@@ -105,6 +105,22 @@ public final class TabBarView: NSView {
     private var jobFrames: [(rect: CGRect, name: String?)] = []
     private var hoveredJob: CGRect?
 
+    /// The buttons at the foot of a sidebar.
+    enum FooterButton { case changelog, settings }
+    /// The version the changelog's newest section is for, shown beside
+    /// "What's new"; nil when the app has no changelog to show.
+    var version: String? {
+        didSet { if version != oldValue { needsDisplay = true } }
+    }
+    /// The pointer came onto "What's new", or left it; it opens the
+    /// changelog's card, as resting on a tab opens its activity.
+    var onHoverChangelog: ((Bool) -> Void)?
+    /// "What's new" was clicked, which opens its card at once.
+    var onShowChangelog: (() -> Void)?
+    /// The gear was clicked.
+    var onOpenSettings: (() -> Void)?
+    private(set) var hoveredFooter: FooterButton?
+
     public var tabs: [Tab] = [] {
         didSet {
             needsDisplay = true
@@ -289,9 +305,11 @@ public final class TabBarView: NSView {
         guard !tabs.isEmpty else { return [] }
         let gap = self.gap
         let padding = CGFloat(style.barPadding)
-        let area = bounds.insetBy(dx: padding, dy: padding)
+        var area = bounds.insetBy(dx: padding, dy: padding)
 
         if style.isVertical {
+            // The foot is the footer's; the tabs end above it.
+            area.size.height = max(1, area.height - footerHeight)
             // Down a side: a list, each tab as tall as the lines it has to
             // show and at least `tab-size`. The bar's width does not change
             // with them, so nothing reflows; a status appearing only moves
@@ -327,6 +345,24 @@ public final class TabBarView: NSView {
     static let jobLimit = 6
 
     private var jobRowHeight: CGFloat { max(20, rowHeight + 6) }
+
+    /// Room the footer takes at the foot of a sidebar, its rule included.
+    private var footerHeight: CGFloat { style.isVertical ? jobRowHeight + 10 : 0 }
+
+    /// "What's new" and the gear, along the foot of a sidebar; nothing
+    /// across the top or bottom, where Settings is in the menu.
+    func layoutFooter() -> (changelog: CGRect?, settings: CGRect)? {
+        guard style.isVertical else { return nil }
+        let area = bounds.insetBy(dx: CGFloat(style.barPadding), dy: CGFloat(style.barPadding))
+        let height = jobRowHeight
+        let y = area.maxY - height
+        // Held in from the edge as far as the labels are from theirs.
+        let settings = CGRect(x: area.maxX - height - 4, y: y, width: height, height: height)
+        let changelog =
+            version == nil
+            ? nil : CGRect(x: area.minX, y: y, width: max(1, settings.minX - 4 - area.minX), height: height)
+        return (changelog, settings)
+    }
 
     /// The heading and a line per job, below the last tab; nothing across
     /// the top or bottom, or with no jobs.
@@ -507,6 +543,9 @@ public final class TabBarView: NSView {
             }
         }
         drawJobs(
+            color: inactiveForeground, accent: accent, radius: radius,
+            leading: column + Self.swatchesWidth(squares), painter: painter)
+        drawFooter(
             color: inactiveForeground, accent: accent, radius: radius,
             leading: column + Self.swatchesWidth(squares), painter: painter)
 
@@ -1400,6 +1439,69 @@ public final class TabBarView: NSView {
         }
     }
 
+    // MARK: - Footer
+
+    /// A sparkle for what is new, and a gear for Settings, in pixels.
+    private static let sparkle = ["..x..", "..x..", "xx.xx", "..x..", "..x.."]
+    private static let gear = [
+        "..x..x..", ".xxxxxx.", "xxx..xxx", ".x....x.", ".x....x.", "xxx..xxx", ".xxxxxx.", "..x..x..",
+    ]
+
+    /// The foot of a sidebar: a rule, "What's new" with the version, and
+    /// the gear. Quiet at rest; the one under the pointer lights.
+    private func drawFooter(
+        color: NSColor, accent: NSColor, radius: CGFloat, leading: CGFloat, painter: ChromePainter
+    ) {
+        guard let layout = layoutFooter() else { return }
+        let inset = max(6, CGFloat(style.padding) / 2)
+        let quiet = color.withAlphaComponent(color.alphaComponent * 0.8)
+        let row = layout.changelog ?? layout.settings
+        painter.fill(
+            .rect(
+                snap(
+                    CGRect(
+                        x: row.minX + inset, y: row.minY - 6, width: layout.settings.maxX - row.minX - inset * 2,
+                        height: 1))),
+            color.withAlphaComponent(0.12))
+        let cell = markCell(painter)
+
+        if let rect = layout.changelog, let version {
+            let lit = hoveredFooter == .changelog
+            if lit { painter.fill(.rect(rect, radius: radius), color.withAlphaComponent(0.08)) }
+            drawPixels(
+                Self.sparkle, centre: CGPoint(x: rect.minX + inset + Self.spinnerSize / 2, y: rect.midY), cell: cell,
+                color: lit ? accent : quiet, painter: painter)
+            let font = Self.font(for: .directory, style: style, bold: false)
+            let textX = rect.minX + CGFloat(style.padding) + max(0, leading - CGFloat(style.padding) / 2)
+            let label = NSAttributedString(
+                string: "What's new", attributes: [.font: font, .foregroundColor: lit ? color : quiet])
+            let number = NSAttributedString(
+                string: version,
+                attributes: [.font: font, .foregroundColor: quiet.withAlphaComponent(quiet.alphaComponent * 0.7)])
+            let height = ceil(label.size().height)
+            let y = (rect.midY - height / 2).rounded()
+            let numberWidth = ceil(number.size().width)
+            painter.draw(
+                number, in: CGRect(x: rect.maxX - inset - numberWidth, y: y, width: numberWidth, height: height))
+            let room = max(0, rect.maxX - inset - numberWidth - 8 - textX)
+            painter.draw(label, in: CGRect(x: textX, y: y, width: min(ceil(label.size().width), room), height: height))
+        }
+
+        let lit = hoveredFooter == .settings
+        if lit { painter.fill(.rect(layout.settings, radius: radius), color.withAlphaComponent(0.08)) }
+        drawPixels(
+            Self.gear, centre: CGPoint(x: layout.settings.midX, y: layout.settings.midY), cell: cell,
+            color: lit ? color : quiet, painter: painter)
+    }
+
+    /// Which footer button is at a point.
+    func footerButton(at point: CGPoint) -> FooterButton? {
+        guard let layout = layoutFooter() else { return nil }
+        if layout.changelog?.contains(point) == true { return .changelog }
+        if layout.settings.contains(point) { return .settings }
+        return nil
+    }
+
     // MARK: - Input
 
     public override func updateTrackingAreas() {
@@ -1428,6 +1530,13 @@ public final class TabBarView: NSView {
             hoveredJob = job
             needsDisplay = true
         }
+        let footer = point.flatMap(footerButton(at:))
+        if footer != hoveredFooter {
+            let wasOnChangelog = hoveredFooter == .changelog
+            hoveredFooter = footer
+            needsDisplay = true
+            if wasOnChangelog != (footer == .changelog) { onHoverChangelog?(footer == .changelog) }
+        }
         let index = point.flatMap { p in tabFrames.firstIndex { $0.contains(p) } }
         let onClose =
             index.map { tabs.count > 1 && closeRect(in: head(ofTab: $0)).insetBy(dx: -2, dy: -2).contains(point!) }
@@ -1444,6 +1553,11 @@ public final class TabBarView: NSView {
         if let job = jobFrames.first(where: { $0.rect.contains(point) }) {
             onSelectJob?(job.name)
             return
+        }
+        switch footerButton(at: point) {
+        case .changelog: return onShowChangelog?() ?? ()
+        case .settings: return onOpenSettings?() ?? ()
+        case nil: break
         }
         guard let index = tabFrames.firstIndex(where: { $0.contains(point) })
         else { return }

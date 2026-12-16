@@ -435,6 +435,11 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   `refreshActivity` runs on every beat and attention change and must stay
   a no-op while the card is shut; anything it reads is program text and
   goes through `Untrusted.text`.
+- **A sidebar's foot is "What's new" and Settings**, the one thing a
+  bar at rest always shows. The card is the newest section of
+  `CHANGELOG.md`, which `bundle-app.sh` copies into Resources and
+  `Changelog` parses; never a second list of what is new, so a release
+  updates one file. Tabs lay out above the foot (`footerHeight`).
 - **The bar's size is the user's by axis.** `tab-bar-width` and `tab-bar-height`
   are separate settings, and neither is a theme override: an override cannot
   know which way the theme points the bar, and a 260pt sidebar must not come

@@ -643,3 +643,56 @@ private func bannerBar(
     #expect(view.frame(ofJob: "job-6") == nil)
     #expect(view.frame(ofJob: nil) != nil, "the rest counted")
 }
+
+@MainActor
+@Test func aSidebarsFootHasWhatsNewAndSettings() throws {
+    var style = TabBarStyle()
+    style.position = .left
+    style.size = 200
+    let view = bar(style: style, size: CGSize(width: 200, height: 500))
+    view.version = "0.1.0"
+    var hovers: [Bool] = []
+    var settings = 0
+    var shown = 0
+    view.onHoverChangelog = { hovers.append($0) }
+    view.onOpenSettings = { settings += 1 }
+    view.onShowChangelog = { shown += 1 }
+    let rep = try #require(render(view))
+    if let folder = ProcessInfo.processInfo.environment["SCRY_SHOTS"] {
+        try rep.representation(using: .png, properties: [:])?
+            .write(to: URL(fileURLWithPath: folder).appendingPathComponent("sidebar-footer.png"))
+    }
+
+    let footer = try #require(view.layoutFooter())
+    let changelog = try #require(footer.changelog)
+    let lastTab = try #require(view.frame(ofTab: 2))
+    #expect(changelog.minY > lastTab.maxY, "at the foot, under the tabs")
+    #expect(footer.settings.maxY <= view.bounds.maxY)
+    #expect(footer.settings.minX > changelog.maxX, "the gear at the trailing end")
+
+    // Resting on "What's new" says so, and leaving it says so once.
+    view.hover(at: CGPoint(x: changelog.midX, y: changelog.midY))
+    view.hover(at: CGPoint(x: changelog.midX + 1, y: changelog.midY))
+    view.hover(at: CGPoint(x: footer.settings.midX, y: footer.settings.midY))
+    #expect(hovers == [true, false])
+
+    func click(_ point: CGPoint) throws {
+        view.mouseDown(
+            with: try #require(
+                NSEvent.mouseEvent(
+                    with: .leftMouseDown, location: view.convert(point, to: nil), modifierFlags: [], timestamp: 0,
+                    windowNumber: 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)))
+    }
+    try click(CGPoint(x: footer.settings.midX, y: footer.settings.midY))
+    try click(CGPoint(x: changelog.midX, y: changelog.midY))
+    #expect(settings == 1)
+    #expect(shown == 1)
+
+    // With no changelog only the gear is there; across the top, nothing.
+    view.version = nil
+    #expect(view.layoutFooter()?.changelog == nil)
+    style.position = .top
+    style.size = 30
+    view.style = style
+    #expect(view.layoutFooter() == nil)
+}

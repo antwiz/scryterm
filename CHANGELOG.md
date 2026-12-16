@@ -51,6 +51,14 @@ The first public release.
   runs as small terminals. Times missed while asleep run once on wake.
   A job file the sheet did not save waits for your approval before it
   runs on its schedule.
+- Scheduled jobs are listed under the tabs too, each with a clock
+  counting down to its next run; a click goes to its run or the job.
+- What's new, at the foot of the sidebar: this list, on a card that
+  opens while the pointer rests on it, beside a button for Settings.
+- Cozy, Cyberpunk and Fantasy draw the side panel, the commit graph and
+  the tab marks in their own pixel art: a picnic basket, a cargo pod and
+  a treasure chest for a container. A theme of your own can do the same
+  with an icon sheet (`icons`).
 - Each coding agent gets its own colour, on its tab and on the files it
   writes, with its mark on the row it wrote last.
 - A tab's activity card (⌘I) says what its panes are doing, in words.
@@ -81,3 +89,5 @@ The first public release.
   tiles.
 - Arrow keys reach programs that turn on the Kitty keyboard protocol,
   Claude Code among them.
+- A new file an agent writes is followed in the Files tree once its
+  folder is listed, rather than leaving the view where it was.

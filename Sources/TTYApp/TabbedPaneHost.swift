@@ -163,6 +163,7 @@ public final class TabbedPaneHost: NSView {
         activityCard.isHidden = true
         tabBar.onClose = { [weak self] index in self?.requestClose(tabAt: index) }
         tabBar.onSelectJob = { [weak self] name in self?.selectJob(name) }
+        wireFooter()
         tabBar.spriteFacts = { [weak self] index in
             guard let self, self.tabs.indices.contains(index), let panes = self.tabs[index].panes else { return [:] }
             return TabDetails.facts(for: panes.focusedView, in: panes)
@@ -752,6 +753,7 @@ public final class TabbedPaneHost: NSView {
         // The cloud over everything, the window's sprite included.
         addSubview(speechBubble, positioned: .above, relativeTo: nil)
         placeActivityCard()
+        placeChangelogCard()
         placePalette()
     }
 
@@ -874,6 +876,8 @@ public final class TabbedPaneHost: NSView {
     /// What a tab is doing, on request: hovering its tab, or the menu.
     public let activityCard = TabActivityView()
     var activityState = ActivityState()
+    let changelogCard = ChangelogCard()
+    var changelogState = ChangelogState()
 
     /// The cloud sprites speak in: one for the window, so a tab's sprite can
     /// speak past its tab.
@@ -928,6 +932,7 @@ public final class TabbedPaneHost: NSView {
         for tab in tabs { tab.panes?.apply(theme) }
         changesPanel.apply(theme)
         activityCard.apply(theme)
+        changelogCard.apply(theme)
         layoutContents()
         needsDisplay = true
     }

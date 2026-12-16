@@ -31,6 +31,11 @@ the panes an agent opened hang beneath their tab while they run, and a tab
 an agent opened sits indented under its own. Hover a tab, or press ⌘I, for
 its activity card: what every pane in it is doing, and for how long.
 
+At the foot of a sidebar, **What's new** opens this version's changelog
+on a card while the pointer rests on it, and the gear beside it opens
+Settings (⌘,). The card is the newest section of `CHANGELOG.md`, which
+the app carries with it.
+
 Drag the tab bar's inner edge to resize it: a sidebar's width, or the
 height of a bar along the top or bottom. The size is saved as
 `tab-bar-width` or `tab-bar-height`, one for each direction, so a theme
