@@ -1,5 +1,4 @@
 import Foundation
-import GhosttyVt
 import TTYVT
 import Testing
 
@@ -8,8 +7,7 @@ import Testing
     terminal.write("hello world")
 
     // Column 6 is inside "world".
-    let ref = try terminal.gridRef(column: 6, row: 0)
-    let selection = try #require(try terminal.selectWord(at: ref))
+    let selection = try #require(try terminal.selectWord(column: 6, row: 0))
     terminal.selection = selection
 
     #expect(try terminal.selectedText() == "world")
@@ -19,8 +17,7 @@ import Testing
     let terminal = try Terminal(columns: 30, rows: 4)
     terminal.write("first line\r\nsecond line")
 
-    let ref = try terminal.gridRef(column: 2, row: 1)
-    let selection = try #require(try terminal.selectLine(at: ref))
+    let selection = try #require(try terminal.selectLine(column: 2, row: 1))
     terminal.selection = selection
 
     // Trimmed by default: a grid pads every row to full width, and pasting
@@ -32,7 +29,8 @@ import Testing
     let terminal = try Terminal(columns: 20, rows: 3)
     for line in 0..<20 { terminal.write("line \(line)\r\n") }
 
-    terminal.selection = try #require(try terminal.selectAll())
+    let all: Selection = try #require(try terminal.selectAll())
+    terminal.selection = all
     let text = try #require(try terminal.selectedText())
     // Scrolled off the viewport but still selected.
     #expect(text.contains("line 0"))
@@ -45,8 +43,7 @@ import Testing
     #expect(!terminal.hasSelection)
     #expect(try terminal.selectedText() == nil)
 
-    let ref = try terminal.gridRef(column: 0, row: 0)
-    terminal.selection = try terminal.selectWord(at: ref)
+    terminal.selection = try terminal.selectWord(column: 0, row: 0)
     #expect(terminal.hasSelection)
 
     terminal.clearSelection()
@@ -88,7 +85,7 @@ import Testing
         columns: 20, cellWidth: 10, paddingLeft: 0, screenHeight: 80
     )
 
-    func click(at column: Int, time: UInt64) throws -> GhosttySelection? {
+    func click(at column: Int, time: UInt64) throws -> Selection? {
         let position = (x: Double(column) * 10 + 2, y: 8.0)
         _ = try gesture.handle(
             .press, terminal: terminal, column: column, row: 0,

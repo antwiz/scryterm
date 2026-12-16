@@ -1,16 +1,20 @@
-import GhosttyVt
+internal import GhosttyVt
+
+/// A span of selected cells. It holds references into the grid rather than
+/// coordinates, so it stays anchored to its text as the screen scrolls; it is
+/// only good for the terminal that made it.
+public struct Selection {
+    let raw: GhosttySelection
+}
 
 extension Terminal {
-    /// A reference to a cell in the active screen.
-    ///
-    /// Grid refs, rather than coordinates, are what the selection APIs speak:
-    /// a ref survives scrolling, so a selection stays anchored to its text as
-    /// the screen moves under it.
-    public func gridRef(column: Int, row: Int) throws -> GhosttyGridRef {
+    /// A reference to a cell in the viewport. Refs, rather than coordinates,
+    /// are what the selection calls speak.
+    func gridRef(column: Int, row: Int) throws -> GhosttyGridRef {
         var point = GhosttyPoint()
         point.tag = GHOSTTY_POINT_TAG_VIEWPORT
         point.value.coordinate = GhosttyPointCoordinate(
-            x: UInt16(clamping: max(0, column)), y: UInt32(max(0, row))
+            x: UInt16(clamping: column), y: UInt32(clamping: row)
         )
 
         var ref = GhosttyGridRef()
@@ -19,20 +23,19 @@ extension Terminal {
     }
 
     /// The current selection, if any.
-    public var selection: GhosttySelection? {
+    public var selection: Selection? {
         get {
             var value = GhosttySelection()
-            let result = ghostty_terminal_get(
-                handle, GHOSTTY_TERMINAL_DATA_SELECTION, &value
-            )
-            guard (try? checkOptional(result)) == true else { return nil }
-            return value
+            guard hasValue(ghostty_terminal_get(handle, GHOSTTY_TERMINAL_DATA_SELECTION, &value)) else {
+                return nil
+            }
+            return Selection(raw: value)
         }
         set {
-            if var value = newValue {
-                _ = ghostty_terminal_set(handle, GHOSTTY_TERMINAL_OPT_SELECTION, &value)
+            if var value = newValue?.raw {
+                expect(ghostty_terminal_set(handle, GHOSTTY_TERMINAL_OPT_SELECTION, &value))
             } else {
-                _ = ghostty_terminal_set(handle, GHOSTTY_TERMINAL_OPT_SELECTION, nil)
+                expect(ghostty_terminal_set(handle, GHOSTTY_TERMINAL_OPT_SELECTION, nil))
             }
         }
     }
@@ -41,34 +44,29 @@ extension Terminal {
 
     public func clearSelection() { selection = nil }
 
-    /// Selects the word under `ref`, as a double click does.
-    public func selectWord(at ref: GhosttyGridRef) throws -> GhosttySelection? {
+    /// Selects the word at a viewport cell, as a double click does.
+    public func selectWord(column: Int, row: Int) throws -> Selection? {
         var result = GhosttySelection()
-        var options = GhosttyTerminalSelectWordOptions()
-        options.size = MemoryLayout<GhosttyTerminalSelectWordOptions>.size
-        options.ref = ref
-        let status = ghostty_terminal_select_word(handle, &options, &result)
-        guard try checkOptional(status) else { return nil }
-        return result
+        var options = GhosttyTerminalSelectWordOptions.zeroed
+        options.ref = try gridRef(column: column, row: row)
+        guard try checkOptional(ghostty_terminal_select_word(handle, &options, &result)) else { return nil }
+        return Selection(raw: result)
     }
 
-    /// Selects the line under `ref`, as a triple click does.
-    public func selectLine(at ref: GhosttyGridRef) throws -> GhosttySelection? {
+    /// Selects the line at a viewport cell, as a triple click does.
+    public func selectLine(column: Int, row: Int) throws -> Selection? {
         var result = GhosttySelection()
-        var options = GhosttyTerminalSelectLineOptions()
-        options.size = MemoryLayout<GhosttyTerminalSelectLineOptions>.size
-        options.ref = ref
-        let status = ghostty_terminal_select_line(handle, &options, &result)
-        guard try checkOptional(status) else { return nil }
-        return result
+        var options = GhosttyTerminalSelectLineOptions.zeroed
+        options.ref = try gridRef(column: column, row: row)
+        guard try checkOptional(ghostty_terminal_select_line(handle, &options, &result)) else { return nil }
+        return Selection(raw: result)
     }
 
     /// Selects everything, scrollback included.
-    public func selectAll() throws -> GhosttySelection? {
+    public func selectAll() throws -> Selection? {
         var result = GhosttySelection()
-        let status = ghostty_terminal_select_all(handle, &result)
-        guard try checkOptional(status) else { return nil }
-        return result
+        guard try checkOptional(ghostty_terminal_select_all(handle, &result)) else { return nil }
+        return Selection(raw: result)
     }
 
     /// The text covered by `selection`, or by the current selection.
@@ -77,34 +75,13 @@ extension Terminal {
     ///   what a person copying a terminal almost always wants -- a grid pads
     ///   every row to full width and pasting that padding is noise.
     public func selectedText(
-        _ selection: GhosttySelection? = nil,
+        _ selection: Selection? = nil,
         trim: Bool = true
     ) throws -> String? {
         guard let target = selection ?? self.selection else { return nil }
         let bytes = try Self.format(
-            handle, as: GHOSTTY_FORMATTER_FORMAT_PLAIN, unwrap: false, trim: trim, selection: target)
+            handle, as: GHOSTTY_FORMATTER_FORMAT_PLAIN, unwrap: false, trim: trim, selection: target.raw)
         return bytes.isEmpty ? nil : String(decoding: bytes, as: UTF8.self)
-    }
-
-    /// Whether a DEC mode is currently set.
-    public func isModeEnabled(_ mode: GhosttyMode) -> Bool {
-        var value = GhosttyTerminalModeConfig()
-        value.mode = mode
-        guard
-            ghostty_terminal_get(
-                handle, GHOSTTY_TERMINAL_DATA_MODE, &value
-            ) == GHOSTTY_SUCCESS
-        else { return false }
-        return value.value
-    }
-
-    /// Whether the program wrapped pastes in bracketed-paste markers, so it
-    /// can tell pasted text from typed text.
-    ///
-    /// The mode constants are C macros over an inline constructor, and macros
-    /// do not reach Swift -- hence the literal. 2004 is DECSET bracketed paste.
-    public var isBracketedPasteEnabled: Bool {
-        isModeEnabled(ghostty_mode_new(2004, false))
     }
 }
 
@@ -128,27 +105,22 @@ public enum Paste {
     /// Encodes text for the pty, wrapping it in bracketed-paste markers when
     /// the program asked for them and stripping bytes that are never safe.
     public static func encode(_ text: String, bracketed: Bool) throws -> [UInt8] {
+        // Encoded in place: unsafe bytes become spaces in `source` itself,
+        // even on a call that only asks for the size, and encoding the
+        // result again gives the same output -- so one copy serves both.
         var source = Array(text.utf8).map { CChar(bitPattern: $0) }
-        // Bracketed markers plus any escaping mean the result can exceed the
-        // input, so ask for the required size rather than guessing.
-        var required = 0
-        _ = source.withUnsafeMutableBufferPointer { input in
-            ghostty_paste_encode(
-                input.baseAddress, input.count, bracketed, nil, 0, &required
-            )
-        }
-
-        var output = [UInt8](repeating: 0, count: max(required, source.count * 2 + 16))
-        var written = 0
-        let status = source.withUnsafeMutableBufferPointer { input in
-            output.withUnsafeMutableBufferPointer { out in
-                ghostty_paste_encode(
-                    input.baseAddress, input.count, bracketed,
-                    out.baseAddress, out.count, &written
-                )
+        var failure = GHOSTTY_SUCCESS
+        let encoded = source.withUnsafeMutableBufferPointer { input in
+            // Bracketed markers make the result longer than the input; the
+            // first try is sized for them and the library says if it is not.
+            encodeGrowing(capacity: input.count + 16) { out, written in
+                let result = ghostty_paste_encode(
+                    input.baseAddress, input.count, bracketed, out.baseAddress, out.count, &written)
+                failure = result
+                return result
             }
         }
-        try check(status)
-        return Array(output[0..<written])
+        guard let encoded else { throw VTError(failure) }
+        return encoded
     }
 }

@@ -1,5 +1,4 @@
 import Foundation
-import GhosttyVt
 import TTYVT
 import Testing
 

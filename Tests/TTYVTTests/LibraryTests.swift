@@ -1,5 +1,4 @@
 import Foundation
-import GhosttyVt
 import Testing
 
 @testable import TTYVT
@@ -18,18 +17,18 @@ import Testing
 /// Each name against the SGR that sets it, since the header's masks do not
 /// reach Swift and the bits are written out by hand.
 @Test func styleFlagsMatchTheLibrary() throws {
-    let cases: [(sgr: String, name: String, read: (GhosttyStyle) -> Bool)] = [
+    let cases: [(sgr: String, name: String, read: (CellStyle) -> Bool)] = [
         ("1", "bold", \.isBold), ("3", "italic", \.isItalic), ("2", "faint", \.isFaint),
         ("5", "blink", \.isBlinking), ("7", "inverse", \.isInverse), ("8", "invisible", \.isInvisible),
         ("9", "strikethrough", \.isStruckThrough), ("53", "overline", \.isOverlined),
-        ("4", "underline", { $0.underlineStyle == 1 }), ("4:3", "curly underline", { $0.underlineStyle == 3 }),
+        ("4", "underline", { $0.underline == .single }), ("4:3", "curly underline", { $0.underline == .curly }),
     ]
     for (index, entry) in cases.enumerated() {
         let terminal = try Terminal(columns: 4, rows: 1)
         let state = try RenderState()
         terminal.write("\u{1b}[\(entry.sgr)mX")
         try state.update(from: terminal)
-        var style: GhosttyStyle?
+        var style: CellStyle?
         try state.forEachRow { row in
             try row.forEachCell { cell in if cell.column == 0 { style = try cell.style() } }
         }
@@ -41,22 +40,21 @@ import Testing
 }
 
 @Test func anRgbUnderlineColourIsTellableFromAPaletteOne() throws {
-    func underline(_ sgr: String) throws -> GhosttyColorRgb? {
+    func underline(_ sgr: String) throws -> CellStyle.Color? {
         let terminal = try Terminal(columns: 4, rows: 1)
         let state = try RenderState()
         terminal.write("\u{1b}[4;\(sgr)mX")
         try state.update(from: terminal)
-        var colour: GhosttyColorRgb?
+        var colour: CellStyle.Color?
         try state.forEachRow { row in
             try row.forEachCell { cell in
-                if cell.column == 0 { colour = try cell.style().underline_color.rgb }
+                if cell.column == 0 { colour = try cell.style().underlineColor }
             }
         }
         return colour
     }
-    let rgb = try #require(try underline("58:2::10:20:30"))
-    #expect((rgb.r, rgb.g, rgb.b) == (10, 20, 30))
-    #expect(try underline("58:5:3") == nil)
+    #expect(try underline("58:2::10:20:30") == .rgb(RGB(r: 10, g: 20, b: 30)))
+    #expect(try underline("58:5:3") == .palette(3))
     #expect(try underline("1") == nil)
 }
 

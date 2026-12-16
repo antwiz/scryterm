@@ -1,4 +1,4 @@
-import GhosttyVt
+import TTYVT
 
 /// Tracks when each cell's content last changed, so effects can be a function
 /// of *what happened to this cell* rather than of screen position.
@@ -39,19 +39,8 @@ struct RecencyTracker {
     /// Rows touched during the current frame, used to evict what scrolled away.
     private var seen: Set<RowKey> = []
 
-    /// A hashable wrapper over the render state's opaque row id.
-    struct RowKey: Hashable {
-        let low: UInt64
-        let high: UInt64
-
-        init(_ id: GhosttyRenderStateRowId) {
-            self.low = id.bits.0
-            self.high = id.bits.1
-        }
-
-        /// A zeroed id is never a valid row.
-        var isValid: Bool { low != 0 || high != 0 }
-    }
+    /// The render state's row id, which follows a row's content.
+    typealias RowKey = RenderState.RowID
 
     mutating func beginFrame() {
         putBack()

@@ -9,7 +9,6 @@
 //   ... | swift run ttyvt-dump -      # read VT bytes from stdin
 
 import Foundation
-import GhosttyVt
 import TTYVT
 
 let columns = 80
@@ -42,7 +41,7 @@ let colors = try state.colors()
 let cursor = try state.cursor()
 let overscan = try state.overscan()
 
-func hex(_ c: GhosttyColorRgb) -> String {
+func hex(_ c: RGB) -> String {
     String(format: "#%02x%02x%02x", c.r, c.g, c.b)
 }
 
@@ -52,15 +51,15 @@ out += "dirty       \(state.dirty)\n"
 out += "background  \(hex(colors.background))\n"
 out += "foreground  \(hex(colors.foreground))\n"
 out += "cursor      "
-if cursor.visible, cursor.viewport_has_value {
-    out += "(\(cursor.viewport_x), \(cursor.viewport_y)) style=\(cursor.visual_style.rawValue)"
-    out += cursor.blinking ? " blinking" : ""
+if cursor.isVisible, let column = cursor.column, let row = cursor.row {
+    out += "(\(column), \(row)) style=\(cursor.shape)"
+    out += cursor.isBlinking ? " blinking" : ""
 } else {
     out += "hidden"
 }
 out += "\n"
 out += "overscan    above=\(overscan.above) below=\(overscan.below)\n"
-out += "palette[9]  \(hex(colors.palette.9))\n\n"
+out += "palette[9]  \(hex(colors.palette[9]))\n\n"
 
 // One scratch buffer for the whole frame, as a real renderer would do. 64
 // bytes is far more than any single grapheme cluster needs.
@@ -91,7 +90,7 @@ try state.forEachRow { row in
             if style.isBold { prefix += "\u{1b}[1m" }
             if style.isFaint { prefix += "\u{1b}[2m" }
             if style.isItalic { prefix += "\u{1b}[3m" }
-            if style.underlineStyle != 0 { prefix += "\u{1b}[4m" }
+            if style.underline != nil { prefix += "\u{1b}[4m" }
             if style.isInverse { prefix += "\u{1b}[7m" }
             if style.isStruckThrough { prefix += "\u{1b}[9m" }
         }

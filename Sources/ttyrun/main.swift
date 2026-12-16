@@ -13,7 +13,6 @@
 
 import Dispatch
 import Foundation
-import GhosttyVt
 import TTYPty
 import TTYSession
 import TTYVT
@@ -114,8 +113,8 @@ out += "command   \(configuration.arguments.joined(separator: " "))\n"
 out += "grid      \(state.columns)x\(state.rows)  cell \(options.cellWidth)x\(options.cellHeight)px\n"
 out += "term      \(configuration.term)\n"
 out += "cursor    "
-if cursor.visible, cursor.viewport_has_value {
-    out += "(\(cursor.viewport_x), \(cursor.viewport_y)) style=\(cursor.visual_style.rawValue)"
+if cursor.isVisible, let column = cursor.column, let row = cursor.row {
+    out += "(\(column), \(row)) style=\(cursor.shape)"
 } else {
     out += "hidden"
 }
@@ -139,7 +138,7 @@ try state.forEachRow { row in
             if style.isBold { prefix += "\u{1b}[1m" }
             if style.isFaint { prefix += "\u{1b}[2m" }
             if style.isItalic { prefix += "\u{1b}[3m" }
-            if style.underlineStyle != 0 { prefix += "\u{1b}[4m" }
+            if style.underline != nil { prefix += "\u{1b}[4m" }
             if style.isInverse { prefix += "\u{1b}[7m" }
             if style.isStruckThrough { prefix += "\u{1b}[9m" }
         }

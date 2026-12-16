@@ -1,4 +1,3 @@
-import GhosttyVt
 import Metal
 import TTYVT
 import Testing
@@ -37,8 +36,8 @@ private func makeRenderer(
 private func blankState(columns: Int = 20, rows: Int = 5) throws -> RenderState {
     let terminal = try Terminal(columns: columns, rows: rows)
     terminal.setDefaultColors(
-        background: GhosttyColorRgb(r: 0, g: 0, b: 0),
-        foreground: GhosttyColorRgb(r: 200, g: 200, b: 200),
+        background: RGB(r: 0, g: 0, b: 0),
+        foreground: RGB(r: 200, g: 200, b: 200),
         cursor: nil, palette: []
     )
     terminal.write("\u{1b}[?25l")
@@ -142,9 +141,9 @@ private func redPixels(_ frame: Frame) -> Int {
     renderer.clock = { 0 }
     let terminal = try Terminal(columns: 20, rows: 5)
     terminal.setDefaultColors(
-        background: GhosttyColorRgb(r: 0, g: 0, b: 0),
-        foreground: GhosttyColorRgb(r: 200, g: 200, b: 200),
-        cursor: GhosttyColorRgb(r: 0, g: 0, b: 0), palette: []
+        background: RGB(r: 0, g: 0, b: 0),
+        foreground: RGB(r: 200, g: 200, b: 200),
+        cursor: RGB(r: 0, g: 0, b: 0), palette: []
     )
     terminal.write("\u{1b}[3;6H")  // row 2, column 5
     let state = try RenderState()

@@ -1,4 +1,4 @@
-import GhosttyVt
+internal import GhosttyVt
 
 /// Something a program told the terminal that is not screen content: a bell,
 /// a notification, a status report, a step of a shell command.
@@ -81,21 +81,6 @@ public enum TerminalEvent: Sendable, Equatable {
 }
 
 // MARK: - From the C structs
-
-extension String {
-    /// Copies a borrowed `GhosttyString`. The library's strings are only
-    /// valid for the duration of a call.
-    init(copying value: GhosttyString) {
-        guard let pointer = value.ptr, value.len > 0 else {
-            self = ""
-            return
-        }
-        self = String(
-            decoding: UnsafeRawBufferPointer(start: pointer, count: value.len),
-            as: UTF8.self
-        )
-    }
-}
 
 extension TerminalEvent.Progress {
     init(_ report: GhosttyTerminalProgressReport) {

@@ -1,4 +1,4 @@
-import GhosttyVt
+internal import GhosttyVt
 
 extension Terminal {
     /// How much history to keep, in bytes of uncompressed grid: about a
@@ -9,14 +9,14 @@ extension Terminal {
     /// right for an embedder that wants a screen, wrong for a terminal.
     public func setScrollbackLimit(bytes: Int) {
         var limit = max(0, bytes)
-        _ = ghostty_terminal_set(handle, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_BYTES, &limit)
+        set(GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_BYTES, &limit)
     }
 
     /// A token that changes whenever there may be history to compress again.
     /// Only equality means anything.
     public var compressionActivity: UInt64 {
         var activity: UInt64 = 0
-        _ = ghostty_terminal_compression_activity(handle, &activity)
+        expect(ghostty_terminal_compression_activity(handle, &activity))
         return activity
     }
 
@@ -25,7 +25,7 @@ extension Terminal {
     /// when read; only the memory it takes changes.
     public func compressScrollbackStep() -> Bool {
         var result = GHOSTTY_TERMINAL_COMPRESSION_RESULT_COMPLETE
-        _ = ghostty_terminal_compress(handle, GHOSTTY_TERMINAL_COMPRESSION_MODE_INCREMENTAL, &result)
+        expect(ghostty_terminal_compress(handle, GHOSTTY_TERMINAL_COMPRESSION_MODE_INCREMENTAL, &result))
         return result == GHOSTTY_TERMINAL_COMPRESSION_RESULT_PENDING
     }
 
@@ -39,7 +39,7 @@ extension Terminal {
 
     public var memoryUsage: MemoryUsage {
         var usage = GhosttyTerminalMemoryUsage.zeroed
-        _ = ghostty_terminal_get(handle, GHOSTTY_TERMINAL_DATA_MEMORY_USAGE, &usage)
+        expect(ghostty_terminal_get(handle, GHOSTTY_TERMINAL_DATA_MEMORY_USAGE, &usage))
         return MemoryUsage(
             residentBytes: Int(usage.primary_resident_bytes + usage.alternate_resident_bytes),
             pages: Int(usage.primary_pages + usage.alternate_pages),
@@ -49,7 +49,7 @@ extension Terminal {
     /// Rows in the scrollable area: history and the screen together.
     public var totalRows: Int {
         var bar = GhosttyTerminalScrollbar()
-        _ = ghostty_terminal_get(handle, GHOSTTY_TERMINAL_DATA_SCROLLBAR, &bar)
+        expect(ghostty_terminal_get(handle, GHOSTTY_TERMINAL_DATA_SCROLLBAR, &bar))
         return Int(clamping: bar.total)
     }
 }

@@ -136,7 +136,9 @@ it through `binaryTarget` and the linker picks the right slice.
 
 **Clang module maps** — how Swift sees C. ghostty generates
 `module GhosttyVt { umbrella header "ghostty/vt.h" export * }`, so
-`import GhosttyVt` works. Swift PM wants a `binaryTarget`'s name to match its
+`import GhosttyVt` works. Only `TTYVT` imports it, and as `internal import`,
+so the compiler refuses a public API that names a C type: the rest of the app
+sees Swift values, and a pin bump breaks one target. Swift PM wants a `binaryTarget`'s name to match its
 artifact basename, which is why the build script republishes the framework as
 `GhosttyVt.xcframework`.
 

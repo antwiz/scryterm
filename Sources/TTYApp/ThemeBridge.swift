@@ -1,5 +1,4 @@
 import AppKit
-import GhosttyVt
 import TTYRender
 import TTYSession
 import TTYTheme
@@ -171,8 +170,8 @@ public enum ThemeBridge {
         )
     }
 
-    private static func rgb(_ color: ThemeColor) -> GhosttyColorRgb {
-        GhosttyColorRgb(r: color.red, g: color.green, b: color.blue)
+    private static func rgb(_ color: ThemeColor) -> RGB {
+        RGB(r: color.red, g: color.green, b: color.blue)
     }
 
     private static func simd(_ color: ThemeColor) -> SIMD4<UInt8> {

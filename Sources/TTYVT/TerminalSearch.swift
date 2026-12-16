@@ -1,4 +1,4 @@
-import GhosttyVt
+internal import GhosttyVt
 
 /// A search of a terminal's screens and scrollback for a string.
 ///
@@ -39,10 +39,10 @@ public final class TerminalSearch {
                 var bytes = Array(needle.utf8)
                 bytes.withUnsafeMutableBufferPointer { buffer in
                     var string = GhosttyString(ptr: buffer.baseAddress, len: buffer.count)
-                    _ = ghostty_search_set(handle, GHOSTTY_SEARCH_OPT_NEEDLE, &string)
+                    expect(ghostty_search_set(handle, GHOSTTY_SEARCH_OPT_NEEDLE, &string))
                 }
             } else {
-                _ = ghostty_search_set(handle, GHOSTTY_SEARCH_OPT_NEEDLE, nil)
+                expect(ghostty_search_set(handle, GHOSTTY_SEARCH_OPT_NEEDLE, nil))
             }
         }
     }
@@ -52,9 +52,10 @@ public final class TerminalSearch {
     /// calls, which keeps any one frame from stalling on it.
     @discardableResult
     public func advance(ticks: Int = 64) -> Bool {
-        _ = ghostty_search_feed(handle)
+        expect(ghostty_search_feed(handle))
         var status = GHOSTTY_SEARCH_STATUS_RUNNING
         for _ in 0..<ticks {
+            // A tick can run out of memory; the search then stops here.
             guard ghostty_search_tick(handle, &status) == GHOSTTY_SUCCESS,
                 status == GHOSTTY_SEARCH_STATUS_RUNNING
             else { break }
@@ -63,32 +64,32 @@ public final class TerminalSearch {
     }
 
     /// Moves to the next match up the screen and into history, scrolling it
-    /// into view; past the oldest it wraps to the newest.
-    public func selectNext() { _ = ghostty_search_select_next(handle) }
+    /// into view; past the oldest it wraps to the newest. False when there
+    /// is no match to move to.
+    @discardableResult
+    public func selectNext() -> Bool { hasValue(ghostty_search_select_next(handle)) }
 
-    /// Moves back down toward the newest match, wrapping past it.
-    public func selectPrevious() { _ = ghostty_search_select_prev(handle) }
+    /// Moves back down toward the newest match, wrapping past it. False when
+    /// there is no match to move to.
+    @discardableResult
+    public func selectPrevious() -> Bool { hasValue(ghostty_search_select_prev(handle)) }
 
     public var matchCount: Int {
         var count = 0
-        _ = ghostty_search_get(handle, GHOSTTY_SEARCH_DATA_TOTAL_MATCHES, &count)
+        expect(ghostty_search_get(handle, GHOSTTY_SEARCH_DATA_TOTAL_MATCHES, &count))
         return count
     }
 
     /// Which match is selected, counting from the newest as 0.
     public var selectedIndex: Int? {
         var index = 0
-        let result = ghostty_search_get(handle, GHOSTTY_SEARCH_DATA_SELECTED_INDEX, &index)
-        return (try? checkOptional(result)) == true ? index : nil
+        return hasValue(ghostty_search_get(handle, GHOSTTY_SEARCH_DATA_SELECTED_INDEX, &index)) ? index : nil
     }
 
     /// The matches on screen, a range per row they touch.
     public func visibleHighlights(rows: Int, columns: Int) -> [Highlight] {
         var selected = GhosttySelection()
-        let hasSelected =
-            (try? checkOptional(
-                ghostty_search_get(handle, GHOSTTY_SEARCH_DATA_SELECTED_MATCH, &selected)
-            )) == true
+        let hasSelected = hasValue(ghostty_search_get(handle, GHOSTTY_SEARCH_DATA_SELECTED_MATCH, &selected))
         let selectedSpan = hasSelected ? span(of: selected, rows: rows, columns: columns) : nil
 
         return viewportMatches().flatMap { match -> [Highlight] in
@@ -125,9 +126,14 @@ public final class TerminalSearch {
     /// Matches near the viewport. The library finds them a page at a time,
     /// so a few may lie just off screen; `span` clips those.
     private func viewportMatches() -> [GhosttySelection] {
+        // Asked with no room first: the answer is the count, as
+        // `GHOSTTY_OUT_OF_SPACE`, or success when there are none.
         var buffer = GhosttySelectionBuffer(ptr: nil, cap: 0, len: 0)
-        _ = ghostty_search_get(handle, GHOSTTY_SEARCH_DATA_VIEWPORT_MATCHES, &buffer)
-        guard buffer.len > 0 else { return [] }
+        let sizing = ghostty_search_get(handle, GHOSTTY_SEARCH_DATA_VIEWPORT_MATCHES, &buffer)
+        guard sizing == GHOSTTY_OUT_OF_SPACE, buffer.len > 0 else {
+            expect(sizing)
+            return []
+        }
         var matches = [GhosttySelection](repeating: GhosttySelection(), count: buffer.len)
         let result = matches.withUnsafeMutableBufferPointer { pointer -> GhosttyResult in
             var filled = GhosttySelectionBuffer(ptr: pointer.baseAddress, cap: pointer.count, len: 0)
@@ -135,6 +141,7 @@ public final class TerminalSearch {
             buffer.len = filled.len
             return result
         }
+        expect(result)
         guard result == GHOSTTY_SUCCESS else { return [] }
         return Array(matches.prefix(buffer.len))
     }
@@ -160,10 +167,9 @@ public final class TerminalSearch {
 
     private func position(of ref: inout GhosttyGridRef) -> Position? {
         var point = GhosttyPointCoordinate()
-        let result = ghostty_terminal_point_from_grid_ref(
-            terminal.handle, &ref, GHOSTTY_POINT_TAG_VIEWPORT, &point
-        )
-        guard result == GHOSTTY_SUCCESS else { return nil }
+        // No value when the ref is outside the viewport.
+        guard hasValue(ghostty_terminal_point_from_grid_ref(terminal.handle, &ref, GHOSTTY_POINT_TAG_VIEWPORT, &point))
+        else { return nil }
         return Position(row: Int(point.y), column: Int(point.x))
     }
 }

@@ -1,4 +1,4 @@
-import GhosttyVt
+internal import GhosttyVt
 
 /// A focus report for a program that asked for them (mode 1004).
 public enum FocusEvent: Sendable {
@@ -12,14 +12,5 @@ public enum FocusEvent: Sendable {
         var written = 0
         try check(ghostty_focus_encode(event, &bytes, bytes.count, &written))
         return Array(bytes.prefix(written))
-    }
-}
-
-extension Terminal {
-    /// Whether the program asked to be told when the terminal gains or loses
-    /// focus. 1004 is a literal for the reason `isBracketedPasteEnabled`'s
-    /// 2004 is: the mode constants are macros, which do not reach Swift.
-    public var isFocusReportingEnabled: Bool {
-        isModeEnabled(ghostty_mode_new(1004, false))
     }
 }

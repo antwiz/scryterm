@@ -1,5 +1,4 @@
 import Foundation
-import GhosttyVt
 import TTYVT
 import Testing
 
@@ -81,7 +80,7 @@ private func rowText(_ state: RenderState, at viewportY: Int) throws -> String {
 
             let style = try cell.style()
             #expect(style.isBold)
-            #expect(style.underlineStyle != 0)
+            #expect(style.underline != nil)
 
             let fg = try #require(cell.foregroundColor)
             #expect(fg.r == 10)
@@ -155,23 +154,23 @@ private func rowText(_ state: RenderState, at viewportY: Int) throws -> String {
     terminal.write("anchor\r\n")
     try state.update(from: terminal)
 
-    var anchorID: GhosttyRenderStateRowId?
+    var anchorID: RenderState.RowID?
     try state.forEachRow { row in
         if row.viewportY == 0 { anchorID = row.id }
     }
     let original = try #require(anchorID)
-    #expect(original.bits.0 != 0 || original.bits.1 != 0, "a zeroed id means no row")
+    #expect(original.isValid, "a zeroed id means no row")
 
     // Push the anchor row up by one.
     terminal.write("next\r\n")
     try state.update(from: terminal)
 
-    var movedID: GhosttyRenderStateRowId?
+    var movedID: RenderState.RowID?
     try state.forEachRow { row in
         if row.viewportY == 0 { movedID = row.id }
     }
     let moved = try #require(movedID)
-    #expect(moved.bits.0 == original.bits.0 && moved.bits.1 == original.bits.1)
+    #expect(moved == original)
 }
 
 @Test func graphemeBufferReportsRequiredSizeWhenTooSmall() throws {

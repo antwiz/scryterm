@@ -1,4 +1,5 @@
 import AppKit
+import TTYVT
 
 /// Input methods: Japanese, Chinese and Korean input, dead keys, the emoji
 /// picker and dictation.

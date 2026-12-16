@@ -1,4 +1,4 @@
-import GhosttyVt
+internal import GhosttyVt
 
 extension Terminal {
     /// The link a program attached to the cell at a viewport position with
@@ -8,16 +8,15 @@ extension Terminal {
     /// opens it decides which schemes it will follow.
     public func hyperlink(column: Int, row: Int) -> String? {
         guard var ref = try? gridRef(column: column, row: row) else { return nil }
-        // Asked twice: once for the length, then into a buffer that fits.
         // A cell with no link answers success with a length of zero.
-        var length = 0
-        _ = ghostty_grid_ref_hyperlink_uri(&ref, nil, 0, &length)
-        guard length > 0 else { return nil }
-        var bytes = [UInt8](repeating: 0, count: length)
-        guard ghostty_grid_ref_hyperlink_uri(&ref, &bytes, bytes.count, &length) == GHOSTTY_SUCCESS else {
-            return nil
-        }
-        return String(decoding: bytes.prefix(length), as: UTF8.self)
+        guard
+            let bytes = encodeGrowing(
+                capacity: 256,
+                { out, written in
+                    ghostty_grid_ref_hyperlink_uri(&ref, out.baseAddress, out.count, &written)
+                }), !bytes.isEmpty
+        else { return nil }
+        return String(decoding: bytes, as: UTF8.self)
     }
 
     /// What one cell of a row holds, for reading a row as text.
@@ -40,9 +39,9 @@ extension Terminal {
         return (0..<columns).map { column in
             guard var ref = try? gridRef(column: column, row: row) else { return .blank }
             var cell = GhosttyCell()
-            if ghostty_grid_ref_cell(&ref, &cell) == GHOSTTY_SUCCESS {
+            if hasValue(ghostty_grid_ref_cell(&ref, &cell)) {
                 var wide = GHOSTTY_CELL_WIDE_NARROW
-                _ = ghostty_cell_get(cell, GHOSTTY_CELL_DATA_WIDE, &wide)
+                expect(ghostty_cell_get(cell, GHOSTTY_CELL_DATA_WIDE, &wide))
                 if wide == GHOSTTY_CELL_WIDE_SPACER_TAIL { return .wideTail }
             }
             var count = 0

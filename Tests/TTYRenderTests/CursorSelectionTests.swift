@@ -1,5 +1,4 @@
 import CoreGraphics
-import GhosttyVt
 import Metal
 import TTYVT
 import Testing
@@ -13,10 +12,10 @@ import Testing
 private let red = SIMD4<UInt8>(220, 30, 30, 255)
 private let green = SIMD4<UInt8>(30, 220, 30, 255)
 private let blue = SIMD4<UInt8>(30, 30, 220, 255)
-private let yellow = GhosttyColorRgb(r: 240, g: 220, b: 0)
+private let yellow = RGB(r: 240, g: 220, b: 0)
 
 private func rgb(_ color: SIMD4<UInt8>) -> SIMD3<UInt8> { SIMD3(color.x, color.y, color.z) }
-private func rgb(_ color: GhosttyColorRgb) -> SIMD3<UInt8> { SIMD3(color.r, color.g, color.b) }
+private func rgb(_ color: RGB) -> SIMD3<UInt8> { SIMD3(color.r, color.g, color.b) }
 
 private func render(
     _ terminal: Terminal,
@@ -37,7 +36,7 @@ private func render(
 private func terminalWithSelectedWord() throws -> Terminal {
     let terminal = try Terminal(columns: 12, rows: 2)
     terminal.write("HHHHH world\r\n")
-    terminal.selection = try terminal.selectWord(at: terminal.gridRef(column: 0, row: 0))
+    terminal.selection = try terminal.selectWord(column: 0, row: 0)
     return terminal
 }
 
@@ -61,8 +60,8 @@ private func terminalWithSelectedWord() throws -> Terminal {
 @Test func selectionWithoutColoursInverts() throws {
     let terminal = try terminalWithSelectedWord()
     terminal.setDefaultColors(
-        background: GhosttyColorRgb(r: 10, g: 10, b: 10),
-        foreground: GhosttyColorRgb(r: 230, g: 230, b: 230),
+        background: RGB(r: 10, g: 10, b: 10),
+        foreground: RGB(r: 230, g: 230, b: 230),
         cursor: nil, palette: []
     )
     guard let frame = try render(terminal) else { return }
@@ -74,8 +73,8 @@ private func terminalWithSelectedWord() throws -> Terminal {
 @Test func onlyASelectionBackgroundKeepsTheCellsForeground() throws {
     let terminal = try terminalWithSelectedWord()
     terminal.setDefaultColors(
-        background: GhosttyColorRgb(r: 10, g: 10, b: 10),
-        foreground: GhosttyColorRgb(r: 30, g: 220, b: 30),
+        background: RGB(r: 10, g: 10, b: 10),
+        foreground: RGB(r: 30, g: 220, b: 30),
         cursor: nil, palette: []
     )
     guard let frame = try render(terminal, options: { $0.selectionBackground = red })
@@ -104,11 +103,11 @@ private func terminalWithSelectedWord() throws -> Terminal {
 }
 
 /// A terminal with the block cursor sitting on an `H`.
-private func terminalWithCursorOnText(cursor: GhosttyColorRgb = yellow) throws -> Terminal {
+private func terminalWithCursorOnText(cursor: RGB = yellow) throws -> Terminal {
     let terminal = try Terminal(columns: 12, rows: 2)
     terminal.setDefaultColors(
-        background: GhosttyColorRgb(r: 10, g: 10, b: 10),
-        foreground: GhosttyColorRgb(r: 230, g: 230, b: 230),
+        background: RGB(r: 10, g: 10, b: 10),
+        foreground: RGB(r: 230, g: 230, b: 230),
         cursor: cursor, palette: []
     )
     terminal.write("HH\u{1b}[D")
@@ -145,8 +144,8 @@ private func terminalWithCursorOnText(cursor: GhosttyColorRgb = yellow) throws -
 @Test func aCursorOnAWideCharacterCoversBothItsCells() throws {
     let terminal = try Terminal(columns: 12, rows: 2)
     terminal.setDefaultColors(
-        background: GhosttyColorRgb(r: 10, g: 10, b: 10),
-        foreground: GhosttyColorRgb(r: 230, g: 230, b: 230),
+        background: RGB(r: 10, g: 10, b: 10),
+        foreground: RGB(r: 230, g: 230, b: 230),
         cursor: yellow, palette: []
     )
     // Back over the wide character: CUB lands on its tail.

@@ -1,4 +1,4 @@
-import GhosttyVt
+internal import GhosttyVt
 
 /// A live terminal: the VT parser plus all screen, scrollback, cursor, style,
 /// and mode state.
@@ -10,9 +10,10 @@ import GhosttyVt
 /// Not thread-safe. A renderer on another thread must hold the same lock the
 /// writer holds for the duration of `RenderState.beginUpdate(from:)`.
 public final class Terminal {
-    /// The underlying C handle. Escape hatch for APIs the wrapper does not
-    /// cover yet; prefer adding a method here over reaching for this.
-    public let handle: GhosttyTerminal
+    /// The underlying C handle. Internal: every call into libghostty-vt is
+    /// made in this module, so a pin bump breaks one target. An API the
+    /// wrapper does not cover gets a method here.
+    let handle: GhosttyTerminal
 
     public private(set) var columns: Int
     public private(set) var rows: Int
@@ -37,9 +38,7 @@ public final class Terminal {
         self.rows = rows
         // One userdata pointer serves every callback the library makes, so
         // every handler lives in one box, set once for the terminal's life.
-        _ = ghostty_terminal_set(
-            handle, GHOSTTY_TERMINAL_OPT_USERDATA, callbacks.toOpaque()
-        )
+        set(GHOSTTY_TERMINAL_OPT_USERDATA, callbacks.toOpaque())
         // Programs ask whether the terminal is light or dark (CSI ? 996 n)
         // to pick their own theme. The answer follows the background set in
         // `setDefaultColors`.
@@ -48,9 +47,7 @@ public final class Terminal {
             out.pointee = box.scheme
             return true
         }
-        _ = ghostty_terminal_set(
-            handle, GHOSTTY_TERMINAL_OPT_COLOR_SCHEME, unsafeBitCast(scheme, to: UnsafeRawPointer.self)
-        )
+        setCallback(GHOSTTY_TERMINAL_OPT_COLOR_SCHEME, scheme)
         // Programs ask for the size in-band too: XTWINOPS (CSI 14/16/18 t),
         // and mode 2048, which reports at once when a program enables it.
         // libghostty-vt sends the report a resize triggers itself; these two
@@ -63,9 +60,7 @@ public final class Terminal {
             out.pointee = geometry
             return true
         }
-        _ = ghostty_terminal_set(
-            handle, GHOSTTY_TERMINAL_OPT_SIZE, unsafeBitCast(size, to: UnsafeRawPointer.self)
-        )
+        setCallback(GHOSTTY_TERMINAL_OPT_SIZE, size)
     }
 
     /// What a size report says, or nil while the cell size is unknown: a
@@ -109,17 +104,14 @@ public final class Terminal {
     /// Pasting also streams through here.
     public func setWritePTYHandler(_ handler: (([UInt8]) -> Void)?) {
         callbacks.takeUnretainedValue().write = handler
-        guard handler != nil else {
-            _ = ghostty_terminal_set(handle, GHOSTTY_TERMINAL_OPT_WRITE_PTY, nil)
-            return
-        }
+        guard handler != nil else { return set(GHOSTTY_TERMINAL_OPT_WRITE_PTY, nil) }
         let callback: GhosttyTerminalWritePtyFn = { _, userdata, data, length in
             guard let data, length > 0 else { return }
             Callbacks.from(userdata)?.write?(
                 Array(UnsafeBufferPointer(start: data, count: length))
             )
         }
-        set(GHOSTTY_TERMINAL_OPT_WRITE_PTY, unsafeBitCast(callback, to: UnsafeRawPointer.self))
+        setCallback(GHOSTTY_TERMINAL_OPT_WRITE_PTY, callback)
     }
 
     /// Installs the handler for everything a program says that is not screen
@@ -138,7 +130,7 @@ public final class Terminal {
             GHOSTTY_TERMINAL_OPT_SEMANTIC_PROMPT, GHOSTTY_TERMINAL_OPT_PWD_CHANGED,
         ]
         guard handler != nil else {
-            for option in options { _ = ghostty_terminal_set(handle, option, nil) }
+            for option in options { set(option, nil) }
             return
         }
 
@@ -173,20 +165,12 @@ public final class Terminal {
             Callbacks.from(userdata)?.event?(.workingDirectoryChanged)
         }
 
-        set(GHOSTTY_TERMINAL_OPT_BELL, unsafeBitCast(bell, to: UnsafeRawPointer.self))
-        set(
-            GHOSTTY_TERMINAL_OPT_DESKTOP_NOTIFICATION,
-            unsafeBitCast(notification, to: UnsafeRawPointer.self))
-        set(
-            GHOSTTY_TERMINAL_OPT_PROGRESS_REPORT,
-            unsafeBitCast(progress, to: UnsafeRawPointer.self))
-        set(
-            GHOSTTY_TERMINAL_OPT_PROGRAM_STATUS,
-            unsafeBitCast(status, to: UnsafeRawPointer.self))
-        set(
-            GHOSTTY_TERMINAL_OPT_SEMANTIC_PROMPT,
-            unsafeBitCast(prompt, to: UnsafeRawPointer.self))
-        set(GHOSTTY_TERMINAL_OPT_PWD_CHANGED, unsafeBitCast(pwd, to: UnsafeRawPointer.self))
+        setCallback(GHOSTTY_TERMINAL_OPT_BELL, bell)
+        setCallback(GHOSTTY_TERMINAL_OPT_DESKTOP_NOTIFICATION, notification)
+        setCallback(GHOSTTY_TERMINAL_OPT_PROGRESS_REPORT, progress)
+        setCallback(GHOSTTY_TERMINAL_OPT_PROGRAM_STATUS, status)
+        setCallback(GHOSTTY_TERMINAL_OPT_SEMANTIC_PROMPT, prompt)
+        setCallback(GHOSTTY_TERMINAL_OPT_PWD_CHANGED, pwd)
     }
 
     /// Installs the handler for render holds: a program asking for the screen
@@ -202,31 +186,30 @@ public final class Terminal {
     /// hold again between two of ours.
     public func setRenderHoldHandler(_ handler: ((_ held: Bool) -> Void)?) {
         callbacks.takeUnretainedValue().hold = handler
-        guard handler != nil else {
-            _ = ghostty_terminal_set(handle, GHOSTTY_TERMINAL_OPT_RENDER_HOLD, nil)
-            return
-        }
+        guard handler != nil else { return set(GHOSTTY_TERMINAL_OPT_RENDER_HOLD, nil) }
         let callback: GhosttyTerminalRenderHoldFn = { _, userdata, held in
             Callbacks.from(userdata)?.hold?(held)
         }
-        set(GHOSTTY_TERMINAL_OPT_RENDER_HOLD, unsafeBitCast(callback, to: UnsafeRawPointer.self))
+        setCallback(GHOSTTY_TERMINAL_OPT_RENDER_HOLD, callback)
     }
-
-    /// Whether a program is holding the screen now.
-    public var isRenderHeld: Bool { isModeEnabled(ghostty_mode_new(2026, false)) }
 
     /// Ends a hold the program has not: the terminal has no clock, so a
     /// program that crashed holding the screen would freeze it for good.
     /// Does not call the hold handler.
-    public func endRenderHold() {
-        var mode = GhosttyTerminalModeConfig()
-        mode.mode = ghostty_mode_new(2026, false)
-        mode.value = false
-        _ = ghostty_terminal_set(handle, GHOSTTY_TERMINAL_OPT_MODE, &mode)
+    public func endRenderHold() { set(.synchronizedOutput, false) }
+
+    /// Sets an option, or restores its default for nil. Every option the
+    /// wrapper sets is one the pinned library knows, with a value of the
+    /// type it takes, so a refusal is a programming error (`expect`).
+    func set(_ option: GhosttyTerminalOption, _ value: UnsafeRawPointer?) {
+        expect(ghostty_terminal_set(handle, option, value))
     }
 
-    private func set(_ option: GhosttyTerminalOption, _ value: UnsafeRawPointer) {
-        _ = ghostty_terminal_set(handle, option, value)
+    /// Installs a C callback. The library takes a function pointer through
+    /// the same `const void *` as every other option's value.
+    private func setCallback<Function>(_ option: GhosttyTerminalOption, _ function: Function) {
+        precondition(MemoryLayout<Function>.size == MemoryLayout<UnsafeRawPointer>.size, "not a C function pointer")
+        set(option, unsafeBitCast(function, to: UnsafeRawPointer.self))
     }
 
     /// Feeds VT-encoded bytes through the parser.
@@ -236,11 +219,7 @@ public final class Terminal {
     /// and the priority is keeping state consistent.
     public func write(_ bytes: UnsafeRawBufferPointer) {
         guard let base = bytes.baseAddress, !bytes.isEmpty else { return }
-        ghostty_terminal_vt_write(
-            handle,
-            base.assumingMemoryBound(to: UInt8.self),
-            bytes.count
-        )
+        ghostty_terminal_vt_write(handle, base.assumingMemoryBound(to: UInt8.self), bytes.count)
     }
 
     public func write(_ bytes: [UInt8]) {
@@ -269,14 +248,12 @@ public final class Terminal {
         cellHeightPx: Int
     ) throws {
         precondition(columns > 0 && rows > 0, "terminal must have a non-empty grid")
+        precondition(
+            columns <= Int(UInt16.max) && rows <= Int(UInt16.max), "grid dimensions are u16 in the C API")
         try check(
             ghostty_terminal_resize(
-                handle,
-                UInt16(columns),
-                UInt16(rows),
-                UInt32(cellWidthPx),
-                UInt32(cellHeightPx)
-            ))
+                handle, UInt16(columns), UInt16(rows), UInt32(clamping: cellWidthPx),
+                UInt32(clamping: cellHeightPx)))
         self.columns = columns
         self.rows = rows
         callbacks.takeUnretainedValue().geometry = Self.geometry(
@@ -289,40 +266,27 @@ public final class Terminal {
     /// working directory into, so it is the right label for a tab. The string
     /// is borrowed and only valid until the next mutating call, so it is
     /// copied out immediately.
-    public var title: String? {
-        var value = GhosttyString()
-        guard
-            ghostty_terminal_get(
-                handle, GHOSTTY_TERMINAL_DATA_TITLE, &value
-            ) == GHOSTTY_SUCCESS, let pointer = value.ptr, value.len > 0
-        else { return nil }
-        return String(
-            decoding: UnsafeRawBufferPointer(start: pointer, count: value.len),
-            as: UTF8.self
-        )
-    }
+    public var title: String? { string(GHOSTTY_TERMINAL_DATA_TITLE) }
 
     /// The cursor's column and row in the active area, from the top-left.
     public var cursorPosition: (column: Int, row: Int) {
         var x: UInt16 = 0
         var y: UInt16 = 0
-        _ = ghostty_terminal_get(handle, GHOSTTY_TERMINAL_DATA_CURSOR_X, &x)
-        _ = ghostty_terminal_get(handle, GHOSTTY_TERMINAL_DATA_CURSOR_Y, &y)
+        expect(ghostty_terminal_get(handle, GHOSTTY_TERMINAL_DATA_CURSOR_X, &x))
+        expect(ghostty_terminal_get(handle, GHOSTTY_TERMINAL_DATA_CURSOR_Y, &y))
         return (Int(x), Int(y))
     }
 
     /// The working directory a program reported with OSC 7, or nil.
-    public var workingDirectory: String? {
+    public var workingDirectory: String? { string(GHOSTTY_TERMINAL_DATA_PWD) }
+
+    /// A borrowed string the terminal holds, copied out at once; nil when it
+    /// is empty, which is how the library says none was set.
+    private func string(_ data: GhosttyTerminalData) -> String? {
         var value = GhosttyString()
-        guard
-            ghostty_terminal_get(
-                handle, GHOSTTY_TERMINAL_DATA_PWD, &value
-            ) == GHOSTTY_SUCCESS, let pointer = value.ptr, value.len > 0
-        else { return nil }
-        return String(
-            decoding: UnsafeRawBufferPointer(start: pointer, count: value.len),
-            as: UTF8.self
-        )
+        guard hasValue(ghostty_terminal_get(handle, data, &value)) else { return nil }
+        let string = String(copying: value)
+        return string.isEmpty ? nil : string
     }
 
     /// Whether a program has asked to receive mouse events.
@@ -332,11 +296,7 @@ public final class Terminal {
     /// must not interpret them as scrollback or selection.
     public var isMouseTrackingEnabled: Bool {
         var value = false
-        guard
-            ghostty_terminal_get(
-                handle, GHOSTTY_TERMINAL_DATA_MOUSE_TRACKING, &value
-            ) == GHOSTTY_SUCCESS
-        else { return false }
+        expect(ghostty_terminal_get(handle, GHOSTTY_TERMINAL_DATA_MOUSE_TRACKING, &value))
         return value
     }
 
@@ -347,11 +307,7 @@ public final class Terminal {
     /// for mouse events.
     public var isAlternateScreen: Bool {
         var value = GhosttyTerminalScreen(rawValue: 0)
-        guard
-            ghostty_terminal_get(
-                handle, GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN, &value
-            ) == GHOSTTY_SUCCESS
-        else { return false }
+        expect(ghostty_terminal_get(handle, GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN, &value))
         return value == GHOSTTY_TERMINAL_SCREEN_ALTERNATE
     }
 
@@ -367,19 +323,17 @@ public final class Terminal {
     ///   and run the wrong way on a light one, and TUIs that use the cube
     ///   (or a 256-colour fallback for truecolor) look out of place.
     public func setDefaultColors(
-        background: GhosttyColorRgb,
-        foreground: GhosttyColorRgb,
-        cursor: GhosttyColorRgb?,
-        palette ansi: [GhosttyColorRgb],
+        background: RGB,
+        foreground: RGB,
+        cursor: RGB?,
+        palette ansi: [RGB],
         generate: Bool = true
     ) {
-        var background = background
-        _ = ghostty_terminal_set(handle, GHOSTTY_TERMINAL_OPT_COLOR_BACKGROUND, &background)
-        var foreground = foreground
-        _ = ghostty_terminal_set(handle, GHOSTTY_TERMINAL_OPT_COLOR_FOREGROUND, &foreground)
-        if var cursor {
-            _ = ghostty_terminal_set(handle, GHOSTTY_TERMINAL_OPT_COLOR_CURSOR, &cursor)
-        }
+        var background = background.c
+        set(GHOSTTY_TERMINAL_OPT_COLOR_BACKGROUND, &background)
+        var foreground = foreground.c
+        set(GHOSTTY_TERMINAL_OPT_COLOR_FOREGROUND, &foreground)
+        if var cursor = cursor?.c { set(GHOSTTY_TERMINAL_OPT_COLOR_CURSOR, &cursor) }
         setColorScheme(
             ghostty_color_perceived_luminance(&background) > 0.5
                 ? GHOSTTY_COLOR_SCHEME_LIGHT : GHOSTTY_COLOR_SCHEME_DARK
@@ -390,17 +344,13 @@ public final class Terminal {
         // sixteen.
         var palette = [GhosttyColorRgb](repeating: GhosttyColorRgb(), count: 256)
         ghostty_color_palette_default(&palette)
-        for (index, color) in ansi.prefix(16).enumerated() { palette[index] = color }
+        for (index, color) in ansi.prefix(16).enumerated() { palette[index] = color.c }
         if generate {
             // Not harmonious: a light theme's cube still runs dark to light,
             // because programs pick index 16 for black and 231 for white.
             ghostty_color_palette_generate(palette, nil, &background, &foreground, false, &palette)
         }
-        palette.withUnsafeMutableBufferPointer { buffer in
-            _ = ghostty_terminal_set(
-                handle, GHOSTTY_TERMINAL_OPT_COLOR_PALETTE, buffer.baseAddress
-            )
-        }
+        palette.withUnsafeBufferPointer { set(GHOSTTY_TERMINAL_OPT_COLOR_PALETTE, $0.baseAddress) }
     }
 
     /// Whether the terminal reports itself light or dark.
@@ -415,14 +365,15 @@ public final class Terminal {
         let box = callbacks.takeUnretainedValue()
         guard box.scheme != scheme else { return }
         box.scheme = scheme
-        guard isModeEnabled(ghostty_mode_new(2031, false)), let write = box.write else { return }
-        var bytes = [UInt8](repeating: 0, count: 16)
-        var written = 0
+        guard isEnabled(.colorSchemeReports), let write = box.write else { return }
         guard
-            ghostty_color_scheme_report_encode(scheme, &bytes, bytes.count, &written)
-                == GHOSTTY_SUCCESS
+            let report = encodeGrowing(
+                capacity: 16,
+                { out, written in
+                    ghostty_color_scheme_report_encode(scheme, out.baseAddress, out.count, &written)
+                })
         else { return }
-        write(Array(bytes.prefix(written)))
+        write(report)
     }
 
     /// Full reset (RIS).
@@ -462,6 +413,6 @@ public final class Terminal {
     /// Moves the viewport. A no-op on the alternate screen, which has no
     /// scrollback to move through.
     public func scrollViewport(_ scroll: Scroll) {
-        _ = ghostty_terminal_scroll_viewport(handle, scroll.cValue)
+        expect(ghostty_terminal_scroll_viewport(handle, scroll.cValue))
     }
 }

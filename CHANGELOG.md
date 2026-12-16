@@ -91,3 +91,8 @@ The first public release.
   Claude Code among them.
 - A new file an agent writes is followed in the Files tree once its
   folder is listed, rather than leaving the view where it was.
+- A long phrase committed by an input method (Japanese, Chinese,
+  Korean) reaches the program whole; past about twenty characters it
+  was cut short, sometimes mid-character.
+- An underline coloured from the palette (`SGR 58;5;n`) is drawn in
+  that colour, not the text's.

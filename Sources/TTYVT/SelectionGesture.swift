@@ -1,4 +1,4 @@
-import GhosttyVt
+internal import GhosttyVt
 
 /// The click-and-drag state machine behind text selection.
 ///
@@ -24,10 +24,10 @@ public final class SelectionGesture {
 
         var cValue: GhosttySelectionGestureGeometry {
             var value = GhosttySelectionGestureGeometry()
-            value.columns = UInt32(max(0, columns))
-            value.cell_width = UInt32(max(0, cellWidth))
-            value.padding_left = UInt32(max(0, paddingLeft))
-            value.screen_height = UInt32(max(0, screenHeight))
+            value.columns = UInt32(clamping: columns)
+            value.cell_width = UInt32(clamping: cellWidth)
+            value.padding_left = UInt32(clamping: paddingLeft)
+            value.screen_height = UInt32(clamping: screenHeight)
             return value
         }
     }
@@ -103,7 +103,7 @@ public final class SelectionGesture {
         position: (x: Double, y: Double),
         geometry: Geometry,
         time: UInt64
-    ) throws -> GhosttySelection? {
+    ) throws -> Selection? {
         let event: GhosttySelectionGestureEvent
         switch phase {
         case .press: event = pressEvent
@@ -159,23 +159,17 @@ public final class SelectionGesture {
         }
 
         var selection = GhosttySelection()
-        let status = ghostty_selection_gesture_event(
-            gesture, terminal.handle, event, &selection
-        )
-        guard try checkOptional(status) else { return nil }
-        return selection
+        guard try checkOptional(ghostty_selection_gesture_event(gesture, terminal.handle, event, &selection))
+        else { return nil }
+        return Selection(raw: selection)
     }
 
     /// How many clicks the current gesture is at: 1 for a plain click, 2 for a
     /// word selection, 3 for a line.
     public func clickCount(terminal: Terminal) -> Int {
         var value: UInt8 = 0
-        guard
-            ghostty_selection_gesture_get(
-                gesture, terminal.handle,
-                GHOSTTY_SELECTION_GESTURE_DATA_CLICK_COUNT, &value
-            ) == GHOSTTY_SUCCESS
-        else { return 0 }
+        expect(
+            ghostty_selection_gesture_get(gesture, terminal.handle, GHOSTTY_SELECTION_GESTURE_DATA_CLICK_COUNT, &value))
         return Int(value)
     }
 
@@ -183,12 +177,7 @@ public final class SelectionGesture {
     /// rather than a click.
     public func didDrag(terminal: Terminal) -> Bool {
         var value = false
-        guard
-            ghostty_selection_gesture_get(
-                gesture, terminal.handle,
-                GHOSTTY_SELECTION_GESTURE_DATA_DRAGGED, &value
-            ) == GHOSTTY_SUCCESS
-        else { return false }
+        expect(ghostty_selection_gesture_get(gesture, terminal.handle, GHOSTTY_SELECTION_GESTURE_DATA_DRAGGED, &value))
         return value
     }
 

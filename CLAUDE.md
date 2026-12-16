@@ -25,6 +25,9 @@ the detail.
 
 - `Sources/TTYVT` — the only place that talks to libghostty-vt. Keep FFI here
   so a ghostty pin bump breaks one target.
+  It imports the C module `internal`ly: a public API that names a C type
+  does not compile, so values go out as Swift types (`Values.swift`,
+  `Key.swift`) and no other target can import `GhosttyVt`.
 - `Sources/CTTYPty` — C shim, and only for what Swift genuinely cannot reach:
   `ioctl(2)` is variadic, `openpty(3)` lives in a header the Darwin module
   does not expose, and `fork(2)` is unavailable, which spawning a child with
@@ -89,13 +92,14 @@ the detail.
   changed upstream default shipped the old library under the new stamp.
 - `GHOSTTY_INIT_SIZED` is a C macro and does not reach Swift. Sized structs
   must have `.size` set before any `get` call — use `SizedStruct.zeroed` and
-  add a conformance for new sized structs. Not every struct is sized:
+  add a conformance in `Interop.swift` for a new sized struct. Not every struct is sized:
   `GhosttyStyle`, `GhosttyGridRef` and `GhosttySelection` are frozen.
 - **The library's defaults are an embedder's, not a terminal's.** Scrollback
   is one page (a few hundred lines) until a limit is set; a formatter
   restores the palette and cursor style until its extras are cleared.
 - A style's attributes are bits in `flags`, and their masks are cast macros
-  that do not reach Swift. Use the names in `Style.swift`.
+  that do not reach Swift. `CellStyle` names them, once. Mode constants are
+  macros too: a mode the wrapper reads or sets is a `Terminal.DECMode`.
 - **A render hold (mode 2026) is captured in its callback**, through
   `FrameState`, never by checking the mode before a frame: that leaves up
   whatever was drawn last, and freezes a program that lets go and takes hold
@@ -105,8 +109,13 @@ the detail.
   reflow. Follow it with `noteHistoryRead()`, or it stays uncompressed until
   the next output. Compression never waits for the terminal lock and has no
   timer while there is nothing to do.
-- `GHOSTTY_NO_VALUE` means "absent", not "failed". Map it to `nil` via
-  `checkOptional`; do not throw on it.
+- **Every result goes through one of `Interop.swift`'s three doors, never
+  `_ =`**: `check` throws a failure the caller can act on; `hasValue` reads
+  `GHOSTTY_NO_VALUE` as absent, not failed; `expect` is for a call that
+  fails only on a programming error, and stops a debug build there.
+- **A buffer the library writes into grows on `GHOSTTY_OUT_OF_SPACE`**
+  (`encodeGrowing`); it never truncates. The key encoder's fixed 64 bytes
+  cut a long commit from an input method short, mid-character.
 - Row and cell data is invalidated by the next render-state update. The `Row`
   and `Cell` cursors are only valid inside their traversal closure.
 - An empty cell may be the tail of a wide character, whose glyph belongs to the

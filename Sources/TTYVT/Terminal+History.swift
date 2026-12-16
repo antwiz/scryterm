@@ -1,4 +1,4 @@
-import GhosttyVt
+internal import GhosttyVt
 
 extension Terminal {
     /// The primary screen and its scrollback as VT sequences: text with its

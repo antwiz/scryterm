@@ -1,12 +1,10 @@
-import GhosttyVt
+import TTYVT
 import Testing
 
 @testable import TTYRender
 
 private func key(_ low: UInt64, _ high: UInt64 = 0) -> RecencyTracker.RowKey {
-    var id = GhosttyRenderStateRowId()
-    id.bits = (low, high)
-    return RecencyTracker.RowKey(id)
+    RenderState.RowID(low: low, high: high)
 }
 
 private let settled = Float.greatestFiniteMagnitude

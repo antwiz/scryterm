@@ -1,4 +1,4 @@
-import GhosttyVt
+internal import GhosttyVt
 
 /// A coherent snapshot of the visible screen, shaped for a renderer.
 ///
@@ -22,7 +22,7 @@ import GhosttyVt
 /// Not thread-safe on its own; one render state belongs to one renderer.
 public final class RenderState {
     /// The underlying C handle.
-    public let handle: GhosttyRenderState
+    let handle: GhosttyRenderState
 
     /// A reused row iterator. The C API rebinds an existing iterator handle to
     /// the state on each query rather than allocating one per frame, so this
@@ -107,11 +107,8 @@ public final class RenderState {
     }
 
     public var dirty: Dirty {
-        var value = GhosttyRenderStateDirty(rawValue: 0)
-        guard
-            ghostty_render_state_get(handle, GHOSTTY_RENDER_STATE_DATA_DIRTY, &value)
-                == GHOSTTY_SUCCESS
-        else { return .full }
+        var value = GHOSTTY_RENDER_STATE_DIRTY_FULL
+        expect(ghostty_render_state_get(handle, GHOSTTY_RENDER_STATE_DATA_DIRTY, &value))
         switch value {
         case GHOSTTY_RENDER_STATE_DIRTY_FALSE: return .clean
         case GHOSTTY_RENDER_STATE_DIRTY_PARTIAL: return .partial
@@ -121,31 +118,31 @@ public final class RenderState {
 
     public var columns: Int {
         var value: UInt16 = 0
-        _ = ghostty_render_state_get(handle, GHOSTTY_RENDER_STATE_DATA_COLS, &value)
+        expect(ghostty_render_state_get(handle, GHOSTTY_RENDER_STATE_DATA_COLS, &value))
         return Int(value)
     }
 
     public var rows: Int {
         var value: UInt16 = 0
-        _ = ghostty_render_state_get(handle, GHOSTTY_RENDER_STATE_DATA_ROWS, &value)
+        expect(ghostty_render_state_get(handle, GHOSTTY_RENDER_STATE_DATA_ROWS, &value))
         return Int(value)
     }
 
     /// Background, foreground, cursor color and the active 256-color palette.
     ///
-    /// Returned by value: the palette alone is 768 bytes, so read this once
-    /// per frame rather than per cell.
-    public func colors() throws -> GhosttyRenderStateColors {
+    /// The palette alone is 768 bytes, so read this once per frame rather
+    /// than per cell.
+    public func colors() throws -> Colors {
         var value = GhosttyRenderStateColors.zeroed
         try check(ghostty_render_state_get(handle, GHOSTTY_RENDER_STATE_DATA_COLORS, &value))
-        return value
+        return Colors(value)
     }
 
     /// Cursor position, visibility, blink and visual style.
-    public func cursor() throws -> GhosttyRenderStateCursor {
+    public func cursor() throws -> Cursor {
         var value = GhosttyRenderStateCursor.zeroed
         try check(ghostty_render_state_get(handle, GHOSTTY_RENDER_STATE_DATA_CURSOR, &value))
-        return value
+        return Cursor(value)
     }
 
     // MARK: - Overscan
@@ -168,9 +165,7 @@ public final class RenderState {
     /// which is what smooth scrolling needs.
     public func setOverscanRequest(_ overscan: Overscan) throws {
         var value = GhosttyRenderStateOverscan(
-            above: UInt16(overscan.above),
-            below: UInt16(overscan.below)
-        )
+            above: UInt16(clamping: overscan.above), below: UInt16(clamping: overscan.below))
         try check(
             ghostty_render_state_set(
                 handle, GHOSTTY_RENDER_STATE_OPT_OVERSCAN, &value
@@ -238,27 +233,20 @@ extension RenderState {
         /// at `rows`. This is the value to place the row by.
         public var viewportY: Int {
             var value: Int32 = 0
-            _ = ghostty_render_state_row_get(
-                iterator, GHOSTTY_RENDER_STATE_ROW_DATA_VIEWPORT_Y, &value
-            )
+            expect(ghostty_render_state_row_get(iterator, GHOSTTY_RENDER_STATE_ROW_DATA_VIEWPORT_Y, &value))
             return Int(value)
         }
 
         /// Identity that follows the row's content as the screen scrolls.
-        /// Compare both words for equality; a zeroed id means "no row".
-        public var id: GhosttyRenderStateRowId {
+        public var id: RowID {
             var value = GhosttyRenderStateRowId()
-            _ = ghostty_render_state_row_get(
-                iterator, GHOSTTY_RENDER_STATE_ROW_DATA_ID, &value
-            )
-            return value
+            expect(ghostty_render_state_row_get(iterator, GHOSTTY_RENDER_STATE_ROW_DATA_ID, &value))
+            return RowID(value)
         }
 
         public var isDirty: Bool {
             var value = false
-            _ = ghostty_render_state_row_get(
-                iterator, GHOSTTY_RENDER_STATE_ROW_DATA_DIRTY, &value
-            )
+            expect(ghostty_render_state_row_get(iterator, GHOSTTY_RENDER_STATE_ROW_DATA_DIRTY, &value))
             return value
         }
 
@@ -269,11 +257,9 @@ extension RenderState {
         /// per row instead of one per column.
         public var selection: ClosedRange<Int>? {
             var value = GhosttyRenderStateRowSelection.zeroed
-            let result = ghostty_render_state_row_get(
-                iterator, GHOSTTY_RENDER_STATE_ROW_DATA_SELECTION, &value
-            )
-            guard (try? checkOptional(result)) == true else { return nil }
-            guard value.start_x <= value.end_x else { return nil }
+            guard hasValue(ghostty_render_state_row_get(iterator, GHOSTTY_RENDER_STATE_ROW_DATA_SELECTION, &value)),
+                value.start_x <= value.end_x
+            else { return nil }
             return Int(value.start_x)...Int(value.end_x)
         }
 
@@ -317,9 +303,7 @@ extension RenderState {
         /// base codepoint. Zero means the cell has no text.
         public var graphemeCount: Int {
             var value: UInt32 = 0
-            _ = ghostty_render_state_row_cells_get(
-                cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_GRAPHEMES_LEN, &value
-            )
+            expect(ghostty_render_state_row_cells_get(cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_GRAPHEMES_LEN, &value))
             return Int(value)
         }
 
@@ -327,42 +311,34 @@ extension RenderState {
         /// avoids materializing a full ``style`` for the common unstyled cell.
         public var hasStyling: Bool {
             var value = false
-            _ = ghostty_render_state_row_cells_get(
-                cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_HAS_STYLING, &value
-            )
+            expect(ghostty_render_state_row_cells_get(cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_HAS_STYLING, &value))
             return value
         }
 
         /// The cell's style, or the default style when it has none.
-        public func style() throws -> GhosttyStyle {
+        public func style() throws -> CellStyle {
             var value = GhosttyStyle()
-            try check(
-                ghostty_render_state_row_cells_get(
-                    cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_STYLE, &value
-                ))
-            return value
+            try check(ghostty_render_state_row_cells_get(cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_STYLE, &value))
+            return CellStyle(value)
         }
 
         /// The resolved background color, with palette indices already looked
         /// up, or `nil` when the cell has none -- in which case the renderer
         /// uses its own default background.
-        public var backgroundColor: GhosttyColorRgb? {
+        public var backgroundColor: RGB? {
             resolvedColor(GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_BG_COLOR)
         }
 
         /// The resolved foreground color, or `nil` when the cell has none.
         /// Bold-color handling is the renderer's business, not applied here.
-        public var foregroundColor: GhosttyColorRgb? {
+        public var foregroundColor: RGB? {
             resolvedColor(GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_FG_COLOR)
         }
 
-        private func resolvedColor(
-            _ key: GhosttyRenderStateRowCellsData
-        ) -> GhosttyColorRgb? {
+        private func resolvedColor(_ key: GhosttyRenderStateRowCellsData) -> RGB? {
             var value = GhosttyColorRgb()
-            guard ghostty_render_state_row_cells_get(cells, key, &value) == GHOSTTY_SUCCESS
-            else { return nil }
-            return value
+            guard hasValue(ghostty_render_state_row_cells_get(cells, key, &value)) else { return nil }
+            return RGB(value)
         }
 
         /// What the cell *means*, as opposed to how a program coloured it.
@@ -386,17 +362,14 @@ extension RenderState {
             // value written into this storage, so an optional would never be
             // populated and every cell would read as plain output.
             var raw: GhosttyCell = 0
-            guard
-                ghostty_render_state_row_cells_get(
-                    cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_RAW, &raw
-                ) == GHOSTTY_SUCCESS
+            guard hasValue(ghostty_render_state_row_cells_get(cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_RAW, &raw))
             else { return (.output, false) }
 
-            var semantic = GhosttyCellSemanticContent(rawValue: 0)
-            _ = ghostty_cell_get(raw, GHOSTTY_CELL_DATA_SEMANTIC_CONTENT, &semantic)
+            var semantic = GHOSTTY_CELL_SEMANTIC_OUTPUT
+            expect(ghostty_cell_get(raw, GHOSTTY_CELL_DATA_SEMANTIC_CONTENT, &semantic))
 
             var hyperlink = false
-            _ = ghostty_cell_get(raw, GHOSTTY_CELL_DATA_HAS_HYPERLINK, &hyperlink)
+            expect(ghostty_cell_get(raw, GHOSTTY_CELL_DATA_HAS_HYPERLINK, &hyperlink))
 
             let role: SemanticRole =
                 switch semantic {
@@ -412,13 +385,10 @@ extension RenderState {
         /// answer matters -- the renderer asks once, for the cursor's cell.
         public var isWide: Bool {
             var raw: GhosttyCell = 0
-            guard
-                ghostty_render_state_row_cells_get(
-                    cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_RAW, &raw
-                ) == GHOSTTY_SUCCESS
+            guard hasValue(ghostty_render_state_row_cells_get(cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_RAW, &raw))
             else { return false }
             var wide = GHOSTTY_CELL_WIDE_NARROW
-            _ = ghostty_cell_get(raw, GHOSTTY_CELL_DATA_WIDE, &wide)
+            expect(ghostty_cell_get(raw, GHOSTTY_CELL_DATA_WIDE, &wide))
             return wide == GHOSTTY_CELL_WIDE_WIDE
         }
 
@@ -426,9 +396,7 @@ extension RenderState {
         /// ``Row/selection`` when drawing in spans.
         public var isSelected: Bool {
             var value = false
-            _ = ghostty_render_state_row_cells_get(
-                cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_SELECTED, &value
-            )
+            expect(ghostty_render_state_row_cells_get(cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_SELECTED, &value))
             return value
         }
 

@@ -1,6 +1,5 @@
 import AppKit
 import Carbon.HIToolbox
-import GhosttyVt
 import TTYVT
 import Testing
 
@@ -151,23 +150,21 @@ private func text(_ bytes: [UInt8]?) -> String {
 }
 
 @Test func modifierFlagsTranslate() {
-    #expect(KeyEncoder.mods(from: []) == 0)
-    #expect(KeyEncoder.mods(from: .shift) == GhosttyMods(GHOSTTY_MODS_SHIFT))
-    #expect(KeyEncoder.mods(from: .control) == GhosttyMods(GHOSTTY_MODS_CTRL))
-    #expect(KeyEncoder.mods(from: .option) == GhosttyMods(GHOSTTY_MODS_ALT))
-    #expect(KeyEncoder.mods(from: .command) == GhosttyMods(GHOSTTY_MODS_SUPER))
-
-    let combined = KeyEncoder.mods(from: [.shift, .control])
-    #expect(combined == GhosttyMods(GHOSTTY_MODS_SHIFT | GHOSTTY_MODS_CTRL))
+    #expect(KeyEncoder.modifiers(from: []) == [])
+    #expect(KeyEncoder.modifiers(from: .shift) == .shift)
+    #expect(KeyEncoder.modifiers(from: .control) == .control)
+    #expect(KeyEncoder.modifiers(from: .option) == .alt)
+    #expect(KeyEncoder.modifiers(from: .command) == .command)
+    #expect(KeyEncoder.modifiers(from: [.shift, .control]) == [.shift, .control])
 }
 
 @Test func theKeyTableCoversWhatATerminalNeeds() {
     // Physical positions, not characters: kVK_ANSI_A is the key where A sits
     // on a US layout, whatever it types on the user's.
-    #expect(KeyEncoder.key(forVirtualKeyCode: UInt16(kVK_ANSI_A)) == GHOSTTY_KEY_A)
-    #expect(KeyEncoder.key(forVirtualKeyCode: UInt16(kVK_UpArrow)) == GHOSTTY_KEY_ARROW_UP)
-    #expect(KeyEncoder.key(forVirtualKeyCode: UInt16(kVK_Return)) == GHOSTTY_KEY_ENTER)
-    #expect(KeyEncoder.key(forVirtualKeyCode: UInt16(kVK_ANSI_KeypadEnter)) == GHOSTTY_KEY_NUMPAD_ENTER)
+    #expect(KeyEncoder.key(forVirtualKeyCode: UInt16(kVK_ANSI_A)) == .a)
+    #expect(KeyEncoder.key(forVirtualKeyCode: UInt16(kVK_UpArrow)) == .arrowUp)
+    #expect(KeyEncoder.key(forVirtualKeyCode: UInt16(kVK_Return)) == .enter)
+    #expect(KeyEncoder.key(forVirtualKeyCode: UInt16(kVK_ANSI_KeypadEnter)) == .numpadEnter)
     // A key we do not map returns nil rather than a wrong guess.
     #expect(KeyEncoder.key(forVirtualKeyCode: 999) == nil)
 }

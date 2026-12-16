@@ -1,7 +1,6 @@
 import CoreGraphics
 import CoreText
 import Foundation
-import GhosttyVt
 import Metal
 import TTYVT
 import simd
@@ -727,16 +726,13 @@ public final class TerminalRenderer {
             self.backgrounds = backgrounds
         }
         recency.beginFrame()
-        let palette = withUnsafeBytes(of: colors.palette) { bytes in
-            bytes.bindMemory(to: GhosttyColorRgb.self).map { SIMD4<UInt8>($0.r, $0.g, $0.b, 255) }
-        }
+        let palette = colors.palette.map { SIMD4<UInt8>($0.r, $0.g, $0.b, 255) }
         /// A style's colour, or nil where the program left it undecided.
-        func resolve(_ color: GhosttyStyleColor) -> SIMD4<UInt8>? {
-            switch UInt32(color.tag) {
-            case UInt32(GHOSTTY_STYLE_COLOR_PALETTE.rawValue): palette[Int(color.value.palette)]
-            case UInt32(GHOSTTY_STYLE_COLOR_RGB.rawValue):
-                SIMD4(color.value.rgb.r, color.value.rgb.g, color.value.rgb.b, 255)
-            default: nil
+        func resolve(_ color: CellStyle.Color?) -> SIMD4<UInt8>? {
+            switch color {
+            case .palette(let index)?: palette[Int(index)]
+            case .rgb(let rgb)?: SIMD4(rgb.r, rgb.g, rgb.b, 255)
+            case nil: nil
             }
         }
         // Read once rather than through `resources` for every glyph: this is
@@ -751,9 +747,9 @@ public final class TerminalRenderer {
         let cursor = try state.cursor()
         let cursorColumn: Int
         let cursorRow: Int
-        if cursor.visible, cursor.viewport_has_value {
-            cursorColumn = Int(cursor.viewport_x) - (cursor.wide_tail ? 1 : 0)
-            cursorRow = Int(cursor.viewport_y)
+        if cursor.isVisible, let column = cursor.column, let row = cursor.row {
+            cursorColumn = column - (cursor.isOnWideTail ? 1 : 0)
+            cursorRow = row
             lastCursor = (cursorColumn, cursorRow)
         } else {
             cursorColumn = -1
@@ -763,7 +759,7 @@ public final class TerminalRenderer {
 
         try state.forEachRow { row in
             let viewportY = row.viewportY
-            let rowKey = RecencyTracker.RowKey(row.id)
+            let rowKey = row.id
             let selection = row.selection
             // Once per row: with Find closed this is one lookup in an empty
             // dictionary, rather than one per cell.
@@ -781,11 +777,11 @@ public final class TerminalRenderer {
                 // the library rather than one each. Only a cell with no text
                 // can have a background of its own (a program erased to a
                 // colour), so only those are asked.
-                let ownForeground = style.flatMap { resolve($0.fg_color) }
+                let ownForeground = style.flatMap { resolve($0.foreground) }
                 let ownBackground =
                     length == 0
                     ? cell.backgroundColor.map { SIMD4<UInt8>($0.r, $0.g, $0.b, 255) }
-                    : style.flatMap { resolve($0.bg_color) }
+                    : style.flatMap { resolve($0.background) }
                 var foreground = ownForeground ?? defaultForeground
                 var background = ownBackground ?? defaultBackground
 
@@ -916,7 +912,7 @@ public final class TerminalRenderer {
 
                 // A role can add an underline the program never asked for --
                 // how a theme marks hyperlinks without the program's help.
-                if forceUnderline, (style?.underlineStyle ?? 0) == 0 {
+                if forceUnderline, style?.underline == nil {
                     textCells.append(
                         Self.rule(
                             at: gridPosition,
@@ -930,10 +926,8 @@ public final class TerminalRenderer {
 
                 // Decorations are solid rectangles; no glyph needed.
                 if let style {
-                    if style.underlineStyle != 0 {
-                        let color =
-                            style.underline_color.rgb.map { SIMD4<UInt8>($0.r, $0.g, $0.b, 255) }
-                            ?? foreground
+                    if style.underline != nil {
+                        let color = resolve(style.underlineColor) ?? foreground
                         textCells.append(
                             Self.rule(
                                 at: gridPosition,
@@ -990,21 +984,19 @@ public final class TerminalRenderer {
     }
 
     private func appendCursor(
-        _ cursor: GhosttyRenderStateCursor,
+        _ cursor: RenderState.Cursor,
         at position: SIMD2<Int16>,
         over under: CursorCell,
-        colors: GhosttyRenderStateColors,
+        colors: RenderState.Colors,
         to textCells: inout [CellVertex]
     ) {
         let metrics = glyphs.metrics
-        let color =
-            colors.cursor_has_value
-            ? SIMD4<UInt8>(colors.cursor.r, colors.cursor.g, colors.cursor.b, 255)
-            : SIMD4<UInt8>(colors.foreground.r, colors.foreground.g, colors.foreground.b, 255)
+        let tint = colors.cursor ?? colors.foreground
+        let color = SIMD4<UInt8>(tint.r, tint.g, tint.b, 255)
         cursorColour = color
 
-        switch cursor.visual_style {
-        case GHOSTTY_CURSOR_STYLE_BAR:
+        switch cursor.shape {
+        case .bar:
             textCells.append(
                 Self.solid(
                     at: position,
@@ -1012,7 +1004,7 @@ public final class TerminalRenderer {
                     size: SIMD2(max(1, metrics.cellWidth / 8), metrics.cellHeight),
                     color: color
                 ))
-        case GHOSTTY_CURSOR_STYLE_UNDERLINE:
+        case .underline:
             textCells.append(
                 Self.rule(
                     at: position,
@@ -1022,7 +1014,7 @@ public final class TerminalRenderer {
                     color: color,
                     effects: .none
                 ))
-        case GHOSTTY_CURSOR_STYLE_BLOCK_HOLLOW:
+        case .blockHollow:
             // Four rules rather than a rectangle-with-hole, which the solid
             // path cannot express.
             let thickness = max(1, metrics.underlineThickness)
@@ -1042,7 +1034,7 @@ public final class TerminalRenderer {
                         color: color
                     ))
             }
-        default:
+        case .block:
             // Block: opaque, with the glyph it covers drawn again on top. The
             // text pass draws in buffer order, so the copy lands over the
             // block without the cursor having to precede the text.

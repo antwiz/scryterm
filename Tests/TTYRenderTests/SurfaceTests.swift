@@ -1,4 +1,3 @@
-import GhosttyVt
 import Metal
 import TTYVT
 import Testing
@@ -9,8 +8,8 @@ import Testing
 // edge. These look at pixels, because the property that matters -- does it
 // read as paper, does it stay out of the text's way -- is only visible there.
 
-private let paperColour = GhosttyColorRgb(r: 236, g: 222, b: 190)
-private let inkColour = GhosttyColorRgb(r: 52, g: 36, b: 24)
+private let paperColour = RGB(r: 236, g: 222, b: 190)
+private let inkColour = RGB(r: 52, g: 36, b: 24)
 
 private func render(
     _ content: String = "",
