@@ -289,7 +289,13 @@ public final class PtyProcess: @unchecked Sendable {
             guard drain() else { return }
             self?.finish(onExit: onExit)
         }
-        readSource.setCancelHandler { buffer.deallocate() }
+        // The master closes here, not when the child is reaped: dispatch
+        // must be done with a descriptor before it closes, or it can go on
+        // watching whatever file reuses the number.
+        readSource.setCancelHandler { [pty] in
+            buffer.deallocate()
+            pty.close()
+        }
 
         // A child can exit with output still sitting in the tty buffer, and
         // the two sources fire in no guaranteed order. So the exit handler
@@ -334,7 +340,6 @@ public final class PtyProcess: @unchecked Sendable {
             }
         }
 
-        pty.close()
         onExit(exit)
     }
 
@@ -391,8 +396,7 @@ extension PtyProcess {
     /// a prompt, an editor while one runs -- so its directory is the honest
     /// answer, falling back to the child we spawned.
     public var workingDirectory: String? {
-        let foreground = tcgetpgrp(pty.masterFD)
-        return Self.workingDirectory(of: foreground > 0 ? foreground : pid)
+        Self.workingDirectory(of: pty.foregroundProcessGroup ?? pid)
             ?? Self.workingDirectory(of: pid)
     }
 
@@ -421,8 +425,7 @@ extension PtyProcess {
     /// -- an editor, a build, ssh. Asking whether the cursor sits at a prompt
     /// would do too, but only under shell integration; this needs none.
     public var foregroundProgram: String? {
-        let foreground = tcgetpgrp(pty.masterFD)
-        guard foreground > 0, foreground != pid else { return nil }
+        guard let foreground = pty.foregroundProcessGroup, foreground != pid else { return nil }
         return Self.name(of: foreground) ?? "a program"
     }
 

@@ -96,3 +96,8 @@ The first public release.
   was cut short, sometimes mid-character.
 - An underline coloured from the palette (`SGR 58;5;n`) is drawn in
   that colour, not the text's.
+- A program that asks the terminal questions faster than it reads the
+  answers no longer freezes its pane, and keys typed while a program is
+  not reading wait their turn instead of spinning the app.
+- The wheel over a pager or editor that never asked for the mouse sends
+  the arrow keys it expects in application cursor mode.

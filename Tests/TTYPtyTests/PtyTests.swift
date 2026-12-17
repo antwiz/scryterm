@@ -209,6 +209,45 @@ func controlCInterruptsTheForegroundJob(shell: String) throws {
     #expect(result.output.contains("got:ping"))
 }
 
+/// A program that is not reading leaves the tty full. A write must not wait
+/// for it -- replies are written under the terminal lock -- and must not
+/// drop what it could not deliver yet.
+@Test func aWriteToAFullTtyQueuesRatherThanWaits() throws {
+    let count = 20_000
+    let took = Took()
+    let result = try run(
+        // Raw, so the line discipline neither edits nor discards; asleep,
+        // so the tty fills long before anyone reads it.
+        "stty raw -echo; sleep 1; head -c \(count) | wc -c | tr -d ' '",
+        beforeExit: { process in
+            Thread.sleep(forTimeInterval: 0.3)
+            let start = Date()
+            try? process.pty.write([UInt8](repeating: UInt8(ascii: "x"), count: count))
+            took.set(Date().timeIntervalSince(start))
+        }
+    )
+    #expect(result.output.contains("\(count)"))
+    #expect(try #require(took.value) < 0.25)
+}
+
+/// A pty that is closed with bytes still waiting drops them and refuses
+/// more, rather than writing to whatever file reuses its descriptor.
+@Test func closingDropsWhatWasWaiting() throws {
+    let pty = try Pty(size: PtySize(columns: 20, rows: 5))
+    // Nobody ever opens the slave for reading, so the tty fills.
+    try pty.write([UInt8](repeating: 0x61, count: 64 * 1024))
+    pty.close()
+    #expect(throws: PtyError.closed) { try pty.write("x") }
+    #expect(pty.foregroundProcessGroup == nil)
+}
+
+private final class Took: @unchecked Sendable {
+    private let lock = NSLock()
+    private var _value: TimeInterval?
+    func set(_ value: TimeInterval) { lock.withLock { _value = value } }
+    var value: TimeInterval? { lock.withLock { _value } }
+}
+
 @Test func largeOutputIsDeliveredWhole() throws {
     // Exceeds both the pty buffer and the reader's 64 KiB buffer, so this
     // covers the drain loop across many reads.

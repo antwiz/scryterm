@@ -321,3 +321,23 @@ private final class Counter: @unchecked Sendable {
     session.setFocusReportingRequestedHandler { requests.increment() }
     #expect(requests.value == 1)
 }
+
+/// A shell or editor may ask for the background on its first line, to pick
+/// a light or dark scheme. It must hear the theme's colours, which go on the
+/// terminal before the program starts.
+@Test func aProgramsFirstColourQueryHearsTheConfiguredColours() throws {
+    let session = try TerminalSession(
+        .init(
+            executable: "/bin/sh",
+            arguments: ["/bin/sh", "-c", "stty -icanon -echo min 1; printf '\\033]11;?\\007'; exec cat -uv"]),
+        size: size,
+        configure: {
+            $0.setDefaultColors(
+                background: RGB(r: 0x12, g: 0x34, b: 0x56), foreground: RGB(r: 0xEE, g: 0xEE, b: 0xEE),
+                cursor: nil, palette: [], generate: false)
+        }
+    )
+    defer { session.terminate() }
+
+    #expect(try wait { try frame(session).contains { $0.contains("rgb:1212/3434/5656") } })
+}

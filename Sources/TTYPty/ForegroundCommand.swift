@@ -4,8 +4,7 @@ extension PtyProcess {
     /// The command line of whatever runs in the foreground, argv[0] first;
     /// nil while the shell itself is in the foreground.
     public var foregroundCommandLine: [String]? {
-        let foreground = tcgetpgrp(pty.masterFD)
-        guard foreground > 0, foreground != pid else { return nil }
+        guard let foreground = pty.foregroundProcessGroup, foreground != pid else { return nil }
         return Self.arguments(of: foreground)
     }
 

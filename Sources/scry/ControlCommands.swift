@@ -73,6 +73,8 @@ extension AppDelegate {
 
         case .read:
             let text = view.session.withTerminal { try? $0.text() } ?? ""
+            // The text is the whole scrollback, read back uncompressed.
+            view.session.noteHistoryRead()
             if request.all == true { return ControlResponse(pane: view.controlID, text: text) }
             let count = request.lines ?? view.session.size.rows
             var lines = text.split(separator: "\n", omittingEmptySubsequences: false)

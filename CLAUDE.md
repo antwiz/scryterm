@@ -140,7 +140,12 @@ the detail.
   `Termio.resize`: the tty, then the terminal, both under the lock the pty
   reader parses with, so a SIGWINCH redraw is never parsed at the old size
   and a mode 2048 report never goes out ahead of the tty. `ttypty_spawn` is
-  `childPreExec`: `setsid()`, then `TIOCSCTTY`.
+  `childPreExec`: `setsid()`, then `TIOCSCTTY`. A reply goes to a queue,
+  as the termio's writer takes it, never a write that waits (`Pty.write`).
+- **What a program may ask on its first line is set before it starts**:
+  colours go on through `TerminalSession`'s `configure`, which runs before
+  the spawn and before any handler, so a shell's first OSC 11 query hears
+  the theme rather than the library's default.
 
 ## Working with ptys on macOS
 
@@ -180,6 +185,15 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   equals its pid.
 - A child can exit with output still buffered in the tty, and the read and
   exit dispatch sources fire in no guaranteed order. Drain before reporting.
+- **A raw tty is full at about a kilobyte, and a write never waits for
+  room.** The terminal's replies are written under the terminal lock, so a
+  program that asks faster than it reads would stop its own output and
+  every frame of its pane. `Pty.write` sends what fits and queues the rest
+  behind a write source.
+- **The master closes in the read source's cancel handler**, never beside
+  the `cancel()`: dispatch may still be watching the descriptor, and a
+  reused number is another file. Everything but a source reaches the
+  descriptor under `Pty`'s lock, which a write racing a close needs too.
 
 ## Working with the renderer
 
@@ -326,7 +340,10 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   "is the cursor at a prompt": the latter needs shell integration.
 - **A program with mouse tracking on owns the mouse**, wheel included. Only
   when it is off does a wheel mean scrollback — or, on the alternate screen,
-  arrow keys, which is the convention pagers rely on.
+  arrow keys, which is the convention pagers rely on. They are keys, so they
+  go through the key encoder: a pager in application cursor mode hears
+  `ESC O A`, the arrow its terminfo names.
+- Bytes for a program are built under the terminal lock and sent after it.
 - **Focus reports track the user, not the last report sent.** The state moves
   while mode 1004 is off, or a new program misses the first "lost" it is owed
   because the previous one heard "lost" before quitting.
@@ -353,6 +370,8 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
 - **`pixelScale` must stay an integer.** The grid renders at native cell size
   into an offscreen texture and is magnified with nearest sampling; any
   non-integer factor resamples and destroys the thing pixel art is for.
+- The tty and the terminal are told the *magnified* cell
+  (`scaledCellSize`), the unit the mouse's pixel reports count in.
 - **Convert points with the display's backing scale, never the font's.** They
   agree for an outline font rasterized for Retina, but a bitmap or pixelized
   provider rasterizes at 1x deliberately. Using the font's scale sized the

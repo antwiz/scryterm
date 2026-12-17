@@ -18,9 +18,9 @@ import TTYVT
 /// try renderState.endUpdate()   // no lock held; the reader may run again
 /// ```
 public final class TerminalSession: @unchecked Sendable {
-    /// Guards `terminal`. An unfair lock is the right shape here: hold times
-    /// are microseconds and there is no waiting on I/O inside the critical
-    /// section.
+    /// Guards `terminal`. Hold times are microseconds and nothing inside
+    /// waits on I/O: the terminal's replies are queued by the pty, never
+    /// waited for.
     private let terminalLock = NSLock()
     private let terminal: Terminal
 
@@ -160,6 +160,10 @@ public final class TerminalSession: @unchecked Sendable {
     ///     scrollback. Written before any handler is installed, so nothing in
     ///     it is answered to the new program or raised as an event.
     ///   - scrollbackLimit: bytes of history to keep, uncompressed.
+    ///   - configure: runs on the terminal before the program starts, for
+    ///     what a program may ask about on its first line: a shell that
+    ///     queries the background colour must hear the theme's, not the
+    ///     library's default. Before any handler, so it sends no report.
     ///   - onOutputApplied: invoked on the read queue once output has been
     ///     written into the terminal. Do minimal work here -- set a flag,
     ///     signal a display link -- because it runs on the I/O path.
@@ -168,6 +172,7 @@ public final class TerminalSession: @unchecked Sendable {
         size: PtySize,
         history: [UInt8]? = nil,
         scrollbackLimit: Int = TerminalSession.defaultScrollbackLimit,
+        configure: ((Terminal) -> Void)? = nil,
         onOutputApplied: (@Sendable () -> Void)? = nil,
         onExit: (@Sendable (PtyProcess.Exit) -> Void)? = nil
     ) throws {
@@ -181,6 +186,7 @@ public final class TerminalSession: @unchecked Sendable {
         // Before the history, which is cut to whatever the limit is.
         terminal.setScrollbackLimit(bytes: scrollbackLimit)
         if let history { terminal.write(history) }
+        configure?(terminal)
         compressor = ScrollbackCompressor(terminal: terminal, lock: terminalLock)
 
         // Replies the terminal generates -- cursor position reports, device

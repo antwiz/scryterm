@@ -472,16 +472,19 @@ public final class TerminalView: NSView {
         }
 
         let grid = renderer.gridSize(width: pixelWidth, height: pixelHeight)
-        let metrics = glyphs.glyphs.metrics
+        // The cell as drawn: a pixel-art theme magnifies it, and the mouse's
+        // pixel reports (mode 1016) count magnified pixels, so a size
+        // report in native ones would disagree with them.
+        let cell = renderer.scaledCellSize
         let geometry = Geometry(
             size: PtySize(
                 columns: grid.columns,
                 rows: grid.rows,
-                cellWidthPx: metrics.cellWidth,
-                cellHeightPx: metrics.cellHeight
+                cellWidthPx: cell.width,
+                cellHeightPx: cell.height
             ),
-            cellWidthPx: metrics.cellWidth,
-            cellHeightPx: metrics.cellHeight
+            cellWidthPx: cell.width,
+            cellHeightPx: cell.height
         )
         needsRedraw = true
 
@@ -582,7 +585,12 @@ public final class TerminalView: NSView {
             // blocked for exactly this long.
             try readTerminal()
 
-            guard let drawable = metalLayer.nextDrawable() else { return }
+            // No drawable to be had (the window is off screen or the pool is
+            // spent): the state stays dirty, and the next tick draws it.
+            guard let drawable = metalLayer.nextDrawable() else {
+                needsRedraw = true
+                return
+            }
             try frameState.withState { state in
                 try renderer.draw(state, into: drawable.texture, drawable: drawable)
                 try state.markClean()
@@ -964,7 +972,13 @@ public final class TerminalView: NSView {
         guard lines != 0 else { return }
         scrollAccumulator -= CGFloat(lines)
 
-        let handled = session.withTerminal { terminal -> Bool in
+        // Bytes for the program are built under the lock and sent after it:
+        // the pty's reader waits for as long as the lock is held.
+        enum Wheel {
+            case send([UInt8])
+            case scrolled
+        }
+        let wheel = session.withTerminal { terminal -> Wheel in
             // A program that asked for mouse events owns the wheel: that is
             // how vim scrolls its own buffer rather than the scrollback.
             if terminal.isMouseTrackingEnabled {
@@ -983,23 +997,34 @@ public final class TerminalView: NSView {
                     else { break }
                     bytes += encoded
                 }
-                guard !bytes.isEmpty else { return true }
-                try? session.send(bytes)
-                return true
+                return .send(bytes)
             }
 
             // The alternate screen has no scrollback, so a wheel there is
             // conventionally translated into arrow keys for pagers like less
-            // that never asked for mouse events.
+            // that never asked for mouse events. Encoded as keys, so a
+            // program in application cursor mode or the Kitty keyboard
+            // protocol hears the arrows it asked for.
             if terminal.isAlternateScreen {
-                let sequence = lines > 0 ? "\u{1b}[A" : "\u{1b}[B"
-                let repeated = String(repeating: sequence, count: min(abs(lines), 10))
-                try? session.send(repeated)
-                return true
+                keyEncoder.sync(with: terminal)
+                let key: Key = lines > 0 ? .arrowUp : .arrowDown
+                let press = keyEncoder.encode(key: key, modifiers: [], text: "", unshifted: nil) ?? []
+                let release =
+                    keyEncoder.encode(key: key, modifiers: [], text: "", unshifted: nil, action: .release) ?? []
+                let stroke = press + release
+                return .send(Array(Array(repeating: stroke, count: min(abs(lines), 10)).joined()))
             }
 
             terminal.scrollViewport(.delta(-lines))
-            return false
+            return .scrolled
+        }
+        let handled: Bool
+        switch wheel {
+        case .send(let bytes):
+            if !bytes.isEmpty { try? session.send(bytes) }
+            handled = true
+        case .scrolled:
+            handled = false
         }
         if !handled {
             // Scrolling is asking to see what is there, whatever the program

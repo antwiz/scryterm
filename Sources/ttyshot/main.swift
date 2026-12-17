@@ -149,10 +149,10 @@ if options.sample {
             rows: options.rows,
             cellWidthPx: glyphs.metrics.cellWidth,
             cellHeightPx: glyphs.metrics.cellHeight
-        )
+        ),
+        configure: { ThemeBridge.applyColors(theme, to: $0) }
     )
     session = live
-    live.withTerminal { ThemeBridge.applyColors(theme, to: $0) }
     Thread.sleep(forTimeInterval: 0.35)
 
     if let input = options.send {

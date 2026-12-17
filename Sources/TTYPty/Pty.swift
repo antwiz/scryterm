@@ -1,5 +1,7 @@
 import CTTYPty
 import Darwin
+import Dispatch
+import Foundation
 
 /// Errors from pty allocation, spawning, and I/O.
 public enum PtyError: Error, Equatable, Sendable {
@@ -74,8 +76,15 @@ public struct PtySize: Equatable, Sendable {
 /// The child claims the tty as its controlling terminal with `TIOCSCTTY`
 /// once it leads a session (`ttypty_spawn`); without one, job control and
 /// signal delivery break -- no program ever hears of a resize.
-public final class Pty {
-    /// The master file descriptor. Non-blocking and close-on-exec.
+///
+/// Writes come from the main thread (typing) and the read queue (the
+/// terminal's replies, under the terminal lock) while the read queue may
+/// close the master, so the descriptor's state is behind a lock: a write
+/// that lost the race to a close would otherwise land on whatever file
+/// reused the number.
+public final class Pty: @unchecked Sendable {
+    /// The master file descriptor. Non-blocking and close-on-exec. Read it
+    /// only for a dispatch source; every other use goes through the lock.
     public let masterFD: Int32
 
     /// Filesystem path of the slave device.
@@ -85,7 +94,23 @@ public final class Pty {
     /// Nil once ``releaseSlave()`` has run.
     public private(set) var slaveFD: Int32?
 
+    private let lock = NSLock()
+    /// No more reads or writes. The descriptor itself may stay open a little
+    /// longer, until the write source lets go of it.
     private var isClosed = false
+    private var isDescriptorClosed = false
+    /// Bytes the tty would not take yet, oldest first.
+    private var pending: [UInt8] = []
+    /// Watches for room in the tty, and exists only while `pending` does.
+    private var writeSource: DispatchSourceWrite?
+    /// Write sources cancelled whose cancel handler has not run: the
+    /// descriptor stays open until it has, as dispatch requires.
+    private var cancellingSources = 0
+    private let writeQueue = DispatchQueue(label: "dev.scry.pty.write")
+
+    /// What may wait for a program that is not reading its input. Far more
+    /// than any paste or reply; past it a program is not coming back for it.
+    static let pendingLimit = 16 << 20
 
     /// Allocates a pty pair with `size` already applied.
     public init(size: PtySize) throws {
@@ -136,7 +161,8 @@ public final class Pty {
 
     deinit {
         if let slaveFD { Darwin.close(slaveFD) }
-        if !isClosed { Darwin.close(masterFD) }
+        // A live write source holds this object, so none is left by now.
+        if !isDescriptorClosed { Darwin.close(masterFD) }
     }
 
     /// Closes the parent's slave descriptor. Call once a child has opened the
@@ -154,6 +180,8 @@ public final class Pty {
     /// Reports a new window size to the tty, which delivers SIGWINCH to the
     /// foreground process group.
     public func setSize(_ size: PtySize) throws {
+        lock.lock()
+        defer { lock.unlock() }
         guard !isClosed else { throw PtyError.closed }
         try retryingSyscall("ioctl(TIOCSWINSZ)") {
             ttypty_set_winsize(
@@ -168,6 +196,8 @@ public final class Pty {
 
     /// Reads the window size back from the tty. Mainly useful in tests.
     public func size() throws -> PtySize {
+        lock.lock()
+        defer { lock.unlock() }
         guard !isClosed else { throw PtyError.closed }
         var ws = winsize()
         try retryingSyscall("ioctl(TIOCGWINSZ)") { ttypty_get_winsize(masterFD, &ws) }
@@ -192,7 +222,7 @@ public final class Pty {
 
     /// Reads whatever is available into `buffer`.
     public func read(into buffer: UnsafeMutableRawBufferPointer) throws -> ReadOutcome {
-        guard !isClosed else { throw PtyError.closed }
+        guard !lock.withLock({ isClosed }) else { throw PtyError.closed }
         guard let base = buffer.baseAddress, !buffer.isEmpty else {
             return .bytes(count: 0)
         }
@@ -210,28 +240,42 @@ public final class Pty {
         }
     }
 
-    /// Writes all of `bytes` to the tty, looping over partial writes.
-    ///
-    /// The fd is non-blocking, so a full tty buffer surfaces as `EAGAIN`. This
-    /// spins on that rather than dropping input: keystrokes are small and a
-    /// full buffer means the program is not reading, which is transient.
-    public func write(_ bytes: UnsafeRawBufferPointer) throws {
-        guard !isClosed else { throw PtyError.closed }
-        guard var base = bytes.baseAddress else { return }
-        var remaining = bytes.count
-
-        while remaining > 0 {
-            let n = Darwin.write(masterFD, base, remaining)
-            if n > 0 {
-                base = base.advanced(by: n)
-                remaining -= n
-                continue
-            }
-            switch errno {
-            case EINTR, EAGAIN: continue
-            default: throw PtyError.system(call: "write", errno: errno)
-            }
+    /// The foreground process group of the tty, or nil once it is closed.
+    public var foregroundProcessGroup: pid_t? {
+        lock.withLock {
+            guard !isClosed else { return nil }
+            let group = tcgetpgrp(masterFD)
+            return group > 0 ? group : nil
         }
+    }
+
+    /// Hands `bytes` to the tty, in order after everything written before.
+    ///
+    /// Never blocks and never spins. What the tty takes now goes at once;
+    /// the rest waits for a write source to say there is room. A program
+    /// that is not reading its input -- busy, stopped, or asking questions
+    /// faster than it reads the answers -- fills the tty, and the terminal's
+    /// replies are written under the terminal lock: waiting there would stop
+    /// the program's output and every frame of its pane.
+    ///
+    /// Throws ``PtyError/closed`` once closed, `EIO` when the child has
+    /// closed its side, and `ENOBUFS` past ``pendingLimit``.
+    public func write(_ bytes: UnsafeRawBufferPointer) throws {
+        guard !bytes.isEmpty else { return }
+        lock.lock()
+        defer { lock.unlock() }
+        guard !isClosed else { throw PtyError.closed }
+        guard pending.isEmpty else {
+            guard pending.count + bytes.count <= Self.pendingLimit else {
+                throw PtyError.system(call: "write", errno: ENOBUFS)
+            }
+            pending.append(contentsOf: bytes)
+            return
+        }
+        let written = try writeAvailable(bytes)
+        guard written < bytes.count else { return }
+        pending.append(contentsOf: bytes[written...])
+        armWriteSource()
     }
 
     public func write(_ bytes: [UInt8]) throws {
@@ -243,10 +287,83 @@ public final class Pty {
         try copy.withUTF8 { try write(UnsafeRawBufferPointer($0)) }
     }
 
-    /// Closes the master. Idempotent.
+    /// Writes what the tty will take now and says how much that was. Under
+    /// the lock.
+    private func writeAvailable(_ bytes: UnsafeRawBufferPointer) throws -> Int {
+        guard let base = bytes.baseAddress else { return 0 }
+        var written = 0
+        while written < bytes.count {
+            let n = Darwin.write(masterFD, base + written, bytes.count - written)
+            if n > 0 {
+                written += n
+                continue
+            }
+            switch errno {
+            case EINTR: continue
+            case EAGAIN: return written
+            default: throw PtyError.system(call: "write", errno: errno)
+            }
+        }
+        return written
+    }
+
+    /// Waits for room in the tty. Under the lock, with bytes pending.
+    private func armWriteSource() {
+        guard writeSource == nil else { return }
+        let source = DispatchSource.makeWriteSource(fileDescriptor: masterFD, queue: writeQueue)
+        source.setEventHandler { [weak self] in self?.writePending() }
+        // Strong: the descriptor must outlive the source.
+        source.setCancelHandler { [self] in
+            lock.withLock {
+                cancellingSources -= 1
+                closeDescriptorIfReleased()
+            }
+        }
+        writeSource = source
+        source.resume()
+    }
+
+    /// The tty has room: sends what waited, and stops watching once
+    /// nothing does. On the write queue.
+    private func writePending() {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !isClosed else { return }
+        do {
+            let written = try pending.withUnsafeBytes { try writeAvailable($0) }
+            pending.removeFirst(written)
+        } catch {
+            // The child closed its side; nobody will read these.
+            pending.removeAll()
+        }
+        if pending.isEmpty { cancelWriteSource() }
+    }
+
+    /// Under the lock.
+    private func cancelWriteSource() {
+        guard let source = writeSource else { return }
+        writeSource = nil
+        cancellingSources += 1
+        source.cancel()
+    }
+
+    /// Under the lock.
+    private func closeDescriptorIfReleased() {
+        guard isClosed, !isDescriptorClosed, cancellingSources == 0 else { return }
+        isDescriptorClosed = true
+        Darwin.close(masterFD)
+    }
+
+    /// Closes the master, dropping anything still waiting to be written.
+    /// Idempotent. A dispatch source reading the master must be cancelled
+    /// first, and this called from its cancel handler.
     public func close() {
+        lock.lock()
+        defer { lock.unlock() }
         guard !isClosed else { return }
         isClosed = true
-        Darwin.close(masterFD)
+        pending.removeAll()
+        cancelWriteSource()
+        closeDescriptorIfReleased()
     }
 }

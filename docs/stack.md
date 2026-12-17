@@ -80,6 +80,13 @@ doing real work — and the reason a terminal is less code than you would expect
   `0x03`; the kernel makes it a signal.
 - **ICRNL / ONLCR** — CR/LF translation, which is why output is `\r\n`.
 
+The tty's input buffer is small: in raw mode it is full at about a kilobyte,
+and a program that is not reading leaves it that way. So nothing writes to
+the master and waits. What does not fit is queued, oldest first, and sent as
+a write source reports room; the terminal's answers to a program's questions
+are written while the terminal is locked, and waiting there would stall the
+program's output and its pane's frames.
+
 **Sessions, process groups, controlling terminals** — the part that caused real
 bugs here, all recorded in [../CLAUDE.md](../CLAUDE.md):
 

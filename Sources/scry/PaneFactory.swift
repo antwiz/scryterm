@@ -96,15 +96,17 @@ final class PaneFactory {
             size: PtySize(
                 columns: columns,
                 rows: rows,
-                cellWidthPx: glyphs.glyphs.metrics.cellWidth,
-                cellHeightPx: glyphs.glyphs.metrics.cellHeight
+                // The cell as drawn, magnified for pixel art, which is the
+                // unit the mouse's pixel reports use too.
+                cellWidthPx: glyphs.glyphs.metrics.cellWidth * max(1, theme.pixel.scale),
+                cellHeightPx: glyphs.glyphs.metrics.cellHeight * max(1, theme.pixel.scale)
             ),
             history: history,
-            scrollbackLimit: scrollbackLimit
+            scrollbackLimit: scrollbackLimit,
+            // Colours go on the terminal itself, so a theme changes what
+            // "red" means rather than overriding what a program chose.
+            configure: { [theme] in ThemeBridge.applyColors(theme, to: $0) }
         )
-        // Colours go on the terminal itself, so a theme changes what "red"
-        // means rather than overriding what a program chose.
-        session.withTerminal { ThemeBridge.applyColors(theme, to: $0) }
         return session
     }
 

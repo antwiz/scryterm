@@ -720,3 +720,30 @@ private func makeFocusedWindow() throws -> (TerminalWindow, TerminalView) {
 
     #expect(try heardByListener(view) == "^[[I^[[O", "both fire on the way out; one report")
 }
+
+// MARK: - The wheel on the alternate screen
+
+/// A wheel line as a mouse sends it: one notch, no precise deltas.
+private func wheelNotch(up: Bool) throws -> NSEvent {
+    let cg = try #require(
+        CGEvent(
+            scrollWheelEvent2Source: nil, units: .line, wheelCount: 1,
+            wheel1: up ? 1 : -1, wheel2: 0, wheel3: 0))
+    return try #require(NSEvent(cgEvent: cg))
+}
+
+@MainActor
+@Test func theWheelOnTheAlternateScreenSendsArrowsAsKeys() throws {
+    // A pager on the alternate screen, in application cursor mode (DECCKM),
+    // as less and vim put the terminal: an arrow there is ESC O A, and a
+    // program that reads keys by terminfo knows no other.
+    let view = try makeView(
+        script: "stty -icanon -echo min 1; printf '\\033[?1049h\\033[?1hready\\n'; exec cat -uv")
+    defer { view.session.terminate() }
+    #expect(try waitForScreen(view) { $0.contains("ready") })
+
+    view.scrollWheel(with: try wheelNotch(up: true))
+    view.scrollWheel(with: try wheelNotch(up: false))
+
+    #expect(try heardByListener(view) == "^[OA^[OB")
+}
