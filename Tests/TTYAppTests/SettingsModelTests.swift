@@ -45,3 +45,30 @@ private func temporaryConfig(_ text: String) throws -> URL {
         try String(contentsOf: file, encoding: .utf8) == "theme = fantasy\n",
         "the file is the editor's; reading it does not rewrite it")
 }
+
+@MainActor
+@Test func companionListsAreEditedAsLinesInTheFile() throws {
+    let file = try temporaryConfig("# mine\n")
+    defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+    let model = SettingsModel(file: file, text: "# mine\n", catalog: ThemeCatalog(directories: []))
+
+    #expect(model.isWithheld("env", in: .commands))
+    model.setBuiltIn("env", withheld: false, in: .commands)
+    model.addCompanionRule("  terraform   output ", to: .commands)
+    model.addCompanionRule("*.tfvars", to: .files)
+    model.saveNow()
+    #expect(
+        try String(contentsOf: file, encoding: .utf8)
+            == "# mine\ncompanion-withhold = -env\ncompanion-withhold = terraform output\ncompanion-secret-file = *.tfvars\n"
+    )
+    #expect(!model.isWithheld("env", in: .commands))
+    #expect(model.addedCompanionRules(.commands) == ["terraform output"])
+
+    // Adding a built-in back, and removing an added one, leave no trace.
+    model.addCompanionRule("env", to: .commands)
+    model.removeCompanionRule("terraform output", from: .commands)
+    model.removeCompanionRule("*.tfvars", from: .files)
+    model.saveNow()
+    #expect(try String(contentsOf: file, encoding: .utf8) == "# mine\n")
+    #expect(model.isWithheld("env", in: .commands))
+}

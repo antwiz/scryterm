@@ -804,3 +804,23 @@ private func mouse(_ type: NSEvent.EventType, at point: CGPoint, clicks: Int = 1
     host.showsTabFolder = true
     #expect(host.tabBar.tabs.first?.folder?.isEmpty == false)
 }
+
+@MainActor
+@Test func anAgentInACompanionMovesToATabOfItsOwnAndTheTabKeepsACompanion() throws {
+    let host = try makeHost()
+    defer { teardown(host) }
+    let panes = try #require(host.allPanes.first)
+    let agent = try #require(panes.focusedView)
+    panes.makeCompanion(agent)
+    agent.session.withTerminal { $0.write("\u{1b}]0;\u{25D0} Fixing the build\u{07}") }
+    agent.pollTitle(visible: false)
+    #expect(agent.agentInCompanion != nil)
+
+    panes.moveAgentOut(of: agent)
+    #expect(host.tabCount == 2)
+    #expect(!agent.isCompanion)
+    #expect(!panes.contains(agent), "the agent left the tab")
+    #expect(host.allPanes.last?.contains(agent) == true, "and has a tab of its own")
+    #expect(panes.companion != nil && panes.companion !== agent, "a fresh companion took its place")
+    #expect(agent.session.process.pid > 0)
+}

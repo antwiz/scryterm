@@ -24,6 +24,9 @@ public final class TabBarView: NSView {
         /// The colour of each agent in the tab's panes: a swatch each, the
         /// same colour its writes light in the changes panel's tree.
         public let agents: [NSColor]
+        /// The tab's companion pane, drawn after the agents' swatches as a
+        /// hollow square in the colour of the agent it serves.
+        public let companion: CompanionSwatch?
         /// The folder's name, dimmed after the title, when the settings ask
         /// for it and it says something the title does not.
         public let folder: String?
@@ -39,7 +42,7 @@ public final class TabBarView: NSView {
             title: String, isActive: Bool,
             attention: PaneAttention.Level = .none, progress: PaneAttention.Progress? = nil,
             details: [TabLine: String] = [:], mood: SpriteMood = .idle, agents: [NSColor] = [],
-            folder: String? = nil, depth: Int = 0, rows: [Row] = []
+            companion: CompanionSwatch? = nil, folder: String? = nil, depth: Int = 0, rows: [Row] = []
         ) {
             self.title = title
             self.isActive = isActive
@@ -48,9 +51,24 @@ public final class TabBarView: NSView {
             self.details = details
             self.mood = mood
             self.agents = agents
+            self.companion = companion
             self.folder = folder
             self.depth = depth
             self.rows = rows
+        }
+    }
+
+    /// A tab's companion: its colour, whether an agent running in it has
+    /// paused it, and whether an agent read it a moment ago.
+    public struct CompanionSwatch: Equatable {
+        public let colour: NSColor
+        public let paused: Bool
+        public let lit: Bool
+
+        public init(colour: NSColor, paused: Bool, lit: Bool) {
+            self.colour = colour
+            self.paused = paused
+            self.lit = lit
         }
     }
 
@@ -452,7 +470,9 @@ public final class TabBarView: NSView {
         let column = style.isVertical ? labelColumn : 0
         // And room for as many agent squares as any tab has, so names line
         // up whether or not a tab has an agent in it.
-        let squares = style.isVertical ? tabs.map { min($0.agents.count, Self.swatchLimit) }.max() ?? 0 : 0
+        let squares =
+            style.isVertical
+            ? tabs.map { min($0.agents.count, Self.swatchLimit) + ($0.companion == nil ? 0 : 1) }.max() ?? 0 : 0
 
         for (index, tab) in tabs.enumerated() where index < tabFrames.count {
             let frame = tabFrames[index]
@@ -497,7 +517,8 @@ public final class TabBarView: NSView {
                     : badge?.position == .leading ? badge.map { CGFloat($0.size + $0.glow * 4) + 7 } ?? 0 : 0)
             // Each agent's swatch after the mark: who, beside how it is.
             let swatches = Array(tab.agents.prefix(Self.swatchLimit))
-            let leading = marks + Self.swatchesWidth(max(swatches.count, squares))
+            let leading =
+                marks + Self.swatchesWidth(max(swatches.count + (tab.companion == nil ? 0 : 1), squares))
             var trailing: CGFloat =
                 !working && badge?.position == .trailing
                 ? badge.map { CGFloat($0.size + $0.glow * 4) + 7 } ?? 0 : 0
@@ -533,6 +554,12 @@ public final class TabBarView: NSView {
                     height: Self.swatchSize)
                 // Pixel marks make the square square: no radius, whole pixels.
                 painter.fill(.rect(style.pixelMarks ? snap(square) : square, radius: style.pixelMarks ? 0 : 2), swatch)
+            }
+            if let companion = tab.companion {
+                let x = frame.minX + inset + marks + CGFloat(swatches.count) * (Self.swatchSize + 3)
+                drawCompanion(
+                    companion, at: CGPoint(x: x.rounded(), y: (markY - Self.swatchSize / 2).rounded()),
+                    painter: painter)
             }
             drawRows(shownRows(tab), of: tab, below: head, column: inset + marks, color: color, painter: painter)
             if showsClose {
@@ -725,6 +752,21 @@ public final class TabBarView: NSView {
     }
 
     static let spinnerSize: CGFloat = 10
+    /// The companion's square: hollow at rest, filled for a moment when an
+    /// agent reads it, and in the waiting colour while an agent running in
+    /// it pauses it.
+    private func drawCompanion(_ companion: CompanionSwatch, at origin: CGPoint, painter: ChromePainter) {
+        let square = CGRect(origin: origin, size: CGSize(width: Self.swatchSize, height: Self.swatchSize))
+        let shape = ChromeShape.rect(style.pixelMarks ? snap(square) : square, radius: style.pixelMarks ? 0 : 2)
+        let colour =
+            companion.paused ? style.badges.attention.color.map(Self.color) ?? .systemOrange : companion.colour
+        if companion.lit {
+            painter.fill(shape, colour)
+        } else {
+            painter.stroke(shape, width: style.pixelMarks ? 2 : 1.5, colour)
+        }
+    }
+
     static let swatchSize: CGFloat = 8
     /// More agents than this in one tab and the rest go unswatched: a row
     /// of colours stops saying who.

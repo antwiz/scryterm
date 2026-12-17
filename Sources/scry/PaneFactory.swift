@@ -1,5 +1,6 @@
 import AppKit
 import TTYApp
+import TTYAttention
 import TTYControl
 import TTYPty
 import TTYSession
@@ -19,6 +20,7 @@ final class PaneFactory {
     var scrollbackLimit: Int
     var opensFilesInEditor = true
     var showsRecaps = true
+    var companionRules = CompanionRules()
     private(set) var theme: ResolvedTheme
     /// Held so the current typography's atlas outlives a moment with no panes
     /// using it, ready for the next one.
@@ -129,6 +131,7 @@ final class PaneFactory {
         view.controlID = id
         view.opensFilesInEditor = opensFilesInEditor
         view.showsRecaps = showsRecaps
+        view.companionRules = companionRules
         return view
     }
 

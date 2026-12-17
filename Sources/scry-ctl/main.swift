@@ -30,6 +30,11 @@ let usage = """
       ports [--pane ID]                   what ID's programs serve, as JSON: each port,
                                           a dev server's URL, open connections
       containers                          the container engine's containers, as JSON
+      companion [--count N | --last] [--failed] [--json]
+                                          the commands the user ran in this tab's companion
+                                          pane, newest last, with their exit codes and output
+                                          (default: the last 5). Secrets are blanked, and some
+                                          commands are withheld whole.
       focus --pane ID                     bring pane ID forward
       close --pane ID                     close pane ID, without asking
       id                                  this pane's id
@@ -87,6 +92,11 @@ while let argument = arguments.first {
         guard let lines = Int(value()), lines > 0 else { fail("--lines needs a positive number", code: 2) }
         request.lines = lines
     case "--all": request.all = true
+    case "--count":
+        guard let count = Int(value()), count > 0 else { fail("--count needs a positive number", code: 2) }
+        request.count = count
+    case "--last": request.count = 1
+    case "--failed": request.failed = true
     case "--json": json = true
     case "--enter": enter = true
     default:
@@ -122,7 +132,7 @@ case .send:
     request.text = enter ? text + "\r" : text
 case .focus, .close:
     guard paneGiven else { fail("\(word) needs --pane", code: 2) }
-case .list, .read, .ci, .ports, .containers:
+case .list, .read, .ci, .ports, .containers, .companion:
     break
 }
 
@@ -157,4 +167,33 @@ case .read, .ci, .ports, .containers:
     print(response.text ?? "", terminator: (response.text ?? "").hasSuffix("\n") ? "" : "\n")
 case .send, .focus, .close:
     break
+case .companion:
+    let commands = response.commands ?? []
+    if json {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        print(String(decoding: (try? encoder.encode(commands)) ?? Data(), as: UTF8.self))
+        break
+    }
+    if commands.isEmpty { print("no commands yet") }
+    for (index, command) in commands.enumerated() {
+        if index > 0 { print("") }
+        var facts: [String] = []
+        if command.finished == nil {
+            facts.append("running")
+        } else if let code = command.exitCode {
+            facts.append("exit \(code)")
+        }
+        if let directory = command.directory { facts.append(directory) }
+        let line = command.command.isEmpty ? "(private)" : command.command
+        print("$ \(line)" + (facts.isEmpty ? "" : "    [\(facts.joined(separator: ", "))]"))
+        if let reason = command.withheld {
+            print("  withheld: \(reason)")
+        } else if let output = command.output {
+            if command.truncated == true { print("  …") }
+            if !output.isEmpty { print(output) }
+        } else {
+            print("  (output no longer on screen)")
+        }
+    }
 }

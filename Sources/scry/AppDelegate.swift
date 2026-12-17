@@ -1,5 +1,6 @@
 import AppKit
 import TTYApp
+import TTYAttention
 import TTYConfig
 import TTYControl
 import TTYPty
@@ -101,6 +102,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             )
             factory?.opensFilesInEditor = effective.opensFilesInEditor
             factory?.showsRecaps = effective.recaps
+            factory?.companionRules = effective.companionRules
             // Before the first pane, which is told where the socket is.
             startControl()
             startJobs()
@@ -294,7 +296,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let makePane: @MainActor (String?) throws -> TerminalView = { try factory.makePane(directory: $0) }
         func start(_ pane: SessionArchive.Pane) throws -> TerminalView {
             let history = sessions.history(named: pane.history).map { $0 + marker }
-            return try factory.makePane(directory: pane.directory, history: history)
+            let view = try factory.makePane(directory: pane.directory, history: history)
+            // Commands from before the restart are not kept: only what is
+            // run from now on is there to read.
+            view.isCompanion = pane.companion == true
+            return view
         }
 
         var restored: [TerminalWindow] = []
@@ -599,10 +605,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         factory?.scrollbackLimit = effective.scrollbackLimit
         factory?.opensFilesInEditor = effective.opensFilesInEditor
         factory?.showsRecaps = effective.recaps
+        factory?.companionRules = effective.companionRules
         for window in allWindows {
             for view in window.host.allPanes.flatMap(\.terminalViews) {
                 view.opensFilesInEditor = effective.opensFilesInEditor
                 view.showsRecaps = effective.recaps
+                view.companionRules = effective.companionRules
             }
         }
     }
@@ -627,7 +635,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(600))
                 for split in self.options.splits {
-                    if split == "down" { window.splitDown() } else { window.splitRight() }
+                    switch split {
+                    case "down": window.splitDown()
+                    case "companion": window.panes.splitCompanion()
+                    default: window.splitRight()
+                    }
                     try? await Task.sleep(for: .milliseconds(400))
                 }
                 // Behind the first, so the capture shows the tab the

@@ -156,6 +156,22 @@ public final class TerminalView: NSView {
     /// the pane as a row under its name.
     public weak var openedBy: TerminalView?
 
+    /// Whether this is its tab's companion: the user's own terminal, whose
+    /// commands the tab's agents may read and never type into. Set through
+    /// `PaneContainerView.makeCompanion`, which keeps it to one a tab; set
+    /// directly only to restore a saved tab.
+    public var isCompanion = false {
+        didSet { if isCompanion != oldValue { companionChanged() } }
+    }
+    /// Called when the pane becomes or stops being a companion, is read,
+    /// or an agent starts or stops in it: what its marks show.
+    var onCompanionChanged: ((TerminalView) -> Void)?
+    /// What a companion keeps back. Holds the values it has learned are
+    /// secret for as long as the pane is a companion.
+    var companionFilter = CompanionFilter()
+    /// When an agent last read this companion, for the flash that says so.
+    public internal(set) var companionReadAt: Date?
+
     /// The theme the window gave this pane, kept for when a rule's lets go.
     private(set) var windowTheme: ResolvedTheme?
 

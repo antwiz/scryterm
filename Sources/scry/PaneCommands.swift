@@ -4,7 +4,7 @@ import TTYApp
 /// Routes the pane shortcuts, which live on the window rather than the view
 /// because they are about the arrangement, not about any one terminal.
 @MainActor
-final class PaneCommands: NSObject {
+final class PaneCommands: NSObject, NSMenuItemValidation {
     static let shared = PaneCommands()
 
     private var window: TerminalWindow? {
@@ -21,6 +21,22 @@ final class PaneCommands: NSObject {
     @objc func cycleForward(_ sender: Any?) { window?.cycleFocus() }
     @objc func cycleBack(_ sender: Any?) { window?.cycleFocus(reversed: true) }
     @objc func jumpToAlert(_ sender: Any?) { window?.jumpToLatestAlert() }
+
+    /// A split beside the focused pane, made the tab's companion.
+    @objc func newCompanion(_ sender: Any?) { window?.panes.splitCompanion() }
+    /// Makes the focused pane the tab's companion, or a regular pane again.
+    @objc func toggleCompanion(_ sender: Any?) {
+        guard let panes = window?.panes, let view = panes.focusedView else { return }
+        panes.makeCompanion(view.isCompanion ? nil : view)
+    }
+
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        guard item.action == #selector(toggleCompanion(_:)) else { return true }
+        guard let view = window?.panes.focusedView else { return false }
+        item.title = view.isCompanion ? "Make Regular Pane" : "Make Companion"
+        // A pane running an agent cannot be the companion; it can stop being one.
+        return view.isCompanion || view.agentInCompanionIfMade == nil
+    }
 
     @objc func newTab(_ sender: Any?) { window?.newTab() }
     @objc func closeTab(_ sender: Any?) { window?.closeTab() }

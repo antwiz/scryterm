@@ -92,6 +92,7 @@ private let sample = """
             case .boolean: "true"
             case .keyword(let words): words.last!
             case .themeRule: "host prod-* -> red-alert"
+            case .list: "x"
             }
         let settings = Settings(ConfigFile(parsing: "\(key.name) = \(value)"))
         #expect(settings.value(for: key.name) == value, "\(key.name) is read into Settings")
@@ -210,6 +211,23 @@ private final class Locked<Value>: @unchecked Sendable {
     )
     #expect(found?.standardizedFileURL == resources.appendingPathComponent("shell-integration").standardizedFileURL)
     #expect(ShippedResources.directory("nothing-by-this-name", executable: root.appendingPathComponent("x")) == nil)
+}
+
+@Test func listsAreReadInOrderAndWrittenBackLineByLine() {
+    var file = ConfigFile(
+        parsing: """
+            companion-withhold = terraform output
+            font-size = 13
+            companion-withhold = -env
+            """)
+    var settings = Settings(file)
+    #expect(settings.companionWithhold == ["terraform output", "-env"])
+    settings.companionWithhold.append("vault kv get")
+    settings.companionSecretFiles = ["*.tfvars"]
+    settings.write(into: &file)
+    #expect(Settings(file).companionWithhold == ["terraform output", "-env", "vault kv get"])
+    #expect(Settings(file).companionSecretFiles == ["*.tfvars"])
+    #expect(file.text.contains("font-size = 13\ncompanion-withhold = -env\ncompanion-withhold = vault kv get\n"))
 }
 
 @Test func themeRulesAreReadInOrderAndWrittenBackLineByLine() {

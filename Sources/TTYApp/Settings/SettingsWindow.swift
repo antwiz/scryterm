@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import TTYAttention
 import TTYConfig
 import TTYTheme
 
@@ -17,6 +18,7 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         let panes: [(String, String, AnyView)] = [
             ("Appearance", "paintpalette", AnyView(AppearancePane(model: model))),
             ("Terminal", "terminal", AnyView(TerminalPane(model: model))),
+            ("Companion", "lock.shield", AnyView(CompanionPane(model: model))),
             ("Config File", "doc.text", AnyView(ConfigPane(model: model))),
         ]
         for (title, symbol, view) in panes {
@@ -377,6 +379,109 @@ private struct TerminalPane: View {
             get: { model.settings[keyPath: path].map(Double.init) },
             set: { model.settings[keyPath: path] = $0.map { Int($0.rounded()) } }
         )
+    }
+}
+
+/// What a companion pane keeps from the agents that read it: two lists,
+/// each the built-ins the user can turn off plus rules of their own.
+private struct CompanionPane: View {
+    @ObservedObject var model: SettingsModel
+
+    var body: some View {
+        Form {
+            Section {
+                Text(
+                    "Panes › New Companion Pane opens a terminal for your own commands. The agents in its tab "
+                        + "can read what you run there and what it prints, and cannot type into it. "
+                        + "A command typed with a leading space is never shared; tokens, keys and "
+                        + "passwords are blanked in everything that is."
+                )
+                .font(.callout).foregroundStyle(.secondary)
+            } header: {
+                Text("Companion Panes")
+            }
+            CompanionRuleSection(
+                model: model, list: .commands, title: "Withheld Commands", placeholder: "terraform output",
+                footer:
+                    "A command matching one of these is shared as its program's name and exit code only. "
+                    + "Words with globs, matched from the start of each command: `gh auth token` "
+                    + "withholds `gh auth token --hostname x`, not `gh pr list`.")
+            CompanionRuleSection(
+                model: model, list: .files, title: "Secret Files", placeholder: "*.tfvars",
+                footer:
+                    "A command naming one of these files is withheld, whatever it runs: `cat`, `source`, "
+                    + "`cp`, an editor. A glob, matched against a file's name and each tail of its path, "
+                    + "so `.aws/*` names `~/.aws/credentials`.")
+        }
+        .formStyle(.grouped)
+    }
+}
+
+private struct CompanionRuleSection: View {
+    @ObservedObject var model: SettingsModel
+    let list: SettingsModel.CompanionList
+    let title: String
+    let placeholder: String
+    let footer: String
+    @State private var draft = ""
+
+    private var builtIns: [String] {
+        switch list {
+        case .commands: CompanionRules.builtInCommands
+        case .files: CompanionRules.builtInFiles
+        }
+    }
+
+    var body: some View {
+        Section {
+            ForEach(model.addedCompanionRules(list), id: \.self) { rule in
+                HStack {
+                    Text(rule).font(.system(.body, design: .monospaced))
+                    Spacer()
+                    Button {
+                        model.removeCompanionRule(rule, from: list)
+                    } label: {
+                        Image(systemName: "minus.circle")
+                    }
+                    .buttonStyle(.borderless)
+                    .help("Share it again")
+                }
+            }
+            HStack {
+                TextField("Rule", text: $draft, prompt: Text(placeholder))
+                    .labelsHidden()
+                    .font(.system(.body, design: .monospaced))
+                    .onSubmit(add)
+                Button("Add", action: add)
+                    .disabled(draft.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+            DisclosureGroup(
+                "Built in: \(builtIns.filter { model.isWithheld($0, in: list) }.count) of \(builtIns.count) on"
+            ) {
+                ForEach(builtIns, id: \.self) { rule in
+                    Toggle(
+                        isOn: Binding(
+                            get: { model.isWithheld(rule, in: list) },
+                            set: { model.setBuiltIn(rule, withheld: $0, in: list) }
+                        )
+                    ) {
+                        Text(rule).font(.system(.body, design: .monospaced))
+                    }
+                }
+            }
+        } header: {
+            Text(title)
+        } footer: {
+            // A key, so the backticks in it set code in monospace.
+            Text(LocalizedStringKey(footer)).font(.caption).foregroundStyle(.secondary)
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func add() {
+        model.addCompanionRule(draft, to: list)
+        draft = ""
     }
 }
 

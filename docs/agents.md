@@ -124,6 +124,14 @@ pane=$(scry-ctl split right -- npm run dev)
 scry-ctl read --pane "$pane" --lines 20
 ```
 
+And it reads what you ran yourself, in the tab's companion pane
+(**Panes › New Companion Pane**), filtered for secrets:
+
+```sh
+scry-ctl companion --failed      # the last command that failed, with its output
+scry-ctl companion --count 3     # the last three
+```
+
 It is on PATH in every pane. To teach Claude Code to use it, install the
 skill:
 

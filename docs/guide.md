@@ -206,6 +206,32 @@ server beside itself and read its output without blocking its own shell.
 JSON. By default only programs running in Scry's panes may use it
 (`control`). [agents.md](agents.md) has the commands.
 
+## Companion panes
+
+**Panes › New Companion Pane** opens a split for your own commands, which
+the agents in the tab can read: run the tests yourself and tell the agent
+to look, rather than pasting the failure. **Make Companion** turns the
+focused pane into one, or back; a tab has one at most. It is marked with a
+hollow square in its agent's colour, on the tab and the pane's directory
+bar, which fills for a moment whenever an agent reads it.
+
+An agent reads it with `scry-ctl companion` (`--last`, `--failed`,
+`--count N`, `--json`): each command's line, directory, exit code and
+output. It cannot type into the pane or close it. What it reads is
+filtered:
+
+- A command typed with a leading space is never shared.
+- A command that sets, lists or prints secrets (`export`, `env`,
+  `gh auth token`, `echo $API_TOKEN`, …) or names a secret file (`.env`,
+  `*.pem`, `~/.aws/…`) is shared as its program's name and exit code only.
+- Tokens, private keys, passwords in URLs and arguments, and values a
+  withheld command revealed are blanked in everything else.
+
+The lists are in **Settings › Companion**, where each built-in can be
+turned off and your own added. A companion needs shell integration, and an
+agent started in one pauses it until it leaves. Details:
+[companion.md](explainers/companion.md).
+
 ## Theme rules
 
 A rule gives panes a theme by where they are, laid over the window's theme:
@@ -264,6 +290,8 @@ decides.
 | `quick-terminal-hotkey` | A key that drops a terminal from the top of the screen from any app, like `ctrl+grave`. |
 | `file-links` | Where a ⌘-clicked file goes: `editor` (beside the pane) or `system` (its own app). |
 | `theme-rule` | A theme for panes by host, directory or program. One per line. |
+| `companion-withhold` | A command a companion pane never shares, as words with globs: `terraform output`. One per line, added to the built-ins; `-env` shares a built-in again. |
+| `companion-secret-file` | A file whose name withholds any companion command that mentions it: `*.tfvars`. One per line; `-.envrc` shares a built-in again. |
 
 **Agents and the side panel**
 

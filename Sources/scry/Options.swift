@@ -36,7 +36,8 @@ struct Options {
     var captureOpen: String?
     /// Capture the quick terminal, dropped down, instead of the window.
     var captureQuick = false
-    /// Split before capturing, to inspect the pane layout: "right", "down".
+    /// Split before capturing, to inspect the pane layout: "right", "down",
+    /// or "companion" for a split made the tab's companion.
     var splits: [String] = []
     /// Open this many extra tabs before capturing.
     var extraTabs = 0

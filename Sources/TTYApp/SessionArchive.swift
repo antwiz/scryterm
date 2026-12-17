@@ -33,10 +33,14 @@ public struct SessionArchive: Codable, Equatable, Sendable {
         public var directory: String?
         /// The file holding its history, beside the archive.
         public var history: String?
+        /// Whether it was its tab's companion. Optional so an archive
+        /// written before there were companions still reads.
+        public var companion: Bool?
 
-        public init(directory: String?, history: String?) {
+        public init(directory: String?, history: String?, companion: Bool? = nil) {
             self.directory = directory
             self.history = history
+            self.companion = companion
         }
     }
 
@@ -66,7 +70,11 @@ extension SessionArchive {
                 if index <= active { savedActive = saved.count }
                 saved.append(
                     Tab(
-                        panes: tree.map { Pane(directory: $0.currentDirectory, history: history($0)) },
+                        panes: tree.map {
+                            Pane(
+                                directory: $0.currentDirectory, history: history($0),
+                                companion: $0.isCompanion ? true : nil)
+                        },
                         focused: focused
                     ))
             }

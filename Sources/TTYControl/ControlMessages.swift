@@ -22,6 +22,9 @@ public struct ControlRequest: Codable, Sendable, Equatable {
         case ports
         /// The container engine's containers, as JSON.
         case containers
+        /// The commands run in the asking pane's tab's companion: the last
+        /// `count`, or with `failed`, the last that failed.
+        case companion
     }
 
     public var command: Command
@@ -36,6 +39,10 @@ public struct ControlRequest: Codable, Sendable, Equatable {
     public var text: String?
     public var lines: Int?
     public var all: Bool?
+    /// How many commands `companion` returns, newest last.
+    public var count: Int?
+    /// `companion`: only commands that exited non-zero.
+    public var failed: Bool?
 
     public init(_ command: Command, pane: String? = nil) {
         self.command = command
@@ -51,16 +58,18 @@ public struct ControlResponse: Codable, Sendable, Equatable {
     public var pane: String?
     public var panes: [PaneInfo]?
     public var text: String?
+    public var commands: [CompanionCommand]?
 
     public init(
         ok: Bool = true, error: String? = nil, pane: String? = nil,
-        panes: [PaneInfo]? = nil, text: String? = nil
+        panes: [PaneInfo]? = nil, text: String? = nil, commands: [CompanionCommand]? = nil
     ) {
         self.ok = ok
         self.error = error
         self.pane = pane
         self.panes = panes
         self.text = text
+        self.commands = commands
     }
 
     public static func failure(_ message: String) -> ControlResponse { ControlResponse(ok: false, error: message) }
@@ -82,10 +91,13 @@ public struct PaneInfo: Codable, Sendable, Equatable {
     /// idle, working, waiting, done or failed: what an agent or command in
     /// it is doing, as the sprites act it out.
     public var mood: String
+    /// Whether it is its tab's companion: the user's own terminal, whose
+    /// commands the tab's agents read with `companion` and never type into.
+    public var companion: Bool?
 
     public init(
         id: String, window: Int, tab: Int, title: String?, directory: String?, program: String?,
-        focused: Bool, visible: Bool, mood: String
+        focused: Bool, visible: Bool, mood: String, companion: Bool? = nil
     ) {
         self.id = id
         self.window = window
@@ -96,5 +108,43 @@ public struct PaneInfo: Codable, Sendable, Equatable {
         self.focused = focused
         self.visible = visible
         self.mood = mood
+        self.companion = companion
+    }
+}
+
+/// A command the user ran in a companion pane, as an agent reads it.
+public struct CompanionCommand: Codable, Sendable, Equatable {
+    /// Counts up for the pane's life, so a reader can tell what is new.
+    public var serial: Int
+    /// The line as typed, secrets blanked; only the program's name when
+    /// withheld, and empty when typed with a leading space.
+    public var command: String
+    public var directory: String?
+    /// ISO 8601.
+    public var started: String
+    /// ISO 8601, or nil while it runs.
+    public var finished: String?
+    public var exitCode: Int32?
+    /// What it printed, secrets blanked. Nil when withheld or no longer on
+    /// screen.
+    public var output: String?
+    /// Whether `output` is only the end of what it printed.
+    public var truncated: Bool?
+    /// Why the line and output were kept back, when they were.
+    public var withheld: String?
+
+    public init(
+        serial: Int, command: String, directory: String?, started: String, finished: String?, exitCode: Int32?,
+        output: String?, truncated: Bool?, withheld: String?
+    ) {
+        self.serial = serial
+        self.command = command
+        self.directory = directory
+        self.started = started
+        self.finished = finished
+        self.exitCode = exitCode
+        self.output = output
+        self.truncated = truncated
+        self.withheld = withheld
     }
 }

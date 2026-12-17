@@ -30,6 +30,11 @@ The first public release.
   agent opened hang beneath their tab while they run, and a tab an agent
   opened sits indented under its own. Everything else is on a card the
   tab opens on hover or ⌘I.
+- Companion panes: a split for your own commands that the agents in its
+  tab read with `scry-ctl companion` -- each command, its exit code and
+  output -- and never type into. A leading space keeps a command private;
+  commands that print secrets are withheld, and tokens and passwords are
+  blanked. The lists are editable in Settings › Companion.
 - Theme rules that pick a pane's theme by host, directory or program.
 - zsh shell integration with no setup; input methods, dead keys and
   dictation.

@@ -1,6 +1,6 @@
 ---
 name: scry
-description: Open panes and tabs in the Scry terminal you are running in, run commands in them, type into them and read what they show. Use when running inside Scry (SCRY_PANE_ID is set) and a long-running process -- a dev server, a test watcher, a build, logs -- should run beside you where the user can see it, instead of blocking your own shell.
+description: Open panes and tabs in the Scry terminal you are running in, run commands in them, type into them and read what they show, and read the commands the user ran in their companion pane. Use when running inside Scry (SCRY_PANE_ID is set) and a long-running process -- a dev server, a test watcher, a build, logs -- should run beside you where the user can see it, instead of blocking your own shell; or when the user mentions something they ran, a failure they saw, or their companion pane.
 ---
 
 # Driving Scry
@@ -36,6 +36,24 @@ than sleeping a fixed time:
 ```bash
 until scry-ctl read --pane "$pane" --lines 20 | grep -q "ready on"; do sleep 1; done
 ```
+
+## Read what the user ran
+
+The user may keep a companion pane in your tab: their own terminal, beside
+you. When they say they ran something, saw a failure, or "check the
+companion", read it rather than asking them to paste:
+
+```bash
+scry-ctl companion --last          # the last command, its exit code and output
+scry-ctl companion --failed        # the last one that failed
+scry-ctl companion --count 5 --json
+```
+
+Some commands come back withheld -- their name and exit code only -- and
+some text as `[redacted]`: the user's secrets are kept from you on purpose.
+Do not try to recover them another way. You cannot type into a companion,
+close it, or `read` it; it is the user's keyboard. If `companion` says the
+tab has none, carry on without it.
 
 ## Type into a pane
 

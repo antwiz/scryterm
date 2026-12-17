@@ -12,6 +12,9 @@ public struct SettingKey: Sendable {
         /// A theme rule; the key can be given on as many lines as there
         /// are rules, and each line adds one.
         case themeRule
+        /// Free text, one item per line: as many lines as items, each adding
+        /// one, and an empty value clearing those above it.
+        case list
     }
 
     public let name: String
@@ -163,6 +166,16 @@ public enum SettingsSchema {
                 "Show the container engine's containers and images in the side panel when Docker, OrbStack, Colima or Podman answers (the default), or never ask."
         ),
         SettingKey(
+            name: "companion-withhold", kind: .list,
+            summary:
+                "A command a companion pane never shares, as words with globs: `terraform output`. One per line, added to the built-in list; `-env` shares a built-in again."
+        ),
+        SettingKey(
+            name: "companion-secret-file", kind: .list,
+            summary:
+                "A file whose name withholds any companion command that mentions it: `*.tfvars`. One per line, added to the built-in list; `-.envrc` shares a built-in again."
+        ),
+        SettingKey(
             name: "window-directory", kind: .boolean,
             summary: "Put the focused pane's folder in the title bar, to drag from or Command-click for its parents."),
     ]
@@ -224,6 +237,10 @@ public struct Settings: Sendable, Equatable {
     public var ci: String?
     public var ports: String?
     public var containers: String?
+    /// Lines of `companion-withhold` and `companion-secret-file`, in order:
+    /// each adds a rule, or with a leading `-` takes a built-in away.
+    public var companionWithhold: [String] = []
+    public var companionSecretFiles: [String] = []
 
     public init() {}
 
@@ -265,6 +282,8 @@ public struct Settings: Sendable, Equatable {
         for key in SettingsSchema.keys {
             if key.kind == .themeRule {
                 file.setAll(key.name, themeRules.map(Self.text(of:)))
+            } else if key.kind == .list {
+                file.setAll(key.name, list(for: key.name))
             } else {
                 file.set(key.name, value(for: key.name))
             }
@@ -273,6 +292,14 @@ public struct Settings: Sendable, Equatable {
 
     static func text(of rule: ThemeRule) -> String {
         "\(rule.subject.rawValue) \(rule.pattern) -> \(rule.theme)"
+    }
+
+    func list(for name: String) -> [String] {
+        switch name {
+        case "companion-withhold": companionWithhold
+        case "companion-secret-file": companionSecretFiles
+        default: []
+        }
     }
 
     /// The theme overrides these settings make. Command-line flags are a
@@ -308,7 +335,7 @@ public struct Settings: Sendable, Equatable {
 
     private static func validate(_ text: String, as kind: SettingKey.Kind) -> Result<Value, Problem> {
         switch kind {
-        case .text:
+        case .text, .list:
             return .success(.text(text))
         case .number(let range):
             guard let number = Double(text) else { return .failure(Problem(message: "'\(text)' is not a number")) }
@@ -380,6 +407,10 @@ public struct Settings: Sendable, Equatable {
         case "theme-rule":
             // Each line adds a rule; an empty value clears those above it.
             if case .rule(let rule)? = value { themeRules.append(rule) } else { themeRules = [] }
+        case "companion-withhold":
+            if let line = text() { companionWithhold.append(line) } else { companionWithhold = [] }
+        case "companion-secret-file":
+            if let line = text() { companionSecretFiles.append(line) } else { companionSecretFiles = [] }
         case "command": command = text()
         case "directory-bar": directoryBar = text()
         case "window-directory": windowDirectory = boolean()
@@ -428,6 +459,8 @@ public struct Settings: Sendable, Equatable {
         case "quick-terminal-hotkey": quickTerminalHotKey
         case "control": control
         case "theme-rule": themeRules.isEmpty ? nil : themeRules.map(Self.text(of:)).joined(separator: "\n")
+        case "companion-withhold", "companion-secret-file":
+            list(for: name).isEmpty ? nil : list(for: name).joined(separator: "\n")
         case "command": command
         case "directory-bar": directoryBar
         case "window-directory": windowDirectory.map { $0 ? "true" : "false" }

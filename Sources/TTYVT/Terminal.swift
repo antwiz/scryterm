@@ -74,14 +74,16 @@ public final class Terminal {
             cell_width: UInt32(clamping: cellWidthPx), cell_height: UInt32(clamping: cellHeightPx))
     }
 
-    private let callbacks = Unmanaged.passRetained(Callbacks())
+    let callbacks = Unmanaged.passRetained(Callbacks())
 
-    private final class Callbacks {
+    final class Callbacks {
         var write: (([UInt8]) -> Void)?
         var event: ((TerminalEvent) -> Void)?
         var hold: ((Bool) -> Void)?
         var scheme = GHOSTTY_COLOR_SCHEME_DARK
         var geometry: GhosttySizeReportSize?
+        /// The commands kept for `recentCommands`, while `keepCommands` is on.
+        var commands: CommandLog?
 
         static func from(_ userdata: UnsafeMutableRawPointer?) -> Callbacks? {
             userdata.map { Unmanaged<Callbacks>.fromOpaque($0).takeUnretainedValue() }
@@ -127,8 +129,9 @@ public final class Terminal {
         let options = [
             GHOSTTY_TERMINAL_OPT_BELL, GHOSTTY_TERMINAL_OPT_DESKTOP_NOTIFICATION,
             GHOSTTY_TERMINAL_OPT_PROGRESS_REPORT, GHOSTTY_TERMINAL_OPT_PROGRAM_STATUS,
-            GHOSTTY_TERMINAL_OPT_SEMANTIC_PROMPT, GHOSTTY_TERMINAL_OPT_PWD_CHANGED,
+            GHOSTTY_TERMINAL_OPT_PWD_CHANGED,
         ]
+        installPromptCallback()
         guard handler != nil else {
             for option in options { set(option, nil) }
             return
@@ -155,12 +158,6 @@ public final class Terminal {
             }
             Callbacks.from(userdata)?.event?(.programStatus(report))
         }
-        let prompt: GhosttyTerminalSemanticPromptFn = { _, userdata, value in
-            guard let value, let step = TerminalEvent.CommandStep(value.pointee) else {
-                return
-            }
-            Callbacks.from(userdata)?.event?(.command(step))
-        }
         let pwd: GhosttyTerminalPwdChangedFn = { _, userdata in
             Callbacks.from(userdata)?.event?(.workingDirectoryChanged)
         }
@@ -169,8 +166,25 @@ public final class Terminal {
         setCallback(GHOSTTY_TERMINAL_OPT_DESKTOP_NOTIFICATION, notification)
         setCallback(GHOSTTY_TERMINAL_OPT_PROGRESS_REPORT, progress)
         setCallback(GHOSTTY_TERMINAL_OPT_PROGRAM_STATUS, status)
-        setCallback(GHOSTTY_TERMINAL_OPT_SEMANTIC_PROMPT, prompt)
         setCallback(GHOSTTY_TERMINAL_OPT_PWD_CHANGED, pwd)
+    }
+
+    /// Installs the semantic-prompt callback (OSC 133) while anything wants
+    /// it -- the event handler, or the kept commands -- and removes it once
+    /// nothing does.
+    func installPromptCallback() {
+        let box = callbacks.takeUnretainedValue()
+        guard box.event != nil || box.commands != nil else {
+            return set(GHOSTTY_TERMINAL_OPT_SEMANTIC_PROMPT, nil)
+        }
+        let prompt: GhosttyTerminalSemanticPromptFn = { terminal, userdata, value in
+            guard let value, let box = Callbacks.from(userdata),
+                let step = TerminalEvent.CommandStep(value.pointee)
+            else { return }
+            if let terminal { box.commands?.note(step, in: terminal) }
+            box.event?(.command(step))
+        }
+        setCallback(GHOSTTY_TERMINAL_OPT_SEMANTIC_PROMPT, prompt)
     }
 
     /// Installs the handler for render holds: a program asking for the screen

@@ -85,6 +85,21 @@ final class DirectoryBarView: NSView {
     /// The pane's dev server, as a link: `:5173`, opened in the browser.
     private var link: (port: Int, url: URL)?
     private var linkRect: CGRect?
+
+    /// How a companion pane is marked: a hollow square in the colour of
+    /// the agent it serves, filled for a moment when an agent reads it, and
+    /// the waiting dot beside it while an agent running in it pauses it.
+    struct CompanionMark: Equatable {
+        var colour: NSColor
+        var paused: Bool
+        var lit: Bool
+        var warn: NSColor
+    }
+    private var companion: CompanionMark?
+    private var companionRect: CGRect?
+    /// A click on the companion mark: what it means, and for a paused one,
+    /// the ways out.
+    var onCompanionClick: (() -> Void)?
     private var theme: ResolvedTheme?
     private var isFocused = false
     /// Where each shown segment was drawn, for clicks and hover.
@@ -98,21 +113,24 @@ final class DirectoryBarView: NSView {
     /// is updated on the one-second beat, which usually changes nothing.
     func show(
         path: String?, branch: String?, theme: ResolvedTheme?, focused: Bool, ci: PaneAttention.Mood = .idle,
-        link: (port: Int, url: URL)? = nil
+        link: (port: Int, url: URL)? = nil, companion: CompanionMark? = nil
     ) {
         guard
             path != self.path || branch != self.branch || theme != self.theme || focused != isFocused || ci != self.ci
-                || link?.url != self.link?.url
+                || link?.url != self.link?.url || companion != self.companion
         else {
             return
         }
+        self.companion = companion
         self.path = path
         self.branch = branch
         self.ci = ci
         self.link = link
         self.theme = theme
         isFocused = focused
-        toolTip = path.map(TabDetails.abbreviate)
+        // Words only on hover: the mark says it, the tooltip names it.
+        let role = companion.map { $0.paused ? "companion, paused while an agent runs in it" : "companion" }
+        toolTip = [path.map(TabDetails.abbreviate), role].compactMap { $0 }.joined(separator: " · ")
         needsDisplay = true
     }
 
@@ -154,9 +172,14 @@ final class DirectoryBarView: NSView {
 
         hitAreas = []
         linkRect = nil
-        guard let path else { return }
+        companionRect = nil
         let alpha: CGFloat = isFocused ? 1 : 0.7
         let inset: CGFloat = 10
+        var x = inset
+        if let companion {
+            x = drawCompanionMark(companion, at: x)
+        }
+        guard let path else { return }
         var right = bounds.maxX - inset
 
         // The branch, right-aligned, with a glyph rather than a word.
@@ -192,7 +215,6 @@ final class DirectoryBarView: NSView {
         }
 
         // A folder glyph, then the path.
-        var x = inset
         drawFolderGlyph(at: CGPoint(x: x, y: bounds.midY), color: accent.withAlphaComponent(0.85 * alpha))
         x += 12 + 7
 
@@ -252,6 +274,30 @@ final class DirectoryBarView: NSView {
     private func textY(_ text: NSAttributedString) -> CGFloat {
         let shift: CGFloat = placement == .top ? -0.5 : 0.5
         return (bounds.midY - ceil(text.size().height) / 2 + shift).rounded()
+    }
+
+    /// The companion's mark at `x`, returning where the path starts after it.
+    private func drawCompanionMark(_ mark: CompanionMark, at x: CGFloat) -> CGFloat {
+        let size: CGFloat = 8
+        let square = CGRect(x: x, y: (bounds.midY - size / 2).rounded(), width: size, height: size)
+        if mark.lit {
+            mark.colour.setFill()
+            NSBezierPath(roundedRect: square, xRadius: 2, yRadius: 2).fill()
+        } else {
+            mark.colour.setStroke()
+            let outline = NSBezierPath(roundedRect: square.insetBy(dx: 0.75, dy: 0.75), xRadius: 1.5, yRadius: 1.5)
+            outline.lineWidth = 1.5
+            outline.stroke()
+        }
+        var end = square.maxX
+        if mark.paused {
+            mark.warn.setFill()
+            let dot = CGRect(x: end + 4, y: bounds.midY - 3.5, width: 7, height: 7)
+            NSBezierPath(ovalIn: dot).fill()
+            end = dot.maxX
+        }
+        companionRect = CGRect(x: x - 6, y: 0, width: end - x + 10, height: bounds.height)
+        return end + 9
     }
 
     /// A folder: a tab on a rounded body, 12 by 9 points.
@@ -370,9 +416,14 @@ final class DirectoryBarView: NSView {
 
     override func resetCursorRects() {
         for area in hitAreas { addCursorRect(area.rect, cursor: .pointingHand) }
+        if let companionRect { addCursorRect(companionRect, cursor: .pointingHand) }
     }
 
     override func mouseUp(with event: NSEvent) {
+        if let companionRect, companionRect.contains(convert(event.locationInWindow, from: nil)) {
+            onCompanionClick?()
+            return
+        }
         if let link, let linkRect, linkRect.contains(convert(event.locationInWindow, from: nil)) {
             if case .open = Links.opening(link.url) { NSWorkspace.shared.open(link.url) }
             return

@@ -64,7 +64,7 @@ public final class PaneContainerView: NSView {
     public var onAttentionChanged: ((_ pane: TerminalView, _ raised: Bool) -> Void)?
     private let makePane: @MainActor (_ directory: String?) throws -> TerminalView
 
-    private var theme: ResolvedTheme?
+    private(set) var theme: ResolvedTheme?
     private var dividerThickness: CGFloat = 1
     private var dividerOrnament: Ornament?
 
@@ -73,6 +73,9 @@ public final class PaneContainerView: NSView {
     public var onEmpty: (() -> Void)?
     /// Called when focus moves, so a window can retitle itself.
     public var onFocusChanged: ((TerminalView) -> Void)?
+    /// Called when the companion changes, is read or pauses, for the tab
+    /// bar's mark.
+    public var onCompanionChanged: (() -> Void)?
     /// Called after the panes are laid out, for anything placed by where a
     /// pane is: the window's sprite goes to the pane it acts out.
     public var onLayout: (() -> Void)?
@@ -190,6 +193,7 @@ public final class PaneContainerView: NSView {
             guard let self else { return false }
             return self.openFile(url, at: location, beside: view)
         }
+        view.onCompanionChanged = { [weak self] pane in self?.companionMoved(pane) }
         view.onAttentionChanged = { [weak self] pane, raised in
             self?.placeAttentionRings()
             self?.placeStatusStrips()
@@ -282,6 +286,31 @@ public final class PaneContainerView: NSView {
     }
 
     public func closeFocused() { close(focused) }
+
+    /// Takes a pane out of the tree with its program still running, for
+    /// another tab to adopt. Nil when it is not here, or is the last pane:
+    /// a tab cannot be left empty.
+    func detach(_ view: TerminalView) -> TerminalView? {
+        guard let id = views.first(where: { $0.value === view })?.key, let remaining = tree.removing(id) else {
+            return nil
+        }
+        let successor = id == focused ? remaining.leaves.first : focused
+        views.removeValue(forKey: id)
+        view.session.setExitHandler(nil)
+        view.onAttentionChanged = nil
+        view.onCompanionChanged = nil
+        view.onOpenFile = nil
+        view.removeFromSuperview()
+        if lastTerminal == id { lastTerminal = nil }
+        tree = remaining
+        if let successor { focus(successor) }
+        layoutPanes()
+        return view
+    }
+
+    /// Asks the window to give a pane a tab of its own: an agent started in
+    /// a companion, sent where it can work without taking the companion.
+    var onMoveToNewTab: ((TerminalView) -> Void)?
 
     /// Closes the pane showing `view`, if it is one of these.
     public func close(_ view: TerminalView) {
@@ -409,7 +438,8 @@ public final class PaneContainerView: NSView {
                 theme: view.theme,
                 focused: id == focused || tree.count == 1,
                 ci: path.flatMap { ciMood?($0) } ?? .idle,
-                link: devLink?(view)
+                link: devLink?(view),
+                companion: companionMark(for: view)
             )
         }
     }
@@ -457,6 +487,12 @@ public final class PaneContainerView: NSView {
             }
             if directoryBar != .off, frame.height > DirectoryBarView.height * 3 {
                 let bar = directoryBars[pane.leaf] ?? DirectoryBarView()
+                if bar.onCompanionClick == nil, let view = views[pane.leaf] {
+                    bar.onCompanionClick = { [weak self, weak view] in
+                        guard let self, let view else { return }
+                        self.explainCompanion(view)
+                    }
+                }
                 let height = DirectoryBarView.height
                 let barFrame: CGRect
                 if directoryBar == .top {
@@ -531,7 +567,7 @@ public final class PaneContainerView: NSView {
         layoutPanes()
     }
 
-    private static func nsColor(_ color: ThemeColor) -> NSColor {
+    static func nsColor(_ color: ThemeColor) -> NSColor {
         NSColor(
             srgbRed: CGFloat(color.red) / 255,
             green: CGFloat(color.green) / 255,

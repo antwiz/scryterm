@@ -284,6 +284,11 @@ public final class TabbedPaneHost: NSView {
             }
             return (server.port, url)
         }
+        panes.onCompanionChanged = { [weak self] in self?.updateBar() }
+        panes.onMoveToNewTab = { [weak self, weak panes] view in
+            guard let self, let panes else { return }
+            self.move(view, from: panes)
+        }
         panes.onAttentionChanged = { [weak self] pane, raised in
             NotificationCenter.default.post(name: TerminalView.attentionDidChange, object: pane)
             self?.updateBar()
@@ -317,6 +322,16 @@ public final class TabbedPaneHost: NSView {
     }
 
     /// Adds a tab of panes already running, as a restored session does.
+    /// Gives `view` a tab of its own, after the one it leaves and behind it,
+    /// with its program still running.
+    func move(_ view: TerminalView, from panes: PaneContainerView) {
+        guard let moved = panes.detach(view) else { return }
+        addTab(
+            PaneContainerView(tree: .leaf(moved), focusing: 0, makePane: makePane), select: false,
+            openedFrom: panes)
+        updateBar()
+    }
+
     public func addTab(tree: SplitTree<TerminalView>, focusing index: Int, select selecting: Bool = true) {
         addTab(PaneContainerView(tree: tree, focusing: index, makePane: makePane), select: selecting)
     }
@@ -513,6 +528,11 @@ public final class TabbedPaneHost: NSView {
                 details: details,
                 mood: SpriteMood(panes.mood),
                 agents: agentColours(in: panes, palette),
+                companion: panes.companion.map { companion in
+                    TabBarView.CompanionSwatch(
+                        colour: panes.companionColour, paused: companion.agentInCompanion != nil,
+                        lit: companion.companionJustRead)
+                },
                 folder: showsTabFolder ? folder.map { Untrusted.text($0, limit: 60) } : nil,
                 depth: tab.opener.map { opener in tabs.contains { $0.panes === opener } } == true ? 1 : 0,
                 rows: Self.rows(in: panes)

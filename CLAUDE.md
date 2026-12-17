@@ -1101,6 +1101,24 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   foreground `ssh`'s arguments. Do not run `ssh -G` or read `~/.ssh/config`
   per beat: the name as typed is what people write rules about.
 
+## Working with companions
+
+- **A companion is the user's keyboard alone.** The socket refuses
+  `send`, `close` and `read` on one; its commands go out only through
+  `companion`, filtered. Anything new that reaches a pane's text from
+  outside checks `isCompanion` the same way.
+- **The tab comes from the socket's peer**, never the request: a
+  companion is read by its own tab's agents.
+- **It fails closed.** No shell integration, no named command line, or
+  an agent running in it, and it shares nothing.
+- **Command boundaries are pinned in the semantic-prompt callback** with
+  tracked grid references: a callback may read the terminal and pin a
+  reference, never write to it. The text is formatted only when asked.
+- `CompanionFilter` is value logic with a corpus of tests. A new rule
+  goes in `CompanionRules`, with a case that it catches and one that it
+  leaves alone; a built-in only ever grows, since a `-rule` line is how
+  the user turns one off.
+
 ## Working with the control socket
 
 - **Who connected comes from the socket (`LOCAL_PEERPID`), never from the

@@ -1,5 +1,6 @@
 import AppKit
 import TTYApp
+import TTYAttention
 import TTYControl
 import TTYPanes
 
@@ -34,12 +35,26 @@ extension AppDelegate {
             return .failure("only programs running in a Scry pane may control it (control = all allows any)")
         }
         if request.command == .list { return ControlResponse(panes: paneInfo()) }
+        if request.command == .companion { return companion(request, from: peer) }
         guard let (window, panes, view) = locate(request.pane) else {
             return .failure(request.pane.map { "no pane \($0)" } ?? "no pane to act on")
         }
 
+        // A companion is the user's keyboard alone: nothing typed into it,
+        // nothing closing it, and its text read only through `companion`,
+        // which filters it.
+        if view.isCompanion {
+            switch request.command {
+            case .send: return .failure("pane \(view.controlID ?? "?") is a companion: only the user types into it")
+            case .close: return .failure("pane \(view.controlID ?? "?") is a companion: only the user closes it")
+            case .read:
+                return .failure("pane \(view.controlID ?? "?") is a companion: read it with `scry-ctl companion`")
+            default: break
+            }
+        }
+
         switch request.command {
-        case .list:
+        case .list, .companion:
             return ControlResponse(panes: paneInfo())
 
         case .split:
@@ -96,6 +111,46 @@ extension AppDelegate {
             panes.close(view)
             return ControlResponse(pane: view.controlID)
         }
+    }
+
+    /// The commands run in the companion of the asking program's tab. The
+    /// tab is the one the program runs in, from the socket's peer, never a
+    /// pane the request names: a companion is read by its own tab's agents.
+    /// Only a program outside every pane, which `control = all` allows,
+    /// goes by the request.
+    private func companion(_ request: ControlRequest, from peer: pid_t) -> ControlResponse {
+        let tab: PaneContainerView
+        if let asking = opener(of: peer) {
+            guard let found = everyPane.first(where: { $0.view === asking })?.panes else {
+                return .failure("no pane to act on")
+            }
+            tab = found
+        } else if let (_, panes, _) = locate(request.pane) {
+            tab = panes
+        } else {
+            return .failure(request.pane.map { "no pane \($0)" } ?? "no pane to act on")
+        }
+        guard let companion = tab.companion else {
+            return .failure(
+                "this tab has no companion pane; the user makes one with Panes › New Companion Pane")
+        }
+        let shared: [SharedCommand]
+        do {
+            shared = try companion.companionCommands(count: request.count ?? 5, failedOnly: request.failed == true)
+        } catch {
+            return .failure(error.description)
+        }
+        let stamp = ISO8601DateFormatter()
+        return ControlResponse(
+            pane: companion.controlID,
+            commands: shared.map { entry in
+                let command = entry.command
+                return CompanionCommand(
+                    serial: command.serial, command: command.line, directory: command.directory,
+                    started: stamp.string(from: command.started), finished: command.finished.map(stamp.string(from:)),
+                    exitCode: command.exitCode, output: command.output,
+                    truncated: command.outputTruncated ? true : nil, withheld: entry.withheld)
+            })
     }
 
     private func run(_ command: String?, in view: TerminalView) {
@@ -163,7 +218,8 @@ extension AppDelegate {
                 program: view.session.process.foregroundProgram,
                 focused: entry.panes.focusedView === view,
                 visible: active && entry.window.window.isVisible,
-                mood: view.attention.mood.rawValue
+                mood: view.attention.mood.rawValue,
+                companion: view.isCompanion ? true : nil
             )
         }
     }

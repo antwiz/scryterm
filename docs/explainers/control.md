@@ -46,6 +46,10 @@ first pane only; later panes get the shell. Given to every pane, it made
 an agent that split a pane start itself again in the split, which split
 again -- a dozen Claude sessions before anyone noticed.
 
+**A companion pane** is the exception: `send`, `close` and `read` refuse
+it, and its commands are read with `companion`, filtered, from the asking
+program's own tab ([companion.md](companion.md)).
+
 **Reading** uses libghostty-vt's formatter in plain-text mode: the active
 screen and its scrollback, wrapped lines joined -- the words an agent
 wants, without the colours.

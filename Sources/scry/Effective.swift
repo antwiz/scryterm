@@ -1,5 +1,6 @@
 import Foundation
 import TTYApp
+import TTYAttention
 import TTYConfig
 import TTYPty
 import TTYSession
@@ -52,6 +53,9 @@ struct Effective: Equatable {
     /// The global hotkey for the quick terminal, as written; nil for none.
     var quickTerminalHotKey: String?
     var themeRules: [ThemeRule]
+    /// What a companion pane withholds: the built-in rules, with the
+    /// settings' lines added and taken away.
+    var companionRules: CompanionRules
     /// Who may drive the app through `scry-ctl`.
     var control: Control
     enum Control: String { case panes, all, off }
@@ -96,6 +100,8 @@ struct Effective: Equatable {
         scrollbackLimit = settings.scrollbackLimitBytes ?? TerminalSession.defaultScrollbackLimit
         quickTerminalHotKey = settings.quickTerminalHotKey
         themeRules = settings.themeRules
+        companionRules = CompanionRules(
+            commandLines: settings.companionWithhold, fileLines: settings.companionSecretFiles)
         control = settings.control.flatMap(Control.init(rawValue:)) ?? .panes
         shellIntegration =
             settings.shellIntegration ?? true

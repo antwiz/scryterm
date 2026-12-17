@@ -217,7 +217,7 @@ let package = Package(
         // The terminal, in a window.
         .executableTarget(
             name: "scry",
-            dependencies: ["TTYApp", "TTYConfig", "TTYControl", "TTYPanes"],
+            dependencies: ["TTYApp", "TTYAttention", "TTYConfig", "TTYControl", "TTYPanes"],
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),
 

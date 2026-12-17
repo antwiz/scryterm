@@ -1,5 +1,6 @@
 import AppKit
 import Combine
+import TTYAttention
 import TTYConfig
 import TTYTheme
 
@@ -98,6 +99,77 @@ public final class SettingsModel: ObservableObject {
         _ = Settings(document, diagnostics: &diagnostics)
         self.diagnostics = diagnostics
         onSave?(settings, text)
+    }
+
+    // MARK: - What a companion withholds
+
+    /// One of the two lists a companion withholds by.
+    public enum CompanionList: Sendable {
+        /// Commands, as words with globs.
+        case commands
+        /// Files, by name or path glob.
+        case files
+
+        var builtIns: [String] {
+            switch self {
+            case .commands: CompanionRules.builtInCommands
+            case .files: CompanionRules.builtInFiles
+            }
+        }
+
+        var path: WritableKeyPath<TTYConfig.Settings, [String]> {
+            switch self {
+            case .commands: \.companionWithhold
+            case .files: \.companionSecretFiles
+            }
+        }
+    }
+
+    /// The rules in force for a list: the built-ins, with the file's lines
+    /// added and taken away.
+    public func companionRules(_ list: CompanionList) -> [String] {
+        CompanionRules.applying(settings[keyPath: list.path], to: list.builtIns)
+    }
+
+    /// The rules the user added, in the order added.
+    public func addedCompanionRules(_ list: CompanionList) -> [String] {
+        let builtIns = Set(list.builtIns.map(CompanionRules.normalized))
+        return companionRules(list).filter { !builtIns.contains(CompanionRules.normalized($0)) }
+    }
+
+    public func isWithheld(_ rule: String, in list: CompanionList) -> Bool {
+        let rule = CompanionRules.normalized(rule)
+        return companionRules(list).contains { CompanionRules.normalized($0) == rule }
+    }
+
+    /// Turns a built-in rule on or off. Off is a `-rule` line; on is that
+    /// line gone, so a file that never chose follows the built-ins.
+    public func setBuiltIn(_ rule: String, withheld: Bool, in list: CompanionList) {
+        let normal = CompanionRules.normalized(rule)
+        var lines = settings[keyPath: list.path].filter {
+            CompanionRules.normalized($0.trimmingCharacters(in: .whitespaces).drop { $0 == "-" }.description) != normal
+        }
+        if !withheld { lines.append("-" + normal) }
+        settings[keyPath: list.path] = lines
+    }
+
+    /// Adds a rule the user typed; a built-in they had turned off comes back.
+    public func addCompanionRule(_ raw: String, to list: CompanionList) {
+        let rule = CompanionRules.normalized(raw.trimmingCharacters(in: .whitespaces))
+        guard !rule.isEmpty, !rule.hasPrefix("-") else { return }
+        if list.builtIns.map(CompanionRules.normalized).contains(rule) {
+            setBuiltIn(rule, withheld: true, in: list)
+        } else if !isWithheld(rule, in: list) {
+            settings[keyPath: list.path].append(rule)
+        }
+    }
+
+    /// Removes a rule the user added.
+    public func removeCompanionRule(_ rule: String, from list: CompanionList) {
+        let normal = CompanionRules.normalized(rule)
+        settings[keyPath: list.path].removeAll {
+            CompanionRules.normalized($0.trimmingCharacters(in: .whitespaces)) == normal
+        }
     }
 
     // MARK: - For the window

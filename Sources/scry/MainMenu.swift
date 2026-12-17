@@ -146,6 +146,11 @@ enum MainMenu {
         add("Split Down", #selector(PaneCommands.splitDown(_:)), "d", [.command, .shift])
         add("Close Pane", #selector(PaneCommands.closePane(_:)), "w")
         menu.addItem(.separator())
+        // A terminal for the user's own commands, which the tab's agents
+        // read and never type into.
+        add("New Companion Pane", #selector(PaneCommands.newCompanion(_:)), "")
+        add("Make Companion", #selector(PaneCommands.toggleCompanion(_:)), "")
+        menu.addItem(.separator())
         // Cmd-Option-arrow: the same shape as moving between panes in every
         // tiling window manager, and it does not collide with a program's own
         // Cmd-arrow.
