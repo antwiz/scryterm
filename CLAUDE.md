@@ -1205,12 +1205,11 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
 
 ## Working with releases
 
-- **Scry is GPL-3.0-or-later**, so everything linked into the app must
-  be under a license the GPL version 3 can include -- MIT, BSD,
-  Apache-2.0, zlib. Check a new dependency's license before it goes in,
-  and add its notice to `scripts/notices.sh`. A release's binary goes out
-  beside the source it was built from: its tag, and the upstream sources
-  `scripts/versions.sh` pins.
+- **Scry is under the MIT License**, so everything linked into the app,
+  and any code brought in, must be under a permissive license -- MIT, BSD,
+  Apache-2.0, zlib -- and never the GPL, whose terms would then cover the
+  whole app. Check a new dependency's license before it goes in, and add
+  its notice to `scripts/notices.sh`.
 - **libghostty-vt is static, and so is what it links**: simdutf, Highway,
   Wuffs and zlib are in our binary, under licenses that must travel with
   it. `scripts/notices.sh` writes the notices from the pinned sources;

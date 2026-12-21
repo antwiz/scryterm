@@ -16,5 +16,5 @@
 **License**
 
 - [ ] My own work, or its source and license are named above, released
-      under the project's license, the GPL version 3 or later
-      (CONTRIBUTING.md, "License of contributions")
+      under the project's MIT License (CONTRIBUTING.md, "License of
+      contributions")

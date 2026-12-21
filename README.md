@@ -141,9 +141,8 @@ warning for this copy:
 xattr -dr com.apple.quarantine /Applications/Scry.app
 ```
 
-Only do either for a zip whose hash matches the release. Scry is GPL-3.0
-and its source is in this repository, so you can also
-[build it](#install) yourself.
+Only do either for a zip whose hash matches the release. Scry's source is
+in this repository, so you can also [build it](#install) yourself.
 
 **Or build it**, with Xcode 26. The pinned Zig toolchain and libghostty-vt
 source are fetched for you, so nothing else needs installing:
@@ -204,8 +203,8 @@ Scry is a beta: version 0.1, used daily by its author, and still moving.
 
 ## Contributions welcome
 
-Scry is open source, and it will stay open source: free software under the
-GPL, built in the open, every release built from its tagged source.
+Scry is open source, and it will stay open source: under the MIT License,
+built in the open, every release built from its tagged source.
 
 Bug reports, theme ideas and pull requests are all welcome.
 [CONTRIBUTING.md](CONTRIBUTING.md)
@@ -216,19 +215,16 @@ if you are not sure where something belongs.
 
 Copyright © 2026 Anant Joshi.
 
-Scry is free software: you can redistribute it and modify it under the
-terms of the [GNU General Public License](LICENSE) as published by the
-Free Software Foundation, either version 3 of the License or (at your
-option) any later version. It comes with no warranty. A fork may do
-anything the license allows, and what it distributes stays open under the
-same terms.
+Scry is released under the [MIT License](LICENSE): use it, change it and
+share it, as long as the copyright and license notice stay with it. It
+comes with no warranty.
 
 It includes libghostty-vt and the libraries it links, under their own
-licenses, all of which allow this; see
+licenses; see
 [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt), which the app also
 carries. Contributions come in under the same license
 ([CONTRIBUTING.md](CONTRIBUTING.md)).
 
 The license covers the code, not the name. "Scry" and its icon identify
-this project: a fork is welcome to the code under the GPL, but should go
-by its own name and icon, so nobody mistakes it for this one.
+this project: a fork is welcome to the code under the MIT License, but
+should go by its own name and icon, so nobody mistakes it for this one.
