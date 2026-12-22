@@ -39,8 +39,7 @@ struct Options {
     var captureOpen: String?
     /// Capture the quick terminal, dropped down, instead of the window.
     var captureQuick = false
-    /// Split before capturing, to inspect the pane layout: "right", "down",
-    /// or "companion" for a split made the tab's companion.
+    /// Split before capturing, to inspect the pane layout: "right", "down".
     var splits: [String] = []
     /// Open this many extra tabs before capturing.
     var extraTabs = 0
@@ -50,6 +49,9 @@ struct Options {
     var showFiles = false
     /// Open the side panel as a dashboard at launch.
     var showDashboard = false
+    /// Make the first pane its tab's companion, after the splits and before
+    /// the tabs.
+    var firstPaneIsCompanion = false
     /// Write a PNG of the settings window, on this pane, and exit.
     var captureSettings: String?
     var captureSettingsPane = 0
@@ -158,11 +160,18 @@ func parseOptions() -> Options {
         case "--capture-quick": options.captureQuick = true
         case "--capture-open": options.captureOpen = value()
         case "--capture-activity": options.captureActivity = true
-        case "--split": options.splits = value().split(separator: ",").map(String.init)
+        case "--split":
+            options.splits = value().split(separator: ",").map(String.init)
+            guard options.splits.allSatisfy({ ["right", "down"].contains($0) }) else {
+                FileHandle.standardError.write(
+                    Data("--split expects right or down, or several with commas; --companion makes a companion\n".utf8))
+                exit(2)
+            }
         case "--tabs": options.extraTabs = Int(number())
         case "--changes": options.showChanges = true
         case "--files": options.showFiles = true
         case "--dashboard": options.showDashboard = true
+        case "--companion": options.firstPaneIsCompanion = true
         default:
             FileHandle.standardError.write(Data("unknown option \(first)\n".utf8))
             exit(2)

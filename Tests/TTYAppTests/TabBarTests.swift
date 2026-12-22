@@ -95,7 +95,10 @@ func everyIndicatorDrawsWithoutCrashing(_ indicator: TabBarStyle.Indicator) {
 
     #expect(view.tabIndex(at: CGPoint(x: 10, y: 15)) == 0)
     #expect(view.tabIndex(at: CGPoint(x: 300, y: 15)) == 1)
-    #expect(view.tabIndex(at: CGPoint(x: 590, y: 15)) == 2)
+    #expect(view.tabIndex(at: CGPoint(x: 560, y: 15)) == 2)
+    #expect(view.tabIndex(at: CGPoint(x: 590, y: 15)) == nil, "the plus has the end")
+    let widths = (0..<3).compactMap { view.frame(ofTab: $0)?.width.rounded() }
+    #expect(Set(widths).count == 1)
 }
 
 @MainActor
@@ -211,9 +214,11 @@ private func pixel(_ rep: NSBitmapImageRep, _ view: NSView, x: CGFloat, y: CGFlo
     ]
     let rep = try #require(render(view))
     // The badge sits at the trailing edge of the second tab.
-    let badge = try #require(pixel(rep, view, x: 600 - 6 - 3.5, y: 15))
+    let second = try #require(view.frame(ofTab: 1))
+    let badge = try #require(pixel(rep, view, x: second.maxX - 6 - 3.5, y: 15))
     #expect(badge.redComponent - max(badge.greenComponent, badge.blueComponent) > 0.5)
-    let quiet = try #require(pixel(rep, view, x: 300 - 6 - 3.5, y: 15))
+    let first = try #require(view.frame(ofTab: 0))
+    let quiet = try #require(pixel(rep, view, x: first.maxX - 6 - 3.5, y: 15))
     #expect(quiet.redComponent < 0.5, "the first tab has nothing to report")
 }
 
@@ -257,7 +262,8 @@ private func isRed(_ color: NSColor?) -> Bool {
 @Test func aBadgeCanMoveToTheLeadingEdge() throws {
     let (rep, view) = try badgeBar { $0.badges.attention.position = .leading }
     #expect(isRed(pixel(rep, view, x: 6 + 3.5, y: 15)))
-    #expect(!isRed(pixel(rep, view, x: 300 - 6 - 3.5, y: 15)))
+    let tab = try #require(view.frame(ofTab: 0))
+    #expect(!isRed(pixel(rep, view, x: tab.maxX - 6 - 3.5, y: 15)))
 }
 
 @MainActor
@@ -267,7 +273,8 @@ private func isRed(_ color: NSColor?) -> Bool {
         $0.badges.attention.shape = .square
         $0.badges.attention.size = 12
     }
-    let corner = (x: 300 - 6 - 12 + 1, y: 15 - 6 + 1)
+    let tab = try #require(view.frame(ofTab: 0))
+    let corner = (x: tab.maxX - 6 - 12 + 1, y: CGFloat(15 - 6 + 1))
     #expect(isRed(pixel(square, view, x: CGFloat(corner.x), y: CGFloat(corner.y))))
     let (dot, _) = try badgeBar { $0.badges.attention.size = 12 }
     #expect(!isRed(pixel(dot, view, x: CGFloat(corner.x), y: CGFloat(corner.y))))
@@ -276,7 +283,8 @@ private func isRed(_ color: NSColor?) -> Bool {
 @MainActor
 @Test func aBadgeShapedNoneIsNotDrawn() throws {
     let (rep, view) = try badgeBar { $0.badges.attention.shape = .none }
-    #expect(!isRed(pixel(rep, view, x: 300 - 6 - 3.5, y: 15)))
+    let tab = try #require(view.frame(ofTab: 0))
+    #expect(!isRed(pixel(rep, view, x: tab.maxX - 6 - 3.5, y: 15)))
 }
 
 @MainActor
@@ -520,8 +528,8 @@ private func bannerBar(
         }
         return seen.count
     }
-    // Background, plate, edge, text.
-    #expect(colours(try bannerBar(.ribbon, pixel: 2, pixelText: true)) == 4)
+    // Background, plate, edge, text, and the plus's one faded ink.
+    #expect(colours(try bannerBar(.ribbon, pixel: 2, pixelText: true)) == 5)
     #expect(colours(try bannerBar(.ribbon, pixel: 0)) > 10, "a smooth one's edges and text blend")
 }
 
@@ -544,7 +552,7 @@ private func bannerBar(
     }
     let blocky = colours(try bannerBar(.plate, pixel: 2, pixelText: true))
     let sharp = colours(try bannerBar(.plate, pixel: 2))
-    #expect(blocky == 4)
+    #expect(blocky == 5, "background, plate, edge, text and the plus")
     #expect(sharp > blocky + 4, "antialiased text brings its own blends")
 }
 
@@ -695,4 +703,55 @@ private func bannerBar(
     style.size = 30
     view.style = style
     #expect(view.layoutFooter() == nil)
+}
+
+@MainActor
+@Test(arguments: [TabBarStyle.Position.left, .top, .bottom])
+func thePlusOpensATabAndSelectsNone(_ position: TabBarStyle.Position) throws {
+    var style = TabBarStyle()
+    style.position = position
+    style.size = position == .left ? 200 : 30
+    let view = bar(
+        style: style, size: position == .left ? CGSize(width: 200, height: 500) : CGSize(width: 600, height: 30))
+    view.jobs = [.init(name: "triage", label: "in 1h")]
+    view.version = "0.1.0"
+    var opened = 0
+    var selected: [Int] = []
+    view.onNewTab = { opened += 1 }
+    view.onSelect = { selected.append($0) }
+    _ = try #require(render(view))
+
+    let tabs = try (0..<3).map { try #require(view.frame(ofTab: $0)) }
+    let plus = try #require(view.layoutNewTab(after: tabs))
+    #expect(view.bounds.contains(plus))
+    #expect(tabs.allSatisfy { !$0.intersects(plus) })
+    if position == .left {
+        #expect(plus.minY >= tabs[2].maxY, "where the next tab goes")
+        #expect(try #require(view.frame(ofJob: "triage")).minY > plus.maxY, "the jobs below it")
+    } else {
+        #expect(plus.minX >= tabs[2].maxX, "at the trailing end")
+    }
+
+    let centre = CGPoint(x: plus.midX, y: plus.midY)
+    view.hover(at: centre)
+    #expect(view.hoveringNewTab)
+    view.mouseDown(
+        with: try #require(
+            NSEvent.mouseEvent(
+                with: .leftMouseDown, location: view.convert(centre, to: nil), modifierFlags: [], timestamp: 0,
+                windowNumber: 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)))
+    #expect(opened == 1)
+    #expect(selected.isEmpty)
+    #expect(!view.hoveringNewTab)
+}
+
+@MainActor
+@Test func thePlusNeverLiesOverTheFootOfAFullSidebar() throws {
+    var style = TabBarStyle()
+    style.position = .left
+    style.size = 200
+    let view = bar(
+        style: style, titles: (1...30).map { "tab \($0)" }, size: CGSize(width: 200, height: 300))
+    let tabs = try (0..<30).map { try #require(view.frame(ofTab: $0)) }
+    #expect(view.layoutNewTab(after: tabs) == nil)
 }

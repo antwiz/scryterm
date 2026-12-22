@@ -138,6 +138,7 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
         window.makeFirstResponder(first)
 
         host.onEmpty = { [weak self] in self?.window.close() }
+        host.tabBar.onNewTab = { [weak self] in self?.newTab() }
         host.onActiveChanged = { [weak self] title in
             guard let self else { return }
             // A program's own title wins; the theme's name is the fallback,

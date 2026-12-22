@@ -4,6 +4,7 @@ import Foundation
 import TTYPty
 import TTYRender
 import TTYSession
+import TTYTheme
 import TTYVT
 import Testing
 
@@ -795,5 +796,43 @@ private func wheelNotch(up: Bool) throws -> NSEvent {
     view.scrollWheel(with: try wheelNotch(up: true))
     view.scrollWheel(with: try wheelNotch(up: false))
 
-    #expect(try heardByListener(view) == "^[OA^[OB")
+    // Read first, so a failure says what was heard: a `try` inside the
+    // expectation reports only the expression.
+    let heard = try heardByListener(view)
+    #expect(heard == "^[OA^[OB")
+}
+
+@MainActor
+@Test func clickingThePlusOpensATabInFront() throws {
+    let view = try makeView(script: "sleep 30")
+    let opened = try makeView(script: "sleep 30")
+    let window = TerminalWindow(title: "t", tree: .leaf(view), focusing: 0) { _ in opened }
+    defer {
+        view.session.terminate()
+        opened.session.terminate()
+        window.window.orderOut(nil)
+    }
+    let bar = window.host.tabBar
+    var style = TabBarStyle()
+    style.position = .left
+    style.size = 200
+    style.showWithSingleTab = true
+    bar.style = style
+    // A lone tab's bar is hidden until a theme is applied, and a hidden
+    // bar draws nothing to click on.
+    bar.isHidden = false
+    bar.frame = CGRect(x: 0, y: 0, width: 200, height: 400)
+    let rep = try #require(bar.bitmapImageRepForCachingDisplay(in: bar.bounds))
+    bar.cacheDisplay(in: bar.bounds, to: rep)
+
+    let tab = try #require(bar.frame(ofTab: 0))
+    let plus = try #require(bar.layoutNewTab(after: [tab]))
+    bar.mouseDown(
+        with: try #require(
+            NSEvent.mouseEvent(
+                with: .leftMouseDown, location: bar.convert(CGPoint(x: plus.midX, y: plus.midY), to: nil),
+                modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, eventNumber: 0, clickCount: 1,
+                pressure: 1)))
+    #expect(window.host.tabCount == 2)
+    #expect(window.view === opened)
 }
