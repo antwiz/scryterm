@@ -21,7 +21,8 @@ whoever took it.
 | `editor`    | a Markdown file the agent changed, formatted       | `#editor`          |
 
 The README shows these same files, so a retake updates it too. Both show
-the default theme only: the demo's config names no theme, and the other
+the default theme only, by night: the demo's config names no theme and pins
+`appearance = dark`, so a light Mac takes the same pictures, and the other
 themes stay out of the website and the README.
 
 ## 1. Before you shoot

@@ -8,6 +8,7 @@ designing a look these are one thing, so here they are one file, in a
 syntax designers already know.
 
 - [The stylesheet](#the-stylesheet)
+- [Day and night](#day-and-night)
 - [The shipped themes](#the-shipped-themes)
 - [Programs inside carry the theme](#programs-inside-carry-the-theme)
 - [Surfaces](#surfaces) and [roles](#roles)
@@ -21,9 +22,9 @@ syntax designers already know.
 
 ## The stylesheet
 
-With no theme chosen, Scry uses `themes/scry.css` (and `scry-day.css` for
-a light page): a calm charcoal page with a violet accent, room round the
-text, and no sprites or ornament. It is the page the other themes are laid
+With no theme chosen, Scry uses `themes/scry.css`: a calm page with a
+violet accent, charcoal by night and soft white by day, with room round the
+text and no sprites or ornament. It is the page the other themes are laid
 on. Pick another in Settings (⌘,), with `theme =` in the config file, or
 from the command line:
 
@@ -85,9 +86,42 @@ the quickest way to make your own: `themes/fantasy-mimic.css` is
 the same folder as its base. Your own themes go in `~/.config/scry/themes`,
 and the settings window's gallery shows them beside the shipped ones.
 
+## Day and night
+
+One file can hold both pages of a theme, and the window follows macOS from
+one to the other as it switches. A colour that differs says so where it is
+used, and anything else goes in a block for one of them:
+
+```css
+:root {
+  --page:   light-dark(#fbfbfd, #16151d);   /* by day, by night */
+  --accent: light-dark(#6a4fe0, #a48cff);
+}
+
+terminal { background: var(--page); recency-glow: 0.8; }
+
+@media (prefers-color-scheme: light) {
+  terminal     { recency-glow: 0; min-contrast: 4.5; }
+  sprite.pane  { source: "sprites/candle-day.sprite"; }
+}
+```
+
+`light-dark()` takes two colours, or variables that hold one, and works
+anywhere a colour does: in a variable, or for one entry of a palette.
+`@media` holds rules, `:root` included, and `prefers-color-scheme` is the
+one query it knows. As in CSS, a block adds no weight to its rules: put it
+after what it changes.
+
+Both halves are checked whichever is showing, so a typo in the day page is
+reported at night. `appearance = light` or `dark` in the config file, or
+`--appearance`, keeps to one half; the Settings window offers the choice
+while the theme has both. So does the theme's name with `-day` or `-night`
+after it, which is how a theme rule asks for one: `theme = cozy-night`. A
+theme that uses neither feature has one page, and stays on it.
+
 ## The shipped themes
 
-Three themes ship, deliberately far apart:
+Beside the default, three themes ship, deliberately far apart:
 [cyberpunk.css](../themes/cyberpunk.css) is violet-black with a magenta
 prompt and a recency glow; [fantasy.css](../themes/fantasy.css) is
 iron-gall ink on a textured sheet of aged paper, browned at the edges, with
@@ -95,21 +129,18 @@ its tabs kept as a ledger down the margin, and glows at nothing;
 [cozy.css](../themes/cozy.css) is cocoa on cream inside a knitted blanket,
 with rounded oatmeal tabs and rose and sage accents.
 
-Each comes as a day and a night. The file is whichever suits it, and its
-sibling is the other:
+Each is [a day and a night](#day-and-night) in its one file, and follows
+macOS between them:
 
-| Theme | Day | Night |
+| Theme | By day | By night |
 | --- | --- | --- |
-| Neon Sublevel | `cyberpunk-day`: smog-white concrete and signage ink, in the same dark, lit hardware | `cyberpunk` |
-| Neon Sublevel (Skull) | `cyberpunk-skull-day` | `cyberpunk-skull` |
-| Candlelit Scriptorium | `fantasy` | `fantasy-night`: pale ink on a dark sheet that falls away from the candle |
-| Candlelit Scriptorium (Mimic) | `fantasy-mimic` | `fantasy-mimic-night` |
-| Cozy Corner | `cozy` | `cozy-night`: cream on cocoa, with the blanket lit by a low lamp |
+| `scry` | soft white, ink-dark text | charcoal with a violet cast |
+| `cyberpunk`, and `cyberpunk-skull` | smog-white concrete and signage ink, in the same dark, lit hardware | violet-black, with everything that just happened still glowing |
+| `fantasy`, and `fantasy-mimic` | iron-gall ink on aged rag paper | pale ink on a dark sheet that falls away from the candle |
+| `cozy` | cocoa on cream | cream on cocoa, with the blanket lit by a low lamp |
 
-`red-alert` is meant for theme rules: a red pane on production.
-
-Choosing between day and night is still your call: a window does not yet
-follow the system's appearance on its own.
+`red-alert` is meant for theme rules: a red pane on production, deep red or
+blush to match the window's page.
 
 ## Programs inside carry the theme
 

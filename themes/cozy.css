@@ -21,22 +21,23 @@
  *   low tab bar, so the room goes to the text.
  */
 @theme "Cozy Corner";
-@description "Cocoa on cream with a knitted blanket round the window, and kawaii Japanese-style cats: a calico loafing in every tab who beckons like a maneki-neko, a hachiware kitten chasing yarn, and a neko mug of coffee in every pane.";
+@description "Cocoa on cream with a knitted blanket round the window, and kawaii Japanese-style cats: a calico loafing in every tab who beckons like a maneki-neko, a hachiware kitten chasing yarn, and a neko mug of coffee in every pane. By night the lamp turns low: cream on cocoa.";
 
+/* Each colour by day, then by night. */
 :root {
-  --cream:     #f6ecdc;
-  --cream-hi:  #fffaf2;
-  --oat:       #ead9c0;
-  --oat-deep:  #d8bf9e;
-  --latte:     #c8a07a;
-  --mocha:     #7a5640;
-  --cocoa:     #4a3026;
-  --rose:      #e4919c;
-  --rose-deep: #b85c6a;
-  --sage:      #8aa878;
-  --sage-deep: #55704a;
-  --honey:     #d8a03a;
-  --dusk:      #5a78a8;
+  --cream:     light-dark(#f6ecdc, #33251f);
+  --cream-hi:  light-dark(#fffaf2, #46342c);
+  --oat:       light-dark(#ead9c0, #231814);
+  --oat-deep:  light-dark(#d8bf9e, #4a3830);
+  --latte:     light-dark(#c8a07a, #a07e62);
+  --mocha:     light-dark(#7a5640, #d8bfa4);
+  --cocoa:     light-dark(#4a3026, #f1e4cf);
+  --rose:      light-dark(#e4919c, #f0a4ae);
+  --rose-deep: light-dark(#b85c6a, #e8808e);
+  --sage:      light-dark(#8aa878, #a6c294);
+  --sage-deep: light-dark(#55704a, #9dc08a);
+  --honey:     light-dark(#d8a03a, #ecc060);
+  --dusk:      light-dark(#5a78a8, #9cb8e4);
 }
 
 terminal {
@@ -198,3 +199,62 @@ sprite.window:failed   { animation: failed; loop: true; }
 /* Click any of them and they tell you how things are, in a cream cloud. */
 bubble { background: var(--cream-hi); color: var(--cocoa); border-color: var(--latte);
          font-family: "Avenir Next"; font-size: 11; pixel: 2; duration: 5; max-width: 180; }
+
+/*
+ * By night: the lamp is low and the rain has not stopped. Cream text on a
+ * cocoa page, the blanket gone the colour of a dim room, and the cats still
+ * up.
+ *
+ * Still soft, still nothing that shouts. A dark page wants less contrast
+ * than a light one to read as calm, so the text is cream rather than white,
+ * and the pigments are pastels rather than anything saturated.
+ */
+@media (prefers-color-scheme: dark) {
+  terminal {
+    /* Lamplight, warm in the middle and gone by the corners. */
+    texture-strength: 0.3;
+    vignette: 0.4;
+    vignette-color: #120b09;
+
+    palette:
+      #1c1310       var(--rose-deep) var(--sage-deep) #d8a858
+      var(--dusk)   #c8a4d8          #8ccac6          #cdbda6
+      #6e5a4e       #f6a8b4          #bcd8a8          var(--honey)
+      #bcd0f0       #dcc0e8          #a8e0da          #f1e4cf;
+  }
+
+  cursor    { color: #33251f; }
+  selection { background: #5e4630; color: #fff4e0; }
+
+  cell.input     { color: #fff6e6; }
+
+  pane           { opacity: 0.85; }
+  divider        { background: #3a2a24; }
+
+  /* The same blanket, in the dark. */
+  ornament.window  { source: "ornaments/knit-frame-night.sprite"; }
+  ornament.divider { source: "ornaments/knit-cord-night.sprite"; }
+  ornament.tab     { source: "ornaments/paw-night.sprite"; }
+  ornament.tabbar  { source: "ornaments/stitch-night.sprite"; }
+  icons            { source: "icons/cozy-night.sprite"; }
+
+  tab             { background: #33251f; color: #b39c86; }
+  tab:active      { background: #46342c; color: var(--cocoa); }
+  tab-detail        { color: #b39c86; background: #231814; }
+  tab-detail:active { color: var(--mocha); background: #33251f; }
+  tab-detail.status { color: #33251f; }
+  badge:activity    { color: var(--latte); }
+
+  /* The cast is lamplit too: bright white fur would be the loudest thing in
+     the room. */
+  sprite.pane   { source: "sprites/mug-night.sprite"; }
+  sprite.tab    { source: "sprites/loaf-night.sprite"; }
+  sprite.window { source: "sprites/kitten-night.sprite"; }
+
+  /* Crumbs show darker against a cream page, and lighter against this one. */
+  particles.typing  { color: var(--latte) #c8a07a #e8c89a; }
+  particles.erase   { color: #6e5a4e var(--latte); }
+  particles.failure { color: #9cb8e4 #7a90b8; }
+
+  bubble { background: #46342c; color: var(--cocoa); border-color: var(--latte); }
+}

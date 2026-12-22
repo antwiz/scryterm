@@ -47,6 +47,29 @@ private func temporaryConfig(_ text: String) throws -> URL {
 }
 
 @MainActor
+@Test func choosingAnAppearanceTakesItOutOfTheThemesName() throws {
+    let file = try temporaryConfig("theme = both-night\n")
+    let folder = file.deletingLastPathComponent()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let theme = folder.appendingPathComponent("both.css")
+    try "terminal { background: light-dark(#ffffff, #000000); }".write(to: theme, atomically: true, encoding: .utf8)
+    let model = SettingsModel(
+        file: file, text: "theme = both-night\n", catalog: ThemeCatalog(directories: [folder]))
+
+    #expect(model.appearance == .dark, "what the name says is what is on screen")
+    #expect(model.selectedTheme == theme.path)
+
+    model.appearance = .light
+    model.saveNow()
+    #expect(model.appearance == .light)
+    #expect(try String(contentsOf: file, encoding: .utf8) == "theme = both\nappearance = light\n")
+
+    model.appearance = nil
+    model.saveNow()
+    #expect(try !String(contentsOf: file, encoding: .utf8).contains("appearance"))
+}
+
+@MainActor
 @Test func companionListsAreEditedAsLinesInTheFile() throws {
     let file = try temporaryConfig("# mine\n")
     defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }

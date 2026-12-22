@@ -119,9 +119,13 @@ private func sheetFile(_ text: String) throws -> String {
         .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("themes")
     let files = try FileManager.default.contentsOfDirectory(atPath: themes.path).filter { $0.hasSuffix(".css") }
     for file in files {
-        let theme = ResolvedTheme(try Cascade.load(contentsOf: themes.appendingPathComponent(file).path))
-        guard let source = theme.icons else { continue }
-        let sheet = try SpriteSheet(contentsOf: source)
-        #expect(iconSheetProblems(sheet).isEmpty, "\(file): \(iconSheetProblems(sheet))")
+        // Both halves: a night may name sheets the day does not.
+        for appearance in ThemeAppearance.allCases {
+            let theme = ResolvedTheme(
+                try Cascade.load(contentsOf: themes.appendingPathComponent(file).path, appearance: appearance))
+            guard let source = theme.icons else { continue }
+            let sheet = try SpriteSheet(contentsOf: source)
+            #expect(iconSheetProblems(sheet).isEmpty, "\(file): \(iconSheetProblems(sheet))")
+        }
     }
 }

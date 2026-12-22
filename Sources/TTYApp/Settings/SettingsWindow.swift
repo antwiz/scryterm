@@ -89,6 +89,16 @@ private struct AppearancePane: View {
                     Spacer()
                     Pinned(model: model, key: "theme")
                 }
+                if model.themeAdapts {
+                    HStack {
+                        Picker("Appearance", selection: $model.appearance) {
+                            Text("Match macOS").tag(ThemeAppearance?.none)
+                            Text("Light").tag(ThemeAppearance?.some(.light))
+                            Text("Dark").tag(ThemeAppearance?.some(.dark))
+                        }
+                        Pinned(model: model, key: "appearance")
+                    }
+                }
                 ForEach(model.themeProblems, id: \.self) { problem in
                     Label(problem, systemImage: "exclamationmark.triangle")
                         .font(.caption).foregroundStyle(.orange)
@@ -594,31 +604,48 @@ private struct ThemeGallery: View {
 }
 
 /// A theme in miniature: its background, a line of text in its foreground,
-/// and its eight normal colours.
+/// and its eight normal colours. A theme with a day and a night is shown as
+/// both, side by side, with half the colours each.
 private struct Swatch: View {
     let entry: ThemeCatalog.Entry?
 
     var body: some View {
-        let background = entry.map { color($0.background) } ?? Color.black
-        let foreground = entry.map { color($0.foreground) } ?? Color.white
+        HStack(spacing: 0) {
+            if let entry {
+                if let day = entry.day {
+                    page(day.background, day.foreground, day.palette, colours: 0..<4)
+                    page(entry.background, entry.foreground, entry.palette, colours: 4..<8)
+                } else {
+                    page(entry.background, entry.foreground, entry.palette, colours: 0..<8)
+                }
+            } else {
+                page(nil, nil, [], colours: 0..<8)
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 4))
+        .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color.secondary.opacity(0.3)))
+    }
+
+    private func page(
+        _ background: ThemeColor?, _ foreground: ThemeColor?, _ palette: [ThemeColor], colours: Range<Int>
+    ) -> some View {
         ZStack(alignment: .topLeading) {
-            RoundedRectangle(cornerRadius: 4).fill(background)
+            Rectangle().fill(background.map(color) ?? .black)
             VStack(alignment: .leading, spacing: 4) {
-                Text("$ ls").font(.system(size: 11, design: .monospaced)).foregroundStyle(foreground)
+                Text("$ ls").font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(foreground.map(color) ?? .white)
                 HStack(spacing: 2) {
-                    ForEach(0..<8, id: \.self) { index in
+                    ForEach(colours, id: \.self) { index in
                         Rectangle()
-                            .fill(
-                                entry.map { color($0.palette[safe: index] ?? $0.foreground) }
-                                    ?? Color(white: Double(index) / 8)
-                            )
+                            .fill((palette[safe: index] ?? foreground).map(color) ?? Color(white: Double(index) / 8))
                             .frame(width: 11, height: 9)
                     }
                 }
             }
-            .padding(6)
+            // Half a swatch is just wide enough for its four colours.
+            .padding(.horizontal, colours.count < 8 ? 5 : 6)
+            .padding(.vertical, 6)
         }
-        .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color.secondary.opacity(0.3)))
     }
 
     private func color(_ color: ThemeColor) -> Color {

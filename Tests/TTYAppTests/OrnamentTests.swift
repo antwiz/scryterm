@@ -141,14 +141,18 @@ private let rule = """
         .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("themes")
     let files = try FileManager.default.contentsOfDirectory(atPath: themes.path).filter { $0.hasSuffix(".css") }
     for file in files {
-        let theme = ResolvedTheme(try Cascade.load(contentsOf: themes.appendingPathComponent(file).path))
-        for (anchor, style) in theme.ornaments {
-            let sheet = try SpriteSheet(contentsOf: style.source)
-            // A frame needs its edges; a rule needs a tile for the direction
-            // it will be drawn in, and both, since a theme can move its bar.
-            let needed = anchor == .window ? ["top", "bottom", "left", "right"] : ["horizontal", "vertical"]
-            for part in needed {
-                #expect(sheet.animations[part] != nil, "\(file): \(anchor) has '\(part)'")
+        // Both halves: a night may name sheets the day does not.
+        for appearance in ThemeAppearance.allCases {
+            let theme = ResolvedTheme(
+                try Cascade.load(contentsOf: themes.appendingPathComponent(file).path, appearance: appearance))
+            for (anchor, style) in theme.ornaments {
+                let sheet = try SpriteSheet(contentsOf: style.source)
+                // A frame needs its edges; a rule needs a tile for the direction
+                // it will be drawn in, and both, since a theme can move its bar.
+                let needed = anchor == .window ? ["top", "bottom", "left", "right"] : ["horizontal", "vertical"]
+                for part in needed {
+                    #expect(sheet.animations[part] != nil, "\(file): \(anchor) has '\(part)'")
+                }
             }
         }
     }

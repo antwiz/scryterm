@@ -31,6 +31,9 @@ overrides, in plain cascade order. A theme that sets only colours, like the
 shipped `red-alert`, recolours the pane and keeps the window's font,
 padding and sprites. A full theme would restyle the pane entirely.
 
+**By day or by night.** A rule's theme with both halves shows the one that
+matches the window's page. Name one to keep to it: `-> red-alert-night`.
+
 ```
 window theme sheets ─┐
 rule theme sheets  ──┼─▶ Cascade ─▶ the pane's ResolvedTheme

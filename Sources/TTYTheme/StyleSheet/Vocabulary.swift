@@ -400,6 +400,14 @@ public enum ThemeVocabulary {
         for rule in cascade.resolvedRules {
             validate(rule, in: cascade, into: &found)
         }
+        // The half not on screen is checked too, or a typo in it waits for
+        // the evening. What both halves share is reported once.
+        if let other = cascade.counterpart {
+            var others: [Diagnostic] = []
+            for rule in other.resolvedRules { validate(rule, in: other, into: &others) }
+            let known = Set(found.map(\.description))
+            found += others.filter { !known.contains($0.description) }
+        }
         return found
     }
 
@@ -500,14 +508,12 @@ public enum ThemeVocabulary {
 
         // Only judge the value once its variables resolve; an undefined
         // variable has already been reported.
-        if declaration.value.contains(where: { if case .variable = $0 { true } else { false } }) {
-            for name in undefinedVariables(in: declaration.value, cascade: cascade) {
-                found.append(
-                    Diagnostic(
-                        message: "'\(property)' uses \(name), which is never defined in :root",
-                        location: declaration.location
-                    ))
-            }
+        for name in undefinedVariables(in: declaration.value, cascade: cascade) {
+            found.append(
+                Diagnostic(
+                    message: "'\(property)' uses \(name), which is never defined in :root",
+                    location: declaration.location
+                ))
         }
         guard let resolved, let problem = kind.problem(with: resolved) else { return }
         found.append(
@@ -520,6 +526,12 @@ public enum ThemeVocabulary {
     private static func undefinedVariables(in tokens: [StyleToken], cascade: Cascade) -> [String] {
         var names: [String] = []
         for token in tokens {
+            if case .lightDark(let light, let dark) = token {
+                // Only the side in use: the other may name a variable that
+                // is defined for its own half alone.
+                names += undefinedVariables(in: [cascade.appearance == .light ? light : dark], cascade: cascade)
+                continue
+            }
             guard case .variable(let name, let fallback) = token else { continue }
             if fallback == nil, !cascade.hasVariable(name) { names.append(name) }
             if let fallback { names += undefinedVariables(in: fallback, cascade: cascade) }

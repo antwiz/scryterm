@@ -3,8 +3,8 @@ import Foundation
 /// Parses the CSS subset themes are written in.
 ///
 /// Deliberately a subset: compound selectors only (element, `.class`,
-/// `:state`), no combinators, no media queries, no nesting. What is accepted
-/// is valid CSS, so every editor highlights a theme correctly without being
+/// `:state`), no combinators, no nesting, and one media query, for day and
+/// night. What is accepted is valid CSS, so every editor highlights a theme correctly without being
 /// told what it is.
 public enum StyleSheetParser {
     public static func parse(_ source: String, file: String = "<input>") throws -> StyleSheet {
@@ -232,6 +232,8 @@ struct Parser {
     let tokens: [Token]
     let file: String
     private var index = 0
+    /// Set by whatever depends on the appearance, for `StyleSheet.adapts`.
+    private var adapts = false
 
     init(tokens: [Token], file: String) {
         self.tokens = tokens
@@ -281,12 +283,75 @@ struct Parser {
             }
             sheet.rules.append(try parseRule())
         }
+        sheet.adapts = adapts
         return sheet
+    }
+
+    /// `@media (prefers-color-scheme: light) { … }`, the one query there is:
+    /// day and night is the only thing about its surroundings a theme can
+    /// answer to.
+    private mutating func parseMedia(at start: SourceLocation, into sheet: inout StyleSheet) throws {
+        guard let appearance = parseColorScheme() else {
+            throw StyleSheetError(
+                "@media takes (prefers-color-scheme: light) or (prefers-color-scheme: dark)", at: start
+            )
+        }
+        try expect("{", "to open @media")
+        adapts = true
+        while true {
+            skipWhitespace()
+            if isDelim("}") {
+                advance()
+                return
+            }
+            if case .eof = current.kind {
+                throw StyleSheetError("unclosed @media", at: start)
+            }
+            if case .atKeyword(let keyword) = current.kind {
+                throw StyleSheetError("@\(keyword) does not go inside @media", at: location(current))
+            }
+            var rule = try parseRule()
+            rule.appearance = appearance
+            sheet.rules.append(rule)
+        }
+    }
+
+    /// The query in its parentheses, or nil for any other.
+    private mutating func parseColorScheme() -> ThemeAppearance? {
+        func take(_ kind: Token.Kind) -> Bool {
+            skipWhitespace()
+            guard current.kind == kind else { return false }
+            advance()
+            return true
+        }
+        guard take(.delim(UInt8(ascii: "("))), take(.ident("prefers-color-scheme")),
+            take(.delim(UInt8(ascii: ":")))
+        else { return nil }
+        skipWhitespace()
+        guard case .ident(let word) = current.kind, let appearance = ThemeAppearance(rawValue: word)
+        else { return nil }
+        advance()
+        return take(.delim(UInt8(ascii: ")"))) ? appearance : nil
+    }
+
+    /// One side of `light-dark()`. A colour, or a variable that holds one:
+    /// CSS allows nothing else there, and what differs otherwise goes in
+    /// `@media`.
+    private mutating func parseLightDarkSide(property: String) throws -> StyleToken {
+        skipWhitespace()
+        let start = location(current)
+        switch current.kind {
+        case .hash, .ident("var"), .ident("light-dark"):
+            return try parseValueToken(property: property)
+        default:
+            throw StyleSheetError("light-dark() takes two colours, light then dark", at: start)
+        }
     }
 
     private mutating func parseAtRule(_ keyword: String, into sheet: inout StyleSheet) throws {
         let start = location(current)
         advance()
+        if keyword == "media" { return try parseMedia(at: start, into: &sheet) }
         skipWhitespace()
 
         guard case .string(let argument) = current.kind else {
@@ -479,6 +544,17 @@ struct Parser {
             }
             try expect(")", "to close var()")
             return .variable(name: name, fallback: fallback)
+
+        case .ident("light-dark"):
+            advance()
+            let shape = "in light-dark(), which takes two colours, light then dark"
+            try expect("(", shape)
+            let light = try parseLightDarkSide(property: property)
+            try expect(",", shape)
+            let dark = try parseLightDarkSide(property: property)
+            try expect(")", shape)
+            adapts = true
+            return .lightDark(light: light, dark: dark)
 
         case .ident(let word):
             advance()

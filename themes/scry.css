@@ -1,10 +1,11 @@
 /*
  * Scry
  *
- * The default: a quiet, well-lit dark terminal for working in all day, with
+ * The default: a quiet, well-lit terminal for working in all day, with
  * nothing on screen that is not telling you something.
  *
- * - A charcoal page with a violet cast, so the accent belongs to it, and a
+ * - A charcoal page with a violet cast by night and a soft white one by
+ *   day, so the accent belongs to both, and a
  *   palette tuned so each colour is distinct from its neighbours and none
  *   glares: programs that colour their own output still read as intended.
  * - Room round the text, and a bar that says where each tab is and what it
@@ -16,19 +17,20 @@
  *   the page they are laid on.
  */
 @theme "Scry";
-@description "The default: a calm charcoal page with a violet accent, generous padding, and a tab bar and panes that show what is running, finished or failed.";
+@description "The default: a calm page with a violet accent, charcoal by night and soft white by day, generous padding, and a tab bar and panes that show what is running, finished or failed.";
 
+/* Each colour by day, then by night. */
 :root {
-  --page:    #16151d;
-  --raised:  #1f1d29;
-  --sunk:    #111017;
-  --line:    #2a2836;
-  --text:    #e4e2ec;
-  --dim:     #8e8b9c;
-  --accent:  #a690ff;
-  --good:    #7fd88f;
-  --warn:    #f2c46d;
-  --bad:     #f0707a;
+  --page:   light-dark(#fbfbfd, #16151d);
+  --raised: light-dark(#ffffff, #1f1d29);
+  --sunk:   light-dark(#f1f0f5, #111017);
+  --line:   light-dark(#e2e0ea, #2a2836);
+  --text:   light-dark(#26242f, #e4e2ec);
+  --dim:    light-dark(#6d6a7b, #8e8b9c);
+  --accent: light-dark(#6a4fe0, #a690ff);
+  --good:   light-dark(#2f9e4f, #7fd88f);
+  --warn:   light-dark(#b77400, #f2c46d);
+  --bad:    light-dark(#d63a48, #f0707a);
 }
 
 terminal {
@@ -120,3 +122,31 @@ particles.success { count: 8; color: #9ce6a8 var(--good) #e6fff0; shape: star; s
                     gravity: -0.5; flicker: 0.3; }
 particles.failure { count: 8; color: var(--bad) #ff8a93; shape: dot; size: 0.12; lifetime: 0.7;
                     origin: line; speed: 2; direction: 90; spread: 10; gravity: 20; }
+
+/* By day: soft white with the same violet accent, deepened to hold its
+   contrast, and a palette mixed for paper rather than for light. Nothing
+   glows. */
+@media (prefers-color-scheme: light) {
+  terminal {
+    min-contrast: 4.5;
+    recency-glow: 0;
+    palette:
+      #26242f      var(--bad)  var(--good) var(--warn)
+      #2f6fd6      #8e44c4     #1f8f8a     #8a8796
+      #5f5c6e      #e8505e     #3fb465     #d18a00
+      #3f86f0      #a35ad8     #26a6a0     #b9b7c4;
+  }
+
+  cursor    { background: var(--accent); color: #ffffff; }
+  selection { background: #ddd5ff; color: var(--text); }
+
+  pane:focused   { border-color: #c5b8ff; }
+
+  tab                 { color: #55525f; }
+  tab:active          { color: var(--text); }
+  tab-detail          { color: #8a8796; }
+  tab-detail:active   { color: #6d6a7b; }
+  badge:activity      { color: #b3b0c0; }
+
+  particles.success { color: var(--good) #6fd28c #1f7a3c; }
+}

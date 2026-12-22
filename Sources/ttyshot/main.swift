@@ -31,7 +31,10 @@ struct Options {
     var command: [String] = []
     /// A stylesheet that sets palette, typography, chrome and effects.
     var theme: String?
-    /// Appearance flags, layered over the theme as !important. The same
+    /// The half of the theme to draw, for one that has a day and a night.
+    /// Not the system's: a reference image must not change with the evening.
+    var appearance = ThemeAppearance.dark
+    /// Overriding flags, layered over the theme as !important. The same
     /// layer scry uses, so a screenshot shows what the app would.
     var overrides = ThemeOverrides()
     /// Feed a canned VT stream instead of spawning anything, for a
@@ -67,6 +70,12 @@ func parseOptions() -> Options {
         case "--scale": options.scale = Double(value()) ?? options.scale
         case "--font": options.overrides.fontFamily = value()
         case "--theme": options.theme = value()
+        case "--appearance":
+            guard let appearance = ThemeAppearance(rawValue: value()) else {
+                FileHandle.standardError.write(Data("--appearance expects light or dark\n".utf8))
+                exit(2)
+            }
+            options.appearance = appearance
         case "--settle": options.settle = Double(value()) ?? options.settle
         case "--send": options.send = value()
         case "--glow": options.overrides.recencyGlow = Double(value())
@@ -91,7 +100,8 @@ let options = parseOptions()
 let loaded: ThemeLoading.Loaded
 let glyphs: any GlyphProvider
 do {
-    loaded = try ThemeLoading.load(path: options.theme, overrides: options.overrides)
+    loaded = try ThemeLoading.load(
+        path: options.theme, overrides: options.overrides, appearance: options.appearance)
     for diagnostic in loaded.diagnostics {
         FileHandle.standardError.write(Data("theme: \(diagnostic)\n".utf8))
     }

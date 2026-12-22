@@ -35,6 +35,9 @@ public enum SettingsSchema {
             name: "theme", kind: .text,
             summary: "A theme by name, from the themes folders, or a path to a .css file."),
         SettingKey(
+            name: "appearance", kind: .keyword(["system", "light", "dark"]),
+            summary: "Which half of a theme that holds a day and a night: macOS's own (the default), or always one."),
+        SettingKey(
             name: "theme-watch", kind: .boolean,
             summary: "Reapply the theme when it, or anything it imports, is saved."),
         SettingKey(
@@ -200,6 +203,7 @@ public struct ConfigDiagnostic: Sendable, Equatable, CustomStringConvertible {
 /// built-in default, decides.
 public struct Settings: Sendable, Equatable {
     public var theme: String?
+    public var appearance: String?
     public var themeWatch: Bool?
     public var fontFamily: String?
     public var fontSize: Double?
@@ -375,6 +379,7 @@ public struct Settings: Sendable, Equatable {
         func boolean() -> Bool? { if case .boolean(let v)? = value { v } else { nil } }
         switch name {
         case "theme": theme = text()
+        case "appearance": appearance = text()
         case "theme-watch": themeWatch = boolean()
         case "font-family": fontFamily = text()
         case "font-size": fontSize = number()
@@ -429,6 +434,7 @@ public struct Settings: Sendable, Equatable {
         }
         return switch name {
         case "theme": theme
+        case "appearance": appearance
         case "theme-watch": themeWatch.map { $0 ? "true" : "false" }
         case "font-family": fontFamily
         case "font-size": number(fontSize)

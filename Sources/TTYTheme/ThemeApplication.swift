@@ -10,6 +10,14 @@ import Foundation
 public struct ResolvedTheme: Equatable, Sendable {
     public var name: String
 
+    /// Whether this reads as a light page or a dark one, from its background
+    /// by perceived lightness -- the answer programs in it are given.
+    public var page: ThemeAppearance {
+        let lightness =
+            0.299 * Double(background.red) + 0.587 * Double(background.green) + 0.114 * Double(background.blue)
+        return lightness > 127.5 ? .light : .dark
+    }
+
     // Colours the terminal itself should adopt, so the render state reports
     // them and everything downstream needs no override.
     public var background: ThemeColor

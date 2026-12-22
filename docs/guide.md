@@ -264,6 +264,7 @@ decides.
 | Key | |
 | --- | --- |
 | `theme` | A theme by name, from the themes folders, or a path to a `.css` file. |
+| `appearance` | Which half of a theme that has [a day and a night](themes.md#day-and-night): `system` (the default, following macOS), `light` or `dark`. |
 | `theme-watch` | Reapply the theme when it, or anything it imports, is saved. |
 | `font-family`, `font-size` | Override the theme's font and size, in points. |
 | `minimum-contrast` | Override the theme's minimum contrast ratio between text and background, 1-21. |
@@ -320,8 +321,8 @@ scry --capture out.png                 # draw a frame to a PNG and quit
 
 Others: `--columns`, `--rows`, `--glow`, `--glow-decay`, `--min-contrast`,
 `--pixelize`, `--pixel-scale`, `--bdf`, `--sprite-scale`, `--tab-font`,
-`--tab-font-size`, `--tab-detail-font-size` and `--no-watch`. Inside the
-app bundle the executable is `Scry.app/Contents/MacOS/scry`.
+`--tab-font-size`, `--tab-detail-font-size`, `--appearance` and
+`--no-watch`. Inside the app bundle the executable is `Scry.app/Contents/MacOS/scry`.
 
 `--capture` photographs the window through the renderer itself, so it
 needs no screen-recording permission.

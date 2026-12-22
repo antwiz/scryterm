@@ -14,22 +14,23 @@
  *   smudge; ink, gold leaf and sealing wax are what a scribe had.
  */
 @theme "Candlelit Scriptorium";
-@description "Iron-gall ink on aged rag paper, browned at the edges. Prompts are rubricated in vermilion, links are lapis, and the open pages are kept in a leather-bound ledger down the margin.";
+@description "Iron-gall ink on aged rag paper, browned at the edges. Prompts are rubricated in vermilion, links are lapis, and the open pages are kept in a leather-bound ledger down the margin. After dark, pale ink on a sheet that falls away from the candle.";
 
+/* Each colour by day, then by night. */
 :root {
-  --paper:     #ead9b4;
-  --paper-hi:  #f7ecd0;
-  --ink:       #3a2818;
-  --ink-faded: #7b6650;
-  --vermilion: #a5301b;
-  --lapis:     #25508c;
-  --verdigris: #3d6c4f;
-  --ochre:     #8a6216;
-  --murex:     #6b2b5a;
+  --paper:     light-dark(#ead9b4, #2c1e15);
+  --paper-hi:  light-dark(#f7ecd0, #f4e6c6);
+  --ink:       light-dark(#3a2818, #e9d8b2);
+  --ink-faded: light-dark(#7b6650, #a08a6a);
+  --vermilion: light-dark(#a5301b, #ec6a44);
+  --lapis:     light-dark(#25508c, #7fa8e6);
+  --verdigris: light-dark(#3d6c4f, #7fc096);
+  --ochre:     light-dark(#8a6216, #e0ac4a);
+  --murex:     light-dark(#6b2b5a, #c88ab8);
   --gold:      #c0913a;
   --gold-hi:   #e3b862;
-  --leather:   #3b2416;
-  --hide:      #24150c;
+  --leather:   light-dark(#3b2416, #2c1a10);
+  --hide:      light-dark(#24150c, #170d07);
 }
 
 terminal {
@@ -206,3 +207,67 @@ sprite.tab:failed    { animation: failed; rest: 0; }
 bubble { background: var(--paper-hi); color: var(--ink); border-color: var(--ochre);
          font-family: "Palatino"; font-size: 11; pixel: 2; duration: 5;
          max-width: 180; }
+
+/*
+ * By night: the same page once the sun has gone and the one candle is all
+ * there is. The sheet is dark and warm, its edges fall away into the room,
+ * and the ink has swapped places with the paper. The binding and the ledger
+ * are the same leather and gilt, which is what gold was for.
+ *
+ * Dark paper turns the day's rules over:
+ *
+ * - The pigments lighten, so they read as colours under candlelight rather
+ *   than as marks on a sheet.
+ * - A nib's flecks of black ink would vanish, so what flies is ember and ash.
+ * - Something may glow now, faintly, and only what a candle would catch.
+ */
+@media (prefers-color-scheme: dark) {
+  terminal {
+    /* Courier New's hairlines look washed out as pale ink on a dark sheet;
+       Courier has the same shapes with some weight to them. */
+    font-family: "Courier";
+
+    /* A little warmth where a line was just written, as wet ink shines. */
+    recency-glow: 0.25;
+    recency-decay: 5;
+
+    texture-strength: 0.7;
+    vignette: 0.6;
+    vignette-color: #070403;
+
+    /* The "white" pair is the page's own pale tone, and "black" a shadow on
+       the sheet, so a program's bars stay part of the page. */
+    palette:
+      #120b07          var(--vermilion) var(--verdigris) var(--ochre)
+      var(--lapis)     var(--murex)     #74c0c2          #cdb98e
+      #6e5a44          #ff8a62          #9cdcb0          #f6c86a
+      #a0c4f6          #e0a8d0          #94dadc          #f4e6c6;
+  }
+
+  /* A candle flame for a cursor, with the letter dark inside it. */
+  cursor    { background: var(--gold-hi); color: #1a0f08; }
+  /* Gold leaf in shadow. */
+  selection { background: #5e431a; color: #fbf0d4; }
+
+  cell.input     { color: #f7ecd0; }
+
+  pane         { opacity: 0.86; }
+
+  tab:active { background: #3a2212; }
+  tab-detail.status { color: #1a0f08; }
+
+  /* A nib at night throws embers off the candle, not ink. */
+  particles.typing  { color: #e0602a #a8421c #f2a540; }
+  particles.erase   { color: #6e5a44 #4a3a2a #8a7458; }
+  /* A failure is soot, spreading dark red. */
+  particles.failure { color: #5e1c10; }
+
+  /* The owl is on its night watch and the candle burns over a dark page. Both
+     are drawn for it: an outline meant for parchment is lost on this sheet. */
+  sprite.window { source: "sprites/owl-night.sprite"; }
+  sprite.pane   { source: "sprites/candle-night.sprite"; }
+  /* The side panel's things, their inks lightened for the same page. */
+  icons         { source: "icons/fantasy-night.sprite"; }
+
+  bubble { background: #2c1c12; color: var(--paper-hi); border-color: var(--gold); }
+}

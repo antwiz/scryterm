@@ -23,6 +23,9 @@ public final class SettingsModel: ObservableObject {
     @Published public private(set) var themes: [ThemeCatalog.Entry] = []
     /// Problems with the theme the settings point at, from the app.
     @Published public var themeProblems: [String] = []
+    /// Whether the theme on screen has a day and a night in its file, from
+    /// the app: only then is there a choice of appearance to offer.
+    @Published public var themeAdapts = false
     /// Why the quick terminal's hotkey is not working, from the app.
     @Published public var hotKeyProblem: String?
 
@@ -176,7 +179,28 @@ public final class SettingsModel: ObservableObject {
 
     /// The theme entry the settings name, if the catalog has it.
     var selectedTheme: String? {
-        settings.theme.flatMap(catalog.resolve)
+        settings.theme.flatMap(catalog.choice)?.path
+    }
+
+    /// The half of the theme to keep to, or nil to match macOS. The setting,
+    /// unless the theme's own name says one (`cozy-night`), as an older
+    /// config's may.
+    var appearance: ThemeAppearance? {
+        get {
+            settings.theme.flatMap(catalog.choice)?.appearance
+                ?? settings.appearance.flatMap(ThemeAppearance.init(rawValue:))
+        }
+        set {
+            var changed = settings
+            // The name would win over the setting, so it stops saying.
+            if let choice = changed.theme.flatMap(catalog.choice), choice.appearance != nil {
+                changed.theme = catalog.settingValue(for: choice.path)
+            }
+            // Unset rather than `system`, so a later default reaches a file
+            // that never chose.
+            changed.appearance = newValue?.rawValue
+            settings = changed
+        }
     }
 
     public func choose(themeAt path: String?) {

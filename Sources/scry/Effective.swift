@@ -11,6 +11,8 @@ import TTYTheme
 /// every later settings change agree on what wins.
 struct Effective: Equatable {
     var themePath: String?
+    /// The half shown of a theme that has a day and a night.
+    var appearance: ThemeAppearance
     var overrides: ThemeOverrides
     var watchTheme: Bool
     /// Whether themes' sprites are drawn. Off unless asked for: the cast is
@@ -64,17 +66,26 @@ struct Effective: Equatable {
     /// A `theme` setting that names nothing.
     var problems: [String] = []
 
-    init(options: Options, settings: Settings, catalog: ThemeCatalog) {
+    /// - Parameter system: macOS's appearance, used unless one is pinned.
+    init(options: Options, settings: Settings, catalog: ThemeCatalog, system: ThemeAppearance) {
+        var half: ThemeAppearance?
         if let path = options.theme {
-            themePath = path
+            let choice = catalog.choice(path)
+            themePath = choice?.path ?? path
+            half = choice?.appearance
         } else if let name = settings.theme {
-            themePath = catalog.resolve(name)
+            let choice = catalog.choice(name)
+            themePath = choice?.path
+            half = choice?.appearance
             if themePath == nil { problems.append("no theme named '\(name)'") }
         } else {
             // With nothing chosen, the shipped default rather than the bare
             // built-in look, which is a fallback for a missing theme folder.
             themePath = catalog.resolve("scry")
         }
+        // A name that says which half is more particular than the setting.
+        appearance =
+            options.appearance ?? half ?? settings.appearance.flatMap(ThemeAppearance.init(rawValue:)) ?? system
         overrides = options.overrides.layered(over: settings.overrides)
         watchTheme = options.watchTheme ?? settings.themeWatch ?? true
         sprites = settings.sprites ?? false

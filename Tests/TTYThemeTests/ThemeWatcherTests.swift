@@ -259,3 +259,21 @@ private func temporaryPath() -> String {
     let latest = try #require(reports.latest)
     #expect(ResolvedTheme(latest).fontSize == 20)
 }
+
+@Test func aReloadKeepsTheAppearanceItWatchesFor() throws {
+    let path = temporaryPath()
+    try #"@theme "T"; terminal { background: #808080; }"#.write(toFile: path, atomically: true, encoding: .utf8)
+    defer { try? FileManager.default.removeItem(atPath: path) }
+
+    let reports = Reports()
+    let watcher = ThemeWatcher(path: path, appearance: .light) { reports.record($0) }
+    watcher.start()
+    defer { watcher.stop() }
+    Thread.sleep(forTimeInterval: 0.2)
+
+    try #"@theme "T2"; terminal { background: light-dark(#fff, #000); }"#
+        .write(toFile: path, atomically: true, encoding: .utf8)
+    #expect(reports.awaitNext())
+    let latest = try #require(reports.latest)
+    #expect(ResolvedTheme(latest).background == ThemeColor(hex: "#ffffff"))
+}

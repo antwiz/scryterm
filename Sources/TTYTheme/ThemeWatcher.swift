@@ -17,6 +17,7 @@ import Foundation
 public final class ThemeWatcher: @unchecked Sendable {
     public let path: String
     public let overrides: ThemeOverrides
+    public let appearance: ThemeAppearance
 
     private let queue = DispatchQueue(label: "dev.scry.theme-watch")
     private let debounce: DispatchTimeInterval
@@ -35,16 +36,20 @@ public final class ThemeWatcher: @unchecked Sendable {
     /// - Parameters:
     ///   - overrides: command-line flags, re-applied on every reload so a save
     ///     cannot silently undo them.
+    ///   - appearance: the half of the theme to report. It is fixed: when
+    ///     macOS switches, the caller starts another watcher.
     ///   - debounceMilliseconds: a save is several writes, and reading between
     ///     them yields a truncated file.
     public init(
         path: String,
         overrides: ThemeOverrides = ThemeOverrides(),
+        appearance: ThemeAppearance = .dark,
         debounceMilliseconds: Int = 60,
         onChange: @escaping @Sendable (Result<Cascade, any Error>) -> Void
     ) {
         self.path = Self.canonical(path)
         self.overrides = overrides
+        self.appearance = appearance
         self.debounce = .milliseconds(debounceMilliseconds)
         self.onChange = onChange
     }
@@ -81,7 +86,7 @@ public final class ThemeWatcher: @unchecked Sendable {
     }
 
     private func load() throws -> Cascade {
-        try Cascade.load(contentsOf: path, overrides: [overrides.stylesheet])
+        try Cascade.load(contentsOf: path, overrides: [overrides.stylesheet], appearance: appearance)
     }
 
     // MARK: - Watching

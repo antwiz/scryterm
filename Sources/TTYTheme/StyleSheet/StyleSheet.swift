@@ -28,6 +28,15 @@ public struct StyleSheetError: Error, Sendable, CustomStringConvertible {
     public var description: String { "\(location): \(message)" }
 }
 
+/// Which half of a theme to show: what macOS calls its appearance and CSS
+/// calls `prefers-color-scheme`.
+public enum ThemeAppearance: String, Sendable, CaseIterable {
+    case light
+    case dark
+
+    public var other: ThemeAppearance { self == .light ? .dark : .light }
+}
+
 /// One item of a declaration's value. Values are space-separated lists, so a
 /// palette is sixteen of these and a font size is one.
 public indirect enum StyleToken: Hashable, Sendable {
@@ -39,6 +48,9 @@ public indirect enum StyleToken: Hashable, Sendable {
     case keyword(String)
     /// `var(--name)` or `var(--name, fallback…)`, resolved at cascade time.
     case variable(name: String, fallback: [StyleToken]?)
+    /// `light-dark(#fff, #000)`: one colour by day, another by night. Settled
+    /// at cascade time, so nothing past the cascade knows of it.
+    case lightDark(light: StyleToken, dark: StyleToken)
 }
 
 public struct Declaration: Sendable {
@@ -94,6 +106,10 @@ public struct Rule: Sendable {
     public var selectors: [StyleSelector]
     public var declarations: [Declaration]
     public var location: SourceLocation
+    /// From the `@media (prefers-color-scheme: …)` round it; nil applies in
+    /// both. It decides whether the rule is there at all and never how
+    /// strongly, as in CSS.
+    public var appearance: ThemeAppearance?
 }
 
 /// A parsed stylesheet, before imports are resolved or any cascade applied.
@@ -106,4 +122,6 @@ public struct StyleSheet: Sendable {
     public var imports: [String]
     public var rules: [Rule]
     public var file: String
+    /// Whether anything here depends on the appearance.
+    public var adapts = false
 }

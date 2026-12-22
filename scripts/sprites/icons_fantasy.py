@@ -12,7 +12,7 @@
 - marks: a candle flame for waiting, a star for done, a cross for a
   failure, a turning ring for work, an hourglass for a job.
 
-fantasy-night.css's page is dark leather, so the night sheet lightens the
+fantasy.css's page by night is dark leather, so the night sheet lightens the
 inks that edge everything; the gold and wood read on either.
 """
 

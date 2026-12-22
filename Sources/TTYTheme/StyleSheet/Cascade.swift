@@ -17,6 +17,12 @@ public struct Cascade: Sendable {
     /// its theme's name.
     public let name: String?
     public let description: String?
+    /// The half of the theme this is. Everything that depends on it is
+    /// settled when the cascade is built, so a computed style is as cheap as
+    /// one from a theme with a single page.
+    public let appearance: ThemeAppearance
+    /// Whether the theme differs between day and night at all.
+    public var adapts: Bool { sheets.contains(where: \.adapts) }
 
     /// Custom properties from `:root`, unresolved.
     let variables: [String: [StyleToken]]
@@ -42,18 +48,19 @@ public struct Cascade: Sendable {
         let order: Int
     }
 
-    public init(_ sheets: [StyleSheet], files: [String] = []) {
+    public init(_ sheets: [StyleSheet], files: [String] = [], appearance: ThemeAppearance = .dark) {
         self.sheets = sheets
         self.files = files
+        self.appearance = appearance
         self.name = sheets.last { $0.name != nil }?.name
         self.description = sheets.last { $0.description != nil }?.description
-        let variables = Self.collectVariables(sheets)
+        let variables = Self.collectVariables(sheets, appearance: appearance)
         self.variables = variables
         var order = 0
         var rules: [ResolvedRule] = []
         var byElement: [String: [Int]] = [:]
         var wildcard: [Int] = []
-        for rule in sheets.flatMap(\.rules) {
+        for rule in sheets.flatMap(\.rules) where rule.appearance == nil || rule.appearance == appearance {
             let index = rules.count
             rules.append(
                 ResolvedRule(
@@ -62,7 +69,7 @@ public struct Cascade: Sendable {
                         (
                             declaration,
                             declaration.property.hasPrefix("--")
-                                ? nil : Self.resolve(declaration.value, variables: variables)
+                                ? nil : Self.resolve(declaration.value, variables: variables, appearance: appearance)
                         )
                     },
                     order: order
@@ -85,6 +92,11 @@ public struct Cascade: Sendable {
         self.wildcardRules = wildcard
     }
 
+    /// The same theme in the other appearance, or nil when it has one page.
+    public var counterpart: Cascade? {
+        adapts ? Cascade(sheets, files: files, appearance: appearance.other) : nil
+    }
+
     /// Every rule in precedence order with its declarations' variables
     /// substituted, for validation, which judges the same resolved values.
     var resolvedRules: [ResolvedRule] { rules }
@@ -97,13 +109,14 @@ public struct Cascade: Sendable {
     /// importing sheet overrides what it builds on.
     public static func load(
         contentsOf path: String,
-        overrides: [StyleSheet] = []
+        overrides: [StyleSheet] = [],
+        appearance: ThemeAppearance = .dark
     ) throws -> Cascade {
         var sheets: [StyleSheet] = []
         var files: [String] = []
         var visiting: Set<String> = []
         try collect(path, visiting: &visiting, sheets: &sheets, files: &files)
-        return Cascade(sheets + overrides, files: files)
+        return Cascade(sheets + overrides, files: files, appearance: appearance)
     }
 
     private static func collect(
@@ -208,10 +221,15 @@ public struct Cascade: Sendable {
 
     // MARK: - Variables
 
-    private static func collectVariables(_ sheets: [StyleSheet]) -> [String: [StyleToken]] {
+    private static func collectVariables(
+        _ sheets: [StyleSheet], appearance: ThemeAppearance
+    ) -> [String: [StyleToken]] {
         var winners: [String: (important: Bool, value: [StyleToken])] = [:]
         for sheet in sheets {
-            for rule in sheet.rules where rule.selectors.contains(where: \.isRoot) {
+            for rule in sheet.rules
+            where rule.selectors.contains(where: \.isRoot)
+                && (rule.appearance == nil || rule.appearance == appearance)
+            {
                 for declaration in rule.declarations where declaration.property.hasPrefix("--") {
                     // Later wins, unless an earlier one was important and
                     // this one is not.
@@ -227,30 +245,45 @@ public struct Cascade: Sendable {
         return winners.mapValues(\.value)
     }
 
-    /// Substitutes every `var()`, or returns nil if one cannot be resolved --
+    /// Substitutes every `var()` and `light-dark()`, or returns nil if one cannot be resolved --
     /// an undefined variable with no fallback, or a cycle. CSS treats such a
     /// declaration as unset rather than as an error, and so does this.
     func resolve(_ tokens: [StyleToken]) -> [StyleToken]? {
-        Self.resolve(tokens, variables: variables)
+        Self.resolve(tokens, variables: variables, appearance: appearance)
     }
 
     private static func resolve(
-        _ tokens: [StyleToken], variables: [String: [StyleToken]]
+        _ tokens: [StyleToken], variables: [String: [StyleToken]], appearance: ThemeAppearance
     ) -> [StyleToken]? {
         var expanding: Set<String> = []
-        return resolve(tokens, variables: variables, expanding: &expanding)
+        return resolve(tokens, variables: variables, appearance: appearance, expanding: &expanding)
     }
 
     private static func resolve(
-        _ tokens: [StyleToken], variables: [String: [StyleToken]], expanding: inout Set<String>
+        _ tokens: [StyleToken], variables: [String: [StyleToken]], appearance: ThemeAppearance,
+        expanding: inout Set<String>
     ) -> [StyleToken]? {
-        // The common case has no variables at all; skip the rebuild.
-        guard tokens.contains(where: { if case .variable = $0 { true } else { false } }) else {
-            return tokens
-        }
+        // The common case has nothing to substitute; skip the rebuild.
+        guard
+            tokens.contains(where: {
+                switch $0 {
+                case .variable, .lightDark: true
+                default: false
+                }
+            })
+        else { return tokens }
 
         var result: [StyleToken] = []
         for token in tokens {
+            if case .lightDark(let light, let dark) = token {
+                guard
+                    let resolved = resolve(
+                        [appearance == .light ? light : dark], variables: variables,
+                        appearance: appearance, expanding: &expanding)
+                else { return nil }
+                result += resolved
+                continue
+            }
             guard case .variable(let name, let fallback) = token else {
                 result.append(token)
                 continue
@@ -258,7 +291,8 @@ public struct Cascade: Sendable {
 
             if let value = variables[name], !expanding.contains(name) {
                 expanding.insert(name)
-                let resolved = resolve(value, variables: variables, expanding: &expanding)
+                let resolved = resolve(
+                    value, variables: variables, appearance: appearance, expanding: &expanding)
                 expanding.remove(name)
                 if let resolved {
                     result += resolved
@@ -267,7 +301,8 @@ public struct Cascade: Sendable {
             }
 
             guard let fallback,
-                let resolved = resolve(fallback, variables: variables, expanding: &expanding)
+                let resolved = resolve(
+                    fallback, variables: variables, appearance: appearance, expanding: &expanding)
             else {
                 return nil
             }

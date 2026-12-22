@@ -14,7 +14,7 @@ the void.
   failure, a light running round a square for work.
 
 A dark page loses a dark outline, so these are edged in violet, as the
-theme's sprites are rimmed in neon. cyberpunk-day.css's page is pale: the
+theme's sprites are rimmed in neon. cyberpunk.css's page by day is pale: the
 day sheet takes its deeper neon and ice.
 """
 

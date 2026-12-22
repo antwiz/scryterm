@@ -21,7 +21,8 @@ private func close(_ a: Double, _ b: Double) -> Bool { abs(a - b) < 1e-9 }
     // on a large window. The JSON fantasy theme switched it on with a glow
     // of zero and paid that for nothing; derived, it cannot.
     guard let directory = themesDirectory() else { return }
-    let fantasy = try ResolvedTheme(Cascade.load(contentsOf: directory + "fantasy.css"))
+    let fantasy = try ResolvedTheme(
+        Cascade.load(contentsOf: directory + "fantasy.css", appearance: .light))
     let cyberpunk = try ResolvedTheme(Cascade.load(contentsOf: directory + "cyberpunk.css"))
     #expect(!fantasy.effectsEnabled)
     #expect(cyberpunk.effectsEnabled)
@@ -208,8 +209,7 @@ private func diagnostics(_ source: String) throws -> [Diagnostic] {
 }
 
 @Test(arguments: [
-    "cyberpunk", "fantasy", "cozy", "cyberpunk-skull", "fantasy-mimic",
-    "cyberpunk-day", "cyberpunk-skull-day", "fantasy-night", "fantasy-mimic-night", "cozy-night",
+    "scry", "cyberpunk", "fantasy", "cozy", "cyberpunk-skull", "fantasy-mimic", "red-alert",
 ])
 func theShippedThemesAreClean(_ name: String) throws {
     // The examples are the documentation; a warning in one is a bug in one.

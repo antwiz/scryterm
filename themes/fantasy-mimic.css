@@ -14,3 +14,8 @@
 @description "The parchment scriptorium, with a mimic chest at the foot of the page instead of the owl. It chomps while commands run and opens an eye when something waits on you.";
 
 sprite.window          { source: "sprites/mimic.sprite"; track: none; rest: 9; }
+
+/* The same chest, drawn for the dark sheet. */
+@media (prefers-color-scheme: dark) {
+  sprite.window { source: "sprites/mimic-night.sprite"; }
+}

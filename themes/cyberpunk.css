@@ -5,15 +5,16 @@
  * cursor, the prompt, the focus ring and the tab glow together.
  */
 @theme "Neon Sublevel";
-@description "Rain-slick chrome and magenta signage. Prompts burn hot, output stays cool, and anything that just happened still glows.";
+@description "Rain-slick chrome and magenta signage. Prompts burn hot, output stays cool, and anything that just happened still glows. By day, smog-white concrete and signage ink inside the same dark bezel.";
 
+/* Each colour by day, then by night. */
 :root {
-  --void:   #0a0812;
-  --ink:    #c0caf5;
-  --neon:   #ff2e88;
-  --ice:    #7df9ff;
-  --ultra:  #c264ff;
-  --violet: #2a1f3d;
+  --void:   light-dark(#e6e4ee, #0a0812);
+  --ink:    light-dark(#1d1830, #c0caf5);
+  --neon:   light-dark(#c20f6a, #ff2e88);
+  --ice:    light-dark(#05707e, #7df9ff);
+  --ultra:  light-dark(#6f2bc4, #c264ff);
+  --violet: light-dark(#b9b3cc, #2a1f3d);
 }
 
 terminal {
@@ -173,3 +174,65 @@ sprite.window:failed   { animation: failed; rest: 0; }
 bubble { background: #140b24; color: var(--ice); border-color: var(--neon);
          font-family: "Menlo"; font-size: 10; pixel: 2; duration: 5;
          max-width: 190; }
+
+/*
+ * By day: the same street at noon under white smog, wet concrete for a page
+ * and signage ink instead of signage light. The hardware does not change, so
+ * the bezel, the tube and the row of signs along the bottom are still dark
+ * and still lit, and the page between them is what the sun got to.
+ *
+ * A light page changes what the rest of the theme has to do:
+ *
+ * - The neon variables are pigment here, deep enough to read as text. The
+ *   chrome that keeps its dark background names the lit colours outright.
+ * - Nothing on the page glows, and no particle adds light: added to a page
+ *   this pale, light clips to white and disappears.
+ */
+@media (prefers-color-scheme: light) {
+  /* The side panel's hardware on the pale page, in the deeper neon. */
+  icons { source: "icons/cyberpunk-day.sprite"; }
+
+  terminal {
+    min-contrast: 4.5;
+    recency-glow: 0;
+
+    /* Smog is uneven, and thickens toward the edges of a street. */
+    texture: paper;
+    texture-strength: 0.2;
+    vignette: 0.25;
+    vignette-color: #8f8aa8;
+
+    palette:
+      var(--ink)   var(--neon)  #0b7a4a #94650a #1557b8 var(--ultra) var(--ice) #a6a2b8
+      #5c5672      #e0267f      #16935d #b47d10 #2a6fd6 #8a48dc      #0e8c9c    #c9c6d6;
+  }
+
+  cursor    { background: var(--neon); color: #fff4fa; }
+  selection { background: #f2bfdc; color: var(--ink); }
+
+  cell.prompt    { glow: 0; }
+  cell.input     { glow: 0; }
+
+  /* Dim by less: a pale page at 65% is a hole in the window. */
+  pane         { opacity: 0.88; }
+  divider      { background: var(--violet); }
+
+  /* The bar keeps its dark hardware, so it keeps its lit colours. */
+  tab:active {
+    indicator-color: #ff2e88;
+    indicator-glow-color: #ff2e88;
+  }
+  tab-detail:active { color: #c264ff; }
+  tab-detail.status { color: #7df9ff; }
+  badge:attention   { color: #7df9ff; }
+  badge:finished    { color: #7df9ff; }
+  badge:activity    { color: #c264ff; }
+  progress          { color: #ff2e88; background: #2a1f3d; }
+
+  /* Sparks in daylight are dark flecks of ink and swarf. */
+  particles         { blend: normal; }
+  particles.enter   { color: var(--ice) var(--ink); }
+  particles.success { shape: square; size: 0.3; color: var(--ice) #0e8c9c; }
+
+  bubble { background: #f4f3f8; color: var(--ink); border-color: var(--neon); }
+}

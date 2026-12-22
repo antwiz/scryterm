@@ -22,6 +22,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// The theme as last loaded, before the zoom, so zooming does not read the
     /// file again.
     private var loadedTheme: ResolvedTheme?
+    /// macOS switching between light and dark, for as long as the app runs.
+    private var appearanceObservation: NSKeyValueObservation?
     private var zoom = FontZoom()
 
     let catalog = ThemeCatalog.standard()
@@ -49,7 +51,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         for diagnostic in settings.diagnostics {
             FileHandle.standardError.write(Data("config: \(configFile.path): \(diagnostic)\n".utf8))
         }
-        effective = Effective(options: options, settings: settings.settings, catalog: catalog)
+        effective = Effective(
+            options: options, settings: settings.settings, catalog: catalog, system: Self.systemAppearance)
         super.init()
 
         notifier?.onReveal = { [weak self] pane in
@@ -76,6 +79,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         configWatcher = watcher
     }
 
+    /// What macOS shows now. Asked of the app rather than a window, which can
+    /// have an appearance of its own.
+    private static var systemAppearance: ThemeAppearance {
+        NSApplication.shared.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? .dark : .light
+    }
+
     /// The window menu commands act on: the key window, or failing that the
     /// main one -- the settings window can be key while a terminal is main.
     var activeWindow: TerminalWindow? {
@@ -89,9 +98,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             // One path, with or without a theme file: flags are a layer over
             // the defaults or over the theme, never a separate code path.
-            let loaded = try ThemeLoading.load(path: effective.themePath, overrides: effective.overrides)
+            let loaded = try ThemeLoading.load(
+                path: effective.themePath, overrides: effective.overrides, appearance: effective.appearance)
             report(loaded.diagnostics)
             loadedTheme = loaded.theme
+            settings.themeAdapts = loaded.cascade.adapts
 
             factory = try PaneFactory(
                 configuration: effective.configuration,
@@ -114,6 +125,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             applyQuickTerminalHotKey(previous: nil)
             applyThemeRules()
+            // The same path as a saved setting, which works out what moved.
+            appearanceObservation = NSApp.observe(\.effectiveAppearance) { _, _ in
+                Task { @MainActor in
+                    guard let delegate = NSApp.delegate as? AppDelegate else { return }
+                    delegate.apply(delegate.settings.settings)
+                }
+            }
 
             runCaptureHooks(window)
             NSApp.activate(ignoringOtherApps: true)
@@ -488,18 +506,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         for window in allWindows { window.apply(zoomed) }
         // Rule themes are laid over this one, so they are rebuilt with it.
         ruleThemes.removeAll()
+        ruleChoices.removeAll()
         chosen.removeAll()
         applyThemeRules()
     }
 
     // MARK: - Theme rules
 
-    /// Rule themes by path, each laid over the window's theme and zoomed.
-    private var ruleThemes: [String: ResolvedTheme] = [:]
-    /// What each pane was last given, by the theme's path (nil for the
+    /// Rule themes by what the rule named, each laid over the window's theme
+    /// and zoomed.
+    private var ruleThemes: [ThemeChoice: ResolvedTheme] = [:]
+    /// What each rule's theme name means. Kept, because a `-day` or `-night`
+    /// name is only settled by reading the theme, and rules are matched for
+    /// every pane on every beat.
+    private var ruleChoices: [String: ThemeChoice] = [:]
+    /// What each pane was last given, by the theme chosen (nil for the
     /// window's), so a pane is restyled only when its answer changes. A pane
     /// missing from it has not been asked yet.
-    private var chosen: [ObjectIdentifier: String?] = [:]
+    private var chosen: [ObjectIdentifier: ThemeChoice?] = [:]
     private var ruleTimer: Timer?
 
     /// Matches every pane against the rules, and restyles those whose answer
@@ -525,25 +549,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     guard let view = panes.view(for: leaf) else { continue }
                     let key = ObjectIdentifier(view)
                     seen.insert(key)
-                    let path =
+                    let choice =
                         rules.isEmpty
-                        ? nil : ThemeRule.theme(for: view.themeContext, in: rules).flatMap(catalog.resolve)
-                    if let previous = chosen[key], previous == path { continue }
-                    chosen[key] = path
-                    if path != nil || view.ruleTheme != nil { view.ruleTheme = path.flatMap(ruleTheme(at:)) }
+                        ? nil : ThemeRule.theme(for: view.themeContext, in: rules).flatMap(ruleChoice(named:))
+                    if let previous = chosen[key], previous == choice { continue }
+                    chosen[key] = choice
+                    if choice != nil || view.ruleTheme != nil { view.ruleTheme = choice.flatMap(ruleTheme(for:)) }
                 }
             }
         }
         chosen = chosen.filter { seen.contains($0.key) }
     }
 
-    private func ruleTheme(at path: String) -> ResolvedTheme? {
-        if let cached = ruleThemes[path] { return cached }
+    private func ruleChoice(named name: String) -> ThemeChoice? {
+        if let known = ruleChoices[name] { return known }
+        let choice = catalog.choice(name)
+        ruleChoices[name] = choice
+        return choice
+    }
+
+    /// A rule's theme on the window's page: beside a dark window that has no
+    /// day, `red-alert` is dark by day too, or production would be the one
+    /// pale pane in it.
+    private func ruleTheme(for choice: ThemeChoice) -> ResolvedTheme? {
+        if let cached = ruleThemes[choice] { return cached }
+        let path = choice.path
         do {
-            let loaded = try ThemeLoading.load(path: path, over: effective.themePath, overrides: effective.overrides)
+            let loaded = try ThemeLoading.load(
+                path: path, over: effective.themePath, overrides: effective.overrides,
+                appearance: choice.appearance ?? loadedTheme?.page ?? effective.appearance)
             report(loaded.diagnostics)
             let theme = shown(loaded.theme)
-            ruleThemes[path] = theme
+            ruleThemes[choice] = theme
             return theme
         } catch {
             FileHandle.standardError.write(Data("theme-rule: could not load \(path): \(error)\n".utf8))
@@ -578,16 +615,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// theme reload rebuilds glyphs, which a toggled setting should not.
     func apply(_ saved: Settings) {
         let previous = effective
-        effective = Effective(options: options, settings: saved, catalog: catalog)
+        effective = Effective(options: options, settings: saved, catalog: catalog, system: Self.systemAppearance)
         settings.themeProblems = effective.problems
 
-        if effective.themePath != previous.themePath || effective.overrides != previous.overrides {
+        let turned = effective.appearance != previous.appearance
+        if effective.themePath != previous.themePath || effective.overrides != previous.overrides
+            || (turned && settings.themeAdapts)
+        {
             reloadTheme()
         } else if effective.sprites != previous.sprites, let loadedTheme {
             present(loadedTheme)
         }
         if effective.themePath != previous.themePath || effective.watchTheme != previous.watchTheme
-            || effective.overrides != previous.overrides
+            || effective.overrides != previous.overrides || turned
         {
             themeWatcher?.stop()
             themeWatcher = nil
@@ -617,8 +657,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func reloadTheme() {
         do {
-            let loaded = try ThemeLoading.load(path: effective.themePath, overrides: effective.overrides)
+            let loaded = try ThemeLoading.load(
+                path: effective.themePath, overrides: effective.overrides, appearance: effective.appearance)
             report(loaded.diagnostics)
+            settings.themeAdapts = loaded.cascade.adapts
             settings.themeProblems = effective.problems + loaded.diagnostics.prefix(5).map(\.description)
             present(loaded.theme)
         } catch {
@@ -716,13 +758,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// good version and printing the problem means a stray comma never blanks
     /// the terminal you are looking at.
     private func startWatching(_ path: String) {
-        let watcher = ThemeWatcher(path: path, overrides: effective.overrides) { result in
+        let watcher = ThemeWatcher(
+            path: path, overrides: effective.overrides, appearance: effective.appearance
+        ) { result in
             switch result {
             case .success(let cascade):
                 report(ThemeVocabulary.validate(cascade))
                 let theme = ResolvedTheme(cascade)
                 Task { @MainActor in
-                    (NSApp.delegate as? AppDelegate)?.present(theme)
+                    guard let delegate = NSApp.delegate as? AppDelegate else { return }
+                    // Read before macOS switched: the switch loaded the file
+                    // again, and this would put the other half back.
+                    guard cascade.appearance == delegate.effective.appearance else { return }
+                    delegate.settings.themeAdapts = cascade.adapts
+                    delegate.present(theme)
                 }
             case .failure(let error):
                 FileHandle.standardError.write(Data("theme not reloaded: \(error)\n".utf8))

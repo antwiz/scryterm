@@ -10,6 +10,9 @@ struct Options {
 
     /// A stylesheet that sets palette, typography, chrome and effects.
     var theme: String?
+    /// The half of the theme to show; nil leaves it to the config file, then
+    /// to macOS.
+    var appearance: ThemeAppearance?
     /// False when --no-watch was given; nil leaves it to the config file.
     var watchTheme: Bool?
     /// The config file; nil means the standard place.
@@ -91,6 +94,14 @@ func parseOptions() -> Options {
         case "--theme":
             options.theme = value()
             options.pinned.insert("theme")
+        case "--appearance":
+            let word = value()
+            guard let parsed = ThemeAppearance(rawValue: word) else {
+                FileHandle.standardError.write(Data("--appearance expects light or dark\n".utf8))
+                exit(2)
+            }
+            options.appearance = parsed
+            options.pinned.insert("appearance")
         case "--no-watch":
             options.watchTheme = false
             options.pinned.insert("theme-watch")

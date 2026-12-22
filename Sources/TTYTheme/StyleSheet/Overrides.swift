@@ -120,24 +120,29 @@ public enum ThemeLoading {
     /// theme's, then the overrides. Plain cascade order, so a theme that
     /// sets only colours keeps the base's font, padding and chrome -- what
     /// a theme chosen by a rule, over the window's, wants to be.
-    public static func load(path: String, over base: String?, overrides: ThemeOverrides) throws -> Loaded {
+    public static func load(
+        path: String, over base: String?, overrides: ThemeOverrides, appearance: ThemeAppearance = .dark
+    ) throws -> Loaded {
         let under = try base.map { try Cascade.load(contentsOf: $0) }
         let over = try Cascade.load(contentsOf: path)
         let cascade = Cascade(
             (under?.sheets ?? []) + over.sheets + [overrides.stylesheet],
-            files: (under?.files ?? []) + over.files
+            files: (under?.files ?? []) + over.files,
+            appearance: appearance
         )
         return Loaded(theme: ResolvedTheme(cascade), cascade: cascade, diagnostics: ThemeVocabulary.validate(cascade))
     }
 
     /// Loads a theme file, or none, with command-line overrides on top.
-    public static func load(path: String?, overrides: ThemeOverrides) throws -> Loaded {
+    public static func load(
+        path: String?, overrides: ThemeOverrides, appearance: ThemeAppearance = .dark
+    ) throws -> Loaded {
         let layer = overrides.stylesheet
         let cascade: Cascade =
             if let path {
-                try Cascade.load(contentsOf: path, overrides: [layer])
+                try Cascade.load(contentsOf: path, overrides: [layer], appearance: appearance)
             } else {
-                Cascade([layer])
+                Cascade([layer], appearance: appearance)
             }
         return Loaded(
             theme: ResolvedTheme(cascade),

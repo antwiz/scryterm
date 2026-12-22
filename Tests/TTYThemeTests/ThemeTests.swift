@@ -7,10 +7,10 @@ private func resolve(_ source: String) throws -> ResolvedTheme {
     ResolvedTheme(Cascade([try StyleSheetParser.parse(source, file: "test.css")]))
 }
 
-private func shipped(_ name: String) throws -> ResolvedTheme? {
+private func shipped(_ name: String, _ appearance: ThemeAppearance = .dark) throws -> ResolvedTheme? {
     let path = FileManager.default.currentDirectoryPath + "/themes/\(name).css"
     guard FileManager.default.fileExists(atPath: path) else { return nil }
-    return ResolvedTheme(try Cascade.load(contentsOf: path))
+    return ResolvedTheme(try Cascade.load(contentsOf: path, appearance: appearance))
 }
 
 // MARK: - Colour
@@ -201,8 +201,7 @@ private func shipped(_ name: String) throws -> ResolvedTheme? {
 // MARK: - Shipped themes
 
 @Test(arguments: [
-    "cyberpunk", "fantasy", "cozy", "cyberpunk-skull", "fantasy-mimic",
-    "cyberpunk-day", "cyberpunk-skull-day", "fantasy-night", "fantasy-mimic-night", "cozy-night",
+    "scry", "cyberpunk", "fantasy", "cozy", "cyberpunk-skull", "fantasy-mimic", "red-alert",
 ])
 func shippedThemesExplainThemselves(_ name: String) throws {
     // These are the documentation as much as the code.
@@ -215,7 +214,7 @@ func shippedThemesExplainThemselves(_ name: String) throws {
 }
 
 @Test func theTwoExamplesAreActuallyDifferent() throws {
-    guard let cyber = try shipped("cyberpunk"), let fantasy = try shipped("fantasy")
+    guard let cyber = try shipped("cyberpunk"), let fantasy = try shipped("fantasy", .light)
     else { return }
 
     // The point of shipping two: they should disagree about nearly everything
@@ -246,7 +245,8 @@ func shippedThemesExplainThemselves(_ name: String) throws {
 }
 
 @Test func everyThemeHasADayAndANight() throws {
-    // A pair is a file and its `-day` or `-night` sibling. What makes one
+    // A pair is a file and its `-day` or `-night` sibling, or one file that
+    // holds both (`light-dark()`, `@media`). What makes one
     // half a real version of the theme rather than a recolouring is what
     // changes with the page, which nothing warns about at runtime: added
     // light clips to white on a pale page, so sparks and glow just vanish.
@@ -255,7 +255,16 @@ func shippedThemesExplainThemselves(_ name: String) throws {
     var halves: [String: (light: Int, dark: Int)] = [:]
     for file in files where file.hasSuffix(".css") {
         let name = String(file.dropLast(4))
-        let theme = ResolvedTheme(try Cascade.load(contentsOf: directory + file))
+        let cascade = try Cascade.load(contentsOf: directory + file)
+        try checkPage(of: ResolvedTheme(cascade), name)
+        if let other = cascade.counterpart { try checkPage(of: ResolvedTheme(other), name) }
+    }
+    #expect(halves.count >= 3)
+    for (family, counts) in halves {
+        #expect(counts.light == 1 && counts.dark == 1, "\(family) has \(counts.light) day, \(counts.dark) night")
+    }
+
+    func checkPage(of theme: ResolvedTheme, _ name: String) throws {
         let page = relativeLuminance(theme.background)
         let isLight = page > 0.5
         #expect(isLight || page < 0.1, "\(name) is neither a day nor a night page")
@@ -271,15 +280,11 @@ func shippedThemesExplainThemselves(_ name: String) throws {
             // bar here is for large text, so a pigment can stay a pigment.
             #expect(contrast(prompt, theme.background) >= 3, "\(name): the prompt on the page")
         }
-        guard isLight else { continue }
+        guard isLight else { return }
         #expect(theme.recencyStrength == 0, "\(name): a glow on a pale page")
         for (trigger, style) in theme.particles {
             #expect(style.blend == .normal, "\(name): \(trigger) adds light to a pale page")
         }
-    }
-    #expect(halves.count >= 3)
-    for (family, counts) in halves {
-        #expect(counts.light == 1 && counts.dark == 1, "\(family) has \(counts.light) day, \(counts.dark) night")
     }
 }
 

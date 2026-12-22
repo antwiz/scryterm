@@ -140,12 +140,16 @@ private func player(loop: Bool = false, rest: Double = 0) -> SpritePlayer {
         .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("themes")
     let files = try FileManager.default.contentsOfDirectory(atPath: themes.path).filter { $0.hasSuffix(".css") }
     for file in files {
-        let theme = ResolvedTheme(try Cascade.load(contentsOf: themes.appendingPathComponent(file).path))
-        for (anchor, sprite) in theme.sprites {
-            let sheet = try SpriteSheet(contentsOf: sprite.source)
-            for (mood, act) in sprite.acts {
-                guard let name = act.animation else { continue }
-                #expect(sheet.animations[name] != nil, "\(file): \(anchor) \(mood) plays '\(name)'")
+        // Both halves: a night may name sheets the day does not.
+        for appearance in ThemeAppearance.allCases {
+            let theme = ResolvedTheme(
+                try Cascade.load(contentsOf: themes.appendingPathComponent(file).path, appearance: appearance))
+            for (anchor, sprite) in theme.sprites {
+                let sheet = try SpriteSheet(contentsOf: sprite.source)
+                for (mood, act) in sprite.acts {
+                    guard let name = act.animation else { continue }
+                    #expect(sheet.animations[name] != nil, "\(file): \(anchor) \(mood) plays '\(name)'")
+                }
             }
         }
     }

@@ -13,7 +13,7 @@
 - marks: a heart for waiting, a ring for done, a soft cross for a
   failure, a light going round for work, a little timer for a job.
 
-cozy-night.css's page is cocoa; the night sheet deepens the outline, which
+cozy.css's page by night is cocoa; the night sheet deepens the outline, which
 the day's cream page wants soft, so the basket and the dresser still stand
 off it.
 """

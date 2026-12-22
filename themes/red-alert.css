@@ -11,13 +11,14 @@
  * Chosen as a window's own theme it works too, on the default type.
  */
 @theme "Red Alert";
-@description "A deep red page and amber warning text, for panes on production. Made for theme rules: it recolours a pane and leaves the window's style alone.";
+@description "A deep red page and amber warning text, or blush paper and oxblood ink by day, for panes on production. Made for theme rules: it recolours a pane and leaves the window's style alone.";
 
+/* Each colour by day, then by night. */
 :root {
-  --blood:  #1c0606;
-  --ink:    #ffe3d6;
-  --alarm:  #ff3b30;
-  --amber:  #ffb020;
+  --blood: light-dark(#fff1ee, #1c0606);
+  --ink:   light-dark(#3a0606, #ffe3d6);
+  --alarm: light-dark(#c4140c, #ff3b30);
+  --amber: light-dark(#9a5200, #ffb020);
 }
 
 terminal {
@@ -41,3 +42,23 @@ cell.prompt { color: var(--amber); font-weight: bold; glow: 0.4; }
 cell.input  { color: #ffffff; }
 
 pane:focused { border-color: var(--alarm); }
+
+/* By day: the same warning on a pale page, a pink so faint it reads as
+   paper until it sits beside a pane that is not on production, with ink-red
+   text. As on every day page, nothing adds light. */
+@media (prefers-color-scheme: light) {
+  terminal {
+    min-contrast: 4.5;
+    recency-glow: 0;
+    vignette: 0.3;
+    vignette-color: #f2b8b0;
+
+    palette:
+      var(--ink) var(--alarm) #1f7a2a var(--amber) #1f56b0 #8e2a86 #0f7a74 #b9a29d
+      #6b3a36    #e0261c      #2a9637 #b56a00      #2f6fd0 #a8399f #138f88 #d8c4bf;
+  }
+
+  cursor    { background: var(--alarm); color: #fff7f5; }
+  selection { background: #f6c3bc; color: var(--ink); }
+  cell.prompt { glow: 0; }
+}

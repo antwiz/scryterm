@@ -42,6 +42,19 @@ public enum PreviousName {
     }
 }
 
+/// What a theme's name means: a file, and the half of it to keep to if the
+/// name says one.
+public struct ThemeChoice: Sendable, Hashable {
+    public let path: String
+    /// From a `-day` or `-night` on the name; nil follows the window.
+    public let appearance: ThemeAppearance?
+
+    public init(path: String, appearance: ThemeAppearance? = nil) {
+        self.path = path
+        self.appearance = appearance
+    }
+}
+
 /// The themes a person can pick from by name.
 ///
 /// Themes are found in folders, earlier folders winning a name: the user's
@@ -59,6 +72,22 @@ public struct ThemeCatalog: Sendable {
         public let background: ThemeColor
         public let foreground: ThemeColor
         public let palette: [ThemeColor]
+        /// The page by day, for a file that holds both; the colours above
+        /// are then the night's. Nil for a theme with one page.
+        public let day: Page?
+    }
+
+    /// A theme's colours in one appearance, as the gallery shows them.
+    public struct Page: Sendable, Equatable {
+        public let background: ThemeColor
+        public let foreground: ThemeColor
+        public let palette: [ThemeColor]
+
+        init(_ theme: ResolvedTheme) {
+            background = theme.background
+            foreground = theme.foreground
+            palette = theme.ansi
+        }
     }
 
     public let directories: [URL]
@@ -90,7 +119,8 @@ public struct ThemeCatalog: Sendable {
                 found.append(
                     Entry(
                         path: path, name: name, title: cascade.name ?? name, summary: cascade.description,
-                        background: theme.background, foreground: theme.foreground, palette: theme.ansi
+                        background: theme.background, foreground: theme.foreground, palette: theme.ansi,
+                        day: cascade.counterpart.map { Page(ResolvedTheme($0)) }
                     ))
             }
         }
@@ -107,6 +137,24 @@ public struct ThemeCatalog: Sendable {
         for directory in directories {
             let path = directory.appendingPathComponent("\(value).css").path
             if FileManager.default.fileExists(atPath: path) { return path }
+        }
+        return nil
+    }
+
+    /// What a `theme` setting or a rule means. Beyond ``resolve(_:)``, the
+    /// name of a theme that has a day and a night can end in `-day` or
+    /// `-night` to keep to that half, whatever macOS shows: a rule may want
+    /// one, and the halves were files of those names before a theme could
+    /// hold both, which configs still say. A real file of the name wins.
+    public func choice(_ value: String) -> ThemeChoice? {
+        if let path = resolve(value) { return ThemeChoice(path: path) }
+        let ending = value.hasSuffix(".css") ? ".css" : ""
+        let name = value.dropLast(ending.count)
+        for (suffix, appearance) in [("-day", ThemeAppearance.light), ("-night", .dark)] where name.hasSuffix(suffix) {
+            guard let path = resolve(name.dropLast(suffix.count) + ending),
+                let cascade = try? Cascade.load(contentsOf: path), cascade.adapts
+            else { return nil }
+            return ThemeChoice(path: path, appearance: appearance)
         }
         return nil
     }

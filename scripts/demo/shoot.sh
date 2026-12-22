@@ -74,11 +74,14 @@ mkdir -p "$work/shots"
 
 # The demo's own config folder: nothing of the user's settings, session or
 # jobs is read or written. ROLES says what each pane plays (pane.py).
+# The appearance is pinned, or the pictures would turn light with the Mac
+# they are taken on.
 mkdir -p "$work/config/scry"
 configure() {
     cat > "$work/config/scry/config" <<EOF
 command = /usr/bin/python3 -I '$here/pane.py' '$root' '${ROLES:-tests,agent,waiting,finished,server}'
 sprites = false
+appearance = dark
 EOF
 }
 

@@ -137,6 +137,61 @@ private let sample = """
             == shipped.appendingPathComponent("dusk.css").path, "shadowed by name, so kept as a path")
 }
 
+@Test func aThemeWithADayAndANightIsListedWithBoth() throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    try "terminal { background: light-dark(#ffffff, #000000); }".write(
+        to: folder.appendingPathComponent("both.css"), atomically: true, encoding: .utf8)
+    try "terminal { background: #ffffff; }".write(
+        to: folder.appendingPathComponent("one.css"), atomically: true, encoding: .utf8)
+
+    let entries = ThemeCatalog(directories: [folder]).entries()
+    #expect(entries.map(\.name) == ["both", "one"])
+    #expect(entries[0].background == ThemeColor(hex: "#000000"))
+    #expect(entries[0].day?.background == ThemeColor(hex: "#ffffff"))
+    #expect(entries[1].day == nil, "one page, whichever it is")
+}
+
+@Test func aNameEndingInDayOrNightKeepsToThatHalf() throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    func write(_ name: String, _ css: String) throws -> String {
+        let file = folder.appendingPathComponent("\(name).css")
+        try css.write(to: file, atomically: true, encoding: .utf8)
+        return file.path
+    }
+    let both = try write("both", "terminal { background: light-dark(#ffffff, #000000); }")
+    let own = try write("own", "terminal { background: light-dark(#ffffff, #000000); }")
+    let ownNight = try write("own-night", "terminal { background: #101010; }")
+    _ = try write("one", "terminal { background: #ffffff; }")
+
+    let catalog = ThemeCatalog(directories: [folder])
+    #expect(catalog.choice("both") == ThemeChoice(path: both))
+    #expect(catalog.choice("both-day") == ThemeChoice(path: both, appearance: .light))
+    #expect(catalog.choice("both-night") == ThemeChoice(path: both, appearance: .dark))
+    #expect(
+        catalog.choice(folder.path + "/both-night.css") == ThemeChoice(path: both, appearance: .dark),
+        "a config may hold the path of a file that is now a half")
+    #expect(catalog.choice("own-night") == ThemeChoice(path: ownNight), "a real file wins")
+    #expect(catalog.choice("own-day") == ThemeChoice(path: own, appearance: .light))
+    #expect(catalog.choice("one-night") == nil, "a theme with one page has no night to keep to")
+    #expect(catalog.choice("nope-day") == nil)
+}
+
+@Test func theOldNamesOfTheShippedHalvesStillWork() throws {
+    let themes = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("themes")
+    let catalog = ThemeCatalog(directories: [themes])
+    for (name, half) in [
+        ("scry-day", ThemeAppearance.light), ("cyberpunk-day", .light), ("cyberpunk-skull-day", .light),
+        ("red-alert-day", .light), ("fantasy-night", .dark), ("fantasy-mimic-night", .dark), ("cozy-night", .dark),
+    ] {
+        #expect(catalog.choice(name)?.appearance == half, "\(name)")
+    }
+}
+
 @Test func theWatcherReportsAnAtomicSaveButNotItsOwnWrite() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     let file = root.appendingPathComponent("config")

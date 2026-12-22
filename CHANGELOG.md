@@ -9,8 +9,11 @@ The first public release.
   and Powerline separators drawn to tile.
 - Stylesheet themes that restyle the whole window -- palette, typography,
   frame, tab bar, dividers, ornaments, paper surfaces -- and reload as you
-  save. Cozy, Cyberpunk, Fantasy and their variants ship with day and night
-  versions, plus Red Alert for theme rules.
+  save. Cozy, Cyberpunk, Fantasy and their variants ship beside the default,
+  plus Red Alert for theme rules.
+- Every theme is a day and a night in one file, with `light-dark()` and
+  `@media (prefers-color-scheme: …)`, and the window follows macOS between
+  them. `appearance = dark` keeps to one, as does a name like `cozy-night`.
 - Pixel-art sprites in the window, each tab and each pane that act out
   commands, failures, bells and agents' turns, and speak when clicked.
 - Splits, tabs and windows; a command palette; search through scrollback;

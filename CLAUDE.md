@@ -611,10 +611,12 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   version on a parse failure rather than applying nothing.
 - `GhosttyCell` is a packed `uint64_t`, not a handle. Reading it into an
   optional silently yields nothing and every cell reads as plain output.
-- **Every theme is a day and a night**: a file and its `-day` or `-night`
-  sibling, which is an `@import` and what the page changes.
+- **Every theme is a day and a night in one file**: `light-dark()` for the
+  `:root` colours, and one `@media (prefers-color-scheme: …)` block at the
+  end for what else the page changes. `<name>-day` and `<name>-night` are
+  names for a half (`ThemeCatalog.choice`), not files.
   `everyThemeHasADayAndANight` fails for a theme with only one.
-- **Overriding a `:root` variable in the sibling recolours the chrome too.**
+- **A `:root` variable's day colour recolours the chrome too.**
   A dark bar on a day page keeps its lit colours only by naming them outright.
 - A pale page turns off everything that adds light: `particles { blend: add }`
   clips to white and vanishes, and a recency glow reads as a smudge. A particle
@@ -631,6 +633,12 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   the table, read it in `Resolution`, and wire it to something that draws.
 - `pane` matches a focused pane too, as in CSS. A theme that dims panes has to
   give `pane:focused` its own opacity.
+- **The appearance is settled when a `Cascade` is built** and nothing past
+  it knows of day or night. Whatever loads a theme for the window passes
+  `Effective.appearance`; the parameter's default is dark, so leaving it
+  out shows the night page by day. A check of a theme covers both halves
+  through `counterpart`. A rule's theme takes the window's page
+  (`ResolvedTheme.page`), not macOS's: the window may have only one.
 - **Command-line flags are a sheet, not sentinel values**: `ThemeOverrides`
   becomes `!important` declarations from `<command line>`. A new flag goes
   there, so it survives a hot reload and shows in diagnostics.

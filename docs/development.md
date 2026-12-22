@@ -52,6 +52,7 @@ swift run ttyshot --sample --out /tmp/sample.png          # reference frame
 swift run ttyshot --out /tmp/vim.png -- vim -u NONE       # a real program
 swift run ttyshot --glow 1.5 --glow-decay 1.2 --out /tmp/glow.png -- /bin/sh
 swift run ttyshot --sample --theme themes/fantasy.css --out /tmp/f.png
+swift run ttyshot --sample --theme mine.css --appearance light --out /tmp/day.png
 swift run ttyshot --sample --size 12 --scale 1 --pixelize --pixel-scale 2 --out /tmp/pixel.png
 ```
 
