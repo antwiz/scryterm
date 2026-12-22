@@ -1,11 +1,17 @@
 import Darwin
 
 extension PtyProcess {
+    /// The process leading whatever runs in the foreground; nil while the
+    /// shell itself is in the foreground.
+    public var foregroundProcess: pid_t? {
+        guard let foreground = pty.foregroundProcessGroup, foreground != pid else { return nil }
+        return foreground
+    }
+
     /// The command line of whatever runs in the foreground, argv[0] first;
     /// nil while the shell itself is in the foreground.
     public var foregroundCommandLine: [String]? {
-        guard let foreground = pty.foregroundProcessGroup, foreground != pid else { return nil }
-        return Self.arguments(of: foreground)
+        foregroundProcess.flatMap(Self.arguments(of:))
     }
 
     /// A process's arguments, from `KERN_PROCARGS2`: an argument count, the

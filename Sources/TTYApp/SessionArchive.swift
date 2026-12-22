@@ -1,13 +1,15 @@
 import AppKit
 import TTYPanes
+import TTYSession
 
 /// Everything needed to put the app's windows back after a restart: their
 /// frames, their tabs, each tab's splits, and for each pane where it was and
 /// what it had printed.
 ///
 /// A plain value, so saving and restoring are tested without a window: the
-/// app turns windows into one of these on quit and one of these into windows
-/// on launch, and the file in between is JSON beside a history file per pane.
+/// app turns windows into one of these as it runs and when it quits, and one
+/// of these into windows on launch, and the file in between is JSON beside a
+/// history file per pane.
 public struct SessionArchive: Codable, Equatable, Sendable {
     /// Bumped when the shape changes; an archive of another version is not
     /// read, and the app starts as if there were none.
@@ -15,6 +17,12 @@ public struct SessionArchive: Codable, Equatable, Sendable {
 
     public var version = SessionArchive.currentVersion
     public var windows: [Window]
+    /// When it was saved. Optional, as is ``finished``, so an archive from
+    /// before there was one still reads.
+    public var saved: Date?
+    /// Whether it was saved by quitting. One that was not is what was last
+    /// saved before the app stopped without warning.
+    public var finished: Bool?
 
     public struct Window: Codable, Equatable, Sendable {
         /// In screen coordinates, as AppKit gives them.
@@ -36,11 +44,26 @@ public struct SessionArchive: Codable, Equatable, Sendable {
         /// Whether it was its tab's companion. Optional so an archive
         /// written before there were companions still reads.
         public var companion: Bool?
+        /// The agent that was running and its conversation's id, as text: a
+        /// name this version does not know is then no conversation, rather
+        /// than an archive that will not read.
+        private var agent: String?
+        private var agentSession: String?
 
-        public init(directory: String?, history: String?, companion: Bool? = nil) {
+        public init(
+            directory: String?, history: String?, companion: Bool? = nil, conversation: AgentConversation? = nil
+        ) {
             self.directory = directory
             self.history = history
             self.companion = companion
+            agent = conversation?.agent.rawValue
+            agentSession = conversation?.id?.uuidString.lowercased()
+        }
+
+        /// The conversation its agent was in.
+        public var conversation: AgentConversation? {
+            guard let agent = agent.flatMap(AgentConversation.Agent.init(rawValue:)) else { return nil }
+            return AgentConversation(agent: agent, id: agentSession.flatMap(UUID.init(uuidString:)))
         }
     }
 
@@ -70,10 +93,11 @@ extension SessionArchive {
                 if index <= active { savedActive = saved.count }
                 saved.append(
                     Tab(
-                        panes: tree.map {
-                            Pane(
-                                directory: $0.currentDirectory, history: history($0),
-                                companion: $0.isCompanion ? true : nil)
+                        panes: tree.map { view in
+                            let conversation = view.conversation
+                            return Pane(
+                                directory: view.restoredDirectory(resuming: conversation), history: history(view),
+                                companion: view.isCompanion ? true : nil, conversation: conversation)
                         },
                         focused: focused
                     ))
@@ -84,9 +108,8 @@ extension SessionArchive {
 
     /// A pane's history as it is stored: its primary screen and scrollback,
     /// cut to ``historyLimit`` at a line break, from the front.
-    @MainActor
-    public static func history(of view: TerminalView) -> [UInt8]? {
-        guard let bytes = view.session.withTerminal({ try? $0.primaryScreenHistory() }), !bytes.isEmpty
+    public static func history(of session: TerminalSession) -> [UInt8]? {
+        guard let bytes = session.withTerminal({ try? $0.primaryScreenHistory() }), !bytes.isEmpty
         else { return nil }
         return trimmed(bytes, to: historyLimit)
     }
@@ -102,10 +125,12 @@ extension SessionArchive {
     }
 
     /// Drawn under a restored pane's history, before the new shell's prompt,
-    /// so it is plain where the old session ends.
-    public static func restoredMarker(at date: Date = Date()) -> [UInt8] {
+    /// so it is plain where the old session ends -- and, when the app did not
+    /// quit but stopped, that what came after `date` is missing.
+    public static func restoredMarker(at date: Date = Date(), finished: Bool = true) -> [UInt8] {
         let stamp = date.formatted(date: .abbreviated, time: .shortened)
-        return Array("\r\n\u{1b}[0;2m── restored from \(stamp) ──\u{1b}[0m\r\n".utf8)
+        let verb = finished ? "restored" : "recovered"
+        return Array("\r\n\u{1b}[0;2m── \(verb) from \(stamp) ──\u{1b}[0m\r\n".utf8)
     }
 }
 
@@ -129,7 +154,10 @@ public struct SessionStore: Sendable {
 
     /// Replaces whatever was saved. Written beside the old folder and swapped
     /// in, so a crash mid-save leaves the last good session, not half of one.
-    public func save(_ archive: SessionArchive, histories: [String: [UInt8]]) throws {
+    ///
+    /// - Parameter keeping: histories already saved that have not changed,
+    ///   by name. They are linked into the new folder, not written again.
+    public func save(_ archive: SessionArchive, histories: [String: [UInt8]], keeping: [String] = []) throws {
         let manager = FileManager.default
         let parent = folder.deletingLastPathComponent()
         try manager.createDirectory(
@@ -145,6 +173,12 @@ public struct SessionStore: Sendable {
             try write(encoder.encode(archive), to: staging.appendingPathComponent("session.json"))
             for (name, bytes) in histories {
                 try write(Data(bytes), to: staging.appendingPathComponent(name))
+            }
+            for name in keeping {
+                // One that has gone is a pane without its scrollback, not a
+                // session lost.
+                try? manager.linkItem(
+                    at: folder.appendingPathComponent(name), to: staging.appendingPathComponent(name))
             }
             if manager.fileExists(atPath: folder.path) {
                 _ = try manager.replaceItemAt(folder, withItemAt: staging)
@@ -180,6 +214,39 @@ public struct SessionStore: Sendable {
     public func history(named name: String?) -> [UInt8]? {
         guard let name, !name.isEmpty, !name.contains("/"), !name.hasPrefix(".") else { return nil }
         return (try? Data(contentsOf: folder.appendingPathComponent(name))).map { Array($0) }
+    }
+
+    /// How often a session may be opened with nothing saved after it before
+    /// it is taken for what stops the app.
+    static let attemptLimit = 2
+
+    /// Where a session that kept stopping the app is moved, beside its own
+    /// folder.
+    public var setAsideFolder: URL {
+        folder.deletingLastPathComponent().appendingPathComponent("session-set-aside", isDirectory: true)
+    }
+
+    /// Notes that the saved session is about to be opened, and says whether
+    /// it should be.
+    ///
+    /// Saving while the app runs means a session can hold whatever stopped
+    /// it, and would stop it again at every launch. The note is kept in the
+    /// session's folder, which the next save replaces: one still there says
+    /// the app never got that far. After ``attemptLimit`` of them the session
+    /// is moved to ``setAsideFolder``, for the user to look at, and the app
+    /// starts fresh.
+    public func beginRestoring() -> Bool {
+        let manager = FileManager.default
+        guard manager.fileExists(atPath: archiveFile.path) else { return true }
+        let note = folder.appendingPathComponent("attempts")
+        let attempts = (try? String(contentsOf: note, encoding: .utf8)).flatMap(Int.init) ?? 0
+        if attempts >= Self.attemptLimit {
+            try? manager.removeItem(at: setAsideFolder)
+            try? manager.moveItem(at: folder, to: setAsideFolder)
+            return false
+        }
+        try? write(Data(String(attempts + 1).utf8), to: note)
+        return true
     }
 
     /// Forgets the saved session: the app quit with no windows open, and the

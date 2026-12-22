@@ -112,6 +112,14 @@ beneath the agent's own, `id=agents/<id>`, titled with its type, and
 clears it when it stops. Another agent's subagents can be reported the
 same way, as long as each has a stable id.
 
+## After a restart
+
+Scry reopens a pane where an agent was running with the command that resumes
+its conversation at the prompt. Claude Code's opens the conversation itself;
+Codex's and pi's open their list to pick from. OpenCode and Gemini CLI get
+nothing yet. How each is found is in
+[explainers/session-restore.md](explainers/session-restore.md).
+
 ## Letting an agent drive the terminal
 
 `scry-ctl` opens panes and tabs, runs commands in them, types into them

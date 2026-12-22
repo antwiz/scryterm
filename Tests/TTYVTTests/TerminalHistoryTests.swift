@@ -59,3 +59,19 @@ private func text(_ bytes: [UInt8]) -> String { String(decoding: bytes, as: UTF8
     let text = try terminal.text()
     #expect(text.hasPrefix("red\nabcdefghijklmno"), "no escapes, and a wrapped line whole")
 }
+
+@Test func recentHistoryIsTheEndOfItAndTheScreen() throws {
+    let terminal = try Terminal(columns: 20, rows: 4)
+    for index in 0..<100 { terminal.write("line \(index)\r\n") }
+    let recent = text(try #require(try terminal.recentHistory(rows: 10)))
+    #expect(recent.contains("line 99"))
+    #expect(recent.contains("line 91"), "ten rows, the last of them the empty one the cursor is on")
+    #expect(!recent.contains("line 90"))
+    #expect(try terminal.recentHistory(rows: 1_000) == terminal.primaryScreenHistory(), "short of that, all of it")
+}
+
+@Test func recentHistoryIsNotReadUnderAFullScreenProgram() throws {
+    let terminal = try Terminal(columns: 20, rows: 4)
+    terminal.write("$ vim\r\n\u{1b}[?1049h")
+    #expect(try terminal.recentHistory(rows: 10) == nil)
+}

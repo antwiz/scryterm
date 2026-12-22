@@ -12,11 +12,18 @@ extension TerminalView {
     /// is taken to be up once output has come and gone quiet. Either way it
     /// goes in after ``PromptWait/limit``: a shell that never says or never
     /// prints still gets it.
-    public func send(afterPrompt command: String) {
+    ///
+    /// - Parameters:
+    ///   - submitting: whether to press Return after it. Without, it waits at
+    ///     the prompt for the user to.
+    ///   - unlessTyped: give up when the user has typed here since, so the two
+    ///     do not run together on one line.
+    public func send(afterPrompt command: String, submitting: Bool = true, unlessTyped: Bool = false) {
         let integrated = expectsInputMarks
         let clock = ContinuousClock()
         let start = clock.now
         let first = session.outputGeneration
+        let typed = userInputCount
         Task { @MainActor [weak self] in
             var generation = first
             var changed = start
@@ -34,7 +41,8 @@ extension TerminalView {
                 if ready { break }
                 try? await Task.sleep(for: .milliseconds(30))
             }
-            try? self?.session.send(command + "\r")
+            guard let self, !unlessTyped || self.userInputCount == typed else { return }
+            try? self.session.send(submitting ? command + "\r" : command)
         }
     }
 

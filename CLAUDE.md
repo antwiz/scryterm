@@ -1087,6 +1087,21 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   arranged by flags; a capture restores but never saves. Otherwise a
   `swift run` or a test would save over the user's session.
 - Quitting with no windows clears the session: the user closed them.
+- **A save while the app runs never reads scrollback on the main thread, nor
+  all of it** (`SessionSaver`): reading holds the terminal lock. Every write
+  goes through its queue, the quit's too, or an older save lands on a newer.
+- A saved history is never written in place: the next save hard-links it.
+- **A conversation is saved as an agent and an id, never a command**
+  (`AgentConversation`): the archive is a file, and the command goes into a
+  shell. A record of Claude's is believed only if it is no older than the
+  process, since pids are reused; the `.key` files beside it are never read.
+- **A pane with an agent is saved in the agent's folder, not the shell's**
+  (`restoredDirectory`): after `cd project && claude` the shell has not
+  reported the new one, and `--resume` finds nothing from the old.
+- A resume command waits for Return by default. It is dropped once the user
+  has typed in the pane, and kept for the next restart until then.
+- To try restoring, set `CFFIXED_USER_HOME` to an empty folder, or the
+  session saved over is the user's own.
 
 ## Working with the quick terminal
 

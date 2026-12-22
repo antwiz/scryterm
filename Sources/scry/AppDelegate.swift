@@ -118,7 +118,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             startControl()
             startJobs()
             let restored = effective.restoreSession ? restoreSession() : []
-            let window = try restored.first ?? openWindow(program: effective.launchConfiguration)
+            let window =
+                try restored.first
+                ?? openWindow(program: effective.launchConfiguration, history: setAsideNotice)
+            startSaving()
 
             if let path = effective.themePath, effective.watchTheme {
                 startWatching(path)
@@ -143,7 +146,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         scheduler.stop()
-        saveSession()
+        saveTimer?.invalidate()
+        saveSession(finished: true)
         controlServer?.stop()
     }
 
@@ -172,9 +176,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// window's focused pane is. It opens where the last one would cascade
     /// to, so it does not land exactly on top of it.
     @discardableResult
-    private func openWindow(program: PtyProcess.Configuration? = nil) throws -> TerminalWindow {
+    private func openWindow(
+        program: PtyProcess.Configuration? = nil, history: [UInt8]? = nil
+    ) throws -> TerminalWindow {
         guard let factory else { throw StartupError.notLaunched }
-        let first = try factory.makePane(directory: activeWindow?.view.currentDirectory, program: program)
+        let first = try factory.makePane(
+            directory: activeWindow?.view.currentDirectory, history: history, program: program)
         let window = TerminalWindow(
             title: factory.theme.name, tree: .leaf(first), focusing: 0,
             makePane: { try factory.makePane(directory: $0) }
@@ -286,31 +293,51 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// on its own, and what it quits with is not what the user left.
     private var savesSession: Bool { options.capture == nil }
 
+    private lazy var saver = sessions.map { SessionSaver(store: $0) }
+    private var saveTimer: Timer?
+    /// Says, in the window opened instead, that the last session was not.
+    private var setAsideNotice: [UInt8]?
+
+    /// Saves the session every so often while the app runs, so what a crash
+    /// loses is little. A look that finds nothing changed writes nothing.
+    private func startSaving() {
+        guard saver != nil, savesSession else { return }
+        let timer = Timer(timeInterval: SessionSaver.interval, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.saveSession(finished: false) }
+        }
+        // Nobody waits for it, so it can go with whatever else wakes the Mac.
+        timer.tolerance = SessionSaver.interval / 3
+        RunLoop.main.add(timer, forMode: .common)
+        saveTimer = timer
+    }
+
     /// Saves every window as it is. With none left, forgets the session: the
     /// user closed them, and the next launch should start fresh.
-    private func saveSession() {
-        guard let sessions, savesSession else { return }
-        guard effective.restoreSession, !windows.isEmpty else { return sessions.clear() }
-        var histories: [String: [UInt8]] = [:]
-        let keepHistory = effective.restoreScrollback
-        let archive = SessionArchive(windows) { view in
-            guard keepHistory, let bytes = SessionArchive.history(of: view) else { return nil }
-            let name = "\(histories.count).vt"
-            histories[name] = bytes
-            return name
-        }
-        do {
-            try sessions.save(archive, histories: histories)
-        } catch {
-            NSLog("could not save the session: \(error)")
+    private func saveSession(finished: Bool) {
+        guard let saver, savesSession else { return }
+        guard effective.restoreSession, !windows.isEmpty else { return saver.clear() }
+        if finished {
+            saver.finish(windows, keepingHistory: effective.restoreScrollback)
+        } else {
+            saver.save(windows, keepingHistory: effective.restoreScrollback)
         }
     }
 
     /// Opens the saved session's windows, oldest first. Empty when there is
     /// none, or none of it would start.
     private func restoreSession() -> [TerminalWindow] {
-        guard let sessions, let factory, let archive = sessions.load() else { return [] }
-        let marker = SessionArchive.restoredMarker()
+        guard let sessions, let factory else { return [] }
+        // A capture saves nothing, so its note would never be taken back.
+        if savesSession, !sessions.beginRestoring() {
+            let folder = sessions.setAsideFolder.path
+            NSLog("the last session stopped the app each time it was opened; it is in \(folder)")
+            setAsideNotice = Array(
+                "\u{1b}[2mScry stopped twice while reopening your last session, so it started fresh.\r\nThat session is kept in \(folder)\u{1b}[0m\r\n\r\n"
+                    .utf8)
+            return []
+        }
+        guard let archive = sessions.load() else { return [] }
+        let marker = SessionArchive.restoredMarker(at: archive.saved ?? Date(), finished: archive.finished ?? true)
         let makePane: @MainActor (String?) throws -> TerminalView = { try factory.makePane(directory: $0) }
         func start(_ pane: SessionArchive.Pane) throws -> TerminalView {
             let history = sessions.history(named: pane.history).map { $0 + marker }
@@ -318,6 +345,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // Commands from before the restart are not kept: only what is
             // run from now on is there to read.
             view.isCompanion = pane.companion == true
+            if let conversation = pane.conversation { view.offer(conversation, mode: effective.resumeAgents) }
             return view
         }
 

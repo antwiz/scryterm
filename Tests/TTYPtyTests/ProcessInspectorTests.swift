@@ -70,3 +70,14 @@ private func connect(to port: Int) -> Int32 {
     #expect(ProcessInspector.process(999_999) == nil)
     #expect(ProcessInspector.sockets(of: 999_999).isEmpty)
 }
+
+@Test func aProcessSaysWhenItStarted() throws {
+    let before = Date()
+    let child = Process()
+    child.executableURL = URL(fileURLWithPath: "/bin/sleep")
+    child.arguments = ["30"]
+    try child.run()
+    defer { child.terminate() }
+    let started = try #require(ProcessInspector.process(child.processIdentifier)).started
+    #expect(started.timeIntervalSince(before) > -1 && started.timeIntervalSince(before) < 10)
+}
