@@ -22,7 +22,9 @@ The first public release.
   pane is quiet to a few percent of that (`scrollback-limit-bytes`).
 - Synchronized output (mode 2026): a program's redraw is shown whole or not
   at all.
-- Session restore: windows, tabs, splits, directories and scrollback.
+- Session restore, after a quit or a crash: windows, tabs, splits,
+  directories and scrollback. Where an agent was running, the command that
+  resumes its conversation waits at the prompt (`resume-agents`).
 - Attention for background panes: dock badge, bounce and desktop
   notifications, rate-limited.
 - Agent support: Claude Code, Codex and OpenCode turns are followed, and

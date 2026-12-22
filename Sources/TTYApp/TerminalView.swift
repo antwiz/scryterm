@@ -207,6 +207,13 @@ public final class TerminalView: NSView {
     /// close.
     public internal(set) var userInputCount = 0
 
+    /// The conversation put at this pane's prompt when it was restored.
+    var offeredConversation: OfferedConversation?
+
+    /// The file its history is saved in: the same one for as long as it is
+    /// open, so a save can keep what has not changed.
+    let historyName = UUID().uuidString + ".vt"
+
     /// How many times the shell has said its line editor is reading input
     /// (OSC 133;B): the moment typed text reaches it rather than whatever
     /// runs before it.

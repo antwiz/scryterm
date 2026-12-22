@@ -123,6 +123,11 @@ public enum SettingsSchema {
             name: "restore-scrollback", kind: .boolean,
             summary: "Keep each pane's scrollback across a restart. It is saved to disk, readable only by you."),
         SettingKey(
+            name: "resume-agents", kind: .keyword(["type", "run", "off"]),
+            summary:
+                "What a reopened pane does about the coding agent that was running in it: `type` (the default) puts the command that resumes its conversation at the prompt, for you to press Return, `run` runs it, `off` does neither."
+        ),
+        SettingKey(
             name: "scrollback-limit-bytes", kind: .integer(0...2_000_000_000),
             summary:
                 "How much history each pane may keep, in bytes before compression: 50000000 (the default) is about 48,000 lines at 120 columns. Applies to new panes."
@@ -230,6 +235,7 @@ public struct Settings: Sendable, Equatable {
     public var recaps: Bool?
     public var restoreSession: Bool?
     public var restoreScrollback: Bool?
+    public var resumeAgents: String?
     public var scrollbackLimitBytes: Int?
     public var quickTerminalHotKey: String?
     public var themeRules: [ThemeRule] = []
@@ -406,6 +412,7 @@ public struct Settings: Sendable, Equatable {
         case "recaps": recaps = boolean()
         case "restore-session": restoreSession = boolean()
         case "restore-scrollback": restoreScrollback = boolean()
+        case "resume-agents": resumeAgents = text()
         case "scrollback-limit-bytes": scrollbackLimitBytes = integer()
         case "quick-terminal-hotkey": quickTerminalHotKey = text()
         case "control": control = text()
@@ -461,6 +468,7 @@ public struct Settings: Sendable, Equatable {
         case "recaps": recaps.map { $0 ? "true" : "false" }
         case "restore-session": restoreSession.map { $0 ? "true" : "false" }
         case "restore-scrollback": restoreScrollback.map { $0 ? "true" : "false" }
+        case "resume-agents": resumeAgents
         case "scrollback-limit-bytes": scrollbackLimitBytes.map(String.init)
         case "quick-terminal-hotkey": quickTerminalHotKey
         case "control": control

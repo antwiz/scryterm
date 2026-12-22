@@ -49,9 +49,15 @@ Each pane has a **directory bar** with its folder as a path you can click
 through to the Finder, and its git branch (`directory-bar` moves it below
 the pane or turns it off).
 
-**Sessions survive a restart**: windows, tabs, splits, directories and
-scrollback come back. Scrollback is saved to disk, readable only by you;
-`restore-scrollback = false` keeps the layout and writes none.
+**Sessions survive a restart**, and a crash: windows, tabs, splits,
+directories and scrollback come back. Scrollback is saved to disk, readable
+only by you; `restore-scrollback = false` keeps the layout and writes none.
+
+**Agents pick up where they left off.** A reopened pane where Claude Code was
+running has `claude --resume` and its conversation at the prompt: press
+Return to go on, or type something else. Codex and pi open their list of
+conversations instead. `resume-agents = run` presses Return for you, and
+`off` leaves the prompt empty.
 
 The **quick terminal** drops from the top of the screen on a global hotkey
 from any app, and hides when you click away. Set the key with
@@ -291,6 +297,7 @@ decides.
 | `scrollback-limit-bytes` | History per pane, in bytes before compression. Default 50000000, about 48,000 lines at 120 columns. |
 | `confirm-close` | Ask before closing a pane, tab or window, or quitting, while a program is running in it. |
 | `restore-session`, `restore-scrollback` | Reopen the windows, tabs and splits you quit with; keep each pane's scrollback too. |
+| `resume-agents` | The agent that was running in a reopened pane: `type` its resume command at the prompt (the default), `run` it, or `off`. |
 | `quick-terminal-hotkey` | A key that drops a terminal from the top of the screen from any app, like `ctrl+grave`. |
 | `file-links` | Where a ⌘-clicked file goes: `editor` (beside the pane) or `system` (its own app). |
 | `theme-rule` | A theme for panes by host, directory or program. One per line. |

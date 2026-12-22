@@ -50,6 +50,8 @@ struct Effective: Equatable {
     var recaps: Bool
     var restoreSession: Bool
     var restoreScrollback: Bool
+    /// What a restored pane does about the agent that was running in it.
+    var resumeAgents: ResumeAgents
     /// Bytes of history a new pane may keep.
     var scrollbackLimit: Int
     /// The global hotkey for the quick terminal, as written; nil for none.
@@ -108,6 +110,7 @@ struct Effective: Equatable {
         recaps = settings.recaps ?? true
         restoreSession = settings.restoreSession ?? true
         restoreScrollback = settings.restoreScrollback ?? true
+        resumeAgents = settings.resumeAgents.flatMap(ResumeAgents.init(rawValue:)) ?? .type
         scrollbackLimit = settings.scrollbackLimitBytes ?? TerminalSession.defaultScrollbackLimit
         quickTerminalHotKey = settings.quickTerminalHotKey
         themeRules = settings.themeRules

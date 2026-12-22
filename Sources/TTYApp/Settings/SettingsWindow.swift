@@ -320,6 +320,18 @@ private struct TerminalPane: View {
                 Toggle("Reopen windows, tabs and splits after quitting", isOn: onByDefault(\.restoreSession))
                 Toggle("Keep each pane's scrollback too", isOn: onByDefault(\.restoreScrollback))
                     .disabled(model.settings.restoreSession == false)
+                Picker(
+                    "Agents in reopened panes",
+                    selection: Binding(
+                        get: { model.settings.resumeAgents ?? "type" },
+                        set: { model.settings.resumeAgents = $0 == "type" ? nil : $0 }
+                    )
+                ) {
+                    Text("Type the resume command").tag("type")
+                    Text("Resume by themselves").tag("run")
+                    Text("Do nothing").tag("off")
+                }
+                .disabled(model.settings.restoreSession == false)
                 TextField(
                     "Quick terminal hotkey",
                     text: Binding(

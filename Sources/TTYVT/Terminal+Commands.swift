@@ -135,7 +135,7 @@ extension Terminal {
     }
 
     /// A cell by its place in the whole screen, scrollback included.
-    private func screenRef(_ coordinate: GhosttyPointCoordinate) throws -> GhosttyGridRef {
+    func screenRef(_ coordinate: GhosttyPointCoordinate) throws -> GhosttyGridRef {
         var point = GhosttyPoint()
         point.tag = GHOSTTY_POINT_TAG_SCREEN
         point.value.coordinate = coordinate

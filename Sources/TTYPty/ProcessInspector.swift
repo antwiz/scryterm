@@ -16,11 +16,17 @@ public enum ProcessInspector {
         /// `PORT` cannot be read, only its arguments.
         public var arguments: [String]
 
-        public init(pid: pid_t, parent: pid_t, name: String, arguments: [String]) {
+        /// When it started, to tell it from an earlier process with its number.
+        public var started: Date
+
+        public init(
+            pid: pid_t, parent: pid_t, name: String, arguments: [String], started: Date = .distantPast
+        ) {
             self.pid = pid
             self.parent = parent
             self.name = name
             self.arguments = arguments
+            self.started = started
         }
     }
 
@@ -97,7 +103,9 @@ public enum ProcessInspector {
             String(decoding: raw.prefix { $0 != 0 }, as: UTF8.self)
         }
         return Process(
-            pid: pid, parent: pid_t(info.pbi_ppid), name: name.isEmpty ? command : name, arguments: arguments(pid))
+            pid: pid, parent: pid_t(info.pbi_ppid), name: name.isEmpty ? command : name, arguments: arguments(pid),
+            started: Date(
+                timeIntervalSince1970: TimeInterval(info.pbi_start_tvsec) + TimeInterval(info.pbi_start_tvusec) / 1e6))
     }
 
     /// `KERN_PROCARGS2`: an argument count, the executable's path, padding,

@@ -96,7 +96,7 @@ private func temporaryFolder() -> URL {
     var history: [UInt8]?
     for _ in 0..<100 where history.map({ !String(decoding: $0, as: UTF8.self).contains("earlier") }) ?? true {
         Thread.sleep(forTimeInterval: 0.02)
-        history = SessionArchive.history(of: old)
+        history = SessionArchive.history(of: old.session)
     }
     let saved = try #require(history)
 

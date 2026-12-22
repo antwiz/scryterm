@@ -35,6 +35,21 @@ extension Terminal {
         return try Self.format(copy)
     }
 
+    /// The last `rows` rows of the primary screen and its scrollback, as
+    /// ``primaryScreenHistory()`` gives the whole of it; nil while a
+    /// full-screen program covers them. For saving a pane while it is in
+    /// use: reading holds the terminal's lock and uncompresses what it
+    /// reads, so it takes the end and leaves the rest alone.
+    public func recentHistory(rows: Int) throws -> [UInt8]? {
+        guard !isAlternateScreen else { return nil }
+        let total = totalRows
+        guard total > rows else { return try Self.format(handle) }
+        let start = try screenRef(GhosttyPointCoordinate(x: 0, y: UInt32(clamping: total - rows)))
+        let end = try screenRef(
+            GhosttyPointCoordinate(x: UInt16(clamping: columns - 1), y: UInt32(clamping: total - 1)))
+        return try Self.format(handle, selection: GhosttySelection(start: start, end: end, rectangle: false))
+    }
+
     /// What the terminal shows, as plain text: the active screen and its
     /// scrollback, soft-wrapped lines whole, trailing blanks trimmed. What a
     /// program reading a pane wants -- the words, not the colours.
