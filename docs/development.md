@@ -24,7 +24,11 @@ swift run scry --theme themes/cyberpunk.css # watched: edit it and look
 
 `scry --capture out.png` makes the app photograph itself through the
 renderer's own path. That works with no screen-recording permission and
-captures the surface rather than whatever is composited over it.
+captures the surface rather than whatever is composited over it. With
+`--capture-seconds 8` it films instead: `--capture` names a folder, which
+gets a frame every tenth of a second (`--capture-fps`) and a
+`frames.ffconcat` that gives ffmpeg each frame's real time on screen.
+`scripts/demo/video.sh` cuts the website's intro video from such films.
 `scripts/bundle-app.sh --install` builds the app bundle into
 `~/Applications`.
 

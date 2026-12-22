@@ -27,6 +27,11 @@ struct Options {
     /// needs no screen-recording permission.
     var capture: String?
     var captureAfter: Double = 1.5
+    /// Film rather than photograph: `capture` names a folder, which gets a
+    /// frame every 1/`captureFPS` seconds for this long, and a list of them
+    /// with how long each stayed on screen.
+    var captureSeconds: Double = 0
+    var captureFPS: Double = 10
     /// A sprite to click just before capturing, to show its cloud.
     var captureSpeech: SpriteAnchor?
     /// Text to find just before capturing, to show the find bar and matches.
@@ -148,6 +153,8 @@ func parseOptions() -> Options {
             options.pinned.insert("bitmap-font")
         case "--capture": options.capture = value()
         case "--capture-after": options.captureAfter = number()
+        case "--capture-seconds": options.captureSeconds = number()
+        case "--capture-fps": options.captureFPS = max(1, number())
         case "--capture-speech":
             let anchor = value()
             guard let parsed = SpriteAnchor(rawValue: anchor) else {

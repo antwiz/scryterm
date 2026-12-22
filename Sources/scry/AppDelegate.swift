@@ -743,7 +743,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     if let quick = self.quickTerminal?.terminal { window = quick }
                 }
                 do {
-                    try window.capturePNG(to: path)
+                    if self.options.captureSeconds > 0 {
+                        try await Self.film(
+                            window, into: path, for: self.options.captureSeconds, fps: self.options.captureFPS)
+                    } else {
+                        try window.capturePNG(to: path)
+                    }
                     print("wrote \(path)")
                 } catch {
                     FileHandle.standardError.write(Data("capture failed: \(error)\n".utf8))
@@ -751,6 +756,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 NSApp.terminate(nil)
             }
         }
+    }
+
+    /// Writes a frame of `window` into `folder` on each tick for `seconds`,
+    /// and `frames.ffconcat`, which gives each frame the time until the
+    /// next: a frame that took longer than a tick to draw stays on screen
+    /// as long as it really did, so the film keeps the demo's own pace.
+    private static func film(_ window: TerminalWindow, into folder: String, for seconds: Double, fps: Double)
+        async throws
+    {
+        try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+        let start = Date()
+        let tick = 1 / fps
+        var frames: [(name: String, at: Double)] = []
+        while true {
+            let at = Date().timeIntervalSince(start)
+            guard at < seconds else { break }
+            let name = String(format: "frame-%05d.png", frames.count)
+            try window.capturePNG(to: (folder as NSString).appendingPathComponent(name))
+            frames.append((name, at))
+            let next = Double(frames.count) * tick
+            let wait = next - Date().timeIntervalSince(start)
+            if wait > 0 { try await Task.sleep(for: .seconds(wait)) }
+        }
+        var list = "ffconcat version 1.0\n"
+        for (index, frame) in frames.enumerated() {
+            let end = index + 1 < frames.count ? frames[index + 1].at : seconds
+            list += "file '\(frame.name)'\nduration \(String(format: "%.4f", end - frame.at))\n"
+        }
+        // The concat demuxer drops the last frame's duration unless the
+        // frame is listed again.
+        if let last = frames.last { list += "file '\(last.name)'\n" }
+        try list.write(
+            toFile: (folder as NSString).appendingPathComponent("frames.ffconcat"), atomically: true, encoding: .utf8)
     }
 
     /// Reapplies the theme whenever it, or anything it imports, is saved.

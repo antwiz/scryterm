@@ -56,19 +56,30 @@
       </div>
       <p class="beta"><span class="beta-tag">Beta</span> Scry is in beta: good enough to work in every day, with rough edges still to find. Things will change, and some will break.</p>
 
+      <!-- Filmed in Scry from the scripted demo (scripts/demo/video.sh). It
+           has controls and plays when asked; main.js plays it, muted, only
+           while it is on screen, and never under reduced motion. -->
+      <figure class="shot shot-wide frame reveal" style="margin-left: auto; margin-right: auto;">
+        <video class="intro" src="videos/intro.mp4" poster="videos/intro.webp" width="1920" height="1080"
+               controls muted playsinline preload="none"
+               aria-label="A 29-second tour of Scry, filmed in it. An agent adds rate limiting, and each file lights in the side panel as it writes it. The user's tests run in a companion pane beside it, and the agent reads their result from there. Then a tab's activity card, the dashboard with the history and a map of the changes, and the README the agent edited, open formatted beside it."></video>
+      </figure>
+
       <figure class="shot shot-wide frame reveal" style="margin-left: auto; margin-right: auto;">
         <img src="images/window.webp" width="2248" height="978"
-             alt="A Scry window. The sidebar lists four tabs, one line each with a state mark: an agent working, with its two subagents, Explore and Plan, listed beneath it; one waiting on a permission; one finished; a dev server. Two panes show tests passing and an agent adding rate limiting. The side panel lights the files the agent is writing, draws the history as a pixel skyline, and maps the uncommitted changes by size.">
+             alt="A Scry window. The sidebar lists four tabs, one line each with a state mark: an agent working, with its two subagents, Explore and Plan, listed beneath it; one waiting on a permission; one finished; a dev server. Two panes: the user's test watcher, 31 passing, in a companion pane marked with a hollow square, and beside it an agent adding rate limiting, which reads the tests from the companion. The side panel lights the files the agent is writing, draws the history as a pixel skyline, and maps the uncommitted changes by size.">
         <span class="pin" style="--x: 0%; --y: 8%" aria-hidden="true">1</span>
-        <span class="pin" style="--x: 50%; --y: 0%" aria-hidden="true">2</span>
-        <span class="pin" style="--x: 74%; --y: 27.5%" aria-hidden="true">3</span>
-        <span class="pin" style="--x: 74%; --y: 50%" aria-hidden="true">4</span>
+        <span class="pin" style="--x: 30%; --y: 50%" aria-hidden="true">2</span>
+        <span class="pin" style="--x: 50%; --y: 0%" aria-hidden="true">3</span>
+        <span class="pin" style="--x: 74%; --y: 27.5%" aria-hidden="true">4</span>
+        <span class="pin" style="--x: 74%; --y: 50%" aria-hidden="true">5</span>
       </figure>
       <ol class="legend">
         <li><span class="pin">1</span><div><b>Every session at a glance</b>One mark per tab: working, waiting on you, done, failed. An agent's subagents show beneath it while they run.</div></li>
-        <li><span class="pin">2</span><div><b>The agent, in a real terminal</b>Claude Code, Codex, pi, OpenCode or anything else, as it runs today.</div></li>
-        <li><span class="pin">3</span><div><b>Where it is writing</b>Each file lights in the agent's own colour as it changes.</div></li>
-        <li><span class="pin">4</span><div><b>What it has done</b>The history as a skyline, marking the commits an agent co-wrote.</div></li>
+        <li><span class="pin">2</span><div><b>Your terminal, beside it</b>Run the tests yourself in a companion pane, and the agent reads the result. It cannot type there, and your secrets stay out.</div></li>
+        <li><span class="pin">3</span><div><b>The agent, in a real terminal</b>Claude Code, Codex, pi, OpenCode or anything else, as it runs today.</div></li>
+        <li><span class="pin">4</span><div><b>Where it is writing</b>Each file lights in the agent's own colour as it changes.</div></li>
+        <li><span class="pin">5</span><div><b>What it has done</b>The history as a skyline, marking the commits an agent co-wrote.</div></li>
       </ol>
     </section>
 
@@ -122,7 +133,7 @@
         </div>
         <figure class="shot frame reveal">
           <img src="images/activity.webp" width="1648" height="978" loading="lazy"
-               alt="A tab's activity card, opened beside the sidebar: the agent's task, Add rate limiting, marked Working, with its folder and branch; then a line per pane, a shell sitting idle and Claude working for 11 seconds, with its subagents Explore and Plan beneath it and how long each has run.">
+               alt="A tab's activity card, opened beside the sidebar: the agent's task, Add rate limiting, marked Working, with its folder and branch; then a line per pane, the user's test watcher running and Claude working for 11 seconds, with its subagents Explore and Plan beneath it and how long each has run.">
         </figure>
       </div>
     </section>

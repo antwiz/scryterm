@@ -15,7 +15,7 @@ whoever took it.
 
 | Shot        | Shows                                              | On the page        |
 |-------------|----------------------------------------------------|--------------------|
-| `window`    | sidebar, an agent beside its tests, changes panel  | hero, og:image     |
+| `window`    | sidebar, an agent beside its companion, changes panel | hero, og:image  |
 | `activity`  | the card a tab opens on hover                      | `#focus`           |
 | `dashboard` | the dashboard tab: history, changes map, sections  | `#changes`         |
 | `editor`    | a Markdown file the agent changed, formatted       | `#editor`          |
@@ -113,7 +113,23 @@ and look at the page in the browser pane:
 The page has to read complete without its script, so a shot that only
 works once an animation has run is wrong.
 
-## 6. Report
+## 6. The intro video
+
+The hero's video is filmed from the same demo. Retake it with the shots:
+
+```bash
+NO_BUILD=1 scripts/demo/video.sh
+```
+
+It writes `site/public/videos/intro.mp4` and its poster, `intro.webp`.
+Its scenes, their captions and the poster's moment are in
+`scripts/demo/video.py`; `SCENES=window KEEP_FILMS=<dir>` films one scene
+without cutting, to look at its frames. Pull frames with ffmpeg and look
+at them as you would a shot: a caption should be on screen when what it
+names happens, and no scene should open on the window still arranging
+itself. Fix the video's `aria-label` in `index.html` if the story changed.
+
+## 7. Report
 
 Send the user the new shots (`SendUserFile`) and say what changed on the
 page. Do not commit unless asked. Nothing checks an image's content
