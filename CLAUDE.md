@@ -266,6 +266,11 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   of one typography share resources, which is only safe because every draw
   rebuilds its instance buffers. A draw path that reused a previous frame's
   instances would draw glyphs another pane had evicted from the shared atlas.
+- **Nothing a committed frame reads is written again until the GPU is done
+  with it.** Frames are not waited for, so each takes its instance buffers
+  from `FrameBufferPool` and the completion handler gives them back, and a
+  full atlas starts again on new textures rather than packing over the old.
+  `FramesInFlightTests` holds the queue on an event to put two in flight.
 
 ## Working with the window
 

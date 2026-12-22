@@ -209,13 +209,14 @@ extension AppDelegate {
         everyPane.map { entry in
             let view = entry.view
             let active = entry.window.host.arrangement.active == entry.tab
+            let listing = view.listing
             return PaneInfo(
                 id: view.controlID ?? "?",
                 window: entry.windowIndex + 1,
                 tab: entry.tab + 1,
-                title: view.session.withTerminal { $0.title },
+                title: listing.title,
                 directory: view.currentDirectory,
-                program: view.session.process.foregroundProgram,
+                program: listing.program,
                 focused: entry.panes.focusedView === view,
                 visible: active && entry.window.window.isVisible,
                 mood: view.attention.mood.rawValue,

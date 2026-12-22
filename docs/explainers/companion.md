@@ -38,11 +38,13 @@ tested against a corpus):
    out, nothing else. Command rules are words with globs, matched from the
    start of each command in a line, after `sudo`, `time` and leading
    assignments, so `gh auth token` holds back `gh auth token --hostname x`
-   and `ls && env` but not `gh pr list`. File rules withhold any command
-   naming a matching file, by its whole spelling, its name or any tail from
-   a folder down (`.aws/*` names `~/.aws/credentials`). A line expanding a
-   variable whose name says secret (`$GITHUB_TOKEN`, `${apiKey}`) is
-   withheld too; names go by their parts, so `$AUTHOR` and `$PWD` are not.
+   and `ls && env` but not `gh pr list`. A substitution inside double
+   quotes is read as commands too, since the shell runs it. File rules
+   withhold any command naming a matching file, by its whole spelling, its
+   name or any tail from a folder down (`.aws/*` names
+   `~/.aws/credentials`). A line expanding a variable whose name says
+   secret (`$GITHUB_TOKEN`, `${apiKey}`) is withheld too; names go by
+   their parts, so `$AUTHOR` and `$PWD` are not.
 3. What a withheld command reveals is remembered and blanked wherever it
    shows up after or before: the values it assigns, and what it prints, a
    one-word line or a `SECRET_NAME=value`. Paths, expansions and anything

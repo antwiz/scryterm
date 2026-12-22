@@ -102,6 +102,20 @@ public enum Paste {
         }
     }
 
+    /// Whether text is safe to paste without confirmation into a program
+    /// that did, or did not, ask for bracketed paste.
+    ///
+    /// Inside the markers a newline is text the program was told is pasted,
+    /// so it runs nothing. The end marker is still unsafe: it would close
+    /// the paste early and leave the rest to be read as typing.
+    public static func isSafe(_ text: String, bracketed: Bool) -> Bool {
+        guard bracketed else { return isSafe(text) }
+        // The library's check is the strict one, so it is asked about the
+        // same text without the line breaks it would object to.
+        let bytes = text.utf8.map { $0 == 0x0A || $0 == 0x0D ? 0x20 : $0 }
+        return isSafe(String(decoding: bytes, as: UTF8.self))
+    }
+
     /// Encodes text for the pty, wrapping it in bracketed-paste markers when
     /// the program asked for them and stripping bytes that are never safe.
     public static func encode(_ text: String, bracketed: Bool) throws -> [UInt8] {

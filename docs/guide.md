@@ -59,8 +59,8 @@ from any app, and hides when you click away. Set the key with
 - **Selection**: a double click selects a word, a triple click a line.
   Hold Shift to select inside a program that has taken the mouse.
 - **⌘C / ⌘V** copy and paste. A paste is wrapped in bracketed-paste
-  markers when the program asked for them, and text with a newline in it
-  is confirmed first, because a shell would run it.
+  markers when the program asked for them, as most shells do. When it did
+  not, text with a newline in it is confirmed first, because it would run.
 - **⌘F** searches the screen and the scrollback; ⌘G and ⇧⌘G step through
   the matches.
 - **⌘-click a link** to open it. Only web, mail and file links open, and a

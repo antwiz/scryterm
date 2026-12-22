@@ -405,71 +405,124 @@ public struct CompanionFilter: Sendable {
 /// the separators between commands right, and leaves expansions as text.
 enum ShellWords {
     /// The words of each command in a line: split at `;`, `&`, `|`,
-    /// newlines, parentheses, backquotes and `$(`, outside quotes.
+    /// newlines, parentheses, backquotes and `$(`, outside quotes. Double
+    /// quotes do not stop a substitution from running, so one inside them is
+    /// commands too, listed after the command it is part of; single quotes
+    /// do, and are text throughout.
     static func segments(of line: String) -> [[String]] {
-        var segments: [[String]] = []
-        var words: [String] = []
-        var word = ""
-        var inWord = false
+        /// What is being read: the line, or a substitution in double quotes.
+        struct Level {
+            /// What ends a substitution; nil for the line itself.
+            var closer: Character?
+            /// Where the command being read began among all of them.
+            var order: Int
+            var words: [String] = []
+            var word = ""
+            var inWord = false
+            /// Parentheses opened inside a `$(`, whose own must close first.
+            var depth = 0
+
+            mutating func endWord() {
+                if inWord { words.append(word) }
+                word = ""
+                inWord = false
+            }
+        }
+
+        // Numbered as they begin and put in order once, at the end: a
+        // substitution ends before the command it is part of does.
+        var segments: [(order: Int, words: [String])] = []
+        var started = 0
+        var level = Level(order: 0)
+        // The levels around this one, each inside double quotes. A list, not
+        // recursion: the line is a program's to choose, however deep.
+        var outer: [Level] = []
         var quote: Character?
         var escaped = false
 
-        func endWord() {
-            if inWord { words.append(word) }
-            word = ""
-            inWord = false
-        }
         func endSegment() {
-            endWord()
-            if !words.isEmpty { segments.append(words) }
-            words = []
+            level.endWord()
+            if !level.words.isEmpty { segments.append((level.order, level.words)) }
+            level.words = []
+            started += 1
+            level.order = started
+        }
+        func open(until closer: Character) {
+            outer.append(level)
+            started += 1
+            level = Level(closer: closer, order: started)
+            quote = nil
+        }
+        func close() {
+            endSegment()
+            level = outer.removeLast()
+            quote = "\""
         }
 
         var characters = Array(line)[...]
         while let character = characters.popFirst() {
             if escaped {
-                word.append(character)
-                inWord = true
+                level.word.append(character)
+                level.inWord = true
                 escaped = false
                 continue
             }
-            if let open = quote {
-                if character == open {
+            if let delimiter = quote {
+                if character == delimiter {
                     quote = nil
-                } else if character == "\\" && open == "\"" {
+                } else if delimiter == "'" {
+                    level.word.append(character)
+                } else if character == "\\" {
                     escaped = true
+                } else if character == "`" {
+                    open(until: "`")
+                } else if character == "$", characters.first == "(" {
+                    characters = characters.dropFirst()
+                    open(until: ")")
                 } else {
-                    word.append(character)
+                    level.word.append(character)
                 }
+                continue
+            }
+            if character == level.closer, level.depth == 0 {
+                close()
                 continue
             }
             switch character {
             case "\\":
                 escaped = true
-                inWord = true
+                level.inWord = true
             case "\"", "'":
                 quote = character
-                inWord = true
+                level.inWord = true
             case " ", "\t":
-                endWord()
-            case ";", "&", "|", "\n", "(", ")", "`":
+                level.endWord()
+            case "(":
+                level.depth += 1
+                endSegment()
+            case ")":
+                level.depth = max(0, level.depth - 1)
+                endSegment()
+            case ";", "&", "|", "\n", "`":
                 endSegment()
             case "$" where characters.first == "(":
-                characters = characters.dropFirst()
+                // Its parenthesis is the next character, and is counted there.
                 endSegment()
             case "<", ">":
                 // A redirection's target is a word of its own: `<.env`.
-                endWord()
+                level.endWord()
             default:
-                if character.isNumber, characters.first == ">", !inWord {
+                if character.isNumber, characters.first == ">", !level.inWord {
                     continue
                 }
-                word.append(character)
-                inWord = true
+                level.word.append(character)
+                level.inWord = true
             }
         }
+        // A line cut short still names what it had begun.
+        while !outer.isEmpty { close() }
         endSegment()
-        return segments
+        return segments.sorted { $0.order < $1.order }.map(\.words)
     }
 
     /// `NAME=value` as a name and a value, when the word is one.

@@ -62,7 +62,7 @@ public final class UnixSocketTransport: HTTPTransport, @unchecked Sendable {
                     continuation.finish(throwing: error)
                 }
             }
-            continuation.onTermination = { _ in fdBox.close() }
+            continuation.onTermination = { _ in fdBox.cancel() }
         }
     }
 
@@ -139,21 +139,37 @@ public final class UnixSocketTransport: HTTPTransport, @unchecked Sendable {
     }
 }
 
-/// A descriptor that may be closed from another thread exactly once: the
-/// stream's cancellation closes it to wake the blocked read.
-private final class FDBox: @unchecked Sendable {
+/// A stream's descriptor, which its cancellation ends from another thread.
+///
+/// Cancelling shuts the socket down, which wakes the blocked read, and only
+/// the reader closes it. Closed under the reader, the number could be the
+/// next file anyone opens, and the reader would take that file's bytes.
+final class FDBox: @unchecked Sendable {
     private let lock = NSLock()
     private var fd: Int32 = -1
+    private var isCancelled = false
 
-    func set(_ fd: Int32) { lock.withLock { self.fd = fd } }
+    /// Cancelled while still connecting, the socket is shut down as it
+    /// arrives; otherwise nothing would ever end the stream.
+    func set(_ fd: Int32) {
+        lock.withLock {
+            self.fd = fd
+            if isCancelled { shutdown(fd, SHUT_RDWR) }
+        }
+    }
 
+    func cancel() {
+        lock.withLock {
+            isCancelled = true
+            if fd >= 0 { shutdown(fd, SHUT_RDWR) }
+        }
+    }
+
+    /// The reader's, once it has stopped reading.
     func close() {
         lock.withLock {
-            if fd >= 0 {
-                shutdown(fd, SHUT_RDWR)
-                Darwin.close(fd)
-                fd = -1
-            }
+            if fd >= 0 { Darwin.close(fd) }
+            fd = -1
         }
     }
 }

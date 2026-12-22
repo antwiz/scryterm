@@ -144,6 +144,43 @@ struct UnixSocketTests {
         #expect(lines == [first.trimmingCharacters(in: .newlines), second.trimmingCharacters(in: .newlines)])
     }
 
+    /// A pair of connected sockets: the stream's, and the engine's end.
+    private func pair() throws -> (ours: Int32, theirs: Int32) {
+        var ends: [Int32] = [-1, -1]
+        try #require(socketpair(AF_UNIX, SOCK_STREAM, 0, &ends) == 0)
+        return (ends[0], ends[1])
+    }
+
+    private func isShutDown(_ descriptor: Int32) -> Bool {
+        var byte: UInt8 = 0
+        return recv(descriptor, &byte, 1, MSG_DONTWAIT) == 0
+    }
+
+    /// Closed under a reader, the number may be another file by its next
+    /// read.
+    @Test func cancellingAStreamLeavesItsDescriptorToTheReader() throws {
+        let (ours, theirs) = try pair()
+        defer { close(theirs) }
+        let box = FDBox()
+        box.set(ours)
+        #expect(!isShutDown(ours))
+        box.cancel()
+        #expect(isShutDown(ours), "a blocked read wakes")
+        #expect(fcntl(ours, F_GETFD) != -1, "still open, so its number is not reused")
+        box.close()
+        #expect(isShutDown(theirs), "and the engine hears the end")
+    }
+
+    @Test func aStreamCancelledWhileConnectingEnds() throws {
+        let (ours, theirs) = try pair()
+        defer { close(theirs) }
+        let box = FDBox()
+        box.cancel()
+        box.set(ours)
+        #expect(isShutDown(ours))
+        box.close()
+    }
+
     @Test func aMissingSocketIsUnreachable() async {
         let transport = UnixSocketTransport(path: "/tmp/scry-nothing-\(UUID()).sock")
         await #expect(throws: TransportError.self) {

@@ -92,6 +92,13 @@ public struct GitChanges: Sendable {
     /// The well-known hash of a tree with nothing in it.
     static let emptyTree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 
+    /// How long git may take to answer a question about a repository.
+    public static let readTimeout: TimeInterval = 10
+    /// How long it may take to write or delete a whole working tree. A
+    /// large repository takes minutes, and one stopped halfway is a tree
+    /// with files missing.
+    public static let checkoutTimeout: TimeInterval = 600
+
     enum GitError: Error {
         case failed(Int32)
         case timedOut
@@ -99,8 +106,8 @@ public struct GitChanges: Sendable {
 
     /// Runs git in `root` with the repository's own programs turned off, as
     /// every git run on a folder Scry did not choose must be. Throws when
-    /// git fails or takes too long.
-    public func run(_ arguments: [String], in root: String) throws -> Data {
+    /// git fails or takes longer than `timeout`.
+    public func run(_ arguments: [String], in root: String, timeout: TimeInterval = Self.readTimeout) throws -> Data {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: git)
         process.arguments =
@@ -125,7 +132,7 @@ public struct GitChanges: Sendable {
         // A repository on a stalled network volume must not hold the
         // refresh queue for good.
         let watchdog = DispatchWorkItem { if process.isRunning { process.terminate() } }
-        DispatchQueue.global().asyncAfter(deadline: .now() + 10, execute: watchdog)
+        DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: watchdog)
         let data = pipe.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
         watchdog.cancel()
@@ -160,7 +167,7 @@ public struct GitChanges: Sendable {
     /// belongs to, however much has changed around it since.
     public func lines(introducedBy hash: String, file path: String, root: String) throws -> [Int] {
         guard Self.isCommitHash(hash), hash.count == 40 else { return [] }
-        let output = try run(["blame", "--incremental", "--", path], in: root)
+        let output = try run(["blame", "--incremental", "--no-textconv", "--", path], in: root)
         return CommitLog.blamedLines(String(decoding: output, as: UTF8.self), commit: hash)
     }
 

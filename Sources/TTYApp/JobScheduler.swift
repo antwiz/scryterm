@@ -580,7 +580,8 @@ public final class JobScheduler {
                 try? text.write(to: url, atomically: true, encoding: .utf8)
             }
         }
-        guard (try? git.run(["worktree", "add", "--detach", "--", tree, head], in: folder)) != nil else { return nil }
+        let add = ["worktree", "add", "--detach", "--", tree, head]
+        guard (try? git.run(add, in: folder, timeout: GitChanges.checkoutTimeout)) != nil else { return nil }
         return head
     }
 
@@ -626,7 +627,8 @@ public final class JobScheduler {
         let removable = RunWorktree.isRemovable(
             clean: status?.isEmpty == true, head: head, base: base, onBranch: branches?.isEmpty == false)
         guard removable else { return (false, head) }
-        let removed = (try? git.run(["worktree", "remove", "--", path], in: folder)) != nil
+        let remove = ["worktree", "remove", "--", path]
+        let removed = (try? git.run(remove, in: folder, timeout: GitChanges.checkoutTimeout)) != nil
         return (removed, head)
     }
 

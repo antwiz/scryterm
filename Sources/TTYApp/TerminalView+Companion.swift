@@ -54,6 +54,15 @@ extension TerminalView {
         }
     }
 
+    /// The title and foreground program to list this pane under for the
+    /// programs that ask. Neither for a companion: shells put the running
+    /// command in the title, and either would tell what `companionCommands`
+    /// withholds.
+    public var listing: (title: String?, program: String?) {
+        guard !isCompanion else { return (nil, nil) }
+        return (session.withTerminal { $0.title }, session.process.foregroundProgram)
+    }
+
     /// The last `count` commands run here, filtered for an agent to read,
     /// newest last. `failedOnly` keeps those that finished with an error.
     /// Reading flashes the pane's companion mark, so the user sees when an

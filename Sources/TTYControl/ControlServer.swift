@@ -46,6 +46,10 @@ public final class ControlServer: @unchecked Sendable {
             }
         }
         umask(previous)
+        // On the listener, which every connection inherits it from: set on
+        // the connection it fails with EINVAL once the client has hung up,
+        // which is exactly when the answer's write would raise the signal.
+        ControlSocket.ignoreBrokenPipe(on: descriptor)
         guard bound == 0, listen(descriptor, 16) == 0 else {
             close(descriptor)
             throw ControlSocket.Failure(description: "cannot listen on \(path): \(String(cString: strerror(errno)))")
