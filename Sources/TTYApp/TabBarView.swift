@@ -139,6 +139,10 @@ public final class TabBarView: NSView {
     var onOpenSettings: (() -> Void)?
     private(set) var hoveredFooter: FooterButton?
 
+    /// The plus was clicked.
+    var onNewTab: (() -> Void)?
+    private(set) var hoveringNewTab = false
+
     public var tabs: [Tab] = [] {
         didSet {
             needsDisplay = true
@@ -346,7 +350,8 @@ public final class TabBarView: NSView {
 
         // Across: share the width evenly, which keeps the bar stable as tabs
         // come and go rather than having labels shift under the pointer.
-        let total = area.width - gap * CGFloat(max(0, tabs.count - 1))
+        // The plus has the trailing end.
+        let total = area.width - Self.newTabWidth - gap * CGFloat(tabs.count)
         let width = max(1, total / CGFloat(tabs.count))
         return tabs.indices.map { index in
             CGRect(
@@ -356,6 +361,24 @@ public final class TabBarView: NSView {
                 height: max(1, area.height)
             )
         }
+    }
+
+    /// How wide the plus is in a bar across the top or bottom.
+    private static let newTabWidth: CGFloat = 28
+
+    /// The plus, where the next tab will go: a line under the last tab of a
+    /// sidebar, the trailing end of a bar across. Nil when a sidebar's tabs
+    /// leave no room above its foot, rather than lie over either.
+    func layoutNewTab(after tabs: [CGRect]) -> CGRect? {
+        guard let last = tabs.last else { return nil }
+        let padding = CGFloat(style.barPadding)
+        let area = bounds.insetBy(dx: padding, dy: padding)
+        guard style.isVertical else {
+            return CGRect(
+                x: area.maxX - Self.newTabWidth, y: area.minY, width: Self.newTabWidth, height: max(1, area.height))
+        }
+        let rect = CGRect(x: area.minX, y: last.maxY + gap, width: area.width, height: jobRowHeight)
+        return rect.maxY <= area.maxY - footerHeight ? rect : nil
     }
 
     /// More jobs than this and the last line counts the rest, which the side
@@ -382,12 +405,12 @@ public final class TabBarView: NSView {
         return (changelog, settings)
     }
 
-    /// The heading and a line per job, below the last tab; nothing across
+    /// The heading and a line per job, below the tabs and the plus; nothing across
     /// the top or bottom, or with no jobs.
     private func layoutJobs(below tabs: [CGRect]) -> (heading: CGRect, rows: [(rect: CGRect, name: String?)])? {
         guard style.isVertical, !jobs.isEmpty else { return nil }
         let area = bounds.insetBy(dx: CGFloat(style.barPadding), dy: CGFloat(style.barPadding))
-        var y = (tabs.last?.maxY ?? area.minY) + 14
+        var y = (layoutNewTab(after: tabs)?.maxY ?? tabs.last?.maxY ?? area.minY) + 14
         let heading = CGRect(x: area.minX, y: y, width: area.width, height: rowHeight + 4)
         y = heading.maxY
         let listed: [String?] =
@@ -569,6 +592,9 @@ public final class TabBarView: NSView {
                 drawProgress(progress, in: frame, accent: accent, painter: painter)
             }
         }
+        drawNewTab(
+            color: inactiveForeground, radius: radius, leading: column + Self.swatchesWidth(squares),
+            painter: painter)
         drawJobs(
             color: inactiveForeground, accent: accent, radius: radius,
             leading: column + Self.swatchesWidth(squares), painter: painter)
@@ -956,9 +982,15 @@ public final class TabBarView: NSView {
     ) {
         let rows = CGFloat(glyph.count)
         let columns = CGFloat(glyph.map(\.count).max() ?? 0)
-        let origin = snap(
+        var origin = snap(
             CGRect(x: centre.x - columns * cell / 2, y: centre.y - rows * cell / 2, width: cell, height: cell)
         ).origin
+        // On a pixel-art bar, onto its lattice: a block between two art
+        // pixels can fill both, and a faded one is then painted twice.
+        if painter.isPixelArt {
+            origin.x = (origin.x / painter.pixel).rounded() * painter.pixel
+            origin.y = (origin.y / painter.pixel).rounded() * painter.pixel
+        }
         for (row, pixels) in glyph.enumerated() {
             for (column, pixel) in pixels.enumerated() {
                 guard let color = colours[pixel] else { continue }
@@ -1481,6 +1513,34 @@ public final class TabBarView: NSView {
         }
     }
 
+    // MARK: - New tab
+
+    private static let plus = ["..x..", "..x..", "xxxxx", "..x..", "..x.."]
+
+    /// A plus in the marks' column, with words beside it down a side, where
+    /// there is room for them. Quiet until the pointer is on it.
+    private func drawNewTab(color: NSColor, radius: CGFloat, leading: CGFloat, painter: ChromePainter) {
+        guard let rect = layoutNewTab(after: tabFrames) else { return }
+        let ink = hoveringNewTab ? color : color.withAlphaComponent(color.alphaComponent * 0.8)
+        if hoveringNewTab { painter.fill(.rect(rect, radius: radius), color.withAlphaComponent(0.08)) }
+        let inset = max(6, CGFloat(style.padding) / 2)
+        let x = style.isVertical ? rect.minX + inset + Self.spinnerSize / 2 : rect.midX
+        drawPixels(
+            Self.plus, centre: CGPoint(x: x, y: rect.midY), cell: markCell(painter),
+            color: ink, painter: painter)
+        guard style.isVertical else { return }
+        let label = NSAttributedString(
+            string: "New tab",
+            attributes: [.font: Self.font(for: .directory, style: style, bold: false), .foregroundColor: ink])
+        let textX = rect.minX + CGFloat(style.padding) + max(0, leading - CGFloat(style.padding) / 2)
+        let size = label.size()
+        painter.draw(
+            label,
+            in: CGRect(
+                x: textX, y: (rect.midY - ceil(size.height) / 2).rounded(),
+                width: min(ceil(size.width), max(0, rect.maxX - inset - textX)), height: ceil(size.height)))
+    }
+
     // MARK: - Footer
 
     /// A sparkle for what is new, and a gear for Settings, in pixels.
@@ -1572,6 +1632,12 @@ public final class TabBarView: NSView {
             hoveredJob = job
             needsDisplay = true
         }
+        let onNew = point.map { layoutNewTab(after: tabFrames)?.contains($0) == true } ?? false
+        if onNew != hoveringNewTab {
+            hoveringNewTab = onNew
+            toolTip = onNew ? "New Tab (⌘T)" : nil
+            needsDisplay = true
+        }
         let footer = point.flatMap(footerButton(at:))
         if footer != hoveredFooter {
             let wasOnChangelog = hoveredFooter == .changelog
@@ -1594,6 +1660,12 @@ public final class TabBarView: NSView {
         let point = convert(event.locationInWindow, from: nil)
         if let job = jobFrames.first(where: { $0.rect.contains(point) }) {
             onSelectJob?(job.name)
+            return
+        }
+        if layoutNewTab(after: tabFrames)?.contains(point) == true {
+            onNewTab?()
+            // The plus moves down for the new tab, out from under the pointer.
+            hover(at: nil)
             return
         }
         switch footerButton(at: point) {

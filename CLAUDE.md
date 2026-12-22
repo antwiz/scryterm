@@ -434,7 +434,8 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   would be cheaper and wrong.
 - **Detach a tab's `onEmpty` before tearing it down**, or the container
   reports emptiness mid-teardown and the tab is closed twice.
-- **The bar shows its state while it changes and nothing at rest.** A
+- **The bar shows its state while it changes and nothing at rest**, but
+  for its buttons: the plus after the last tab, and a sidebar's foot. A
   working tab's spinner ticks on a timer that exists only while some tab
   works, and the close button appears only under the pointer, so a theme's
   bar at rest is the theme's alone.
@@ -463,8 +464,7 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   `refreshActivity` runs on every beat and attention change and must stay
   a no-op while the card is shut; anything it reads is program text and
   goes through `Untrusted.text`.
-- **A sidebar's foot is "What's new" and Settings**, the one thing a
-  bar at rest always shows. The card is the newest section of
+- **A sidebar's foot is "What's new" and Settings**, there at rest too. The card is the newest section of
   `CHANGELOG.md`, which `bundle-app.sh` copies into Resources and
   `Changelog` parses; never a second list of what is new, so a release
   updates one file. Tabs lay out above the foot (`footerHeight`).

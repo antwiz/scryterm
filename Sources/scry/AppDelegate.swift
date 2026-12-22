@@ -673,16 +673,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func runCaptureHooks(_ window: TerminalWindow) {
         if options.showChanges { window.toggleChanges() }
         if options.showFiles { window.toggleFiles() }
-        if !options.splits.isEmpty || options.extraTabs > 0 {
+        if !options.splits.isEmpty || options.firstPaneIsCompanion || options.extraTabs > 0 {
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(600))
                 for split in self.options.splits {
-                    switch split {
-                    case "down": window.splitDown()
-                    case "companion": window.panes.splitCompanion()
-                    default: window.splitRight()
-                    }
+                    if split == "down" { window.splitDown() } else { window.splitRight() }
                     try? await Task.sleep(for: .milliseconds(400))
+                }
+                // Before the tabs, so a command the first pane runs soon
+                // after launch is already one its companion keeps.
+                if self.options.firstPaneIsCompanion {
+                    window.panes.makeCompanion(window.panes.terminalViews.first)
                 }
                 // Behind the first, so the capture shows the tab the
                 // splits were made in, with the others in the bar.

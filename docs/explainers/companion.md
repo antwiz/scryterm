@@ -87,5 +87,7 @@ allows, goes by the pane it names.
 - The formatter reads the active screen, so a companion running a
   full-screen program has no output to give for earlier commands until it
   quits.
+- A pane keeps commands from when it became a companion, never earlier:
+  making one shares nothing already on its screen.
 - Commands from before a restart are not kept: a restored companion keeps
   its role and starts its list again.

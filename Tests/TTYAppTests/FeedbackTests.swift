@@ -149,8 +149,7 @@ private func lit(_ view: TabBarView) -> Int {
     view.onClose = { closed = $0 }
     var selected: Int?
     view.onSelect = { selected = $0 }
-    let frame = CGRect(x: 200, y: 0, width: 200, height: view.bounds.height)
-    let close = view.closeRect(in: frame)
+    let close = view.closeRect(in: view.frame(ofTab: 1) ?? .zero)
     // A click on the tab selects it; one on its close button closes it.
     view.mouseDown(with: click(at: CGPoint(x: 230, y: view.bounds.midY), in: view))
     #expect(selected == 1 && closed == nil)

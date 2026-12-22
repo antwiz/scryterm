@@ -25,6 +25,9 @@ Each tab is its own tree of panes, kept alive while hidden, so switching
 back finds the splits, scrollback and running programs as they were.
 Directional focus goes to whichever pane is actually there on screen.
 
+The plus under the last tab opens another where the focused pane is, as
+⌘T does; in a bar across the top or bottom it is at the trailing end.
+
 **A tab at rest is one line**: a mark for its state, a square per agent,
 and a name -- the agent's task, the command, or the folder. Subagents and
 the panes an agent opened hang beneath their tab while they run, and a tab

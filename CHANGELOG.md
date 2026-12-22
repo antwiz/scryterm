@@ -61,6 +61,8 @@ The first public release.
   runs on its schedule.
 - Scheduled jobs are listed under the tabs too, each with a clock
   counting down to its next run; a click goes to its run or the job.
+- A plus under the last tab, or at the end of a bar across the top or
+  bottom, opens a new tab.
 - What's new, at the foot of the sidebar: this list, on a card that
   opens while the pointer rests on it, beside a button for Settings.
 - Cozy, Cyberpunk and Fantasy draw the side panel, the commit graph and
