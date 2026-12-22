@@ -12,7 +12,9 @@ scripts/agents/scry-status), so every mark in the chrome is real.
 roles, a comma-separated list giving pane 1's part, then pane 2's and so
 on, defaults to:
 
-tests     ferry's tests, watching
+tests     ferry's tests, watching: the user's own command, reported the
+          way a shell with integration would (OSC 133), so as the tab's
+          companion (scry --companion) it is a command the agent can read
 agent     an agent adding rate limiting to ferry, writing files as it goes
           (second, so it is the split beside the tests, which has focus)
 waiting   an agent in atlas-api, waiting on a permission
@@ -21,9 +23,13 @@ server    ferry's dev server
 """
 
 import base64
+import json
 import os
+import shutil
+import subprocess
 import sys
 import time
+import urllib.parse
 
 ROOT = sys.argv[1]
 PARTS = (sys.argv[2] if len(sys.argv) > 2 else "tests,agent,waiting,finished,server").split(",")
@@ -84,6 +90,21 @@ def prompt(text):
     out()
 
 
+def read_companion():
+    """The summary line of the user's tests, read from the companion."""
+    ctl = shutil.which("scry-ctl")
+    if not ctl:
+        return None
+    try:
+        result = subprocess.run([ctl, "companion", "--last", "--json"], capture_output=True, text=True, timeout=5)
+        commands = json.loads(result.stdout)
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return None
+    output = (commands[-1].get("output") or "") if commands else ""
+    lines = [line.strip() for line in output.splitlines() if "passed" in line]
+    return " ".join(lines[-1].replace("Tests", "").split()) if lines else None
+
+
 def spin_forever(task):
     frames = "◐◑"
     i = 0
@@ -125,8 +146,15 @@ def working_agent():
     time.sleep(1.5)
     write(f"{repo}/tests/limiter.test.ts", "describe('TokenBucket', () => {\n" + "  // case\n" * 46 + "});\n")
     step("Write", "tests/limiter.test.ts", "+48")
-    out(f"  {DIM}npm test{RESET}")
-    out(f"  {GREEN}✓{RESET} 31 passed {DIM}(1.8s){RESET}")
+    if "tests" in PARTS:
+        # The tests run in the user's companion pane, and the agent reads
+        # them there for real, so the companion's mark lights as it does.
+        out(f"{MAGENTA}●{RESET} {BOLD}Bash{RESET} scry-ctl companion --last")
+        passed = read_companion()
+        out(f"  {GREEN}✓{RESET} {passed or '31 passed'} {DIM}in your watcher{RESET}")
+    else:
+        out(f"  {DIM}npm test{RESET}")
+        out(f"  {GREEN}✓{RESET} 31 passed {DIM}(1.8s){RESET}")
     time.sleep(1.5)
     write(f"{repo}/README.md", (
         "\n## Rate limits\n\nEach API key gets **60 requests a minute**, refilled continuously. A request "
@@ -142,8 +170,19 @@ def working_agent():
 
 def tests():
     directory("ferry")
-    title("npm test -- --watch")
-    out(f"{DIM}$ npm test -- --watch{RESET}")
+    command = "npm test -- --watch"
+    title(command)
+    # A prompt, where input starts, and the command, as zsh's integration
+    # reports them.
+    osc("133;A")
+    sys.stdout.write(f"{DIM}$ {RESET}")
+    sys.stdout.flush()
+    osc("133;B")
+    # Typed once the pane is a companion (scry --companion makes it one
+    # just after the split): it keeps only commands run from then on.
+    time.sleep(1.6)
+    out(command)
+    osc("133;C;cmdline_url=" + urllib.parse.quote(command))
     out()
     for name, ms in [("keys", 41), ("links", 63), ("upload", 118), ("webhooks", 92), ("health", 6)]:
         out(f" {GREEN}✓{RESET} tests/{name}.test.ts {DIM}({ms}ms){RESET}")

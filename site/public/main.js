@@ -1,7 +1,7 @@
 // The page's motion, and nothing it needs to read: the markup is complete
-// without this file. It reveals sections as they arrive, offers to copy the
-// build commands, and starts the background field (field.js, on Three.js)
-// when WebGL is there.
+// without this file. It reveals sections as they arrive, plays the intro
+// video while it is on screen, offers to copy the build commands, and starts
+// the background field (field.js, on Three.js) when WebGL is there.
 
 const root = document.documentElement;
 const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -26,6 +26,36 @@ if (reduce || !("IntersectionObserver" in window)) {
     { rootMargin: "0px 0px -8% 0px" },
   );
   reveals.forEach((element) => observer.observe(element));
+}
+
+// --- Intro video -------------------------------------------------------------------
+// Muted and looping while at least half of it is on screen, and paused
+// otherwise, so it costs nothing scrolled past. One the reader paused stays
+// paused. Under reduced motion it waits for its play button, as it does
+// without this file.
+
+const intro = document.querySelector("video.intro");
+if (intro && !reduce && "IntersectionObserver" in window) {
+  intro.loop = true;
+  intro.preload = "auto";
+  let ours = false;
+  let held = false;
+  intro.addEventListener("pause", () => {
+    if (!ours && !intro.ended) held = true;
+    ours = false;
+  });
+  intro.addEventListener("play", () => (held = false));
+  new IntersectionObserver(
+    ([entry]) => {
+      if (entry.isIntersecting && !held) {
+        intro.play().catch(() => {});
+      } else if (!entry.isIntersecting && !intro.paused) {
+        ours = true;
+        intro.pause();
+      }
+    },
+    { threshold: 0.5 },
+  ).observe(intro);
 }
 
 // --- Background field ------------------------------------------------------------

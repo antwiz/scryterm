@@ -356,7 +356,8 @@ main > section { padding: 112px var(--gutter) 0; }
 
 /* A screenshot in a frame, with numbered pins over what it points at. */
 .shot { position: relative; padding: 0; overflow: visible; }
-.shot img { display: block; width: 100%; height: auto; }
+.shot img, .shot video { display: block; width: 100%; height: auto; }
+.shot video { background: var(--page); }
 .shot-wide { margin-top: 3.6rem; }
 .pin {
   position: absolute;

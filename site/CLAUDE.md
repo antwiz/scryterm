@@ -12,6 +12,12 @@ notes, drafts and tools out of `public/`.
   on a scripted demo and writes them here, and the page's sizes, alt text
   and pins are brought in line by hand. Never take one from a real shell: a
   prompt, a directory or a window title shows whoever took it.
+- **The intro video** (`public/videos/intro.mp4`, and `intro.webp`, its
+  poster) is filmed by `scripts/demo/video.sh` from the same demo, through
+  the app's own renderer; its scenes and captions are in
+  `scripts/demo/video.py`. Retake it with the screenshots. It has
+  controls and plays when asked; `main.js` plays it muted only while it is
+  on screen, and never under reduced motion.
 - **Sprites** are not on the site for now. `scripts/site-sprites.sh`
   writes them to `build/site-sprites`, unpublished; a page that shows one
   copies it into `public/sprites`. Each is a
