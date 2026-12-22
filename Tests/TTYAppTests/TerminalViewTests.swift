@@ -422,6 +422,56 @@ private let rulerProgram = #"""
     #expect(try view.session.paste("first\nsecond", allowUnsafe: true))
 }
 
+@MainActor
+@Test func multilinePasteNeedsNoConfirmationUnderBracketedPaste() throws {
+    let view = try makeView(script: "printf '\\033[?2004hready'; sleep 5")
+    defer { view.session.terminate() }
+    #expect(try waitForScreen(view) { $0.contains("ready") })
+
+    #expect(try view.session.paste("first\nsecond"))
+    #expect(try view.session.paste("first\u{1b}[201~\nsecond") == false)
+}
+
+/// The program echoes what it hears, made readable by `cat -v`.
+@MainActor
+@Test func aProgramThatAsksForMotionHearsHoversAndEveryButtonsDrag() throws {
+    func heard(mode: Int, _ act: (TerminalView, (Int) -> NSPoint) -> Void) throws -> TerminalView {
+        let view = try makeView(
+            script: "stty raw -echo; printf '\\033[?\(mode)h\\033[?1006hready'; exec cat -v", columns: 40, rows: 6)
+        #expect(try waitForScreen(view) { $0.contains("ready") })
+        let cell = view.renderer.scaledCellSize
+        let scale = NSScreen.main?.backingScaleFactor ?? 2
+        let padding = CGFloat(view.renderer.options.padding)
+        act(view) { column in
+            NSPoint(
+                x: (padding + CGFloat(column) * CGFloat(cell.width) + 2) / scale,
+                y: view.bounds.height - (padding + 2) / scale)
+        }
+        // A press is reported in every mode, so once it is on screen
+        // everything before it would be too.
+        view.rightMouseDown(with: mouseEvent(type: .rightMouseDown, at: NSPoint(x: 9, y: view.bounds.height - 9)))
+        #expect(try waitForScreen(view) { $0.contains("<2;") })
+        return view
+    }
+
+    // A report is a button code, plus 32 for motion; 3 is no button.
+    let every = try heard(mode: 1003) { view, point in
+        view.mouseMoved(with: mouseEvent(type: .mouseMoved, at: point(3)))
+        view.rightMouseDragged(with: mouseEvent(type: .rightMouseDragged, at: point(5)))
+        view.otherMouseDragged(with: mouseEvent(type: .otherMouseDragged, at: point(7)))
+    }
+    defer { every.session.terminate() }
+    #expect(try waitForScreen(every) { $0.contains("<35;4;") && $0.contains("<34;6;") && $0.contains("<33;8;") })
+
+    // Mode 1002 is drags alone: a hover is not the program's business.
+    let drags = try heard(mode: 1002) { view, point in
+        view.mouseMoved(with: mouseEvent(type: .mouseMoved, at: point(3)))
+        view.rightMouseDragged(with: mouseEvent(type: .rightMouseDragged, at: point(5)))
+    }
+    defer { drags.session.terminate() }
+    #expect(try waitForScreen(drags) { $0.contains("<34;6;") && !$0.contains("<35;") })
+}
+
 private func mouseEvent(type: NSEvent.EventType, at point: NSPoint) -> NSEvent {
     NSEvent.mouseEvent(
         with: type,

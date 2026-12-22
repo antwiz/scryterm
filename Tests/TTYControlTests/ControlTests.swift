@@ -49,6 +49,39 @@ private func socketPath() -> String {
     #expect(!response.ok)
 }
 
+/// A client that gives up -- Ctrl-C, a timeout -- leaves its answer with
+/// nowhere to go. Writing it must fail, not raise SIGPIPE, which would end
+/// the app; here, the test run.
+@Test func aClientThatHangsUpBeforeItsAnswerDoesNotEndTheServer() async throws {
+    let path = socketPath()
+    let (hungUp, hangUp) = AsyncStream.makeStream(of: Void.self)
+    let server = ControlServer(path: path) { request, _ in
+        if request.command == .send { for await _ in hungUp { break } }
+        return ControlResponse(text: "answer")
+    }
+    try server.start()
+    defer { server.stop() }
+
+    let descriptor = socket(AF_UNIX, SOCK_STREAM, 0)
+    var address = try ControlSocket.socketAddress(path)
+    let connected = withUnsafePointer(to: &address) {
+        $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+            connect(descriptor, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
+        }
+    }
+    try #require(connected == 0)
+    var line = try JSONEncoder().encode(ControlRequest(.send))
+    line.append(UInt8(ascii: "\n"))
+    try ControlSocket.writeAll(line, to: descriptor)
+    close(descriptor)
+    hangUp.yield()
+    // Long enough for the answer to be written to nobody.
+    try await Task.sleep(for: .milliseconds(200))
+
+    let next = try await Task.detached { try ControlSocket.send(ControlRequest(.list), to: path) }.value
+    #expect(next.text == "answer")
+}
+
 @Test func aProcessDescendsFromItsAncestorsOnly() {
     #expect(ProcessAncestry.descends(getpid(), from: [getpid()]))
     #expect(ProcessAncestry.descends(getpid(), from: [getppid()]))

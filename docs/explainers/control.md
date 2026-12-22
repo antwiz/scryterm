@@ -48,7 +48,8 @@ again -- a dozen Claude sessions before anyone noticed.
 
 **A companion pane** is the exception: `send`, `close` and `read` refuse
 it, and its commands are read with `companion`, filtered, from the asking
-program's own tab ([companion.md](companion.md)).
+program's own tab ([companion.md](companion.md)). `list` leaves out its
+title and program, which would name the command it is running.
 
 **Reading** uses libghostty-vt's formatter in plain-text mode: the active
 screen and its scrollback, wrapped lines joined -- the words an agent
@@ -64,5 +65,9 @@ ancestry -- Foundation only, which is all the tool links),
   that.
 - A killed app leaves its socket file; `find` skips sockets whose process
   is gone, and the next app to start removes them.
+- A client can hang up before its answer, and a write to it then raises
+  SIGPIPE, which ends the app. `SO_NOSIGPIPE` goes on the listener, which
+  connections inherit it from: set on a connection whose client has gone,
+  it fails with EINVAL.
 - `control` is read on each request, but the socket opens only at launch:
   turning it on from `off` needs a restart.

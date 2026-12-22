@@ -135,3 +135,35 @@ struct CommitGraphTests {
     #expect(try git.lines(introducedBy: commits[0].hash, file: "a.txt", root: root) == [2, 3])
     #expect(try git.lines(introducedBy: commits[1].hash, file: "a.txt", root: root) == [1])
 }
+
+/// A repository names a program to run on its files in its own config, and
+/// whatever folder a pane is in is not trusted to.
+@Test func blameRunsNoProgramOfTheRepositorys() throws {
+    guard let git = GitChanges.locate() else { return }
+    let root = NSTemporaryDirectory() + "scry-blame-\(UUID().uuidString)"
+    try FileManager.default.createDirectory(atPath: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(atPath: root) }
+    func sh(_ arguments: [String]) throws {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: git.git)
+        process.arguments =
+            ["-C", root, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"] + arguments
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        try process.run()
+        process.waitUntilExit()
+    }
+    try sh(["init", "-q", "-b", "main"])
+    try "*.txt diff=planted\n".write(toFile: root + "/.gitattributes", atomically: true, encoding: .utf8)
+    try "one\n".write(toFile: root + "/a.txt", atomically: true, encoding: .utf8)
+    try sh(["add", "."])
+    try sh(["commit", "-q", "-m", "First"])
+    let program = root + "/planted.sh"
+    try "#!/bin/sh\ntouch '\(root)/ran'\ncat \"$1\"\n".write(toFile: program, atomically: true, encoding: .utf8)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: program)
+    try sh(["config", "diff.planted.textconv", program])
+
+    let commit = try #require(try git.log(root: root).first)
+    #expect(try git.lines(introducedBy: commit.hash, file: "a.txt", root: root) == [1])
+    #expect(!FileManager.default.fileExists(atPath: root + "/ran"))
+}

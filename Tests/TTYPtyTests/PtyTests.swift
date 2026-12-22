@@ -317,3 +317,23 @@ private func eventually(timeout: TimeInterval = 5, _ condition: () -> Bool) -> B
     defer { process.terminate() }
     #expect(eventually { process.foregroundProgram == "sleep" })
 }
+
+/// Whether a process is gone and reaped: a zombie still takes a signal.
+/// Never `waitpid`, which would reap it here and hide what is being tested.
+private func isReaped(_ pid: pid_t) -> Bool {
+    Darwin.kill(pid, 0) != 0 && errno == ESRCH
+}
+
+/// Closing a pane signals its child and lets go of it at once.
+@Test(arguments: ["read line", "exit 0", "trap '' TERM HUP; sleep 1"])
+func aChildLetGoOfIsStillReaped(script: String) throws {
+    var process: PtyProcess? = try PtyProcess(
+        .init(executable: "/bin/sh", arguments: ["/bin/sh", "-c", script]),
+        size: PtySize(columns: 80, rows: 24, cellWidthPx: 8, cellHeightPx: 17),
+        onOutput: { _ in }, onExit: { _ in }
+    )
+    let pid = try #require(process?.pid)
+    process?.terminate()
+    process = nil
+    #expect(eventually { isReaped(pid) })
+}

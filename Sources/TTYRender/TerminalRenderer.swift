@@ -227,8 +227,9 @@ public final class TerminalRenderer {
     /// Reused across frames; reallocated only when the grid changes size.
     private var offscreen: MTLTexture?
 
-    private var backgroundBuffer: MTLBuffer?
-    private var textBuffer: MTLBuffer?
+    /// Made by the first draw: with its lock, it cost nearly as much as the
+    /// rest of a renderer on shared resources.
+    private lazy var frameBuffers = FrameBufferPool()
     private var backgrounds: [CellBackground] = []
     private var textCells: [CellVertex] = []
 
@@ -250,7 +251,6 @@ public final class TerminalRenderer {
     /// repeat; past this the oldest go first.
     static let particleLimit = 2048
     private var particles: [ParticleVertex] = []
-    private var particleBuffer: MTLBuffer?
     /// When the last live particle dies, so "is anything animating" is a
     /// comparison rather than a scan.
     private var particlesEnd: Double = 0
@@ -383,7 +383,10 @@ public final class TerminalRenderer {
             effectsEnabled: options.effectsEnabled
         )
 
-        try upload()
+        // Out of the pool until the GPU has finished with the frame. One that
+        // throws before it is committed drops them.
+        let buffers = frameBuffers.take()
+        try upload(into: buffers)
 
         guard let commandBuffer = resources.commandQueue.makeCommandBuffer() else {
             throw RendererError.noMetalDevice
@@ -421,7 +424,7 @@ public final class TerminalRenderer {
             try encodeSurface(&surface, encoder: encoder)
         }
 
-        if !backgrounds.isEmpty, let backgroundBuffer {
+        if !backgrounds.isEmpty, let backgroundBuffer = buffers.backgrounds {
             encoder.setRenderPipelineState(resources.backgroundPipeline)
             encoder.setVertexBytes(&uniformsCopy, length: uniformsLength, index: 0)
             encoder.setVertexBuffer(backgroundBuffer, offset: 0, index: 1)
@@ -435,7 +438,7 @@ public final class TerminalRenderer {
             )
         }
 
-        if !textCells.isEmpty, let textBuffer {
+        if !textCells.isEmpty, let textBuffer = buffers.text {
             encoder.setRenderPipelineState(resources.textPipeline)
             encoder.setVertexBytes(&uniformsCopy, length: uniformsLength, index: 0)
             encoder.setVertexBuffer(textBuffer, offset: 0, index: 1)
@@ -453,10 +456,10 @@ public final class TerminalRenderer {
         // them with everything else. No particles, no pass.
         pruneParticles(now: now)
         if !particles.isEmpty {
-            particleBuffer = try ensure(
-                buffer: particleBuffer, holding: particles, label: "particles"
+            buffers.particles = try ensure(
+                buffer: buffers.particles, holding: particles, label: "particles"
             )
-            if let particleBuffer {
+            if let particleBuffer = buffers.particles {
                 encoder.setRenderPipelineState(try resources.particlePipeline())
                 encoder.setVertexBytes(&uniformsCopy, length: uniformsLength, index: 0)
                 encoder.setVertexBuffer(particleBuffer, offset: 0, index: 1)
@@ -480,6 +483,7 @@ public final class TerminalRenderer {
         }
 
         if let drawable { commandBuffer.present(drawable) }
+        commandBuffer.addCompletedHandler { [frameBuffers] _ in frameBuffers.giveBack(buffers) }
         commandBuffer.commit()
         if waitForCompletion { commandBuffer.waitUntilCompleted() }
     }
@@ -1287,12 +1291,12 @@ public final class TerminalRenderer {
     /// The cursor colour from the last frame, for emitters with none.
     private var cursorColour = SIMD4<UInt8>(255, 255, 255, 255)
 
-    private func upload() throws {
-        backgroundBuffer = try ensure(
-            buffer: backgroundBuffer, holding: backgrounds, label: "cell backgrounds"
+    private func upload(into buffers: FrameBuffers) throws {
+        buffers.backgrounds = try ensure(
+            buffer: buffers.backgrounds, holding: backgrounds, label: "cell backgrounds"
         )
-        textBuffer = try ensure(
-            buffer: textBuffer, holding: textCells, label: "cell glyphs"
+        buffers.text = try ensure(
+            buffer: buffers.text, holding: textCells, label: "cell glyphs"
         )
     }
 

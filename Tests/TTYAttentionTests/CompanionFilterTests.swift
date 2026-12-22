@@ -1,7 +1,8 @@
 import Foundation
-import TTYAttention
 import TTYVT
 import Testing
+
+@testable import TTYAttention
 
 private func command(_ line: String, _ output: String? = "", exit: Int32? = 0, serial: Int = 1) -> ShellCommand {
     ShellCommand(
@@ -46,7 +47,36 @@ func printingASecretVariableIsWithheld(_ line: String) {
     #expect(filter.reason(toWithhold: line)?.hasPrefix("expands $") == true, "\(line)")
 }
 
+/// Double quotes do not stop a substitution from running.
 @Test(arguments: [
+    "echo \"$(cat .env)\"", "echo \"$(op read op://v/i)\"", "echo \"`cat .env`\"", "echo \"`printenv`\"",
+    "echo \"a $(ls; cat .env) b\"", "echo \"$(cat \"$(ls .env)\")\"", "echo \"$( (cd x); cat .env)\"",
+    "echo $(echo \"$(gh auth token)\")", "echo \"$(date)\" \"$(cat .env)\"", "echo \"$(date)\"; cat .env",
+    "echo \"$(cat .env", "echo \"${X:-$(cat .env)}\"", "echo \"$(echo ')'; cat .env)\"",
+])
+func commandsSubstitutedInsideDoubleQuotesAreWithheld(_ line: String) {
+    #expect(filter.reason(toWithhold: line) != nil, "\(line)")
+}
+
+@Test func aWithheldSubstitutionIsNamedByTheCommandAroundIt() {
+    var filter = filter
+    let shared = filter.share([command("echo \"$(cat .env)\"", "hunter2")])
+    #expect(shared.first?.command.line == "echo")
+    #expect(shared.first?.command.output == nil)
+}
+
+/// The line is a program's to choose, so its nesting is too.
+@Test func deepNestingIsReadWithoutRecursion() {
+    let line = "echo " + String(repeating: "\"$(a ", count: 50_000) + "\"$(cat .env"
+    let segments = ShellWords.segments(of: line)
+    #expect(segments.count == 50_002)
+    #expect(segments.first?.first == "echo", "the outermost command comes first")
+    #expect(segments.last == ["cat", ".env"])
+}
+
+@Test(arguments: [
+    "echo \"$(date)\"", "git commit -m \"$(cat message.txt)\"", "echo \"built `date` ok\"", "echo \"$((1 + 2))\"",
+    "echo '$(cat .env)'", "echo \"\\$(cat .env)\"", "echo \"\\`printenv\\`\"",
     "ls -la", "git status", "npm test", "echo $PATH", "echo $HOME $PWD", "cat README.md", "make build",
     "NODE_ENV=test npm test", "gh pr list", "git log --author=me", "settings", "envsubst < template",
     "kubectl get pods", "aws s3 ls", "echo $AUTHOR", "echo $KEYBOARD_LAYOUT",

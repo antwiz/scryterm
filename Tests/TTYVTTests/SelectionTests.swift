@@ -142,6 +142,14 @@ import Testing
     #expect(!Paste.isSafe("trailing newline\n"))
 }
 
+@Test func aNewlineIsSafeInsideABracketedPasteAndItsEndMarkerIsNot() {
+    #expect(Paste.isSafe("ls\nrm -rf /\r\n", bracketed: true))
+    #expect(!Paste.isSafe("ls\nrm -rf /", bracketed: false))
+    // The end marker would close the paste, and what follows would be typed.
+    #expect(!Paste.isSafe("ls\u{1b}[201~\nrm -rf /", bracketed: true))
+    #expect(!Paste.isSafe("ls\u{1b}[201~rm", bracketed: false))
+}
+
 @Test func bracketedPasteWrapsTheText() throws {
     let plain = try Paste.encode("hello", bracketed: false)
     let bracketed = try Paste.encode("hello", bracketed: true)

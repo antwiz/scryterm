@@ -311,15 +311,17 @@ public final class TerminalSession: @unchecked Sendable {
     /// Pastes text as the program expects it: wrapped in bracketed-paste
     /// markers when it asked for them, with bytes that are never safe removed.
     ///
-    /// - Parameter allowUnsafe: text containing a newline would be *run* by a
-    ///   shell rather than left on the command line, which is the classic way
-    ///   a command gets hidden in something that looks like one copied line.
-    ///   Callers confirm with the user before passing true.
+    /// - Parameter allowUnsafe: without bracketed paste, text containing a
+    ///   newline would be *run* by a shell rather than left on the command
+    ///   line, which is the classic way a command gets hidden in something
+    ///   that looks like one copied line. Callers confirm with the user
+    ///   before passing true.
     /// - Returns: false when the text was rejected as unsafe.
     @discardableResult
     public func paste(_ text: String, allowUnsafe: Bool = false) throws -> Bool {
-        guard allowUnsafe || Paste.isSafe(text) else { return false }
+        // Read once, so the text is judged by the mode it is sent under.
         let bracketed = withTerminal { $0.isBracketedPasteEnabled }
+        guard allowUnsafe || Paste.isSafe(text, bracketed: bracketed) else { return false }
         try send(Paste.encode(text, bracketed: bracketed))
         return true
     }

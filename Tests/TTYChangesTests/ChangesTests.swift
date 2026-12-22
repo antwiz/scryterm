@@ -315,3 +315,16 @@ private final class Heard: @unchecked Sendable {
     var value: Bool { lock.withLock { flag } }
     func mark() { lock.withLock { flag = true } }
 }
+
+/// Reading a repository is cut off sooner than writing a whole tree, which
+/// in a large one takes minutes.
+@Test func gitIsStoppedAtTheTimeItsCallerGives() throws {
+    let script = NSTemporaryDirectory() + "scry-slow-git-\(UUID().uuidString)"
+    try "#!/bin/sh\necho started\nexec sleep 0.6\n".write(toFile: script, atomically: true, encoding: .utf8)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script)
+    defer { try? FileManager.default.removeItem(atPath: script) }
+    let git = GitChanges(git: script)
+    #expect(throws: GitChanges.GitError.self) { try git.run([], in: "/", timeout: 0.1) }
+    #expect(try git.run([], in: "/", timeout: 10) == Data("started\n".utf8))
+    #expect(GitChanges.checkoutTimeout > GitChanges.readTimeout * 10)
+}

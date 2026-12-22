@@ -68,6 +68,7 @@ public enum ControlSocket {
         let descriptor = socket(AF_UNIX, SOCK_STREAM, 0)
         guard descriptor >= 0 else { throw Failure(description: "socket: \(String(cString: strerror(errno)))") }
         defer { close(descriptor) }
+        ignoreBrokenPipe(on: descriptor)
         var time = timeval(tv_sec: Int(timeout), tv_usec: 0)
         setsockopt(descriptor, SOL_SOCKET, SO_RCVTIMEO, &time, socklen_t(MemoryLayout<timeval>.size))
         setsockopt(descriptor, SOL_SOCKET, SO_SNDTIMEO, &time, socklen_t(MemoryLayout<timeval>.size))
@@ -103,6 +104,14 @@ public enum ControlSocket {
             buffer[bytes.count] = 0
         }
         return address
+    }
+
+    /// Makes a write to a socket whose other end has gone fail with EPIPE.
+    /// The default is a SIGPIPE, which ends the whole process: one client
+    /// that gave up waiting would take every pane with it.
+    static func ignoreBrokenPipe(on descriptor: Int32) {
+        var on: Int32 = 1
+        setsockopt(descriptor, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
     }
 
     static func writeAll(_ data: Data, to descriptor: Int32) throws {

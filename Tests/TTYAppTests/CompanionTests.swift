@@ -144,3 +144,21 @@ private func eventually(upTo timeout: TimeInterval = 5, _ condition: () -> Bool)
     container.makeCompanion(nil)
     #expect(!container.makeCompanion(view))
 }
+
+/// Shells put the running command in the title, so the title and program a
+/// companion is listed under would tell what its filter withholds.
+@MainActor
+@Test func aCompanionIsListedWithoutItsTitleOrProgram() async throws {
+    let container = try makeContainer(
+        .init(
+            executable: "/bin/sh",
+            arguments: ["/bin/sh", "-c", "printf '\\033]0;deploy --token hunter2\\007'; set -m; sleep 30"]))
+    defer { teardown(container) }
+    let view = try #require(container.focusedView)
+    #expect(try await eventually { view.listing.title != nil && view.listing.program == "sleep" })
+    #expect(view.listing.title == "deploy --token hunter2")
+
+    container.makeCompanion(view)
+    #expect(view.listing.title == nil)
+    #expect(view.listing.program == nil)
+}

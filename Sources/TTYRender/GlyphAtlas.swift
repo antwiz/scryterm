@@ -134,9 +134,19 @@ public final class GlyphAtlas {
     /// Number of distinct glyphs currently resident.
     public var count: Int { placements.count }
 
-    /// Drops every cached glyph and rewinds the packers. Existing texture
-    /// contents become garbage that nothing references.
+    /// Drops every cached glyph and starts again on empty textures.
+    ///
+    /// New ones, because a frame still on the GPU is drawing from the old:
+    /// packed over, its text would turn into other glyphs. The frame keeps
+    /// them alive until it is done. Without the memory for new ones, a
+    /// frame drawn wrong is better than none drawn at all.
     public func reset() {
+        if let grayscale = try? Self.makeTexture(device: device, size: grayscaleSize, format: .r8Unorm),
+            let color = try? Self.makeTexture(device: device, size: colorSize, format: .bgra8Unorm)
+        {
+            grayscaleTexture = grayscale
+            colorTexture = color
+        }
         placements.removeAll(keepingCapacity: true)
         blanks.removeAll(keepingCapacity: true)
         ascii = [Known](repeating: .unknown, count: 128 * 4)

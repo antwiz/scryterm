@@ -815,6 +815,9 @@ public final class TerminalView: NSView {
 
     public override func mouseMoved(with event: NSEvent) {
         updatePointer(at: event.locationInWindow, modifiers: event.modifierFlags)
+        // Heard only by a program that asked for every motion (mode 1003);
+        // the encoder says nothing under the other modes.
+        sendMouse(event, action: .motion, button: nil)
     }
 
     public override func flagsChanged(with event: NSEvent) {
@@ -909,9 +912,10 @@ public final class TerminalView: NSView {
 
     /// Pastes the clipboard into the program.
     ///
-    /// Text containing a newline would be *run* by a shell rather than left on
-    /// the command line, so it is confirmed first -- that is the classic way a
-    /// command gets hidden inside something that looks like one copied line.
+    /// Text that would be *run* rather than left on the command line is
+    /// confirmed first -- that is the classic way a command gets hidden
+    /// inside something that looks like one copied line. A newline does that
+    /// unless the program asked for bracketed paste.
     public func paste() {
         guard let text = NSPasteboard.general.string(forType: .string),
             !text.isEmpty
@@ -930,8 +934,8 @@ public final class TerminalView: NSView {
         let alert = NSAlert()
         alert.messageText = "Paste this text?"
         alert.informativeText = """
-            It contains a line break, so the shell will run it immediately \
-            rather than leaving it for you to review.
+            It contains a line break or a control sequence that can run it \
+            immediately, rather than leaving it for you to review.
             """
         alert.addButton(withTitle: "Paste")
         alert.addButton(withTitle: "Cancel")
@@ -962,12 +966,20 @@ public final class TerminalView: NSView {
         sendMouse(event, action: .press, button: .right)
     }
 
+    public override func rightMouseDragged(with event: NSEvent) {
+        sendMouse(event, action: .motion, button: .right)
+    }
+
     public override func rightMouseUp(with event: NSEvent) {
         sendMouse(event, action: .release, button: .right)
     }
 
     public override func otherMouseDown(with event: NSEvent) {
         sendMouse(event, action: .press, button: .middle)
+    }
+
+    public override func otherMouseDragged(with event: NSEvent) {
+        sendMouse(event, action: .motion, button: .middle)
     }
 
     public override func otherMouseUp(with event: NSEvent) {

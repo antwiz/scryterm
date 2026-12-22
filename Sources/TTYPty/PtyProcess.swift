@@ -131,6 +131,26 @@ public final class PtyProcess: @unchecked Sendable {
     deinit {
         readSource?.cancel()
         exitSource?.cancel()
+        // A closed pane lets go of its process while the child is still on
+        // its way out, and an exit nobody waits for is a zombie until the
+        // app quits. `finish` holds self, so it is not running now.
+        if !hasFinished { Self.reapOnExit(pid) }
+    }
+
+    /// Waits for a child nobody watches any more, whenever it exits: one
+    /// that ignores the hangup can outlive its pane by hours, so this holds
+    /// no thread meanwhile.
+    private static func reapOnExit(_ pid: pid_t) {
+        let source = DispatchSource.makeProcessSource(
+            identifier: pid, eventMask: .exit, queue: .global(qos: .utility))
+        // The handler keeps the source alive, since nothing else does, until
+        // the cancel drops it. A child already gone still raises the event.
+        source.setEventHandler {
+            source.cancel()
+            var status: Int32 = 0
+            while waitpid(pid, &status, 0) < 0, errno == EINTR {}
+        }
+        source.resume()
     }
 
     // MARK: - Spawning
