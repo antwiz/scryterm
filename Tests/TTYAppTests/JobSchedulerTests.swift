@@ -181,6 +181,25 @@ struct JobSchedulerTests {
         #expect(run.scheduled == harness.date(2026, 12, 1, 12))
     }
 
+    @Test func turningJobsOnRunsNothingThatCameDueWhileTheyWereOff() throws {
+        let harness = try Harness(at: Date())
+        defer { harness.teardown() }
+        harness.clock = harness.date(2026, 12, 1, 8)
+        try harness.write("sweep", schedule: "0 9 * * *")
+        harness.scheduler.start()
+        harness.scheduler.stop()
+        #expect(harness.scheduler.nextWake == nil)
+        #expect(TabbedPaneHost.scheduledJobs(harness.scheduler, at: harness.clock).isEmpty)
+
+        harness.clock = harness.date(2026, 12, 3, 13)
+        harness.scheduler.start(catchingUp: false)
+        #expect(harness.opened.isEmpty)
+        #expect(harness.scheduler.nextWake == harness.date(2026, 12, 4, 9))
+        harness.clock = harness.date(2026, 12, 4, 9, 0, 1)
+        harness.scheduler.evaluate()
+        #expect(harness.opened.count == 1, "its next time runs as usual")
+    }
+
     @Test func aJobThatRunsOncePausesItselfInItsFile() throws {
         let harness = try Harness(at: Date())
         defer { harness.teardown() }

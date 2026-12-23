@@ -1009,6 +1009,11 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
 
 ## Working with scheduled jobs
 
+- **They are experimental, off unless `scheduled-jobs` is on**
+  (`AppDelegate.applyScheduledJobs`). Every surface shows jobs only from a
+  running scheduler, so a new one takes `window.scheduler` and needs no
+  check of its own; a new menu command takes `MainMenu.jobsTag`.
+
 - **A job is a file, `<config>/jobs/<name>.md`**, and the sheet is an
   editor of it, as the settings window is of the config. The scheduler
   reads the folder back on every change; a file that does not parse is

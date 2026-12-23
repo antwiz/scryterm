@@ -105,12 +105,16 @@ public final class JobScheduler {
 
     // MARK: - Lifecycle
 
-    public func start() {
+    /// - Parameter catchingUp: false when the user has just turned jobs on:
+    ///   like resuming a paused job, that runs nothing that came due while
+    ///   they were off.
+    public func start(catchingUp: Bool = true) {
         guard !started else { return }
         started = true
         (ledger, ledgerProblem) = JobLedger.load(from: ledgerURL, now: now())
         // Runs live at the last quit went with it.
         ledger.closeLiveRuns(at: now())
+        if !catchingUp { for name in Array(ledger.jobs.keys) { ledger[name].checked = nil } }
         reload()
         // Their tabs went too, so their worktrees are done with.
         for (name, history) in ledger.jobs {
@@ -150,6 +154,7 @@ public final class JobScheduler {
     public func stop() {
         timer?.cancel()
         timer = nil
+        nextWake = nil
         watcher?.stop()
         watcher = nil
         for observer in observers {

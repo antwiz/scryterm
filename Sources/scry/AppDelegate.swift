@@ -39,6 +39,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Scheduled jobs, one scheduler for every window. It runs only in the
     /// app's own session, never in a capture, a test or a `swift run` with
     /// a command: a job firing there would start an agent nobody asked for.
+    /// And only while the `scheduled-jobs` setting is on.
     let scheduler = JobScheduler.standard(configDirectory: ConfigLocation.directory())
 
     init(options: Options) {
@@ -116,7 +117,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             factory?.companionRules = effective.companionRules
             // Before the first pane, which is told where the socket is.
             startControl()
-            startJobs()
+            applyScheduledJobs(launching: true)
             let restored = effective.restoreSession ? restoreSession() : []
             let window =
                 try restored.first
@@ -216,7 +217,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // tab bar, dividers, focus ring -- only learns it here.
         window.apply(theme)
         configure(window)
-        if scheduler.isRunning { window.scheduler = scheduler }
         // What a drag leaves goes into the config file, and comes back the way
         // a hand edit would.
         window.host.onTabBarResized = { [weak self] isWidth, size in
@@ -385,6 +385,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.showsDirectory = effective.windowDirectory
         window.changesFollowAgents = effective.changesFollowAgents
         window.setIntegrations(ci: effective.ci, ports: effective.ports, containers: effective.containers)
+        // Set only when it moves: the panel lays out again for it.
+        let jobs = scheduler.isRunning ? scheduler : nil
+        if window.scheduler !== jobs { window.scheduler = jobs }
         window.notifier = notifier
         notifier?.isEnabled = effective.desktopNotifications
     }
@@ -393,8 +396,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: - Scheduled jobs
 
-    private func startJobs() {
-        guard sessions != nil, savesSession else { return }
+    /// Starts or stops the scheduler with its setting, and shows or hides
+    /// its commands. Stopping leaves the job files, their history and any
+    /// run's tab alone.
+    private func applyScheduledJobs(launching: Bool = false) {
+        MainMenu.showJobs(effective.scheduledJobs, in: NSApp.mainMenu)
+        if effective.scheduledJobs {
+            startJobs(catchingUp: launching)
+        } else {
+            scheduler.stop()
+        }
+    }
+
+    private func startJobs(catchingUp: Bool) {
+        guard sessions != nil, savesSession, !scheduler.isRunning else { return }
         // A run opens behind the tab in front of the user's terminal window
         // -- never the quick terminal, which hides itself.
         scheduler.openRun = { [weak self] directory, command in
@@ -411,7 +426,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSApp.activate(ignoringOtherApps: true)
             _ = self?.allWindows.first { $0.reveal(pane) }
         }
-        scheduler.start()
+        scheduler.start(catchingUp: catchingUp)
     }
 
     @objc func newScheduledJob(_ sender: Any?) {
@@ -661,6 +676,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             themeWatcher = nil
             if let path = effective.themePath, effective.watchTheme { startWatching(path) }
         }
+        if effective.scheduledJobs != previous.scheduledJobs { applyScheduledJobs() }
         for window in allWindows { configure(window) }
         if effective.themeRules != previous.themeRules {
             chosen.removeAll()
