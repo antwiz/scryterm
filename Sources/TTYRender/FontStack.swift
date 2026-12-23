@@ -21,10 +21,10 @@ public final class FontStack: GlyphProvider {
     public let familyName: String
 
     /// Fonts found for codepoints the cascade gave up on, nil where nothing
-    /// installed covers one either. Cached because finding one means asking
-    /// every installed font.
+    /// installed covers one either. Cached because finding one means opening
+    /// and ranking every font that claims it.
     private var symbolFonts: [UInt32: CTFont?] = [:]
-    /// How many searches have run. A test holds ordinary text to zero.
+    /// How many codepoints were looked for. A test holds ordinary text to zero.
     private(set) var discoveries = 0
 
     public var displayName: String { familyName }
@@ -319,27 +319,11 @@ public final class FontStack: GlyphProvider {
 
     /// Every installed font that draws something for `scalar`.
     static func symbolCandidates(covering scalar: Unicode.Scalar, size: CGFloat) -> [CTFont] {
-        let characters = CharacterSet(charactersIn: String(scalar))
-        let request = CTFontDescriptorCreateWithAttributes(
-            [
-                kCTFontCharacterSetAttribute: characters as CFCharacterSet
-            ] as CFDictionary)
-        guard
-            let matches = CTFontDescriptorCreateMatchingFontDescriptors(request, nil)
-                as? [CTFontDescriptor]
-        else { return [] }
-        return
-            matches
-            .compactMap { match -> CTFont? in
-                // By name, not from the match: a font made from a matching
-                // result keeps the search's character set and maps nothing
-                // else, so it could not be measured or ranked.
-                guard
-                    let name = CTFontDescriptorCopyAttribute(match, kCTFontNameAttribute)
-                        as? String
-                else { return nil }
-                return CTFontCreateWithName(name as CFString, size, nil)
-            }
+        InstalledFonts.shared.names(covering: scalar)
+            // By name, not from a descriptor: a font made from a search's
+            // result keeps the search's character set and maps nothing
+            // else, so it could not be measured or ranked.
+            .map { CTFontCreateWithName($0 as CFString, size, nil) }
             .filter { CTFontCopyPostScriptName($0) as String != "LastResort" }
             // A claim can be an empty glyph: CJK fonts map swathes of private
             // use for legacy encodings and draw nothing there.

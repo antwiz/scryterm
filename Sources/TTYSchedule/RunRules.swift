@@ -74,8 +74,34 @@ public struct RunWorktree: Codable, Sendable, Equatable {
         return text + (text.isEmpty || text.hasSuffix("\n") ? "" : "\n") + excludeLine + "\n"
     }
 
+    /// The arguments for the status ``isClean(_:in:)`` reads. Ignored files
+    /// are listed, since removing a worktree deletes them without a word,
+    /// and a folder that is ignored whole is one entry.
+    public static let statusArguments = ["status", "--porcelain", "-z", "--untracked-files=all", "--ignored=matching"]
+
+    /// Ignored folders and files a tool makes again by itself.
+    static let caches: Set<String> = [
+        "node_modules", ".build", "DerivedData", ".next", ".nuxt", ".turbo", ".parcel-cache", ".gradle", ".venv",
+        "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".DS_Store",
+    ]
+
+    /// Whether a status shows nothing a removal would lose. A change or an
+    /// untracked file is something; so is an ignored one -- a `.env`, a
+    /// report a run was asked for -- unless it is a cache, by its name or by
+    /// the `CACHEDIR.TAG` a tool marks one with. Counting caches would keep
+    /// every worktree a package was installed in, gigabytes at a time.
+    public static func isClean(_ status: Data, in tree: String) -> Bool {
+        status.split(separator: 0).allSatisfy { entry in
+            let text = String(decoding: entry, as: UTF8.self)
+            guard text.hasPrefix("!! ") else { return false }
+            let path = String(text.dropFirst(3))
+            if path.split(separator: "/").contains(where: { caches.contains(String($0)) }) { return true }
+            return path.hasSuffix("/") && FileManager.default.fileExists(atPath: tree + "/" + path + "CACHEDIR.TAG")
+        }
+    }
+
     /// Whether a closed run's worktree can go without losing anything: no
-    /// changes, tracked or not, and a HEAD that is where it started or that
+    /// changes, tracked, untracked or ignored (``isClean(_:in:)``), and a HEAD that is where it started or that
     /// a branch holds. `git worktree remove` without `--force` refuses a
     /// dirty tree anyway; commits made on a detached HEAD it would drop
     /// silently, which is what the HEAD check is for.

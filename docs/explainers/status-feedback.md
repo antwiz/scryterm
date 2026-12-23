@@ -18,6 +18,10 @@ reports (OSC 7501, OSC 9;4) and the agents it recognises.
 | failed | a red flash that stays faint, so a glance finds the pane that broke |
 | idle | nothing |
 
+Progress reported with OSC 9;4 is the program's to clear, and one that was
+interrupted never does. So it ends with the command, at the next prompt or
+when the shell exits; left up, it kept the pane "working".
+
 A success you watched happen in under a second is not flashed: you already
 know. The same success in another pane, or after a wait, is news.
 

@@ -67,6 +67,9 @@ silently doing nothing:
 cyberpunk.css:14:3: unknown property 'backgound' on 'terminal'; did you mean 'background'?
 ```
 
+A number outside its property's range is reported the same way, and held to
+the nearest end of the range.
+
 Command-line flags (`--font`, `--size`, `--glow`, `--pixelize` …) and the
 config file's overrides are a sheet of their own, layered on top as
 `!important`, so a flag beats the theme and the theme still decides

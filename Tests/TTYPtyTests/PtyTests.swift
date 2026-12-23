@@ -12,6 +12,7 @@ private func run(
     shell: String = "/bin/sh",
     size: PtySize = PtySize(columns: 80, rows: 24, cellWidthPx: 8, cellHeightPx: 17),
     timeout: TimeInterval = 10,
+    once ready: String? = nil,
     beforeExit: (@Sendable (PtyProcess) -> Void)? = nil
 ) throws -> (output: String, exit: PtyProcess.Exit?) {
     let collected = Collected()
@@ -27,6 +28,8 @@ private func run(
         }
     )
 
+    // What the script prints once its trap is set: a fixed wait is a guess.
+    if let ready { #expect(eventually { collected.text.contains(ready) }, "never printed \(ready)") }
     beforeExit?(process)
     _ = finished.wait(timeout: .now() + timeout)
     return (collected.text, collected.exit)
@@ -155,9 +158,8 @@ func resizeDeliversSigwinchToTheChild(shell: String) throws {
         wait
         """,
         shell: shell,
+        once: "ready",
         beforeExit: { process in
-            // Wait for the trap to be installed before signalling.
-            Thread.sleep(forTimeInterval: 0.5)
             try? process.setSize(
                 PtySize(columns: 120, rows: 40, cellWidthPx: 8, cellHeightPx: 17)
             )
@@ -179,8 +181,8 @@ func controlCInterruptsTheForegroundJob(shell: String) throws {
         wait
         """,
         shell: shell,
+        once: "ready",
         beforeExit: { process in
-            Thread.sleep(forTimeInterval: 0.5)
             try? process.pty.write([0x03])
         }
     )
@@ -296,13 +298,14 @@ private func eventually(timeout: TimeInterval = 5, _ condition: () -> Bool) -> B
 
 @Test func aShellWaitingForInputRunsNoForegroundProgram() throws {
     // `read` is a builtin: the shell is its own foreground job, as at a prompt.
+    let printed = DispatchSemaphore(value: 0)
     let process = try PtyProcess(
-        .init(executable: "/bin/sh", arguments: ["/bin/sh", "-c", "read line"]),
+        .init(executable: "/bin/sh", arguments: ["/bin/sh", "-c", "echo up; read line"]),
         size: PtySize(columns: 80, rows: 24, cellWidthPx: 8, cellHeightPx: 17),
-        onOutput: { _ in }, onExit: { _ in }
+        onOutput: { _ in printed.signal() }, onExit: { _ in }
     )
     defer { process.terminate() }
-    Thread.sleep(forTimeInterval: 0.2)
+    #expect(printed.wait(timeout: .now() + 5) == .success)
     #expect(process.foregroundProgram == nil)
 }
 

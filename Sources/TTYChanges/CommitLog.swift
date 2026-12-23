@@ -70,7 +70,7 @@ public enum CommitLog {
         var commits: [Commit] = []
         for record in text.split(separator: "\u{1e}", omittingEmptySubsequences: true) {
             // The shortstat follows the format's line, after a blank one.
-            let lines = record.split(separator: "\n", omittingEmptySubsequences: true)
+            let lines = String(record).gitLines(omittingEmpty: true)
             guard let header = lines.first else { continue }
             let fields = header.split(separator: "\u{1f}", omittingEmptySubsequences: false).map(String.init)
             guard fields.count >= 6, fields[0].count >= 7, fields[0].allSatisfy(\.isHexDigit) else { continue }
@@ -153,7 +153,7 @@ public enum CommitLog {
     /// still there, in the file as it is now.
     public static func blamedLines(_ text: String, commit: String) -> [Int] {
         var lines: [Int] = []
-        for line in text.split(separator: "\n") {
+        for line in text.gitLines(omittingEmpty: true) {
             let words = line.split(separator: " ")
             guard words.count == 4, words[0].count == 40, words[0].allSatisfy(\.isHexDigit),
                 let start = Int(words[2]), let count = Int(words[3])

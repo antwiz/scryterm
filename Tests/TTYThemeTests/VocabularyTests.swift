@@ -7,11 +7,6 @@ private func sheet(_ source: String, file: String = "test.css") throws -> Cascad
     Cascade([try StyleSheetParser.parse(source, file: file)])
 }
 
-private func themesDirectory() -> String? {
-    let path = FileManager.default.currentDirectoryPath + "/themes/"
-    return FileManager.default.fileExists(atPath: path + "cyberpunk.css") ? path : nil
-}
-
 private func close(_ a: Double, _ b: Double) -> Bool { abs(a - b) < 1e-9 }
 
 // MARK: - Effects
@@ -20,10 +15,9 @@ private func close(_ a: Double, _ b: Double) -> Bool { abs(a - b) < 1e-9 }
     // `effectsEnabled` gates the recency tracker, which costs ~1.6ms a frame
     // on a large window. The JSON fantasy theme switched it on with a glow
     // of zero and paid that for nothing; derived, it cannot.
-    guard let directory = themesDirectory() else { return }
     let fantasy = try ResolvedTheme(
-        Cascade.load(contentsOf: directory + "fantasy.css", appearance: .light))
-    let cyberpunk = try ResolvedTheme(Cascade.load(contentsOf: directory + "cyberpunk.css"))
+        Cascade.load(contentsOf: shippedThemes + "fantasy.css", appearance: .light))
+    let cyberpunk = try ResolvedTheme(Cascade.load(contentsOf: shippedThemes + "cyberpunk.css"))
     #expect(!fantasy.effectsEnabled)
     #expect(cyberpunk.effectsEnabled)
 }
@@ -213,8 +207,7 @@ private func diagnostics(_ source: String) throws -> [Diagnostic] {
 ])
 func theShippedThemesAreClean(_ name: String) throws {
     // The examples are the documentation; a warning in one is a bug in one.
-    guard let directory = themesDirectory() else { return }
-    let found = ThemeVocabulary.validate(try Cascade.load(contentsOf: directory + "\(name).css"))
+    let found = ThemeVocabulary.validate(try Cascade.load(contentsOf: shippedThemes + "\(name).css"))
     #expect(found.isEmpty, "\(found.map(\.description))")
 }
 

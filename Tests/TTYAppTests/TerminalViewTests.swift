@@ -221,10 +221,10 @@ private let rulerProgram = #"""
 @Test func controlCReachesTheProgramAsASignal() throws {
     // Ctrl-C is encoded as 0x03 and the tty's line discipline turns it into
     // SIGINT, which is why a terminal never sends a signal itself.
-    let view = try makeView(script: "trap 'printf interrupted; exit 0' INT; sleep 10")
+    let view = try makeView(script: "trap 'printf interrupted; exit 0' INT; printf ready; sleep 10")
     defer { view.session.terminate() }
 
-    Thread.sleep(forTimeInterval: 0.4)
+    #expect(try waitForScreen(view) { $0.contains("ready") })
     view.handle(
         keyEvent(keyCode: kVK_ANSI_C, characters: "\u{3}", modifiers: .control),
         action: .press
@@ -279,37 +279,6 @@ private let rulerProgram = #"""
 }
 
 @MainActor
-@Test func outputSchedulesAFrame() throws {
-    // The frame loop is demand-driven; without this signal an idle pane would
-    // either redraw forever or never notice output.
-    let view = try makeView(script: "sleep 0.2; printf 'output'; sleep 5")
-    defer { view.session.terminate() }
-
-    let flag = Flag()
-    view.session.setOutputAppliedHandler { flag.set() }
-
-    let deadline = Date().addingTimeInterval(5)
-    var signalled = false
-    while Date() < deadline, !signalled {
-        signalled = flag.takeIfSet()
-        Thread.sleep(forTimeInterval: 0.02)
-    }
-    #expect(signalled)
-}
-
-@Test func theFlagIsOneShot() {
-    let flag = Flag()
-    #expect(!flag.takeIfSet())
-    flag.set()
-    #expect(flag.takeIfSet())
-    #expect(!flag.takeIfSet(), "taking should clear it")
-    flag.set()
-    flag.set()
-    #expect(flag.takeIfSet(), "repeated sets coalesce into one frame")
-    #expect(!flag.takeIfSet())
-}
-
-@MainActor
 @Test func pointConversionUsesTheDisplayScaleNotTheFontScale() throws {
     // A pixelized provider rasterizes at 1x on purpose and is magnified
     // afterwards. Converting points with the *font's* scale then sizes the
@@ -343,8 +312,8 @@ private let rulerProgram = #"""
     let magnified = try makeView(script: "sleep 5", pixelize: true, pixelScale: 3)
     defer { magnified.session.terminate() }
 
-    #expect(magnified.cellSizeInPoints.width > plain.cellSizeInPoints.width * 2)
-    #expect(magnified.cellSizeInPoints.height > plain.cellSizeInPoints.height * 2)
+    #expect(magnified.cellSizeInPoints.width == plain.cellSizeInPoints.width * 3)
+    #expect(magnified.cellSizeInPoints.height == plain.cellSizeInPoints.height * 3)
 }
 
 @MainActor
@@ -374,9 +343,12 @@ private let rulerProgram = #"""
     let selected = try #require(view.session.selectedText())
     #expect(selected.hasPrefix("copy"))
 
-    NSPasteboard.general.clearContents()
+    // One of its own: the general one is the clipboard of whoever is
+    // running the tests.
+    view.pasteboard = NSPasteboard.withUniqueName()
+    defer { view.pasteboard.releaseGlobally() }
     #expect(view.copySelection())
-    #expect(NSPasteboard.general.string(forType: .string)?.hasPrefix("copy") == true)
+    #expect(view.pasteboard.string(forType: .string) == selected)
 }
 
 @MainActor

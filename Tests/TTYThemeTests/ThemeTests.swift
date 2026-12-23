@@ -7,9 +7,15 @@ private func resolve(_ source: String) throws -> ResolvedTheme {
     ResolvedTheme(Cascade([try StyleSheetParser.parse(source, file: "test.css")]))
 }
 
-private func shipped(_ name: String, _ appearance: ThemeAppearance = .dark) throws -> ResolvedTheme? {
-    let path = FileManager.default.currentDirectoryPath + "/themes/\(name).css"
-    guard FileManager.default.fileExists(atPath: path) else { return nil }
+/// Found from this file, not the working directory: a run from elsewhere must
+/// fail or pass on the themes, never quietly skip them.
+let shippedThemes =
+    URL(fileURLWithPath: #filePath)
+    .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    .appendingPathComponent("themes").path + "/"
+
+private func shipped(_ name: String, _ appearance: ThemeAppearance = .dark) throws -> ResolvedTheme {
+    let path = shippedThemes + "\(name).css"
     return ResolvedTheme(try Cascade.load(contentsOf: path, appearance: appearance))
 }
 
@@ -205,8 +211,7 @@ private func shipped(_ name: String, _ appearance: ThemeAppearance = .dark) thro
 ])
 func shippedThemesExplainThemselves(_ name: String) throws {
     // These are the documentation as much as the code.
-    let path = FileManager.default.currentDirectoryPath + "/themes/\(name).css"
-    guard FileManager.default.fileExists(atPath: path) else { return }
+    let path = shippedThemes + "\(name).css"
     let cascade = try Cascade.load(contentsOf: path)
     #expect(cascade.name?.isEmpty == false)
     #expect(cascade.description?.isEmpty == false, "a shipped theme should explain itself")
@@ -214,8 +219,8 @@ func shippedThemesExplainThemselves(_ name: String) throws {
 }
 
 @Test func theTwoExamplesAreActuallyDifferent() throws {
-    guard let cyber = try shipped("cyberpunk"), let fantasy = try shipped("fantasy", .light)
-    else { return }
+    let cyber = try shipped("cyberpunk")
+    let fantasy = try shipped("fantasy", .light)
 
     // The point of shipping two: they should disagree about nearly everything
     // a theme controls, or the format is not carrying enough.
@@ -232,8 +237,8 @@ func shippedThemesExplainThemselves(_ name: String) throws {
 }
 
 @Test func theTwoExamplesStyleTheirTabBarsDifferently() throws {
-    guard let cyber = try shipped("cyberpunk")?.tabs, let fantasy = try shipped("fantasy")?.tabs
-    else { return }
+    let cyber = try shipped("cyberpunk").tabs
+    let fantasy = try shipped("fantasy").tabs
 
     // The point of the tab bar carrying shape and placement rather than only
     // colour: two themes should be able to disagree about what one *is*.
@@ -250,8 +255,8 @@ func shippedThemesExplainThemselves(_ name: String) throws {
     // half a real version of the theme rather than a recolouring is what
     // changes with the page, which nothing warns about at runtime: added
     // light clips to white on a pale page, so sparks and glow just vanish.
-    let directory = FileManager.default.currentDirectoryPath + "/themes/"
-    guard let files = try? FileManager.default.contentsOfDirectory(atPath: directory) else { return }
+    let directory = shippedThemes
+    let files = try FileManager.default.contentsOfDirectory(atPath: directory)
     var halves: [String: (light: Int, dark: Int)] = [:]
     for file in files where file.hasSuffix(".css") {
         let name = String(file.dropLast(4))
@@ -591,4 +596,25 @@ private func contrast(_ a: ThemeColor, _ b: ThemeColor) -> Double {
     #expect(try resolve("tabbar { position: left; }").tabs.pixelMarks == false)
     #expect(try resolve("tabbar { marks: pixel; }").tabs.pixelMarks)
     #expect(try resolve("tabbar { marks: smooth; }").tabs.pixelMarks == false)
+}
+
+/// A number no layout can hold must not end the app on a hot reload.
+@Test(arguments: ["99999999999999999999", "1" + String(repeating: "0", count: 400), "-99999999999999999999"])
+func aNumberPastItsRangeIsHeldToIt(_ number: String) throws {
+    for schema in ThemeVocabulary.elements {
+        for (property, kind) in schema.properties {
+            guard case .number = kind else { continue }
+            let sheet = try StyleSheetParser.parse("\(schema.element) { \(property): \(number); }", file: "test.css")
+            let cascade = Cascade([sheet])
+            _ = ResolvedTheme(cascade)
+            #expect(!ThemeVocabulary.validate(cascade).isEmpty, "\(schema.element).\(property) is still reported")
+        }
+    }
+    #expect(try resolve("tab { padding: 99999999999999999999; }").tabs.padding == 100)
+    #expect(try resolve("terminal { padding: 12; }").padding == 12)
+}
+
+@Test func aSpritesBurstFarOutsideItIsRefused() {
+    let text = "colors\n  a #ffffff\nparticles p\n  color a\nanimation idle 6\n  a\n  emit p 9223372036854775807 0\n"
+    #expect(throws: SpriteSheet.ParseError.self) { try SpriteSheet(parsing: text) }
 }

@@ -87,23 +87,25 @@ import Testing
 
     func click(at column: Int, time: UInt64) throws -> Selection? {
         let position = (x: Double(column) * 10 + 2, y: 8.0)
-        _ = try gesture.handle(
+        // The press is what selects; a release never yields a selection.
+        let selected = try gesture.handle(
             .press, terminal: terminal, column: column, row: 0,
             position: position, geometry: geometry, time: time
         )
-        let result = try gesture.handle(
+        _ = try gesture.handle(
             .release, terminal: terminal, column: column, row: 0,
             position: position, geometry: geometry, time: time + 1_000_000
         )
-        return result
+        return selected
     }
 
     _ = try click(at: 7, time: 0)
     #expect(gesture.clickCount(terminal: terminal) == 1)
 
     // Close in time and place, so it counts as a double click rather than two.
-    _ = try click(at: 7, time: 100_000_000)
+    terminal.selection = try click(at: 7, time: 100_000_000)
     #expect(gesture.clickCount(terminal: terminal) == 2)
+    #expect(try terminal.selectedText() == "world")
 }
 
 @Test func resettingForgetsTheGesture() throws {
@@ -122,7 +124,7 @@ import Testing
         .release, terminal: terminal, column: 0, row: 0,
         position: (x: 2, y: 8), geometry: geometry, time: 1_000_000
     )
-    #expect(gesture.clickCount(terminal: terminal) >= 1)
+    #expect(gesture.clickCount(terminal: terminal) == 1)
 
     gesture.reset(terminal: terminal)
     #expect(gesture.clickCount(terminal: terminal) == 0)
@@ -182,10 +184,8 @@ import Testing
     terminal.setWritePTYHandler { replies.append($0) }
 
     // CSI 6n: report cursor position.
-    terminal.write("\u{1b}[6n")
-    let answer = replies.text
-    #expect(answer.hasPrefix("\u{1b}["))
-    #expect(answer.hasSuffix("R"), "a cursor position report ends in R")
+    terminal.write("\u{1b}[2;5H\u{1b}[6n")
+    #expect(replies.text == "\u{1b}[2;5R")
 
     // And it can be removed again.
     terminal.setWritePTYHandler(nil)

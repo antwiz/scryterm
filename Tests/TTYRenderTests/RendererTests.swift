@@ -45,10 +45,16 @@ import simd
     // Cell width is the widest advance across all four faces; if it were
     // measured on regular alone, bold text could spill into the next column.
     let fonts = FontStack(families: ["Menlo"], pointSize: 13, scale: 2)
-    let regular = fonts.font(for: .regular)
-    let bold = fonts.font(for: FontStack.Face(bold: true))
-    #expect(CTFontGetSize(regular) == CTFontGetSize(bold))
-    #expect(fonts.metrics.cellWidth > 0)
+    for (bold, italic) in [(false, false), (true, false), (false, true), (true, true)] {
+        let font = fonts.font(for: FontStack.Face(bold: bold, italic: italic))
+        for character in "MW@m0" {
+            var units = Array(String(character).utf16)
+            var glyphs = [CGGlyph](repeating: 0, count: units.count)
+            #expect(CTFontGetGlyphsForCharacters(font, &units, &glyphs, units.count))
+            let advance = CTFontGetAdvancesForGlyphs(font, .horizontal, glyphs, nil, glyphs.count)
+            #expect(advance > 0 && advance <= Double(fonts.metrics.cellWidth) + 0.5, "\(character) bold \(bold)")
+        }
+    }
 }
 
 // MARK: - Contrast
@@ -135,7 +141,7 @@ import simd
 // MARK: - Atlas
 
 @Test func atlasCachesAndReportsPlacements() throws {
-    guard let device = MTLCreateSystemDefaultDevice() else { return }
+    let device = try #require(MTLCreateSystemDefaultDevice())
     let fonts = FontStack(families: ["Menlo"], pointSize: 13, scale: 2)
     let atlas = try GlyphAtlas(provider: fonts, device: device)
 
@@ -156,7 +162,7 @@ import simd
 }
 
 @Test func blankCellsProduceNoGlyph() throws {
-    guard let device = MTLCreateSystemDefaultDevice() else { return }
+    let device = try #require(MTLCreateSystemDefaultDevice())
     let fonts = FontStack(families: ["Menlo"], pointSize: 13, scale: 2)
     let atlas = try GlyphAtlas(provider: fonts, device: device)
 
@@ -168,7 +174,7 @@ import simd
 }
 
 @Test func atlasPacksDistinctGlyphsWithoutOverlap() throws {
-    guard let device = MTLCreateSystemDefaultDevice() else { return }
+    let device = try #require(MTLCreateSystemDefaultDevice())
     let fonts = FontStack(families: ["Menlo"], pointSize: 13, scale: 2)
     let atlas = try GlyphAtlas(provider: fonts, device: device)
 
@@ -193,7 +199,7 @@ import simd
 }
 
 @Test func emojiGoToTheColorAtlas() throws {
-    guard let device = MTLCreateSystemDefaultDevice() else { return }
+    let device = try #require(MTLCreateSystemDefaultDevice())
     let fonts = FontStack(families: ["Menlo"], pointSize: 13, scale: 2)
     let atlas = try GlyphAtlas(provider: fonts, device: device)
 
@@ -207,7 +213,7 @@ import simd
 }
 
 @Test func boxDrawingGlyphsFillExactlyOneCell() throws {
-    guard let device = MTLCreateSystemDefaultDevice() else { return }
+    let device = try #require(MTLCreateSystemDefaultDevice())
     let fonts = FontStack(families: ["Menlo"], pointSize: 13, scale: 2)
     let atlas = try GlyphAtlas(provider: fonts, device: device)
 
@@ -221,7 +227,7 @@ import simd
 }
 
 @Test func resetDropsEverything() throws {
-    guard let device = MTLCreateSystemDefaultDevice() else { return }
+    let device = try #require(MTLCreateSystemDefaultDevice())
     let fonts = FontStack(families: ["Menlo"], pointSize: 13, scale: 2)
     let atlas = try GlyphAtlas(provider: fonts, device: device)
 
@@ -237,7 +243,6 @@ import simd
 // MARK: - Renderer geometry
 
 @Test func gridAndSurfaceSizesRoundTrip() throws {
-    guard MTLCreateSystemDefaultDevice() != nil else { return }
     let fonts = FontStack(families: ["Menlo"], pointSize: 13, scale: 2)
     let renderer = try TerminalRenderer(glyphs: fonts)
 
@@ -248,7 +253,6 @@ import simd
 }
 
 @Test func gridSizeNeverCollapsesToZero() throws {
-    guard MTLCreateSystemDefaultDevice() != nil else { return }
     let fonts = FontStack(families: ["Menlo"], pointSize: 13, scale: 2)
     let renderer = try TerminalRenderer(glyphs: fonts)
 

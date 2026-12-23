@@ -81,6 +81,25 @@ struct WorktreeTests {
         #expect(!RunWorktree.isRemovable(clean: true, head: nil, base: base, onBranch: true), "unknown HEAD")
     }
 
+    /// `git worktree remove` deletes ignored files without a word.
+    @Test func anIgnoredFileIsSomethingToLoseUnlessItIsACache() throws {
+        let tree = NSTemporaryDirectory() + "tree-\(UUID().uuidString)"
+        try FileManager.default.createDirectory(atPath: tree + "/target", withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(atPath: tree) }
+        func clean(_ entries: String...) -> Bool {
+            RunWorktree.isClean(Data(entries.map { $0 + "\0" }.joined().utf8), in: tree)
+        }
+        #expect(clean())
+        #expect(clean("!! node_modules/", "!! web/node_modules/", "!! .build/", "!! src/__pycache__/a.pyc"))
+        #expect(!clean("!! .env"))
+        #expect(!clean("!! node_modules/", "!! out/"))
+        #expect(!clean("?? notes.txt"))
+        #expect(!clean(" M node_modules/a"), "a tracked change is one wherever it is")
+        #expect(!clean("!! target/"))
+        try "".write(toFile: tree + "/target/CACHEDIR.TAG", atomically: true, encoding: .utf8)
+        #expect(clean("!! target/"), "its tool marked it as one")
+    }
+
     @Test func theExcludeFileGetsItsLineOnce() {
         #expect(RunWorktree.excluding(nil) == ".scry/\n")
         #expect(RunWorktree.excluding("# git ls-files\n*.o") == "# git ls-files\n*.o\n.scry/\n")

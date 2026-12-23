@@ -67,6 +67,12 @@ final class FrameState: @unchecked Sendable {
         lock.withLock { heldSince.map { now() - $0 >= Self.longestHold } ?? false }
     }
 
+    /// How long the hold in force has left, or nil when there is none: the
+    /// frame loop sleeps through a hold, and has to be up for its end.
+    var holdTimeRemaining: TimeInterval? {
+        lock.withLock { heldSince.map { max(0, $0 + Self.longestHold - now()) } }
+    }
+
     /// Stops honouring the hold in force: it ran out, or the user scrolled
     /// and wants to see what is there.
     func ignoreHold() { lock.withLock { heldSince = nil } }

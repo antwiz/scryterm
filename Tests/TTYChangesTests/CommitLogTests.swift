@@ -101,7 +101,7 @@ struct CommitGraphTests {
 }
 
 @Test func aRealRepositorysHistoryReadsBack() throws {
-    guard let git = GitChanges.locate() else { return }
+    let git = try #require(GitChanges.locate())
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("scry-log-\(UUID().uuidString)").path
     try FileManager.default.createDirectory(atPath: root, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(atPath: root) }
@@ -114,6 +114,7 @@ struct CommitGraphTests {
         process.standardError = FileHandle.nullDevice
         try process.run()
         process.waitUntilExit()
+        try #require(process.terminationStatus == 0, "git \(arguments.joined(separator: " "))")
     }
     #expect(try git.log(root: root).isEmpty, "not a repository yet")
     try sh(["init", "-q", "-b", "main"])
@@ -139,7 +140,7 @@ struct CommitGraphTests {
 /// A repository names a program to run on its files in its own config, and
 /// whatever folder a pane is in is not trusted to.
 @Test func blameRunsNoProgramOfTheRepositorys() throws {
-    guard let git = GitChanges.locate() else { return }
+    let git = try #require(GitChanges.locate())
     let root = NSTemporaryDirectory() + "scry-blame-\(UUID().uuidString)"
     try FileManager.default.createDirectory(atPath: root, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(atPath: root) }
@@ -152,6 +153,7 @@ struct CommitGraphTests {
         process.standardError = FileHandle.nullDevice
         try process.run()
         process.waitUntilExit()
+        try #require(process.terminationStatus == 0, "git \(arguments.joined(separator: " "))")
     }
     try sh(["init", "-q", "-b", "main"])
     try "*.txt diff=planted\n".write(toFile: root + "/.gitattributes", atomically: true, encoding: .utf8)

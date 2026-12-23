@@ -17,7 +17,11 @@ folder, so a save by rename is followed. An untouched buffer reloads at
 once, keeping its caret and scroll; one with edits shows a banner and asks.
 A save writes in place, in the file's own encoding, line endings and BOM
 (`TextFile`), so an executable stays executable and the diff shows only
-what was typed. Binary files and files over 16 MB are not opened.
+what was typed. A file whose lines do not all end one way keeps each line's
+own ending (`MixedEndings`): the saved text is matched to the lines that
+were read, and a new line gets the ending most of them have. Putting such a
+file right is the user's to decide. Binary files and files over 16 MB are
+not opened.
 
 **In the pane tree.** An editor is a leaf like a terminal
 (`PaneContainerView.editors`). A clean editor takes the next file in place;

@@ -20,8 +20,7 @@ private func rgb(_ color: RGB) -> SIMD3<UInt8> { SIMD3(color.r, color.g, color.b
 private func render(
     _ terminal: Terminal,
     options configure: (inout TerminalRenderer.Options) -> Void = { _ in }
-) throws -> Frame? {
-    guard MTLCreateSystemDefaultDevice() != nil else { return nil }
+) throws -> Frame {
     var options = TerminalRenderer.Options()
     options.padding = 0
     configure(&options)
@@ -42,14 +41,12 @@ private func terminalWithSelectedWord() throws -> Terminal {
 
 @Test func selectionUsesTheThemesColours() throws {
     let terminal = try terminalWithSelectedWord()
-    guard
-        let frame = try render(
-            terminal,
-            options: {
-                $0.selectionBackground = red
-                $0.selectionForeground = green
-            })
-    else { return }
+    let frame = try render(
+        terminal,
+        options: {
+            $0.selectionBackground = red
+            $0.selectionForeground = green
+        })
 
     #expect(frame.background(column: 0, row: 0) == rgb(red))
     #expect(frame.contains(green, column: 0, row: 0))
@@ -64,7 +61,7 @@ private func terminalWithSelectedWord() throws -> Terminal {
         foreground: RGB(r: 230, g: 230, b: 230),
         cursor: nil, palette: []
     )
-    guard let frame = try render(terminal) else { return }
+    let frame = try render(terminal)
 
     #expect(frame.background(column: 0, row: 0) == SIMD3(230, 230, 230))
     #expect(frame.background(column: 7, row: 0) == SIMD3(10, 10, 10))
@@ -77,8 +74,7 @@ private func terminalWithSelectedWord() throws -> Terminal {
         foreground: RGB(r: 30, g: 220, b: 30),
         cursor: nil, palette: []
     )
-    guard let frame = try render(terminal, options: { $0.selectionBackground = red })
-    else { return }
+    let frame = try render(terminal, options: { $0.selectionBackground = red })
 
     #expect(frame.background(column: 0, row: 0) == rgb(red))
     #expect(frame.contains(green, column: 0, row: 0))
@@ -88,15 +84,13 @@ private func terminalWithSelectedWord() throws -> Terminal {
     // A role tint applies where the program left the colour undecided, which
     // a selected cell's colour is not: the selection decided it.
     let terminal = try terminalWithSelectedWord()
-    guard
-        let frame = try render(
-            terminal,
-            options: {
-                $0.selectionBackground = red
-                $0.selectionForeground = green
-                $0.roleStyles[.output] = .init(tint: blue)
-            })
-    else { return }
+    let frame = try render(
+        terminal,
+        options: {
+            $0.selectionBackground = red
+            $0.selectionForeground = green
+            $0.roleStyles[.output] = .init(tint: blue)
+        })
 
     #expect(frame.contains(green, column: 0, row: 0))
     #expect(!frame.contains(blue, column: 0, row: 0))
@@ -115,18 +109,16 @@ private func terminalWithCursorOnText(cursor: RGB = yellow) throws -> Terminal {
 }
 
 @Test func aBlockCursorIsOpaque() throws {
-    guard let frame = try render(terminalWithCursorOnText()) else { return }
+    let frame = try render(terminalWithCursorOnText())
     // Exactly the cursor colour, not the cursor blended over the background.
     #expect(frame.background(column: 1, row: 0) == rgb(yellow))
     #expect(frame.background(column: 0, row: 0) == SIMD3(10, 10, 10))
 }
 
 @Test func theGlyphUnderABlockCursorIsDrawnInTheCursorTextColour() throws {
-    guard
-        let frame = try render(
-            terminalWithCursorOnText(), options: { $0.cursorText = blue }
-        )
-    else { return }
+    let frame = try render(
+        terminalWithCursorOnText(), options: { $0.cursorText = blue }
+    )
 
     #expect(frame.background(column: 1, row: 0) == rgb(yellow))
     #expect(frame.contains(blue, column: 1, row: 0))
@@ -135,7 +127,7 @@ private func terminalWithCursorOnText(cursor: RGB = yellow) throws -> Terminal {
 }
 
 @Test func withoutACursorTextColourTheGlyphTakesTheCellBackground() throws {
-    guard let frame = try render(terminalWithCursorOnText()) else { return }
+    let frame = try render(terminalWithCursorOnText())
     // Inverse video: the H reads as background-coloured strokes on the block.
     #expect(frame.contains(SIMD4(10, 10, 10, 255), column: 1, row: 0))
     #expect(!frame.contains(SIMD4(230, 230, 230, 255), column: 1, row: 0))
@@ -150,7 +142,7 @@ private func terminalWithCursorOnText(cursor: RGB = yellow) throws -> Terminal {
     )
     // Back over the wide character: CUB lands on its tail.
     terminal.write("日\u{1b}[D")
-    guard let frame = try render(terminal) else { return }
+    let frame = try render(terminal)
 
     #expect(frame.background(column: 0, row: 0) == rgb(yellow))
     #expect(frame.background(column: 1, row: 0) == rgb(yellow))

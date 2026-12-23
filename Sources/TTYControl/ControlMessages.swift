@@ -48,6 +48,16 @@ public struct ControlRequest: Codable, Sendable, Equatable {
         self.command = command
         self.pane = pane
     }
+
+    /// What a `read` answers with: all of a pane's `text`, or its last
+    /// `lines`, or as many as it shows. The count is whatever a client wrote,
+    /// so one below zero asks for nothing rather than trapping.
+    public func selection(of text: String, visibleRows: Int) -> String {
+        if all == true { return text }
+        var lines = text.split(separator: "\n", omittingEmptySubsequences: false)
+        while lines.last?.isEmpty == true { lines.removeLast() }
+        return lines.suffix(max(0, self.lines ?? visibleRows)).joined(separator: "\n")
+    }
 }
 
 /// The answer: `ok` and what was asked for, or `error` saying why not.

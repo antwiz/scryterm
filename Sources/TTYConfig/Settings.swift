@@ -190,6 +190,11 @@ public enum SettingsSchema {
                 "Show the container engine's containers and images in the side panel when Docker, OrbStack, Colima or Podman answers (the default), or never ask."
         ),
         SettingKey(
+            name: "scheduled-jobs", kind: .boolean,
+            summary:
+                "Experimental: run a coding agent on a schedule, each run in a tab of its own. While off, no job is shown and none runs. Off by default."
+        ),
+        SettingKey(
             name: "companion-withhold", kind: .list,
             summary:
                 "A command a companion pane never shares, as words with globs: `terraform output`. One per line, added to the built-in list; `-env` shares a built-in again."
@@ -288,6 +293,7 @@ public struct Settings: Sendable, Equatable {
     public var ci: String?
     public var ports: String?
     public var containers: String?
+    public var scheduledJobs: Bool?
     /// Lines of `companion-withhold` and `companion-secret-file`, in order:
     /// each adds a rule, or with a leading `-` takes a built-in away.
     public var companionWithhold: [String] = []
@@ -476,6 +482,7 @@ public struct Settings: Sendable, Equatable {
         case "ci": ci = text()
         case "ports": ports = text()
         case "containers": containers = text()
+        case "scheduled-jobs": scheduledJobs = boolean()
         default: break
         }
     }
@@ -483,7 +490,7 @@ public struct Settings: Sendable, Equatable {
     /// The text a key is written back as, or nil when it is unset.
     func value(for name: String) -> String? {
         func number(_ value: Double?) -> String? {
-            value.map { $0.rounded() == $0 ? String(Int($0)) : String($0) }
+            value.map { number in Int(exactly: number).map { String($0) } ?? String(number) }
         }
         return switch name {
         case "theme": theme
@@ -533,6 +540,7 @@ public struct Settings: Sendable, Equatable {
         case "ci": ci
         case "ports": ports
         case "containers": containers
+        case "scheduled-jobs": scheduledJobs.map { $0 ? "true" : "false" }
         default: nil
         }
     }
