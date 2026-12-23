@@ -61,6 +61,9 @@ ancestry -- Foundation only, which is all the tool links),
 `scripts/agents/skills/scry/SKILL.md` teaches Claude Code to use it.
 
 **Gotchas**
+- A request is checked before it is used, whoever is allowed to send one:
+  `read` with a negative count ended the app, and now reads nothing
+  (`ControlRequest.selection`).
 - zsh has a builtin called `ttyctl`, which is why the tool is not called
   that.
 - A killed app leaves its socket file; `find` skips sockets whose process

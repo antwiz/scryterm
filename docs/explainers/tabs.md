@@ -38,6 +38,9 @@ can go rather than as an unknown setting (`SettingsSchema.retired`).
 the Tabs menu in `scry/MainMenu.swift`.
 
 **Gotchas**
+- Closing a tab that is not in front must not `select` another. Shells exit
+  and jobs tidy their old tabs while the user types, and the next keystrokes
+  would go to a different shell. Only the index moves.
 - Detach a tab's `onEmpty` before tearing it down, or it closes twice.
 - Close a tab by its id, not its index, after asking: others can close
   while the question is open.
