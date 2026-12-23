@@ -747,15 +747,31 @@ public final class TerminalRenderer {
         do {
             try appendCells(state)
         } catch is GlyphAtlas.Full {
+            // Usually glyphs no longer on screen fill it. When this screen's
+            // alone do, it grows; past the largest, what does not fit is
+            // left blank, since a frame that is never drawn freezes the pane.
             atlas.reset()
-            try appendCells(state)
+            var built = false
+            while !built {
+                do {
+                    try appendCells(state)
+                    built = true
+                } catch let full as GlyphAtlas.Full {
+                    guard !atlas.grow(full.kind) else { continue }
+                    atlas.reset()
+                    try appendCells(state, leavingOutWhatDoesNotFit: true)
+                    // Its blanks are not what the rows hold.
+                    self.built = nil
+                    built = true
+                }
+            }
         }
         // Only now: a build that threw has consumed nothing.
         try state.markClean()
         built?.cleaning = state.cleaning
     }
 
-    private func appendCells(_ state: RenderState) throws {
+    private func appendCells(_ state: RenderState, leavingOutWhatDoesNotFit: Bool = false) throws {
         let columns = state.columns
         let rows = max(1, state.rows)
         let colors = try state.colors()
@@ -1004,9 +1020,14 @@ public final class TerminalRenderer {
                     face.bold = (style?.isBold ?? false) || forceBold
                     face.italic = style?.isItalic ?? false
 
-                    if let placement = try atlas.placement(
-                        forUTF8: UnsafeRawBufferPointer(rebasing: graphemeScratch[0..<length]), face: face
-                    ) {
+                    let found: GlyphPlacement?
+                    do {
+                        found = try atlas.placement(
+                            forUTF8: UnsafeRawBufferPointer(rebasing: graphemeScratch[0..<length]), face: face)
+                    } catch is GlyphAtlas.Full where leavingOutWhatDoesNotFit {
+                        found = nil
+                    }
+                    if let placement = found {
                         let glyph = CellVertex(
                             atlasOrigin: SIMD2(placement.atlasX, placement.atlasY),
                             atlasSize: SIMD2(placement.width, placement.height),

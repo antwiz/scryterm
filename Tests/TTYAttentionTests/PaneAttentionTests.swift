@@ -444,3 +444,25 @@ private func status(
     attention.apply(.command(.promptStarted), visible: true, now: 13)
     #expect(attention.subtasks.isEmpty, "a new prompt ends the work")
 }
+
+/// OSC 9;4 is a program's to clear, and one that was interrupted never does.
+@Test func progressEndsWithTheProgramThatReportedIt() {
+    func reporting() -> PaneAttention {
+        var attention = PaneAttention()
+        attention.apply(.command(.outputStarted(command: "make")), visible: true, now: 0)
+        attention.apply(.progress(.value(40)), visible: true, now: 1)
+        return attention
+    }
+    var finished = reporting()
+    #expect(finished.progress == .fraction(0.4))
+    finished.apply(.command(.finished(exitCode: 130)), visible: true, now: 2)
+    #expect(finished.progress == nil)
+
+    var prompted = reporting()
+    prompted.apply(.command(.promptStarted), visible: true, now: 2)
+    #expect(prompted.progress == nil)
+
+    var exited = reporting()
+    exited.programExited()
+    #expect(exited.progress == nil)
+}

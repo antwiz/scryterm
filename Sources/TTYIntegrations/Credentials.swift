@@ -51,7 +51,7 @@ public struct CommandLineTool: Sendable, Equatable {
 }
 
 /// Tokens borrowed from `gh` and `glab`, one per host, asked for once and
-/// forgotten on a 401.
+/// forgotten once the host refuses it, or refuses to answer without one.
 ///
 /// **A token goes only to the host it belongs to.** A repository's remote
 /// can name any server; the token asked for is always that exact host's,

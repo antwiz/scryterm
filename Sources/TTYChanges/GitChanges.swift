@@ -33,7 +33,8 @@ public enum Repository {
 ///
 /// The repository is whatever folder a pane is in, which may be something
 /// just cloned. A repository's own config can name programs for git to
-/// run (`core.fsmonitor`, an external diff, a textconv), so those are
+/// run (`core.fsmonitor`, an external diff, a textconv, the program that
+/// checks a signature, the one that connects to a remote), so those are
 /// turned off on the command line, which outranks the repository. A clean
 /// filter named by `.gitattributes` still runs, as it does for the
 /// `git status` in nearly every prompt.
@@ -104,23 +105,43 @@ public struct GitChanges: Sendable {
         case timedOut
     }
 
+    /// What outranks the repository's config on every run.
+    static let overrides: [String] = [
+        // Programs a repository can name.
+        "core.fsmonitor=false", "diff.external=", "core.hooksPath=/dev/null", "log.showSignature=false",
+        // How a diff is written, which the parser counts on: a user who has
+        // `diff.noprefix` or `diff.mnemonicPrefix` set would otherwise be
+        // shown paths that are not there.
+        "core.quotepath=off", "diff.noprefix=false", "diff.mnemonicPrefix=false", "diff.srcPrefix=a/",
+        "diff.dstPrefix=b/", "diff.interHunkContext=0", "diff.relative=false",
+    ].flatMap { ["-c", $0] }
+
     /// Runs git in `root` with the repository's own programs turned off, as
     /// every git run on a folder Scry did not choose must be. Throws when
     /// git fails or takes longer than `timeout`.
-    public func run(_ arguments: [String], in root: String, timeout: TimeInterval = Self.readTimeout) throws -> Data {
+    ///
+    /// `mayFetch` lets git reach the repository's remote for objects a
+    /// partial clone left behind. Connecting runs a program the repository
+    /// names (`core.sshCommand`), so it is for a folder the user chose to
+    /// run a job in, and never for reading one a pane is in.
+    public func run(
+        _ arguments: [String], in root: String, timeout: TimeInterval = Self.readTimeout, mayFetch: Bool = false
+    ) throws -> Data {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: git)
         process.arguments =
-            [
-                "-C", root, "--no-optional-locks",
-                "-c", "core.fsmonitor=false", "-c", "core.quotepath=off",
-                "-c", "diff.external=", "-c", "core.hooksPath=/dev/null",
-            ] + arguments
+            ["-C", root, "--no-optional-locks"] + Self.overrides + arguments
         var environment = ProcessInfo.processInfo.environment
         environment["GIT_TERMINAL_PROMPT"] = "0"
         // An index refresh takes a lock the agent's own `git add` would
         // then trip over.
         environment["GIT_OPTIONAL_LOCKS"] = "0"
+        if !mayFetch {
+            environment["GIT_NO_LAZY_FETCH"] = "1"
+            // For a git too old to know that: no protocol may be used, and
+            // this outranks a repository that allows one by name.
+            environment["GIT_ALLOW_PROTOCOL"] = "none"
+        }
         environment.removeValue(forKey: "GIT_DIR")
         environment.removeValue(forKey: "GIT_WORK_TREE")
         process.environment = environment
@@ -181,7 +202,8 @@ public struct GitChanges: Sendable {
     /// does not track it yet, or nil when it is unchanged or ignored.
     public func change(ofFile path: String, root: String) throws -> FileChange? {
         let arguments = [
-            "diff", "-U0", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "HEAD", "--", path,
+            "diff", "-U0", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames",
+            "--ignore-submodules=all", "HEAD", "--", path,
         ]
         if let output = try? run(arguments, in: root),
             let found = DiffParser.parse(String(decoding: output, as: UTF8.self)).first

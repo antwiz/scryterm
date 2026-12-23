@@ -178,7 +178,9 @@ public struct SpriteSheet: Sendable, Equatable {
             pending = []
         }
 
-        for (index, line) in text.split(separator: "\n", omittingEmptySubsequences: false).enumerated() {
+        // A file with Windows line endings: `\r\n` is one character.
+        let lines = text.split(omittingEmptySubsequences: false, whereSeparator: { $0 == "\n" || $0 == "\r\n" })
+        for (index, line) in lines.enumerated() {
             let number = index + 1
             let trimmed = line.trimmingCharacters(in: .whitespaces)
             if trimmed.hasPrefix("#") { continue }
@@ -235,7 +237,10 @@ public struct SpriteSheet: Sendable, Equatable {
                 continue
             }
             if section == .animation, words.first == "emit" {
-                guard words.count == 4, let x = Int(words[2]), let y = Int(words[3]) else {
+                guard words.count == 4, let x = Int(words[2]), let y = Int(words[3]),
+                    // Far past any sprite, and small enough to do sums with.
+                    (-4096...4096).contains(x), (-4096...4096).contains(y)
+                else {
                     throw ParseError(line: number, message: "expected `emit <particles> <x> <y>`")
                 }
                 let emit = Emit(emitter: String(words[1]), x: x, y: y)

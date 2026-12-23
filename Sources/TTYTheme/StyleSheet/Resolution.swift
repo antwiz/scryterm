@@ -22,7 +22,10 @@ private struct Reader {
 
     mutating func number(_ style: ComputedStyle, _ property: String) -> Double? {
         if recording { reads.insert("\(style.element).\(property)") }
-        return style.number(property)
+        // Kept inside the range the property allows, which validation has
+        // already told the author about: a number too large for an `Int`, or
+        // for the arithmetic of a layout, would otherwise end the app.
+        return style.number(property).map { ThemeVocabulary.clamp($0, element: style.element, property: property) }
     }
 
     mutating func string(_ style: ComputedStyle, _ property: String) -> String? {

@@ -102,3 +102,16 @@ private actor PeerLog {
     var all: [pid_t] = []
     func add(_ pid: pid_t) { all.append(pid) }
 }
+
+/// The count comes from whoever connected, and anything can be written there.
+@Test func aReadOfFewerThanNoLinesIsEmptyRatherThanACrash() {
+    var request = ControlRequest(.read)
+    let text = "one\ntwo\nthree\n\n"
+    #expect(request.selection(of: text, visibleRows: 2) == "two\nthree")
+    for (lines, expected) in [(1, "three"), (0, ""), (-1, ""), (.min, ""), (.max, "one\ntwo\nthree")] {
+        request.lines = lines
+        #expect(request.selection(of: text, visibleRows: 2) == expected)
+    }
+    request.all = true
+    #expect(request.selection(of: text, visibleRows: 2) == text)
+}

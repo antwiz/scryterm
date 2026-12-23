@@ -83,6 +83,12 @@ public actor CISource {
     ) async -> (SourceProblem, Date?) {
         let signIn = SourceProblem.unauthenticated(
             hint: kind == .github ? "gh auth login --hostname \(host)" : "glab auth login --hostname \(host)")
+        // With no token, a refusal may only mean the user had not signed in
+        // yet. Hosts answer 404 or 403 to a stranger, never 401, so ask the
+        // CLI again next time rather than say "sign in" until a relaunch.
+        if !signedIn, case .status(let code, _) = failure, [403, 404, 429].contains(code) {
+            await credentials.forget(kind, host: host)
+        }
         switch failure {
         case .status(401, _):
             // Refused: ask the CLI again next time, and drop ETags made
