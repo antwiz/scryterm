@@ -184,7 +184,9 @@ and an actor's hop per access would be wrong on a render hot path. So:
 **libdispatch** does the I/O. `DispatchSourceRead` wraps kqueue
 `EVFILT_READ`; `DispatchSourceProcess` wraps `EVFILT_PROC` / `NOTE_EXIT`.
 Sources rather than a thread per pane, because this has to scale to twenty live
-panes, and frames are drawn on demand, so an idle pane costs nothing.
+panes, and frames are drawn on demand, so an idle pane costs nothing. Output
+that is slow to parse moves to a second queue while it lasts
+(`docs/explainers/reading-output.md`).
 
 **Spawning** forks in C, not Swift: only async-signal-safe calls are legal
 between fork and exec in a threaded process, and Swift cannot promise that.

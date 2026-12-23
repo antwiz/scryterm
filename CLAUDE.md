@@ -190,6 +190,13 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   program that asks faster than it reads would stop its own output and
   every frame of its pane. `Pty.write` sends what fits and queues the rest
   behind a write source.
+- **A read of the master returns about a kilobyte**, and the program waits
+  for it. So the reader lingers for the next one, and output slow to parse
+  goes to a second queue (`OutputHandoff`): `onOutput` is called in order,
+  one call at a time, but not always from the same queue. The master stays
+  non-blocking, or a write would wait too.
+- **The terminal's lock is taken in turns** (`TerminalLock`). With a plain
+  one the parser takes it straight back, and frames wait milliseconds.
 - **The master closes in the read source's cancel handler**, never beside
   the `cancel()`: dispatch may still be watching the descriptor, and a
   reused number is another file. Everything but a source reaches the

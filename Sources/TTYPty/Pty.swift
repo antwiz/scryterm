@@ -240,6 +240,25 @@ public final class Pty: @unchecked Sendable {
         }
     }
 
+    /// Reads, giving a program in full flow a moment to write again.
+    ///
+    /// It does so within microseconds of each read, a kilobyte at a time,
+    /// which is less than any way of sleeping until then costs. So it asks
+    /// again for ten microseconds, then sleeps for up to a millisecond, and
+    /// only then says there is nothing. Only on the queue that reads, which
+    /// is what keeps the descriptor open meanwhile.
+    func readLingering(into buffer: UnsafeMutableRawBufferPointer) throws -> ReadOutcome {
+        var outcome = try read(into: buffer)
+        guard outcome == .wouldBlock else { return outcome }
+        let sleepsAt = DispatchTime.now().uptimeNanoseconds + 10_000
+        while outcome == .wouldBlock, DispatchTime.now().uptimeNanoseconds < sleepsAt {
+            outcome = try read(into: buffer)
+        }
+        guard outcome == .wouldBlock else { return outcome }
+        var watched = pollfd(fd: masterFD, events: Int16(POLLIN), revents: 0)
+        return poll(&watched, 1, 1) > 0 ? try read(into: buffer) : .wouldBlock
+    }
+
     /// The foreground process group of the tty, or nil once it is closed.
     public var foregroundProcessGroup: pid_t? {
         lock.withLock {

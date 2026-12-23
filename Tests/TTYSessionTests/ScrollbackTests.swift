@@ -33,7 +33,7 @@ private func lines(_ count: Int) -> [UInt8] {
     @Test func historyIsCompressedOnceThePaneIsQuietAndReadsBackWhole() async throws {
         let terminal = try Terminal(columns: 80, rows: 24)
         terminal.setScrollbackLimit(bytes: 10_000_000)
-        let lock = NSLock()
+        let lock = TerminalLock()
         let compressor = ScrollbackCompressor(terminal: terminal, lock: lock, idle: 0.02)
         lock.withLock { terminal.write(lines(10_000)) }
         let before = lock.withLock { terminal.memoryUsage }
@@ -53,7 +53,7 @@ private func lines(_ count: Int) -> [UInt8] {
         let terminal = try Terminal(columns: 80, rows: 24)
         terminal.setScrollbackLimit(bytes: 10_000_000)
         terminal.write(lines(5_000))
-        let lock = NSLock()
+        let lock = TerminalLock()
         let compressor = ScrollbackCompressor(terminal: terminal, lock: lock, idle: 0.01)
         // Stands in for a long parse or a frame being read.
         lock.withLock {
