@@ -182,13 +182,15 @@ public final class SettingsModel: ObservableObject {
         settings.theme.flatMap(catalog.choice)?.path
     }
 
-    /// The half of the theme to keep to, or nil to match macOS. The setting,
-    /// unless the theme's own name says one (`cozy-night`), as an older
-    /// config's may.
-    var appearance: ThemeAppearance? {
+    /// The half of the theme to keep to, or macOS's. The setting, unless the
+    /// theme's own name says one (`cozy-night`), as an older config's may.
+    var appearance: AppearanceChoice {
         get {
-            settings.theme.flatMap(catalog.choice)?.appearance
-                ?? settings.appearance.flatMap(ThemeAppearance.init(rawValue:))
+            switch settings.theme.flatMap(catalog.choice)?.appearance {
+            case .light: .light
+            case .dark: .dark
+            case nil: settings.appearanceChoice
+            }
         }
         set {
             var changed = settings
@@ -196,9 +198,9 @@ public final class SettingsModel: ObservableObject {
             if let choice = changed.theme.flatMap(catalog.choice), choice.appearance != nil {
                 changed.theme = catalog.settingValue(for: choice.path)
             }
-            // Unset rather than `system`, so a later default reaches a file
-            // that never chose.
-            changed.appearance = newValue?.rawValue
+            // Written out even when it is the default: this file chose, so a
+            // later default must not move it.
+            changed.appearance = newValue.rawValue
             settings = changed
         }
     }

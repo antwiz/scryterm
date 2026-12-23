@@ -1,10 +1,16 @@
 # Day and night in one theme
 
-**What:** a theme file can hold two pages, and the window shows the one that
-matches macOS, changing as it changes. `light-dark(#fff, #000)` gives a
-colour for each; `@media (prefers-color-scheme: light) { … }` holds the
-rules that apply in one. How to write them is in
-[themes.md](../themes.md#day-and-night).
+**What:** a theme file can hold two pages, a day and a night, and the window
+shows the night unless `appearance` asks for the day, or for whichever
+macOS is in. `light-dark(#fff, #000)` gives a colour for each; `@media
+(prefers-color-scheme: light) { … }` holds the rules that apply in one. How
+to write them is in [themes.md](../themes.md#day-and-night).
+
+**Dark is the default, not macOS's.** The night page is the look the default
+theme is known by, and a terminal should not open pale because the rest of
+the Mac is. `AppearanceChoice.standard` is the one place that says so. The
+Settings window writes whatever is chosen there, the default included, so a
+later default never moves a file that made a choice.
 
 **Settled in the cascade.** The appearance is an input to `Cascade`, like
 the sheets. Building one drops the rules of the other half and replaces each
@@ -18,9 +24,10 @@ appearance = … ──┼─▶ Effective.appearance ─▶ Cascade ─▶ Reso
 --appearance ────┘
 ```
 
-**Following macOS.** `AppDelegate` observes the application's
-`effectiveAppearance` and runs `apply`, the path a saved setting takes. The
-theme is loaded again only if it `adapts`, that is, uses either feature.
+**Following macOS** (`appearance = system`). `AppDelegate` observes the
+application's `effectiveAppearance` and runs `apply`, the path a saved
+setting takes. The theme is loaded again only if the half it should show
+changed and it `adapts`, that is, uses either feature.
 
 **A rule's theme matches the window, not macOS.** It is loaded for the page
 the window shows (`ResolvedTheme.page`, light or dark by its background). A
@@ -39,7 +46,8 @@ the change from the new background, as with any theme change.
 
 **Where:** `StyleSheet/Parser.swift` (`parseMedia`, `light-dark`),
 `StyleSheet/Cascade.swift` (`appearance`, `adapts`, `counterpart`),
-`ThemeCatalog.choice`, `scry/Effective.swift` (what wins),
+`ThemeCatalog.choice`, `AppearanceChoice` in `TTYConfig/Settings.swift`
+(the default), `scry/Effective.swift` (what wins),
 `AppDelegate.apply`.
 
 **Gotchas**

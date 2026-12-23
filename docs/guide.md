@@ -273,7 +273,7 @@ decides.
 | Key | |
 | --- | --- |
 | `theme` | A theme by name, from the themes folders, or a path to a `.css` file. |
-| `appearance` | Which half of a theme that has [a day and a night](themes.md#day-and-night): `system` (the default, following macOS), `light` or `dark`. |
+| `appearance` | Which half of a theme that has [a day and a night](themes.md#day-and-night): `dark` (the default), `light`, or `system` to follow macOS. |
 | `theme-watch` | Reapply the theme when it, or anything it imports, is saved. |
 | `font-family`, `font-size` | Override the theme's font and size, in points. |
 | `minimum-contrast` | Override the theme's minimum contrast ratio between text and background, 1-21. |

@@ -12,8 +12,9 @@ The first public release.
   save. Cozy, Cyberpunk, Fantasy and their variants ship beside the default,
   plus Red Alert for theme rules.
 - Every theme is a day and a night in one file, with `light-dark()` and
-  `@media (prefers-color-scheme: …)`, and the window follows macOS between
-  them. `appearance = dark` keeps to one, as does a name like `cozy-night`.
+  `@media (prefers-color-scheme: …)`. The window opens on the night;
+  `appearance = light` keeps to the day, `appearance = system` follows
+  macOS between them, and a name like `cozy-night` keeps to one half.
 - Pixel-art sprites in the window, each tab and each pane that act out
   commands, failures, bells and agents' turns, and speak when clicked.
 - Splits, tabs and windows; a command palette; search through scrollback;

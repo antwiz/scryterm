@@ -36,7 +36,7 @@ public enum SettingsSchema {
             summary: "A theme by name, from the themes folders, or a path to a .css file."),
         SettingKey(
             name: "appearance", kind: .keyword(["system", "light", "dark"]),
-            summary: "Which half of a theme that holds a day and a night: macOS's own (the default), or always one."),
+            summary: "Which half of a theme that holds a day and a night: dark (the default), light, or macOS's."),
         SettingKey(
             name: "theme-watch", kind: .boolean,
             summary: "Reapply the theme when it, or anything it imports, is saved."),
@@ -202,6 +202,26 @@ public struct ConfigDiagnostic: Sendable, Equatable, CustomStringConvertible {
     public let line: Int
     public let message: String
     public var description: String { "line \(line): \(message)" }
+}
+
+/// The `appearance` setting: one half of a theme that has a day and a night,
+/// or whichever macOS is in.
+public enum AppearanceChoice: String, Sendable {
+    case system, light, dark
+
+    /// What a file that never chose gets: the night page, whatever macOS is
+    /// in. It is the look the default theme is known by, and a terminal
+    /// should not open pale because the rest of the Mac is.
+    public static let standard = AppearanceChoice.dark
+
+    /// The half to show, given the one macOS is in.
+    public func half(system: ThemeAppearance) -> ThemeAppearance {
+        switch self {
+        case .system: system
+        case .light: .light
+        case .dark: .dark
+        }
+    }
 }
 
 /// What a config file says, typed. Nil means "not said": the theme, or the
@@ -484,5 +504,12 @@ public struct Settings: Sendable, Equatable {
         case "containers": containers
         default: nil
         }
+    }
+}
+
+extension Settings {
+    /// `appearance`, with the default for a file that does not say.
+    public var appearanceChoice: AppearanceChoice {
+        appearance.flatMap(AppearanceChoice.init(rawValue:)) ?? .standard
     }
 }

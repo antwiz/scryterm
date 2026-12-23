@@ -88,9 +88,10 @@ and the settings window's gallery shows them beside the shipped ones.
 
 ## Day and night
 
-One file can hold both pages of a theme, and the window follows macOS from
-one to the other as it switches. A colour that differs says so where it is
-used, and anything else goes in a block for one of them:
+One file can hold both pages of a theme. The window shows the night one
+unless `appearance` says `light`, or `system` to follow macOS from one to
+the other as it switches. A colour that differs says so where it is used,
+and anything else goes in a block for one of them:
 
 ```css
 :root {
@@ -113,10 +114,11 @@ one query it knows. As in CSS, a block adds no weight to its rules: put it
 after what it changes.
 
 Both halves are checked whichever is showing, so a typo in the day page is
-reported at night. `appearance = light` or `dark` in the config file, or
-`--appearance`, keeps to one half; the Settings window offers the choice
-while the theme has both. So does the theme's name with `-day` or `-night`
-after it, which is how a theme rule asks for one: `theme = cozy-night`. A
+reported at night. `appearance` in the config file takes `dark` (the
+default), `light` or `system`, and the Settings window offers the same
+choice while the theme has both; `--appearance` takes `light` or `dark` for
+one launch. The theme's name with `-day` or `-night` after it keeps to that
+half too, which is how a theme rule asks for one: `theme = cozy-night`. A
 theme that uses neither feature has one page, and stays on it.
 
 ## The shipped themes
@@ -129,8 +131,8 @@ its tabs kept as a ledger down the margin, and glows at nothing;
 [cozy.css](../themes/cozy.css) is cocoa on cream inside a knitted blanket,
 with rounded oatmeal tabs and rose and sage accents.
 
-Each is [a day and a night](#day-and-night) in its one file, and follows
-macOS between them:
+Each is [a day and a night](#day-and-night) in its one file, and opens on
+its night:
 
 | Theme | By day | By night |
 | --- | --- | --- |

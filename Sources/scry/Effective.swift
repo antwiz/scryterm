@@ -68,7 +68,8 @@ struct Effective: Equatable {
     /// A `theme` setting that names nothing.
     var problems: [String] = []
 
-    /// - Parameter system: macOS's appearance, used unless one is pinned.
+    /// - Parameter system: macOS's appearance, used when the settings ask
+    ///   to follow it.
     init(options: Options, settings: Settings, catalog: ThemeCatalog, system: ThemeAppearance) {
         var half: ThemeAppearance?
         if let path = options.theme {
@@ -86,8 +87,7 @@ struct Effective: Equatable {
             themePath = catalog.resolve("scry")
         }
         // A name that says which half is more particular than the setting.
-        appearance =
-            options.appearance ?? half ?? settings.appearance.flatMap(ThemeAppearance.init(rawValue:)) ?? system
+        appearance = options.appearance ?? half ?? settings.appearanceChoice.half(system: system)
         overrides = options.overrides.layered(over: settings.overrides)
         watchTheme = options.watchTheme ?? settings.themeWatch ?? true
         sprites = settings.sprites ?? false

@@ -64,9 +64,17 @@ private func temporaryConfig(_ text: String) throws -> URL {
     #expect(model.appearance == .light)
     #expect(try String(contentsOf: file, encoding: .utf8) == "theme = both\nappearance = light\n")
 
-    model.appearance = nil
+    model.appearance = .system
     model.saveNow()
-    #expect(try !String(contentsOf: file, encoding: .utf8).contains("appearance"))
+    #expect(try String(contentsOf: file, encoding: .utf8) == "theme = both\nappearance = system\n")
+}
+
+@MainActor
+@Test func aFileThatNeverChoseAnAppearanceIsShownAsDark() throws {
+    let file = try temporaryConfig("# mine\n")
+    defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+    let model = SettingsModel(file: file, text: "# mine\n", catalog: ThemeCatalog(directories: []))
+    #expect(model.appearance == .dark, "the window says what is on screen")
 }
 
 @MainActor

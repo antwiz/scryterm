@@ -180,6 +180,17 @@ private let sample = """
     #expect(catalog.choice("nope-day") == nil)
 }
 
+@Test func theAppearanceIsDarkUnlessTheFileSaysOtherwise() {
+    func half(_ text: String, on system: ThemeAppearance) -> ThemeAppearance {
+        Settings(ConfigFile(parsing: text)).appearanceChoice.half(system: system)
+    }
+    #expect(half("", on: .light) == .dark, "a light Mac does not make the terminal pale")
+    #expect(half("", on: .dark) == .dark)
+    #expect(half("appearance = system\n", on: .light) == .light, "following macOS is asked for")
+    #expect(half("appearance = system\n", on: .dark) == .dark)
+    #expect(half("appearance = light\n", on: .dark) == .light)
+}
+
 @Test func theOldNamesOfTheShippedHalvesStillWork() throws {
     let themes = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
         .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("themes")

@@ -605,6 +605,9 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
 - **With no theme chosen, the app loads `themes/scry.css`**, in
   `Effective`. `ResolvedTheme.defaults` is the fallback for a missing
   themes folder, not a look anyone should see.
+- **With no `appearance` chosen, it shows the night half**, whatever macOS
+  is in (`AppearanceChoice.standard`). Following macOS is `system`, and is
+  asked for.
 - **`TTYTheme` depends on nothing.** A theme is a document; keeping it free of
   Metal, CoreText and AppKit means a settings UI or a linter can parse one
   without a graphics stack. `ThemeBridge` in `TTYApp` is the only place that

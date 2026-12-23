@@ -92,9 +92,9 @@ private struct AppearancePane: View {
                 if model.themeAdapts {
                     HStack {
                         Picker("Appearance", selection: $model.appearance) {
-                            Text("Match macOS").tag(ThemeAppearance?.none)
-                            Text("Light").tag(ThemeAppearance?.some(.light))
-                            Text("Dark").tag(ThemeAppearance?.some(.dark))
+                            Text("Dark").tag(AppearanceChoice.dark)
+                            Text("Light").tag(AppearanceChoice.light)
+                            Text("Match macOS").tag(AppearanceChoice.system)
                         }
                         Pinned(model: model, key: "appearance")
                     }
