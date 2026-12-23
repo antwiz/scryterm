@@ -39,7 +39,7 @@ private struct Scratch {
 }
 
 @Test func aFileWithWindowsLineEndingsDoesNotHideTheOnesAfterIt() throws {
-    guard let git = GitChanges.locate() else { return }
+    let git = try #require(GitChanges.locate())
     let repository = try Scratch(
         """
         printf 'one\\r\\ntwo\\r\\n' > a.txt; echo x > b.txt; echo y > c.txt
@@ -55,7 +55,7 @@ private struct Scratch {
 
 @Test(arguments: ["diff.mnemonicPrefix true", "diff.noprefix true", "diff.dstPrefix new/"])
 func howAUserHasDiffsWrittenDoesNotChangeAPath(_ setting: String) throws {
-    guard let git = GitChanges.locate() else { return }
+    let git = try #require(GitChanges.locate())
     let repository = try Scratch(
         """
         mkdir src b; echo 1 > src/m.txt; echo 1 > b/n.txt; echo 1 > gone.txt
@@ -68,7 +68,7 @@ func howAUserHasDiffsWrittenDoesNotChangeAPath(_ setting: String) throws {
 }
 
 @Test func readingTheLogRunsNoSignatureProgram() throws {
-    guard let git = GitChanges.locate() else { return }
+    let git = try #require(GitChanges.locate())
     let repository = try Scratch(
         """
         echo 1 > f; git add .; git commit -qm 1
@@ -87,7 +87,7 @@ func howAUserHasDiffsWrittenDoesNotChangeAPath(_ setting: String) throws {
 /// A partial clone fetches what it lacks when it is read, through a program
 /// the repository names.
 @Test func readingAPartialCloneConnectsToNothing() throws {
-    guard let git = GitChanges.locate() else { return }
+    let git = try #require(GitChanges.locate())
     let repository = try Scratch(
         """
         echo 1 > f; git add .; git commit -qm 1

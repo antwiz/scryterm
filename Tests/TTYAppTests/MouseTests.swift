@@ -40,7 +40,9 @@ private func encode(
     #expect(terminal.isMouseTrackingEnabled)
 
     let bytes = try #require(try encode(terminal: terminal, action: .press, button: .left))
-    #expect(bytes.first == 0x1B, "should be an escape sequence")
+    // CSI M, then the button, column and row, each 32 up: the left button
+    // on the first cell.
+    #expect(bytes == Array("\u{1b}[M !!".utf8))
 
     terminal.write("\u{1b}[?1000l")
     #expect(!terminal.isMouseTrackingEnabled)
@@ -58,8 +60,7 @@ private func encode(
     let sgr = try #require(try encode(terminal: terminal, action: .press, button: .left))
 
     #expect(legacy != sgr)
-    // SGR reports are CSI < ... M/m, so they carry a '<'.
-    #expect(sgr.contains(UInt8(ascii: "<")))
+    #expect(String(decoding: sgr, as: UTF8.self) == "\u{1b}[<0;1;1M")
 }
 
 @Test func positionMapsToTheCellUnderTheCursor() throws {
@@ -77,7 +78,8 @@ private func encode(
             terminal: terminal, action: .press, button: .left,
             position: CGPoint(x: 35, y: 45)
         ))
-    #expect(origin != elsewhere, "different cells should encode differently")
+    #expect(String(decoding: origin, as: UTF8.self) == "\u{1b}[<0;1;1M")
+    #expect(String(decoding: elsewhere, as: UTF8.self) == "\u{1b}[<0;4;3M", "column 4, row 3")
 
     // Within one cell, the report is the same: the encoder reports cells.
     let sameCell = try #require(
@@ -105,10 +107,8 @@ private func encode(
 
     let up = try #require(try encode(terminal: terminal, action: .press, button: .scrollUp))
     let down = try #require(try encode(terminal: terminal, action: .press, button: .scrollDown))
-    #expect(up != down)
-    // SGR wheel reports are 64 and 65.
-    #expect(String(decoding: up, as: UTF8.self).contains("64"))
-    #expect(String(decoding: down, as: UTF8.self).contains("65"))
+    #expect(String(decoding: up, as: UTF8.self) == "\u{1b}[<64;1;1M")
+    #expect(String(decoding: down, as: UTF8.self) == "\u{1b}[<65;1;1M")
 }
 
 @Test func theAlternateScreenIsDetected() throws {
@@ -147,10 +147,10 @@ private func encode(
     }
 
     let atBottom = try topRow()
+    #expect(atBottom == "line 28", "the last two lines and the empty one after them")
     terminal.scrollViewport(.delta(-5))
     try state.update(from: terminal)
-    let scrolledUp = try topRow()
-    #expect(scrolledUp != atBottom)
+    #expect(try topRow() == "line 23")
 
     terminal.scrollViewport(.bottom)
     try state.update(from: terminal)

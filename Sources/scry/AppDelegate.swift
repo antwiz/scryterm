@@ -15,8 +15,9 @@ func report(_ diagnostics: [Diagnostic]) {
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let options: Options
-    /// Every terminal window, oldest first.
-    private(set) var windows: [TerminalWindow] = []
+    /// Every terminal window, oldest first. Only `adopt` and a window's
+    /// closing change it, and a test, which never puts one on screen.
+    var windows: [TerminalWindow] = []
     private var themeWatcher: ThemeWatcher?
     private(set) var factory: PaneFactory?
     /// The theme as last loaded, before the zoom, so zooming does not read the

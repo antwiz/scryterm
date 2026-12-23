@@ -62,6 +62,12 @@ private func rowText(_ state: RenderState, at viewportY: Int) throws -> String {
 
     try state.update(from: terminal)
     #expect(try rowText(state, at: 0).hasPrefix("\u{65E5}"))
+    var bold: [Bool] = []
+    try state.forEachRow { row in
+        guard row.viewportY == 0 else { return }
+        try row.forEachCell { cell in if cell.column == 0 { bold.append(try cell.style().isBold) } }
+    }
+    #expect(bold == [true], "the split SGR took effect")
 }
 
 @Test func styleAndColorSurviveTheRoundTrip() throws {
@@ -80,7 +86,7 @@ private func rowText(_ state: RenderState, at viewportY: Int) throws -> String {
 
             let style = try cell.style()
             #expect(style.isBold)
-            #expect(style.underline != nil)
+            #expect(style.underline == .single)
 
             let fg = try #require(cell.foregroundColor)
             #expect(fg.r == 10)
@@ -199,7 +205,7 @@ private func rowText(_ state: RenderState, at viewportY: Int) throws -> String {
 @Test func resizeReflowsAndUpdatesReportedGrid() throws {
     let terminal = try Terminal(columns: 40, rows: 5)
     let state = try RenderState()
-    terminal.write("reflow me")
+    terminal.write("this line is too long for twenty")
 
     try terminal.resize(columns: 20, rows: 4, cellWidthPx: 8, cellHeightPx: 17)
     #expect(terminal.columns == 20)
@@ -208,5 +214,6 @@ private func rowText(_ state: RenderState, at viewportY: Int) throws -> String {
     try state.update(from: terminal)
     #expect(state.columns == 20)
     #expect(state.rows == 4)
-    #expect(try rowText(state, at: 0).hasPrefix("reflow me"))
+    #expect(try rowText(state, at: 0) == "this line is too lon")
+    #expect(try rowText(state, at: 1).hasPrefix("g for twenty"), "wrapped, not cut")
 }

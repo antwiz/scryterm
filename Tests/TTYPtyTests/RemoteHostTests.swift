@@ -25,10 +25,24 @@ import Testing
 
 @Test func theForegroundCommandLineIsWhatTheShellIsRunning() throws {
     let process = try PtyProcess(
-        .init(executable: "/bin/sh", arguments: ["/bin/sh", "-c", "sleep 30 & wait; :"]),
+        .init(executable: "/bin/sh", arguments: ["/bin/sh", "-c", "set -m; sleep 30"]),
         size: PtySize(columns: 80, rows: 24),
         onOutput: { _ in }, onExit: { _ in }
     )
     defer { process.terminate() }
-    #expect(process.foregroundCommandLine == nil, "the shell itself is in the foreground")
+    let deadline = Date().addingTimeInterval(5)
+    while process.foregroundProgram != "sleep", Date() < deadline { Thread.sleep(forTimeInterval: 0.01) }
+    #expect(process.foregroundCommandLine == ["sleep", "30"])
+}
+
+@Test func aShellInTheForegroundHasNoCommandLine() throws {
+    let printed = DispatchSemaphore(value: 0)
+    let process = try PtyProcess(
+        .init(executable: "/bin/sh", arguments: ["/bin/sh", "-c", "sleep 30 & echo up; wait"]),
+        size: PtySize(columns: 80, rows: 24),
+        onOutput: { _ in printed.signal() }, onExit: { _ in }
+    )
+    defer { process.terminate() }
+    #expect(printed.wait(timeout: .now() + 5) == .success)
+    #expect(process.foregroundCommandLine == nil, "its job is in the background")
 }

@@ -85,5 +85,5 @@ private func roles(_ state: RenderState, row targetRow: Int) throws -> [RenderSt
 
     terminal.write("\u{1b}]7;file://localhost/Users/me/projects\u{7}")
     let pwd = try #require(terminal.workingDirectory)
-    #expect(pwd.contains("projects"))
+    #expect(pwd == "file://localhost/Users/me/projects")
 }

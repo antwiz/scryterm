@@ -41,7 +41,7 @@ struct HighlighterTests {
 
     @Test func aStringLeftOpenEndsAtTheLine() {
         let tokens = kinds("let a = \"open\nlet b = 1", "a.swift")
-        #expect(tokens.contains { $0 == (.keyword, "let") && true })
+        #expect(tokens.contains { $0 == (.keyword, "let") })
         #expect(tokens.filter { $0.0 == .keyword }.count == 2, "the second line is still code")
     }
 

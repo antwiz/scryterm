@@ -9,7 +9,7 @@ import Testing
 // it would have drawn alone.
 
 @Test func renderersBuiltFromOneSetOfResourcesShareTheAtlas() throws {
-    guard let device = MTLCreateSystemDefaultDevice() else { return }
+    let device = try #require(MTLCreateSystemDefaultDevice())
     let fonts = FontStack(families: ["Menlo"], pointSize: 13, scale: 2)
     let resources = try RenderResources(device: device, glyphs: fonts)
 
@@ -21,12 +21,13 @@ import Testing
     let terminal = try TTYVTTerminalStub(content: "shared glyphs")
     try first.prepareFrame(terminal.state)
     let resident = first.atlas.count
+    #expect(resident > 0)
     try second.prepareFrame(terminal.state)
     #expect(second.atlas.count == resident)
 }
 
 @Test func sharingDoesNotChangeWhatAFrameLooksLike() throws {
-    guard let device = MTLCreateSystemDefaultDevice() else { return }
+    let device = try #require(MTLCreateSystemDefaultDevice())
     let fonts = FontStack(families: ["Menlo"], pointSize: 13, scale: 2)
     let terminal = try TTYVTTerminalStub(content: "same pixels either way")
 
@@ -46,7 +47,7 @@ import Testing
 }
 
 @Test func aRendererRecoversWhenAnotherEvictsItsGlyphs() throws {
-    guard let device = MTLCreateSystemDefaultDevice() else { return }
+    let device = try #require(MTLCreateSystemDefaultDevice())
     let fonts = FontStack(families: ["Menlo"], pointSize: 13, scale: 2)
     let resources = try RenderResources(device: device, glyphs: fonts)
     let terminal = try TTYVTTerminalStub(content: "before and after")

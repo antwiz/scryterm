@@ -62,12 +62,16 @@ public final class DesktopNotifier {
         poster.post(DesktopNotice(id: id, title: title, subtitle: subtitle, thread: "scry.ci"))
     }
 
-    public func attentionChanged(in pane: TerminalView, raised: Bool) {
+    /// Posts, keeps or withdraws a pane's notices after its attention moved.
+    ///
+    /// `visible` overrides the real answer, for tests: they are never the
+    /// active app, so no pane of theirs is ever in front of anyone.
+    public func attentionChanged(in pane: TerminalView, raised: Bool, visible: Bool? = nil) {
         let key = ObjectIdentifier(pane)
         var record = posted[key] ?? Posted(pane: pane)
         defer { posted[key] = record.ids.isEmpty && !record.toldOfReply ? nil : record }
 
-        if pane.isVisibleToUser {
+        if visible ?? pane.isVisibleToUser {
             poster.withdraw(record.ids)
             record.ids = []
             record.toldOfReply = false

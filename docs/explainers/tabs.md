@@ -39,6 +39,8 @@ the Tabs menu in `scry/MainMenu.swift`.
 
 **Gotchas**
 - Detach a tab's `onEmpty` before tearing it down, or it closes twice.
+- Closing a tab in the background only moves the active index. It does not
+  go through `select`, which would also take the keyboard.
 - Close a tab by its id, not its index, after asking: others can close
   while the question is open.
 - A theme with `showWithSingleTab` off hides the bar until there is a

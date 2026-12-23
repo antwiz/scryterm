@@ -450,6 +450,9 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
 - **A tab's panes stay alive while it is hidden.** Switching back must find
   the splits, scrollback and running programs as they were; rebuilding them
   would be cheaper and wrong.
+- **A tab closed behind the one in front leaves it in front**, and leaves
+  the keyboard where it is: a program exiting in a background tab must not
+  move the user.
 - **Detach a tab's `onEmpty` before tearing it down**, or the container
   reports emptiness mid-teardown and the tab is closed twice.
 - **The bar shows its state while it changes and nothing at rest**, but
@@ -1350,3 +1353,9 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   credit or license notice. Never as precedent ("as X does") or comparison;
   a decision stands on its reasons.
 - Tests assert behavior through the public wrapper, not the C API.
+- **A test never passes by not running.** What it needs is a `#require`;
+  what a machine may lack (an installed font) is an `.enabled(if:)`, which
+  the run reports. It sends the click rather than calling the callback a
+  click would, waits for output rather than sleeping, and touches nothing
+  of the user's: a view's `pasteboard` is replaced, a config is a temporary
+  file.

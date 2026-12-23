@@ -41,7 +41,7 @@ private let settled = Float.greatestFiniteMagnitude
 
     #expect(ages[4] == 0, "the changed column should read as just changed")
     for column in [0, 1, 2, 3, 5, 6, 7, 8, 9] {
-        #expect(ages[column] == settled, "column \\(column) should be untouched")
+        #expect(ages[column] == settled, "column \(column) should be untouched")
     }
 }
 

@@ -48,7 +48,7 @@ private func pane(_ script: String) throws -> TerminalView {
         busy.session.terminate()
     }
     let panes = PaneContainerView(first: busy) { _ in try pane("read line") }
-    for _ in 0..<100 where busy.runningProgram == nil { try await Task.sleep(for: .milliseconds(20)) }
+    for _ in 0..<100 where busy.runningProgram != "sleep" { try await Task.sleep(for: .milliseconds(20)) }
     #expect(busy.runningProgram == "sleep")
     #expect(idle.runningProgram == nil)
     #expect(panes.runningPrograms == ["sleep"])

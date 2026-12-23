@@ -30,7 +30,11 @@ private func mask(
         context.setShouldAntialias(false)
         drew = BoxDrawing.draw(scalar, into: context, cellWidth: width, cellHeight: height)
     }
-    guard drew else { return [] }
+    // Recorded, because an empty mask satisfies every `allSatisfy`.
+    guard drew else {
+        Issue.record("U+\(String(scalar.value, radix: 16)) was not drawn")
+        return Array(repeating: Array(repeating: false, count: width), count: height)
+    }
 
     // A CGBitmapContext's *coordinate system* has its origin bottom-left, but
     // its backing memory is top-down: the first row of bytes is the top of the
@@ -197,9 +201,7 @@ private func columnsCovered(_ mask: [[Bool]]) -> [Int] {
     #expect(mask("\u{2592}", threshold: 120).allSatisfy { $0.allSatisfy { $0 } })
     #expect(mask("\u{2593}", threshold: 180).allSatisfy { $0.allSatisfy { $0 } })
     // And they are ordered light to dark.
-    #expect(
-        mask("\u{2591}", threshold: 100).isEmpty
-            || !mask("\u{2591}", threshold: 100)[0][0])
+    #expect(!mask("\u{2591}", threshold: 100)[0][0])
     #expect(mask("\u{2593}", threshold: 100)[0][0])
 }
 

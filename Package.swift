@@ -305,5 +305,13 @@ let package = Package(
             dependencies: ["TTYApp"],
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),
+
+        // The app itself: its command line, what wins among flags, file and
+        // defaults, its menus, and who `scry-ctl` may be.
+        .testTarget(
+            name: "ScryTests",
+            dependencies: ["scry"],
+            swiftSettings: [.swiftLanguageMode(.v6)]
+        ),
     ]
 )

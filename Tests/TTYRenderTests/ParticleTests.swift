@@ -24,8 +24,7 @@ private func still(_ count: Int = 1, lifetime: Float = 1) -> TerminalRenderer.Op
 
 private func makeRenderer(
     _ configure: (inout TerminalRenderer.Options) -> Void = { _ in }
-) throws -> (TerminalRenderer, FontStack)? {
-    guard MTLCreateSystemDefaultDevice() != nil else { return nil }
+) throws -> (TerminalRenderer, FontStack) {
     var options = TerminalRenderer.Options()
     options.padding = 0
     configure(&options)
@@ -57,15 +56,14 @@ private func redPixels(_ frame: Frame) -> Int {
 }
 
 @Test func withNoEmitterABurstSpawnsNothing() throws {
-    guard let (renderer, _) = try makeRenderer() else { return }
+    let (renderer, _) = try makeRenderer()
     #expect(!renderer.emitParticles(.typing, atCell: (2, 2)))
     #expect(renderer.liveParticles == 0)
     #expect(!renderer.particlesAnimating)
 }
 
 @Test func aBurstSpawnsItsCountAndAnimatesUntilItDies() throws {
-    guard let (renderer, _) = try makeRenderer({ $0.particles[.typing] = still(6, lifetime: 0.5) })
-    else { return }
+    let (renderer, _) = try makeRenderer({ $0.particles[.typing] = still(6, lifetime: 0.5) })
     var now = 10.0
     renderer.clock = { now }
     #expect(renderer.emitParticles(.typing, atCell: (2, 2)))
@@ -76,8 +74,7 @@ private func redPixels(_ frame: Frame) -> Int {
 }
 
 @Test func particlesAreDrawnWhereTheyWereBorn() throws {
-    guard let (renderer, fonts) = try makeRenderer({ $0.particles[.bell] = still() })
-    else { return }
+    let (renderer, fonts) = try makeRenderer({ $0.particles[.bell] = still() })
     var now = 0.0
     renderer.clock = { now }
     let state = try blankState()
@@ -95,8 +92,7 @@ private func redPixels(_ frame: Frame) -> Int {
 }
 
 @Test func particlesFadeAsTheyAge() throws {
-    guard let (renderer, fonts) = try makeRenderer({ $0.particles[.bell] = still(lifetime: 1) })
-    else { return }
+    let (renderer, fonts) = try makeRenderer({ $0.particles[.bell] = still(lifetime: 1) })
     var now = 0.0
     renderer.clock = { now }
     let state = try blankState()
@@ -110,16 +106,14 @@ private func redPixels(_ frame: Frame) -> Int {
 }
 
 @Test func particlesMoveWithTheirVelocity() throws {
-    guard
-        let (renderer, fonts) = try makeRenderer({
-            var emitter = still(lifetime: 10)
-            emitter.speed = 4  // cells per second
-            emitter.spread = 0
-            emitter.direction = 0  // rightwards
-            emitter.size = 0.5
-            $0.particles[.typing] = emitter
-        })
-    else { return }
+    let (renderer, fonts) = try makeRenderer({
+        var emitter = still(lifetime: 10)
+        emitter.speed = 4  // cells per second
+        emitter.spread = 0
+        emitter.direction = 0  // rightwards
+        emitter.size = 0.5
+        $0.particles[.typing] = emitter
+    })
     var now = 0.0
     renderer.clock = { now }
     let state = try blankState()
@@ -136,8 +130,7 @@ private func redPixels(_ frame: Frame) -> Int {
 }
 
 @Test func aBurstDefaultsToTheCursor() throws {
-    guard let (renderer, fonts) = try makeRenderer({ $0.particles[.typing] = still() })
-    else { return }
+    let (renderer, fonts) = try makeRenderer({ $0.particles[.typing] = still() })
     renderer.clock = { 0 }
     let terminal = try Terminal(columns: 20, rows: 5)
     terminal.setDefaultColors(
@@ -155,20 +148,17 @@ private func redPixels(_ frame: Frame) -> Int {
 }
 
 @Test func theNumberAliveIsBounded() throws {
-    guard let (renderer, _) = try makeRenderer({ $0.particles[.typing] = still(64, lifetime: 100) })
-    else { return }
+    let (renderer, _) = try makeRenderer({ $0.particles[.typing] = still(64, lifetime: 100) })
     renderer.clock = { 0 }
     for _ in 0..<200 { renderer.emitParticles(.typing, atCell: (1, 1)) }
     #expect(renderer.liveParticles == TerminalRenderer.particleLimit)
 }
 
 @Test func magnifiedParticlesAreMagnifiedPixels() throws {
-    guard
-        let (renderer, fonts) = try makeRenderer({
-            $0.pixelScale = 3
-            $0.particles[.bell] = still()
-        })
-    else { return }
+    let (renderer, fonts) = try makeRenderer({
+        $0.pixelScale = 3
+        $0.particles[.bell] = still()
+    })
     renderer.clock = { 0 }
     let state = try blankState()
     renderer.emitParticles(.bell, atCell: (3, 1))
@@ -187,39 +177,35 @@ private func centre(_ column: Double, _ row: Double, _ fonts: FontStack) -> (x: 
 }
 
 @Test func additiveParticlesAddLightWhereOthersCover() throws {
-    func overlap(additive: Bool) throws -> SIMD3<UInt8>? {
-        guard
-            let (renderer, fonts) = try makeRenderer({
-                var emitter = still(2)
-                emitter.colors = [SIMD4(100, 0, 0, 255)]
-                emitter.additive = additive
-                $0.particles[.bell] = emitter
-            })
-        else { return nil }
+    func overlap(additive: Bool) throws -> SIMD3<UInt8> {
+        let (renderer, fonts) = try makeRenderer({
+            var emitter = still(2)
+            emitter.colors = [SIMD4(100, 0, 0, 255)]
+            emitter.additive = additive
+            $0.particles[.bell] = emitter
+        })
         renderer.clock = { 0 }
         renderer.emitParticles(.bell, atCell: (3, 1))
         let frame = Frame(try renderer.renderImage(try blankState()), metrics: fonts.metrics)
         return frame.background(column: 3, row: 1)
     }
-    guard let covered = try overlap(additive: false), let added = try overlap(additive: true)
-    else { return }
+    let covered = try overlap(additive: false)
+    let added = try overlap(additive: true)
     #expect(covered.x == 100, "the second covers the first")
     #expect(added.x == 200, "two add up")
 }
 
 @Test func dragSlowsABurstToAStop() throws {
-    guard
-        let (renderer, fonts) = try makeRenderer({
-            var emitter = still(lifetime: 10)
-            emitter.speed = 4
-            emitter.spread = 0
-            emitter.direction = 0
-            emitter.size = 0.4
-            emitter.growth = 0
-            emitter.drag = 8  // can coast speed / drag = half a cell height
-            $0.particles[.typing] = emitter
-        })
-    else { return }
+    let (renderer, fonts) = try makeRenderer({
+        var emitter = still(lifetime: 10)
+        emitter.speed = 4
+        emitter.spread = 0
+        emitter.direction = 0
+        emitter.size = 0.4
+        emitter.growth = 0
+        emitter.drag = 8  // can coast speed / drag = half a cell height
+        $0.particles[.typing] = emitter
+    })
     var now = 0.0
     renderer.clock = { now }
     renderer.emitParticles(.typing, atCell: (2, 2))
@@ -232,14 +218,12 @@ private func centre(_ column: Double, _ row: Double, _ fonts: FontStack) -> (x: 
 }
 
 @Test func aRingIsHollow() throws {
-    guard
-        let (renderer, fonts) = try makeRenderer({
-            var emitter = still()
-            emitter.shape = .ring
-            emitter.size = 1.6
-            $0.particles[.alert] = emitter
-        })
-    else { return }
+    let (renderer, fonts) = try makeRenderer({
+        var emitter = still()
+        emitter.shape = .ring
+        emitter.size = 1.6
+        $0.particles[.alert] = emitter
+    })
     renderer.clock = { 0 }
     renderer.emitParticles(.alert, atCell: (5, 2))
     let frame = Frame(try renderer.renderImage(try blankState()), metrics: fonts.metrics)
@@ -250,14 +234,12 @@ private func centre(_ column: Double, _ row: Double, _ fonts: FontStack) -> (x: 
 }
 
 @Test func growthChangesSizeOverALifetime() throws {
-    guard
-        let (renderer, fonts) = try makeRenderer({
-            var emitter = still(lifetime: 1)
-            emitter.size = 0.2
-            emitter.growth = 6  // seven times as large by the end
-            $0.particles[.bell] = emitter
-        })
-    else { return }
+    let (renderer, fonts) = try makeRenderer({
+        var emitter = still(lifetime: 1)
+        emitter.size = 0.2
+        emitter.growth = 6  // seven times as large by the end
+        $0.particles[.bell] = emitter
+    })
     var now = 0.0
     renderer.clock = { now }
     renderer.emitParticles(.bell, atCell: (5, 2))
@@ -271,17 +253,15 @@ private func centre(_ column: Double, _ row: Double, _ fonts: FontStack) -> (x: 
 }
 
 @Test func aSparkStreaksAlongItsMotion() throws {
-    guard
-        let (renderer, fonts) = try makeRenderer({
-            var emitter = still()
-            emitter.shape = .spark
-            emitter.size = 0.3
-            emitter.speed = 10  // streak = size + speed * 0.05 = 0.8 heights
-            emitter.spread = 0
-            emitter.direction = 0
-            $0.particles[.enter] = emitter
-        })
-    else { return }
+    let (renderer, fonts) = try makeRenderer({
+        var emitter = still()
+        emitter.shape = .spark
+        emitter.size = 0.3
+        emitter.speed = 10  // streak = size + speed * 0.05 = 0.8 heights
+        emitter.spread = 0
+        emitter.direction = 0
+        $0.particles[.enter] = emitter
+    })
     renderer.clock = { 0 }
     renderer.emitParticles(.enter, atCell: (5, 2))
     let frame = Frame(try renderer.renderImage(try blankState()), metrics: fonts.metrics)
@@ -292,14 +272,12 @@ private func centre(_ column: Double, _ row: Double, _ fonts: FontStack) -> (x: 
 }
 
 @Test func aLineBurstSpreadsAlongTheCursorsRow() throws {
-    guard
-        let (renderer, fonts) = try makeRenderer({
-            var emitter = still(48)
-            emitter.size = 0.4
-            emitter.origin = .line
-            $0.particles[.success] = emitter
-        })
-    else { return }
+    let (renderer, fonts) = try makeRenderer({
+        var emitter = still(48)
+        emitter.size = 0.4
+        emitter.origin = .line
+        $0.particles[.success] = emitter
+    })
     renderer.clock = { 0 }
     let state = try blankState(columns: 20, rows: 5)
     _ = try renderer.renderImage(state)  // learns the row's width
@@ -311,15 +289,13 @@ private func centre(_ column: Double, _ row: Double, _ fonts: FontStack) -> (x: 
 }
 
 @Test func aPixelArtParticleIsWholeBlocksOnASharedLattice() throws {
-    guard
-        let (renderer, fonts) = try makeRenderer({
-            var emitter = still()
-            emitter.shape = .dot
-            emitter.size = 1.2
-            emitter.pixel = 0.2
-            $0.particles[.bell] = emitter
-        })
-    else { return }
+    let (renderer, fonts) = try makeRenderer({
+        var emitter = still()
+        emitter.shape = .dot
+        emitter.size = 1.2
+        emitter.pixel = 0.2
+        $0.particles[.bell] = emitter
+    })
     renderer.clock = { 0 }
     renderer.emitParticles(.bell, atCell: (5, 2))
     let frame = Frame(try renderer.renderImage(try blankState()), metrics: fonts.metrics)
@@ -339,15 +315,13 @@ private func centre(_ column: Double, _ row: Double, _ fonts: FontStack) -> (x: 
 }
 
 @Test func aPixelArtParticleFadesByDitheringNotTranslucency() throws {
-    guard
-        let (renderer, fonts) = try makeRenderer({
-            var emitter = still(lifetime: 1)
-            emitter.size = 1.2
-            emitter.growth = 0
-            emitter.pixel = 0.1
-            $0.particles[.bell] = emitter
-        })
-    else { return }
+    let (renderer, fonts) = try makeRenderer({
+        var emitter = still(lifetime: 1)
+        emitter.size = 1.2
+        emitter.growth = 0
+        emitter.pixel = 0.1
+        $0.particles[.bell] = emitter
+    })
     var now = 0.0
     renderer.clock = { now }
     renderer.emitParticles(.bell, atCell: (5, 2))

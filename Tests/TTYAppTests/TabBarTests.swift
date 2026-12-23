@@ -35,7 +35,7 @@ private func render(_ view: TabBarView) -> NSBitmapImageRep? {
     .bottom,
     .left,
 ])
-func everyPositionDrawsWithoutCrashing(_ position: TabBarStyle.Position) {
+func everyPositionDrawsItsTabs(_ position: TabBarStyle.Position) throws {
     // A vertical bar is a different enough layout that it crashed the first
     // time it was drawn; every placement gets exercised here.
     var style = TabBarStyle()
@@ -46,8 +46,9 @@ func everyPositionDrawsWithoutCrashing(_ position: TabBarStyle.Position) {
         ? CGSize(width: 170, height: 500)
         : CGSize(width: 600, height: 30)
 
-    let view = bar(style: style, size: size)
-    #expect(render(view) != nil)
+    let tabs = try #require(render(bar(style: style, size: size))?.tiffRepresentation)
+    let empty = try #require(render(bar(style: style, titles: [], size: size))?.tiffRepresentation)
+    #expect(tabs != empty)
 }
 
 @MainActor
@@ -57,12 +58,15 @@ func everyPositionDrawsWithoutCrashing(_ position: TabBarStyle.Position) {
     .pill,
     .glow,
 ])
-func everyIndicatorDrawsWithoutCrashing(_ indicator: TabBarStyle.Indicator) {
+func everyIndicatorDrawsItself(_ indicator: TabBarStyle.Indicator) throws {
     var style = TabBarStyle()
-    style.indicator = indicator
     style.activeBackground = ThemeColor(hex: "#2a0d1f")
     style.indicatorColor = ThemeColor(hex: "#ff2e88")
-    #expect(render(bar(style: style)) != nil)
+    style.indicator = .none
+    let without = try #require(render(bar(style: style))?.tiffRepresentation)
+    style.indicator = indicator
+    let with = try #require(render(bar(style: style))?.tiffRepresentation)
+    #expect((with == without) == (indicator == .none))
 }
 
 @MainActor
@@ -123,14 +127,17 @@ func everyIndicatorDrawsWithoutCrashing(_ indicator: TabBarStyle.Indicator) {
 }
 
 @MainActor
-@Test func clickingATabSelectsIt() {
+@Test func clickingATabSelectsIt() throws {
     let view = bar(style: TabBarStyle(), size: CGSize(width: 600, height: 30))
     _ = render(view)
 
     var selected: Int?
     view.onSelect = { selected = $0 }
-    #expect(view.tabIndex(at: CGPoint(x: 300, y: 15)) == 1)
-    view.onSelect?(1)
+    view.mouseDown(
+        with: try #require(
+            NSEvent.mouseEvent(
+                with: .leftMouseDown, location: view.convert(CGPoint(x: 300, y: 15), to: nil), modifierFlags: [],
+                timestamp: 0, windowNumber: 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)))
     #expect(selected == 1)
 }
 

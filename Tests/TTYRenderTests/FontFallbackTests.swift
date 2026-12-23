@@ -31,15 +31,17 @@ private func installedPrivateUseGlyph() -> Unicode.Scalar? {
     return nil
 }
 
-@Test func symbolsTheCascadeMissesComeFromAnInstalledFont() throws {
-    guard let scalar = installedPrivateUseGlyph() else { return }
+@Test(.enabled(if: installedPrivateUseGlyph() != nil, "no installed font has private-use symbols"))
+func symbolsTheCascadeMissesComeFromAnInstalledFont() throws {
+    let scalar = try #require(installedPrivateUseGlyph())
     let fonts = FontStack(families: ["Menlo"], pointSize: 13, scale: 2)
     let used = fonts.fontNames(rendering: String(scalar), face: GlyphFace())
     #expect(!used.contains("LastResort"), "U+\(String(scalar.value, radix: 16)) fell to LastResort")
     #expect(fonts.rasterize(String(scalar), face: GlyphFace()) != nil)
 }
 
-@Test func privateUseCodepointsNeverTrustTheCascadesPick() {
+@Test(.enabled(if: installedPrivateUseGlyph() != nil, "no installed font has private-use symbols"))
+func privateUseCodepointsNeverTrustTheCascadesPick() {
     // The cascade does not always give up on private use: on a Mac with STIX
     // Two Math it confidently draws its math glyphs where a prompt meant a
     // clock, and a CJK font can map one to an empty glyph. Private-use
@@ -57,7 +59,8 @@ private func installedPrivateUseGlyph() -> Unicode.Scalar? {
     }
 }
 
-@Test func candidatesAreWholeFontsNotTheMatchingSlice() {
+@Test(.enabled(if: installedPrivateUseGlyph() != nil, "no installed font has private-use symbols"))
+func candidatesAreWholeFontsNotTheMatchingSlice() {
     // A font made from a matching result keeps the search's character set and
     // maps nothing else. Every candidate then measured as proportional -- no
     // "i" or "M" to measure -- and the tie went to STIX Two Math by name.
@@ -72,7 +75,8 @@ private func installedPrivateUseGlyph() -> Unicode.Scalar? {
     }
 }
 
-@Test func whenAFixedPitchFontCoversASymbolItIsTheOneChosen() {
+@Test(.enabled(if: installedPrivateUseGlyph() != nil, "no installed font has private-use symbols"))
+func whenAFixedPitchFontCoversASymbolItIsTheOneChosen() {
     for value: UInt32 in [0xE0A0, 0xE12E, 0xE18D, 0xE26E, 0xF179, 0xF015] {
         guard let scalar = Unicode.Scalar(value),
             let chosen = FontStack.discoverFont(covering: scalar, size: 26)
