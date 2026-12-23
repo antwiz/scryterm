@@ -181,8 +181,9 @@ private let screen = CGRect(x: 0, y: 0, width: 800, height: 600)
         in: CGRect(x: 0, y: 0, width: 2, height: 2),
         dividerThickness: 4
     ).panes {
-        #expect(pane.frame.width >= 0)
-        #expect(pane.frame.height >= 0)
+        // `size`, since `CGRect.width` is the absolute value.
+        #expect(pane.frame.size.width >= 0)
+        #expect(pane.frame.size.height >= 0)
     }
 }
 
@@ -276,7 +277,7 @@ private let screen = CGRect(x: 0, y: 0, width: 800, height: 600)
     // a | b
     //   | c
 
-    #expect(tree.neighbor(of: "a", direction: .right, in: screen) != nil)
+    #expect(tree.neighbor(of: "a", direction: .right, in: screen) == "b")
     #expect(tree.neighbor(of: "b", direction: .left, in: screen) == "a")
     #expect(tree.neighbor(of: "c", direction: .left, in: screen) == "a")
     #expect(tree.neighbor(of: "b", direction: .down, in: screen) == "c")

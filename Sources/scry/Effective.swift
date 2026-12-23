@@ -43,6 +43,9 @@ struct Effective: Equatable {
     var ci: Bool
     var ports: Bool
     var containers: Bool
+    /// Whether scheduled jobs exist at all. Off unless asked for: while it
+    /// is off nothing shows them and nothing runs.
+    var scheduledJobs: Bool
     var desktopNotifications: Bool
     /// Whether a Cmd-clicked file opens in the editor beside its pane.
     var opensFilesInEditor: Bool
@@ -105,6 +108,7 @@ struct Effective: Equatable {
         ci = settings.ci != "off"
         ports = settings.ports != "off"
         containers = settings.containers != "off"
+        scheduledJobs = settings.scheduledJobs ?? false
         desktopNotifications = settings.desktopNotifications ?? true
         opensFilesInEditor = settings.fileLinks != "system"
         recaps = settings.recaps ?? true

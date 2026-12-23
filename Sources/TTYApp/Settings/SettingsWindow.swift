@@ -382,6 +382,23 @@ private struct TerminalPane: View {
                 )
                 .font(.caption).foregroundStyle(.secondary)
             }
+
+            Section {
+                Toggle(
+                    "Scheduled jobs",
+                    isOn: Binding(
+                        get: { model.settings.scheduledJobs ?? false },
+                        set: { model.settings.scheduledJobs = $0 ? true : nil }
+                    ))
+            } header: {
+                Text("Experimental")
+            } footer: {
+                Text(
+                    "Run a coding agent on a schedule, each run in a tab of its own. "
+                        + "While this is off, no job is shown and none runs."
+                )
+                .font(.caption).foregroundStyle(.secondary)
+            }
         }
         .formStyle(.grouped)
     }

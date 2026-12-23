@@ -38,7 +38,7 @@ private func pane() throws -> TerminalView {
     view.receive([.notification(title: "Build", body: "tests passed")], visible: false)
     notifier.attentionChanged(in: view, raised: true)
     #expect(recorder.posted.count == 1)
-    #expect(recorder.posted.first?.title == view.attention.summary)
+    #expect(recorder.posted.first?.title == "Build: tests passed")
 
     notifier.attentionChanged(in: view, raised: false)
     #expect(recorder.posted.count == 1, "a change that raised nothing posts nothing")
@@ -102,14 +102,8 @@ private func pane() throws -> TerminalView {
     view.receive([.bell], visible: false)
     notifier.attentionChanged(in: view, raised: true)
 
-    let window = NSWindow(
-        contentRect: NSRect(x: 0, y: 0, width: 300, height: 200),
-        styleMask: [.titled], backing: .buffered, defer: false)
-    window.contentView = view
-    window.makeKeyAndOrderFront(nil)
-    window.makeFirstResponder(view)
-    defer { window.orderOut(nil) }
-    guard view.isVisibleToUser else { return }  // headless: no key window to give
-    notifier.attentionChanged(in: view, raised: false)
+    #expect(recorder.posted.count == 1 && recorder.withdrawn.isEmpty)
+
+    notifier.attentionChanged(in: view, raised: false, visible: true)
     #expect(recorder.withdrawn == recorder.posted.map(\.id))
 }

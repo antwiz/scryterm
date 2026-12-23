@@ -87,6 +87,10 @@ private func teardown(_ container: PaneContainerView) {
             #expect(!frame.intersects(other), "panes should not overlap")
         }
     }
+    // Everything but the dividers between them.
+    #expect(frames.reduce(CGRect.null) { $0.union($1) } == container.bounds)
+    let covered = frames.reduce(0) { $0 + $1.width * $1.height }
+    #expect(covered > container.bounds.width * container.bounds.height * 0.97)
 }
 
 @MainActor
@@ -183,7 +187,8 @@ private func teardown(_ container: PaneContainerView) {
     container.splitFocused(axis: .horizontal)
     #expect(container.paneCount == 3)
 
-    var seen: Set<PaneContainerView.PaneID> = [container.focused]
+    let start = container.focused
+    var seen: Set<PaneContainerView.PaneID> = [start]
     for _ in 0..<2 {
         container.cycleFocus()
         seen.insert(container.focused)
@@ -191,7 +196,7 @@ private func teardown(_ container: PaneContainerView) {
     #expect(seen.count == 3, "cycling should reach every pane")
 
     container.cycleFocus()
-    #expect(seen.contains(container.focused), "and then wrap")
+    #expect(container.focused == start, "and then wrap")
 }
 
 @MainActor
@@ -373,8 +378,12 @@ private func atlases(_ container: PaneContainerView) -> [GlyphAtlas] {
     #expect(ring.frame == quiet.frame)
     #expect(container.attentionLevel == .alert)
     #expect(container.attentionSummary == "Bell")
-    // Topmost, or a later split would cover it.
-    #expect(container.subviews.last === ring || container.subviews.contains(ring))
+    // Over every pane, one split off later included.
+    container.splitFocused(axis: .vertical)
+    let height = try #require(container.subviews.firstIndex(of: ring))
+    let panes = container.subviews.indices.filter { container.subviews[$0] is TerminalView }
+    #expect(panes.count == 3)
+    #expect(panes.allSatisfy { $0 < height })
 }
 
 @MainActor

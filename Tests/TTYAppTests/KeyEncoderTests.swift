@@ -118,14 +118,13 @@ private func text(_ bytes: [UInt8]?) -> String {
 
 @Test func functionAndNavigationKeysEncode() throws {
     let terminal = try Terminal(columns: 20, rows: 5)
-    for (keyCode, character) in [
-        (kVK_F1, "\u{F704}"), (kVK_PageUp, "\u{F72C}"),
-        (kVK_Home, "\u{F729}"), (kVK_ForwardDelete, "\u{F728}"),
+    for (keyCode, character, expected) in [
+        (kVK_F1, "\u{F704}", "\u{1b}OP"), (kVK_PageUp, "\u{F72C}", "\u{1b}[5~"),
+        (kVK_Home, "\u{F729}", "\u{1b}[H"), (kVK_ForwardDelete, "\u{F728}", "\u{1b}[3~"),
     ] {
         let bytes = try encode(keyEvent(keyCode: keyCode, characters: character), terminal: terminal)
         let encoded = try #require(bytes)
-        #expect(encoded.first == 0x1B, "should be an escape sequence")
-        #expect(encoded.count > 1)
+        #expect(String(decoding: encoded, as: UTF8.self) == expected)
     }
 }
 
@@ -146,7 +145,7 @@ private func text(_ bytes: [UInt8]?) -> String {
     let bytes = try encode(
         keyEvent(keyCode: kVK_ANSI_A, characters: "a"), terminal: terminal, action: .release
     )
-    #expect(bytes?.isEmpty == false, "release should encode once requested")
+    #expect(bytes.map { String(decoding: $0, as: UTF8.self) } == "\u{1b}[97;1:3u", "a, released")
 }
 
 @Test func modifierFlagsTranslate() {
@@ -187,6 +186,10 @@ private func text(_ bytes: [UInt8]?) -> String {
     for code in digits {
         #expect(KeyEncoder.key(forVirtualKeyCode: UInt16(code)) != nil, "unmapped digit \(code)")
     }
+    // Each to a key of its own: a table with a line copied and not changed
+    // maps every code and types the wrong letter.
+    let keys = (letters + digits).compactMap { KeyEncoder.key(forVirtualKeyCode: UInt16($0)) }
+    #expect(Set(keys).count == letters.count + digits.count)
 }
 
 @Test func arrowKeysStillEncodeUnderTheKittyProtocol() throws {

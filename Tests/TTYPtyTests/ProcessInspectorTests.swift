@@ -7,39 +7,40 @@ import Testing
 /// A TCP listener on an ephemeral loopback port, and its port.
 private func listen() throws -> (fd: Int32, port: Int) {
     let fd = socket(AF_INET, SOCK_STREAM, 0)
-    #expect(fd >= 0)
+    try #require(fd >= 0)
     var address = sockaddr_in()
     address.sin_family = sa_family_t(AF_INET)
     address.sin_addr.s_addr = inet_addr("127.0.0.1")
     address.sin_port = 0
     var length = socklen_t(MemoryLayout<sockaddr_in>.size)
-    _ = withUnsafePointer(to: &address) {
+    let bound = withUnsafePointer(to: &address) {
         $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, length) }
     }
-    Darwin.listen(fd, 4)
+    try #require(bound == 0 && Darwin.listen(fd, 4) == 0)
     _ = withUnsafeMutablePointer(to: &address) {
         $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { getsockname(fd, $0, &length) }
     }
     return (fd, Int(UInt16(bigEndian: address.sin_port)))
 }
 
-private func connect(to port: Int) -> Int32 {
+private func connect(to port: Int) throws -> Int32 {
     let fd = socket(AF_INET, SOCK_STREAM, 0)
     var address = sockaddr_in()
     address.sin_family = sa_family_t(AF_INET)
     address.sin_addr.s_addr = inet_addr("127.0.0.1")
     address.sin_port = UInt16(port).bigEndian
-    _ = withUnsafePointer(to: &address) {
+    let connected = withUnsafePointer(to: &address) {
         $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
             Darwin.connect(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
         }
     }
+    try #require(connected == 0)
     return fd
 }
 
 @Test func aListeningPortAndAConnectionToItAreReadFromTheProcessItself() throws {
     let (server, port) = try listen()
-    let client = connect(to: port)
+    let client = try connect(to: port)
     defer {
         close(client)
         close(server)

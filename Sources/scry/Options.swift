@@ -62,9 +62,25 @@ struct Options {
     var captureSettingsPane = 0
 }
 
+/// A command line that cannot be followed, and what to say about it.
+struct UsageError: Error, Equatable {
+    var message: String
+}
+
+/// The command line's options; a mistake in it is reported and ends the app.
 func parseOptions() -> Options {
+    do {
+        return try parseOptions(Array(CommandLine.arguments.dropFirst()))
+    } catch {
+        FileHandle.standardError.write(Data("\(error.message)\n".utf8))
+        exit(2)
+    }
+}
+
+/// Apart from the exit, so a test can give it any command line.
+func parseOptions(_ given: [String]) throws(UsageError) -> Options {
     var options = Options()
-    var arguments = Array(CommandLine.arguments.dropFirst())
+    var arguments = given
     while let first = arguments.first {
         if first == "--" {
             arguments.removeFirst()
@@ -76,112 +92,106 @@ func parseOptions() -> Options {
             break
         }
         arguments.removeFirst()
-        func value() -> String {
+        func value() throws(UsageError) -> String {
             guard !arguments.isEmpty else {
-                FileHandle.standardError.write(Data("missing value for \(first)\n".utf8))
-                exit(2)
+                throw UsageError(message: "missing value for \(first)")
             }
             return arguments.removeFirst()
         }
-        func number() -> Double {
-            let text = value()
+        func number() throws(UsageError) -> Double {
+            let text = try value()
             guard let parsed = Double(text) else {
-                FileHandle.standardError.write(Data("\(first) expects a number, not '\(text)'\n".utf8))
-                exit(2)
+                throw UsageError(message: "\(first) expects a number, not '\(text)'")
             }
             return parsed
         }
         switch first {
         case "--columns":
-            options.columns = Int(number())
+            options.columns = Int(try number())
             options.pinned.insert("window-width")
         case "--rows":
-            options.rows = Int(number())
+            options.rows = Int(try number())
             options.pinned.insert("window-height")
         case "--theme":
-            options.theme = value()
+            options.theme = try value()
             options.pinned.insert("theme")
         case "--appearance":
-            let word = value()
+            let word = try value()
             guard let parsed = ThemeAppearance(rawValue: word) else {
-                FileHandle.standardError.write(Data("--appearance expects light or dark\n".utf8))
-                exit(2)
+                throw UsageError(message: "--appearance expects light or dark")
             }
             options.appearance = parsed
             options.pinned.insert("appearance")
         case "--no-watch":
             options.watchTheme = false
             options.pinned.insert("theme-watch")
-        case "--config": options.config = value()
-        case "--capture-settings": options.captureSettings = value()
-        case "--capture-settings-pane": options.captureSettingsPane = Int(number())
+        case "--config": options.config = try value()
+        case "--capture-settings": options.captureSettings = try value()
+        case "--capture-settings-pane": options.captureSettingsPane = Int(try number())
         case "--font":
-            options.overrides.fontFamily = value()
+            options.overrides.fontFamily = try value()
             options.pinned.insert("font-family")
         case "--size":
-            options.overrides.fontSize = number()
+            options.overrides.fontSize = try number()
             options.pinned.insert("font-size")
         case "--glow":
-            options.overrides.recencyGlow = number()
+            options.overrides.recencyGlow = try number()
             options.pinned.insert("recency-glow")
         case "--glow-decay":
-            options.overrides.recencyDecay = number()
+            options.overrides.recencyDecay = try number()
             options.pinned.insert("recency-decay")
         case "--min-contrast":
-            options.overrides.minimumContrast = number()
+            options.overrides.minimumContrast = try number()
             options.pinned.insert("minimum-contrast")
         case "--pixelize":
             options.overrides.pixelMode = "threshold"
             options.pinned.insert("pixel-mode")
         case "--pixel-scale":
-            options.overrides.pixelScale = Int(number())
+            options.overrides.pixelScale = Int(try number())
             options.pinned.insert("pixel-scale")
         case "--sprite-scale":
-            options.overrides.spriteScale = number()
+            options.overrides.spriteScale = try number()
             options.pinned.insert("sprite-scale")
         case "--tab-font":
-            options.overrides.tabFontFamily = value()
+            options.overrides.tabFontFamily = try value()
             options.pinned.insert("tab-font-family")
         case "--tab-font-size":
-            options.overrides.tabFontSize = number()
+            options.overrides.tabFontSize = try number()
             options.pinned.insert("tab-font-size")
         case "--tab-detail-font-size":
-            options.overrides.tabDetailFontSize = number()
+            options.overrides.tabDetailFontSize = try number()
             options.pinned.insert("tab-detail-font-size")
         case "--bdf":
-            options.overrides.bitmapFont = value()
+            options.overrides.bitmapFont = try value()
             options.pinned.insert("bitmap-font")
-        case "--capture": options.capture = value()
-        case "--capture-after": options.captureAfter = number()
-        case "--capture-seconds": options.captureSeconds = number()
-        case "--capture-fps": options.captureFPS = max(1, number())
+        case "--capture": options.capture = try value()
+        case "--capture-after": options.captureAfter = try number()
+        case "--capture-seconds": options.captureSeconds = try number()
+        case "--capture-fps": options.captureFPS = max(1, try number())
         case "--capture-speech":
-            let anchor = value()
+            let anchor = try value()
             guard let parsed = SpriteAnchor(rawValue: anchor) else {
-                FileHandle.standardError.write(Data("--capture-speech expects tab, pane or window\n".utf8))
-                exit(2)
+                throw UsageError(message: "--capture-speech expects tab, pane or window")
             }
             options.captureSpeech = parsed
-        case "--capture-find": options.captureFind = value()
-        case "--capture-palette": options.capturePalette = value()
+        case "--capture-find": options.captureFind = try value()
+        case "--capture-palette": options.capturePalette = try value()
         case "--capture-quick": options.captureQuick = true
-        case "--capture-open": options.captureOpen = value()
+        case "--capture-open": options.captureOpen = try value()
         case "--capture-activity": options.captureActivity = true
         case "--split":
-            options.splits = value().split(separator: ",").map(String.init)
+            options.splits = try value().split(separator: ",").map(String.init)
             guard options.splits.allSatisfy({ ["right", "down"].contains($0) }) else {
-                FileHandle.standardError.write(
-                    Data("--split expects right or down, or several with commas; --companion makes a companion\n".utf8))
-                exit(2)
+                throw UsageError(
+                    message: "--split expects right or down, or several with commas; --companion makes a companion")
             }
-        case "--tabs": options.extraTabs = Int(number())
+        case "--tabs": options.extraTabs = Int(try number())
         case "--changes": options.showChanges = true
         case "--files": options.showFiles = true
         case "--dashboard": options.showDashboard = true
         case "--companion": options.firstPaneIsCompanion = true
         default:
-            FileHandle.standardError.write(Data("unknown option \(first)\n".utf8))
-            exit(2)
+            throw UsageError(message: "unknown option \(first)")
         }
     }
     return options

@@ -56,13 +56,14 @@ The first public release.
     each is local, on the network or public through a tunnel.
   - **Containers**: the Docker engine's containers and images.
 - A dashboard tab (⌥⌘B) with all of the panel at once.
-- Scheduled jobs (⌥⌘J): an agent, a model, a prompt and a time, as a text
+- Experimental, and off until `scheduled-jobs = true` or its switch in
+  Settings: scheduled jobs (⌥⌘J), an agent, a model, a prompt and a time, as a text
   file. Each run opens as a tab you can answer or continue later; the
   panel's Scheduled section shows each job as a pixel alarm clock and its
   runs as small terminals. Times missed while asleep run once on wake.
   A job file the sheet did not save waits for your approval before it
   runs on its schedule.
-- Scheduled jobs are listed under the tabs too, each with a clock
+- Scheduled jobs, once on, are listed under the tabs too, each with a clock
   counting down to its next run; a click goes to its run or the job.
 - A plus under the last tab, or at the end of a bar across the top or
   bottom, opens a new tab.

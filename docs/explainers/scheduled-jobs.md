@@ -1,5 +1,13 @@
 # Scheduled jobs
 
+**Experimental: off unless `scheduled-jobs = true`.** While it is off the
+scheduler never starts, so no job runs, and since windows show jobs only
+from a running scheduler, the sidebar, the panel and the dashboard have
+none; the Shell menu hides its two commands, which also takes them out of
+the palette. Files, history and open runs' tabs are left alone. Turning it
+on in a running app catches nothing up (`start(catchingUp: false)`), as
+resuming a paused job does not: a switch must not start agents at once.
+
 A scheduled job is an agent, a prompt and a time. Shell › New Scheduled
 Job… (⌥⌘J) makes one. When its time comes, the run opens as a tab behind
 the one in front, with the agent's own interface in it. A run is a

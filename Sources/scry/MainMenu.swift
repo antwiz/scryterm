@@ -60,16 +60,32 @@ enum MainMenu {
         return menu
     }
 
+    /// Marks the Shell menu's scheduled-jobs items, separator included.
+    private static let jobsTag = 7301
+
+    /// Shows or hides the scheduled-jobs commands. A hidden item's shortcut
+    /// does nothing either.
+    static func showJobs(_ shown: Bool, in menu: NSMenu?) {
+        for item in menu?.items.compactMap(\.submenu).flatMap(\.items) ?? [] where item.tag == jobsTag {
+            item.isHidden = !shown
+        }
+    }
+
     /// Windows. The name and shortcuts a Mac terminal's users expect.
     private static func shellMenu() -> NSMenu {
         let menu = NSMenu(title: "Shell")
         menu.addItem(item("New Window", #selector(AppDelegate.newWindow(_:)), "n"))
         // Its own key is global, from the config; the menu works without one.
         menu.addItem(item("Quick Terminal", #selector(AppDelegate.toggleQuickTerminal(_:)), ""))
-        menu.addItem(.separator())
-        // An agent, a prompt and a time; each run opens as a tab.
+        // An agent, a prompt and a time; each run opens as a tab. Hidden,
+        // with the separator above, unless `scheduled-jobs` is on.
+        let jobsSeparator = NSMenuItem.separator()
+        jobsSeparator.tag = jobsTag
+        menu.addItem(jobsSeparator)
         menu.addItem(item("New Scheduled Job…", #selector(AppDelegate.newScheduledJob(_:)), "j", [.command, .option]))
+        menu.items.last?.tag = jobsTag
         menu.addItem(item("Show Scheduled Jobs", #selector(AppDelegate.showScheduledJobs(_:)), ""))
+        menu.items.last?.tag = jobsTag
         menu.addItem(.separator())
         // A file opens in an editor beside the focused pane; Save reaches
         // whichever editor has focus, and is greyed out over a terminal.

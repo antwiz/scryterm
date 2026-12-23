@@ -964,11 +964,14 @@ public final class TerminalView: NSView {
         needsRedraw = true
     }
 
+    /// Where copy and paste go. A test gives a view its own, or running the
+    /// tests would replace what the user had copied.
+    var pasteboard = NSPasteboard.general
+
     /// Copies the selection, or does nothing when there is none.
     @discardableResult
     public func copySelection() -> Bool {
         guard let text = session.selectedText(), !text.isEmpty else { return false }
-        let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         pasteboard.setString(text, forType: .string)
         return true
@@ -981,7 +984,7 @@ public final class TerminalView: NSView {
     /// inside something that looks like one copied line. A newline does that
     /// unless the program asked for bracketed paste.
     public func paste() {
-        guard let text = NSPasteboard.general.string(forType: .string),
+        guard let text = pasteboard.string(forType: .string),
             !text.isEmpty
         else { return }
 

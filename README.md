@@ -89,8 +89,6 @@ is not drawn, and a folded one stops asking.
 - **Running**: the ports your panes serve, a click (⇧⌘O) from the browser.
 - **Containers**: what Docker, OrbStack, Colima or Podman is running, with
   logs and a shell a click away.
-- **Scheduled jobs**: an agent on a schedule (⌥⌘J). Each run is a tab you
-  can answer or carry on.
 - **The dashboard**: the whole panel laid out wide, in a tab of its own
   (⌥⌘B).
 - **`scry-ctl`** lets an agent open a pane beside itself, run a dev server

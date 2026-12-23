@@ -48,7 +48,6 @@ private func makeRenderer() throws -> TerminalRenderer {
 }
 
 @Test func aFrameIsNotChangedByTheOneDrawnAfterIt() throws {
-    guard MTLCreateSystemDefaultDevice() != nil else { return }
     let first = try TTYVTTerminalStub(content: "the first frame")
     let second = try TTYVTTerminalStub(content: "\u{1b}[41mSOMETHING ELSE")
     let renderer = try makeRenderer()
@@ -62,7 +61,6 @@ private func makeRenderer() throws -> TerminalRenderer {
 }
 
 @Test func aFrameKeepsItsGlyphsWhenTheAtlasStartsAgain() throws {
-    guard MTLCreateSystemDefaultDevice() != nil else { return }
     let first = try TTYVTTerminalStub(content: "the first frame")
     let second = try TTYVTTerminalStub(content: "QUITE OTHER 123")
     let renderer = try makeRenderer()
