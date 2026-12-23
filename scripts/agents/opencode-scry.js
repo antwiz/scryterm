@@ -5,6 +5,7 @@
 //
 // Install by copying into ~/.config/opencode/plugin/ (every project) or a
 // project's .opencode/plugin/.
+import { execFile } from "node:child_process"
 import { writeFileSync } from "node:fs"
 
 function report(state, fields = {}) {
@@ -17,6 +18,13 @@ function report(state, fields = {}) {
   } catch {}
 }
 
+// Which file it wrote, so two agents in one checkout are told apart. It
+// goes through scry-ctl, which is on PATH in every pane.
+function wrote(file) {
+  if (!file || !process.env.SCRY_SOCKET) return
+  execFile("scry-ctl", ["wrote", "--", file], () => {})
+}
+
 export const ScryStatus = async () => {
   report("idle")
   return {
@@ -24,6 +32,9 @@ export const ScryStatus = async () => {
       switch (event.type) {
         case "session.status":
           if (event.properties?.status?.type === "busy") report("working")
+          break
+        case "file.edited":
+          wrote(event.properties?.file)
           break
         case "permission.replied":
           report("working")

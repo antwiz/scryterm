@@ -1,7 +1,7 @@
 import AppKit
 import TTYAttention
 
-/// The side panel as a column of sections: Files, CI, Running, Containers
+/// The side panel as a column of sections: Files, Worktrees, CI, Running, Containers
 /// and Changes, each with a header that opens and closes it and carries its
 /// state, so a collapsed section still says the build failed.
 extension ChangesView {
@@ -77,7 +77,7 @@ extension ChangesView {
         var rects: [(CGRect, Section)] = []
         var changes = CGRect.zero
         if isDashboard {
-            let columns = [[Section.files, .history], [.ci, .changes], [.running, .containers, .jobs]]
+            let columns = [[Section.files, .worktrees, .history], [.ci, .changes], [.running, .containers, .jobs]]
                 .map { $0.filter(shown.contains) }.filter { !$0.isEmpty }
             let gap: CGFloat = 1
             let width = ((bounds.width - gap * CGFloat(columns.count - 1)) / CGFloat(max(1, columns.count))).rounded(
@@ -154,10 +154,12 @@ extension ChangesView {
         switch section {
         case .files:
             // The colour of the agent writing now, as on its tab.
-            guard let root = files.root, let latest = Lighting.latest(files.light, under: root, at: now()) else {
-                return .none
-            }
-            return SectionMark(swatch: latest.colour)
+            guard let root = files.root else { return .none }
+            // A file two agents have both changed waits on the user.
+            let contested = files.light?.trails.contested.isEmpty == false
+            return SectionMark(
+                state: contested ? .waiting : .idle,
+                swatch: Lighting.latest(files.light, under: root, at: now())?.colour)
         case .changes:
             let files = controller.history.files
             guard !files.isEmpty else { return .none }

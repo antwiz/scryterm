@@ -81,7 +81,8 @@ how the last command ended, else an idle shell. The reason line is
 `PaneAttention.summary`. While an agent is in the pane, a last line gives
 its last finished turn from the pane's journal (`TabActivity.lastTurn`,
 see [editor.md](editor.md)). A pane's folder shows only when it is not
-the tab's. Its colours are the status strip's (`PaneStatusView.Colours`),
+the tab's; in a linked worktree it is the repository and the tree's name.
+A file its agent and another have both changed gets a line of its own. Its colours are the status strip's (`PaneStatusView.Colours`),
 and its marks follow the theme's `marks`. Everything shown is program
 text and goes through `Untrusted.text`.
 

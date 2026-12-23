@@ -34,5 +34,6 @@ code is, and what bit us. Read one before changing what it covers.
 | What a tab is doing: its one line, its subagents and the card on hover or ⌘I | [tab-activity.md](tab-activity.md) |
 | What an agent changed, and the files it is in: the changes panel | [changes-panel.md](changes-panel.md) |
 | The panel's tree: the files on disk, and where agents are | [directory-viewer.md](directory-viewer.md) |
+| Agents in one checkout or a worktree each, and files two of them changed | [worktrees.md](worktrees.md) |
 | The side panel's sections: CI, ports and dev servers, containers, the dashboard | [side-panel.md](side-panel.md) |
 | An agent, a prompt and a time: scheduled jobs | [scheduled-jobs.md](scheduled-jobs.md) |

@@ -46,7 +46,6 @@ public final class PaneContainerView: NSView {
     private var sprites: [PaneID: SpriteView] = [:]
     private var directoryBars: [PaneID: DirectoryBarView] = [:]
     private var statusStrips: [PaneID: PaneStatusView] = [:]
-    private var branches = BranchCache()
 
     /// Where each pane's directory bar goes, if anywhere. The bar takes its
     /// height from the pane, so the grid loses a row's worth rather than
@@ -427,19 +426,28 @@ public final class PaneContainerView: NSView {
     /// The pane's dev server -- its port and where to open it -- for a
     /// link on its directory bar.
     var devLink: ((TerminalView) -> (port: Int, url: URL)?)?
+    /// Asked to show a file, by its real path, in the side panel's tree.
+    var onShowFile: ((String) -> Void)?
+    /// Asked to bring a pane forward, in whichever window it is.
+    var onRevealPane: ((TerminalView) -> Void)?
 
     public func refreshDirectoryBars() {
+        guard !directoryBars.isEmpty else { return }
+        let agents = AgentWork.shared.agents()
         for (id, bar) in directoryBars {
             guard let view = views[id] else { continue }
             let path = view.currentDirectory
+            let checkout = path.flatMap { Checkouts.shared.checkout(for: $0) }
             bar.show(
                 path: path,
-                branch: path.flatMap { branches.branch(for: $0) },
+                branch: checkout?.branch,
                 theme: view.theme,
                 focused: id == focused || tree.count == 1,
                 ci: path.flatMap { ciMood?($0) } ?? .idle,
                 link: devLink?(view),
-                companion: companionMark(for: view)
+                companion: companionMark(for: view),
+                worktree: checkout?.worktree,
+                overlap: overlapMark(for: view, among: agents)
             )
         }
     }
@@ -491,6 +499,10 @@ public final class PaneContainerView: NSView {
                     bar.onCompanionClick = { [weak self, weak view] in
                         guard let self, let view else { return }
                         self.explainCompanion(view)
+                    }
+                    bar.onOverlapClick = { [weak self, weak view] in
+                        guard let self, let view else { return }
+                        self.followOverlap(of: view)
                     }
                 }
                 let height = DirectoryBarView.height

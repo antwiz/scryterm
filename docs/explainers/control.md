@@ -51,6 +51,12 @@ it, and its commands are read with `companion`, filtered, from the asking
 program's own tab ([companion.md](companion.md)). `list` leaves out its
 title and program, which would name the command it is running.
 
+**`wrote`** is how an agent's edit hook says which file it just changed, so
+two agents in one checkout can be told apart ([worktrees.md](worktrees.md)).
+It names no pane: the pane is the one the socket's peer runs in, so a
+program can speak only for itself. `list --json` gives each pane's
+checkout, worktree and branch, and the files another agent has changed too.
+
 **Reading** uses libghostty-vt's formatter in plain-text mode: the active
 screen and its scrollback, wrapped lines joined -- the words an agent
 wants, without the colours.

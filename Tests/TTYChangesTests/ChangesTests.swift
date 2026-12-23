@@ -329,3 +329,44 @@ private final class Heard: @unchecked Sendable {
     #expect(try git.run([], in: "/", timeout: 10) == Data("started\n".utf8))
     #expect(GitChanges.checkoutTimeout > GitChanges.readTimeout * 10)
 }
+
+/// Which files are still to be committed, by their names exactly: a name
+/// can look like a pattern, and an ignored file is never waiting on one.
+@Test func onlyFilesThatDifferFromTheLastCommitAreUncommitted() throws {
+    let git = try #require(GitChanges.locate())
+    let root = NSTemporaryDirectory() + "uncommitted-\(UUID().uuidString)"
+    try FileManager.default.createDirectory(atPath: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(atPath: root) }
+    func write(_ text: String, _ name: String) throws {
+        try Data(text.utf8).write(to: URL(fileURLWithPath: root + "/" + name))
+    }
+    _ = try git.run(["init", "-q"], in: root)
+    try write("ignored\n", ".gitignore")
+    for name in ["same", "edited", "it's a [b]*.txt"] { try write("one\n", name) }
+    _ = try git.run(["add", "."], in: root)
+    _ = try git.run(
+        ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-qm", "1"], in: root)
+    for name in ["edited", "it's a [b]*.txt", "new", "ignored"] { try write("two\n", name) }
+    let asked = ["same", "edited", "it's a [b]*.txt", "new", "ignored"]
+    #expect(try git.uncommitted(among: asked, root: root) == ["edited", "it's a [b]*.txt", "new"])
+    #expect(try git.uncommitted(among: ["edited"], root: root) == ["edited"])
+    #expect(try git.uncommitted(among: [], root: root) == [])
+}
+
+/// Agents keep their worktrees inside the repository. Each is a checkout of
+/// its own, not a change to the one around it.
+@Test func aWorktreeInsideTheRepositoryIsNotAChange() throws {
+    let git = try #require(GitChanges.locate())
+    let root = NSTemporaryDirectory() + "nested-\(UUID().uuidString)"
+    try FileManager.default.createDirectory(atPath: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(atPath: root) }
+    _ = try git.run(["init", "-q"], in: root)
+    _ = try git.run(
+        [
+            "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-qm", "1",
+            "--allow-empty",
+        ], in: root)
+    _ = try git.run(["worktree", "add", "-q", "-b", "side", ".claude/worktrees/side"], in: root)
+    try Data("new\n".utf8).write(to: URL(fileURLWithPath: root + "/new.txt"))
+    #expect(try git.snapshot(root: root).map(\.path) == ["new.txt"])
+}

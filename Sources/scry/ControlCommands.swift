@@ -36,6 +36,7 @@ extension AppDelegate {
         }
         if request.command == .list { return ControlResponse(panes: paneInfo()) }
         if request.command == .companion { return companion(request, from: peer) }
+        if request.command == .wrote { return wrote(request, from: peer) }
         guard let (window, panes, view) = locate(request.pane) else {
             return .failure(request.pane.map { "no pane \($0)" } ?? "no pane to act on")
         }
@@ -54,7 +55,7 @@ extension AppDelegate {
         }
 
         switch request.command {
-        case .list, .companion:
+        case .list, .companion, .wrote:
             return ControlResponse(panes: paneInfo())
 
         case .split:
@@ -150,6 +151,16 @@ extension AppDelegate {
             })
     }
 
+    /// Files an agent says it wrote. Whose they are comes from the socket's
+    /// peer, never the request: a program can only speak for the pane it
+    /// runs in.
+    private func wrote(_ request: ControlRequest, from peer: pid_t) -> ControlResponse {
+        guard let view = opener(of: peer) else { return .failure("not running in a Scry pane") }
+        guard let paths = request.paths, !paths.isEmpty else { return .failure("no files named") }
+        for path in paths.prefix(100) { view.reportWrite(path) }
+        return ControlResponse(pane: view.controlID)
+    }
+
     private func run(_ command: String?, in view: TerminalView) {
         guard let command, !command.isEmpty else { return }
         view.send(afterPrompt: command)
@@ -207,6 +218,7 @@ extension AppDelegate {
             let view = entry.view
             let active = entry.window.host.arrangement.active == entry.tab
             let listing = view.listing
+            let place = view.checkoutListing
             return PaneInfo(
                 id: view.controlID ?? "?",
                 window: entry.windowIndex + 1,
@@ -217,7 +229,11 @@ extension AppDelegate {
                 focused: entry.panes.focusedView === view,
                 visible: active && entry.window.window.isVisible,
                 mood: view.attention.mood.rawValue,
-                companion: view.isCompanion ? true : nil
+                companion: view.isCompanion ? true : nil,
+                checkout: place?.root,
+                worktree: place?.worktree,
+                branch: place?.branch,
+                contested: place.flatMap { $0.contested.isEmpty ? nil : $0.contested }
             )
         }
     }

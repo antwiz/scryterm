@@ -13,7 +13,9 @@ import TTYControl
 let usage = """
     usage: scry-ctl <command> [options]
 
-      list [--json]                       every pane: id, window, tab, directory, program, mood
+      list [--json]                       every pane: id, window, tab, mood, program,
+                                          worktree, directory; --json adds the checkout, the
+                                          branch, and files another agent has changed too
       split [right|down] [--pane ID] [--cwd DIR] [-- COMMAND…]
                                           open a pane beside ID (default: this one) and
                                           run COMMAND in its shell; prints the new pane's id.
@@ -35,6 +37,8 @@ let usage = """
                                           pane, newest last, with their exit codes and output
                                           (default: the last 5). Secrets are blanked, and some
                                           commands are withheld whole.
+      wrote FILE…                         tell Scry this pane's agent has just written FILE,
+                                          for an agent's edit hook to call
       focus --pane ID                     bring pane ID forward
       close --pane ID                     close pane ID, without asking
       id                                  this pane's id
@@ -132,6 +136,11 @@ case .send:
     request.text = enter ? text + "\r" : text
 case .focus, .close:
     guard paneGiven else { fail("\(word) needs --pane", code: 2) }
+case .wrote:
+    let files = rest + (trailing ?? [])
+    guard !files.isEmpty else { fail("wrote needs a file", code: 2) }
+    let folder = FileManager.default.currentDirectoryPath
+    request.paths = files.map { $0.hasPrefix("/") ? $0 : (folder as NSString).appendingPathComponent($0) }
 case .list, .read, .ci, .ports, .containers, .companion:
     break
 }
@@ -153,11 +162,11 @@ case .list:
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         print(String(decoding: (try? encoder.encode(panes)) ?? Data(), as: UTF8.self))
     } else {
-        print("ID\tWINDOW\tTAB\tMOOD\tPROGRAM\tDIRECTORY")
+        print("ID\tWINDOW\tTAB\tMOOD\tPROGRAM\tWORKTREE\tDIRECTORY")
         for pane in panes {
             let marker = pane.focused && pane.visible ? "*" : ""
             print(
-                "\(pane.id)\(marker)\t\(pane.window)\t\(pane.tab)\t\(pane.mood)\t\(pane.program ?? "-")\t\(pane.directory ?? "-")"
+                "\(pane.id)\(marker)\t\(pane.window)\t\(pane.tab)\t\(pane.mood)\t\(pane.program ?? "-")\t\(pane.worktree ?? "-")\t\(pane.directory ?? "-")"
             )
         }
     }
@@ -165,7 +174,7 @@ case .split, .tab:
     print(response.pane ?? "")
 case .read, .ci, .ports, .containers:
     print(response.text ?? "", terminator: (response.text ?? "").hasSuffix("\n") ? "" : "\n")
-case .send, .focus, .close:
+case .send, .focus, .close, .wrote:
     break
 case .companion:
     let commands = response.commands ?? []

@@ -101,5 +101,7 @@ The changes come from the panel's own git snapshots. Git never says who
 made a change, so a snapshot's files go to the one agent working in the
 repository at the time, in any window (`AgentTrails.author`); with two
 at once, or none, they light in the accent instead of a guessed colour.
-An agent's hooks could say exactly which files it wrote, and would be
-the way to tell two agents in one repository apart.
+An agent's hooks say exactly which files it wrote (`scry-ctl wrote`), and
+that is what tells two agents in one checkout apart. A file both changed
+carries the waiting dot and a square for each until it is committed
+([worktrees.md](worktrees.md)).

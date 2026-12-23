@@ -59,6 +59,11 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
         return true
     }
 
+    /// Brings a pane forward in whichever window has it.
+    static func reveal(anywhere pane: TerminalView) {
+        _ = open.allObjects.contains { $0.reveal(pane) }
+    }
+
     /// What is running anywhere in the window.
     public var runningPrograms: [String] { host.runningPrograms }
 
@@ -161,6 +166,10 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
         host.containersPanel.onRunCommand = { [weak self] command, directory in self?.run(command, in: directory) }
         host.ciPanel.onAnnounce = { [weak self] id, title, subtitle in
             self?.notifier?.announce(id: id, title: title, subtitle: subtitle)
+        }
+        host.onOpenPanel = { [weak self] in
+            guard let self, !self.host.showsChanges else { return }
+            self.togglePanel(.tree)
         }
         if kind == .standard { addFilesButton() }
         host.onAttentionChanged = { [weak self] pane, raised in

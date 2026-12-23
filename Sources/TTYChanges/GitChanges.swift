@@ -84,10 +84,26 @@ public struct GitChanges: Sendable {
         let listed = try run(["ls-files", "--others", "--exclude-standard", "-z"], in: root)
         let untracked = listed.split(separator: 0).prefix(untrackedLimit)
             .map { String(decoding: $0, as: UTF8.self) }
-        for path in untracked {
+        // A name ending in a slash is a repository inside this one -- a
+        // worktree kept under its own repository, most often -- and not a
+        // file somebody added here.
+        for path in untracked where !path.hasSuffix("/") {
             files.append(untrackedChange(path, root: root))
         }
         return files
+    }
+
+    /// Which of `paths` differ from the last commit, untracked ones
+    /// included. An ignored file never counts: no commit will settle it.
+    public func uncommitted(among paths: [String], root: String) throws -> Set<String> {
+        guard !paths.isEmpty else { return [] }
+        let output = try run(
+            [
+                "--literal-pathspecs", "status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all",
+                "--ignore-submodules=all", "--",
+            ] + paths, in: root)
+        // `XY path`, each ended by a zero byte.
+        return Set(output.split(separator: 0).map { String(decoding: $0.dropFirst(3), as: UTF8.self) })
     }
 
     /// The well-known hash of a tree with nothing in it.

@@ -8,7 +8,8 @@ opens it, and ⇧⌘E opens it on Changes. ⌥⌘B opens a dashboard tab.
 
 ## Sections
 
-The panel is a stack of sections: Files, CI, Running, Containers,
+The panel is a stack of sections: Files, Worktrees (`worktrees.md`), CI,
+Running, Containers,
 Scheduled (`scheduled-jobs.md`), History (`history.md`) and Changes. Each has a header that opens
 and closes it, and a mark at the header's right drawn from the shared
 state vocabulary. While CI runs its
@@ -16,7 +17,8 @@ header shows the spinner, a failure shows a red ring, and Running shows
 the port it serves. Collapsing a section hides its detail, never its
 status.
 
-- **A section with nothing to say is not drawn.** CI needs a CI file and a
+- **A section with nothing to say is not drawn.** Worktrees needs a
+  repository with a linked worktree, CI needs a CI file and a
   forge, Running needs a pane that serves or connects to something, and
   Containers needs an engine that answers and holds containers.
 - **A collapsed section stops its source.** Each body is told two things

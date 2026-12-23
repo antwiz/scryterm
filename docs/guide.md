@@ -141,6 +141,8 @@ cannot bounce the dock forever.
 a tab of its own. Its sections fold to a header that keeps its state. A
 section with nothing to say is not drawn, and a folded one stops asking.
 
+- **Worktrees**: the repository's checkouts, when it has more than one, and
+  which panes and agents are in each. A click goes to one.
 - **Files**: the repository on disk, or the pane's folder outside one.
   Each changed file is marked, and lit in its agent's colour while it is
   being written, with a line down the folders to it. Each agent has a

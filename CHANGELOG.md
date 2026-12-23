@@ -40,6 +40,9 @@ The first public release.
   notifications, rate-limited.
 - Agent support: Claude Code, Codex and OpenCode turns are followed, and
   `scry-ctl` lets an agent open, drive and read panes.
+- Agents side by side: each pane's directory bar names its worktree and
+  marks the other agents in its checkout, in amber once two have changed
+  the same file, until it is committed.
 - A sidebar of one-line tabs: a pixel mark for the state, a square per
   agent and the agent's task, the command or the folder, with the folder
   dimmed beside it as an option (`tab-folder`). Subagents and the panes an
@@ -58,6 +61,8 @@ The first public release.
   its state:
   - **Files**: the repository on disk, with each change marked and lit
     where it is being written.
+  - **Worktrees**: the repository's checkouts and which agents are in
+    each, a click away.
   - **Changes**: a map of what changed.
   - **CI**, detected from the repository: GitHub Actions and GitLab CI,
     plus any CI that reports to GitHub. Each job is a clock of its steps,
