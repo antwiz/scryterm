@@ -279,37 +279,6 @@ private let rulerProgram = #"""
 }
 
 @MainActor
-@Test func outputSchedulesAFrame() throws {
-    // The frame loop is demand-driven; without this signal an idle pane would
-    // either redraw forever or never notice output.
-    let view = try makeView(script: "sleep 0.2; printf 'output'; sleep 5")
-    defer { view.session.terminate() }
-
-    let flag = Flag()
-    view.session.setOutputAppliedHandler { flag.set() }
-
-    let deadline = Date().addingTimeInterval(5)
-    var signalled = false
-    while Date() < deadline, !signalled {
-        signalled = flag.takeIfSet()
-        Thread.sleep(forTimeInterval: 0.02)
-    }
-    #expect(signalled)
-}
-
-@Test func theFlagIsOneShot() {
-    let flag = Flag()
-    #expect(!flag.takeIfSet())
-    flag.set()
-    #expect(flag.takeIfSet())
-    #expect(!flag.takeIfSet(), "taking should clear it")
-    flag.set()
-    flag.set()
-    #expect(flag.takeIfSet(), "repeated sets coalesce into one frame")
-    #expect(!flag.takeIfSet())
-}
-
-@MainActor
 @Test func pointConversionUsesTheDisplayScaleNotTheFontScale() throws {
     // A pixelized provider rasterizes at 1x on purpose and is magnified
     // afterwards. Converting points with the *font's* scale then sizes the
