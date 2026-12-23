@@ -52,8 +52,15 @@ public struct GlyphPlacement: Equatable, Sendable {
 /// packer would buy nothing.
 public final class GlyphAtlas {
     /// A cache miss that could not be satisfied because the atlas is full.
-    /// The renderer responds by resetting and retrying.
-    public struct Full: Error {}
+    /// The renderer responds by resetting and retrying, then by growing.
+    public struct Full: Error {
+        /// Which texture had no room.
+        public var kind: GlyphPlacement.Kind
+    }
+
+    /// The largest a texture grows to: 64 MiB of colour, and room for more
+    /// emoji than a screen has cells at any size they can be told apart.
+    static let largestSize = 4096
 
     /// Where glyphs come from. An outline font, a bitmap font, or eventually
     /// a tileset -- the atlas only needs pixels and a cell size.
@@ -151,6 +158,30 @@ public final class GlyphAtlas {
             grayscaleTexture = grayscale
             colorTexture = color
         }
+        startAgain()
+    }
+
+    /// Starts again on a texture twice as wide and tall for `kind`: one
+    /// screen has more distinct glyphs than it holds, which starting again
+    /// at the same size cannot help. False when it is as large as it gets,
+    /// or there is no memory for more.
+    func grow(_ kind: GlyphPlacement.Kind) -> Bool {
+        let size = (kind == .color ? colorSize : grayscaleSize) * 2
+        guard size <= Self.largestSize else { return false }
+        let newGrayscale = kind == .grayscale ? size : grayscaleSize
+        let newColor = kind == .color ? size : colorSize
+        guard let grayscale = try? Self.makeTexture(device: device, size: newGrayscale, format: .r8Unorm),
+            let color = try? Self.makeTexture(device: device, size: newColor, format: .bgra8Unorm)
+        else { return false }
+        grayscaleSize = newGrayscale
+        colorSize = newColor
+        grayscaleTexture = grayscale
+        colorTexture = color
+        startAgain()
+        return true
+    }
+
+    private func startAgain() {
         generation += 1
         placements.removeAll(keepingCapacity: true)
         blanks.removeAll(keepingCapacity: true)
@@ -264,7 +295,7 @@ public final class GlyphAtlas {
             shelf.y += shelf.rowHeight
             shelf.rowHeight = 0
         }
-        guard shelf.y + raster.height <= atlasSize else { throw Full() }
+        guard raster.width <= atlasSize, shelf.y + raster.height <= atlasSize else { throw Full(kind: kind) }
 
         let x = shelf.x
         let y = shelf.y

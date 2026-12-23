@@ -86,6 +86,63 @@ func ordinaryCommandsAreShared(_ line: String) {
     #expect(filter.reason(toWithhold: line) == nil, "\(line)")
 }
 
+/// An option before or between a rule's words does not hide the command.
+@Test(arguments: [
+    "kubectl -n prod get secret x -o yaml", "kubectl --context=a -n prod get secrets",
+    "aws --profile prod configure get aws_secret_access_key", "op --account x read op://v/i/f",
+    "gh auth status -t", "gh auth status --hostname github.com --show-token", "gpg --armor --export-secret-keys",
+    "sudo -u postgres printenv",
+])
+func optionsBetweenARulesWordsAreSeenThrough(_ line: String) {
+    #expect(filter.reason(toWithhold: line)?.hasPrefix("matches") == true, "\(line)")
+}
+
+@Test(arguments: [
+    "bash -c 'cat .env'", "sh -c printenv", "zsh -lc \"cat .env\"", "sudo bash -c 'env'", "ssh host 'cat .env'",
+    "ssh -p 22 me@host printenv", "ssh host 'bash -c \"cat .env\"'", "eval 'cat .env'", "eval printenv",
+    "docker exec -it web printenv", "docker exec web sh -c 'cat .env'", "kubectl exec pod -- env",
+    "watch -n 1 'gh auth token'", "bash -c 'export TOKEN=abc'",
+])
+func commandsHandedToAnotherShellAreWithheld(_ line: String) {
+    #expect(filter.reason(toWithhold: line) != nil, "\(line)")
+}
+
+@Test(arguments: [
+    "cat .e*", "cat .en?", "cat .[e]nv", "cat .en{v,x}", "head ~/.aw*/cred*", "cat .*", "cat ~/.ssh/id*",
+    "cat cred*.json",
+])
+func globsThatCouldNameASecretFileAreWithheld(_ line: String) {
+    #expect(filter.reason(toWithhold: line)?.hasPrefix("names a file") == true, "\(line)")
+}
+
+@Test(arguments: [
+    "kubectl -n prod get pods", "aws --profile prod s3 ls", "gh auth status", "gh pr list --state open",
+    "bash -c 'npm test'", "bash build.sh", "ssh host uptime", "ssh host 'ls -la'", "docker history img",
+    "kubectl set image deploy/x y=z", "docker exec web ls", "ls *", "ls src/*", "cat *.json", "rm -rf build*",
+    "git add Sources/*.swift", "grep '.*error' log.txt", "eval 'ls -la'", "xargs rm", "sudo -u www ls",
+])
+func theSameShapesWithoutSecretsAreShared(_ line: String) {
+    #expect(filter.reason(toWithhold: line) == nil, "\(line)")
+}
+
+@Test func commandsNestedPastReadingAreWithheld() {
+    var line = "ls"
+    for _ in 0..<12 { line = "eval eval " + line }
+    #expect(filter.reason(toWithhold: line) != nil)
+    // However long, reading it ends.
+    let long = String(repeating: "ssh ", count: 2000) + "ls"
+    #expect(filter.reason(toWithhold: long) == nil)
+}
+
+@Test func passwordsGivenToCurlAndSshpassAreBlanked() {
+    #expect(filter.redact("curl -u me:hunter2 https://x", isLine: true) == "curl -u me:[redacted] https://x")
+    #expect(filter.redact("curl -s --user 'me:hunter2' x", isLine: true) == "curl -s --user 'me:[redacted]' x")
+    #expect(filter.redact("curl -sSu me:hunter2 x", isLine: true) == "curl -sSu me:[redacted] x")
+    #expect(filter.redact("sshpass -p hunter2 ssh me@host", isLine: true) == "sshpass -p [redacted] ssh me@host")
+    #expect(filter.redact("curl -s http://localhost:8080/a", isLine: true) == "curl -s http://localhost:8080/a")
+    #expect(filter.redact("docker run -u 1000:1000 img", isLine: true) == "docker run -u 1000:1000 img")
+}
+
 @Test func aLeadingSpaceKeepsACommandPrivateEvenFromItsName() {
     var filter = filter
     let shared = filter.share([command(" curl https://internal/thing", "secret page")])

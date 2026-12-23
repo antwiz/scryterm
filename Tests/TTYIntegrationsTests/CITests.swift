@@ -190,6 +190,30 @@ struct GitHubTests {
         #expect(status?.pipelines.isEmpty == true)
     }
 
+    @Test func signingInAfterwardsIsNoticedWithoutARelaunch() async {
+        let signedIn = Asked()
+        let asked = Asked()
+        let credentials = Credentials { _, host in
+            asked.add(host)
+            return signedIn.all.isEmpty ? nil : "token"
+        }
+        // A private repository: 404 to a stranger, an answer to its owner.
+        let stub = StubTransport(
+            Array(
+                repeating: { request in
+                    request.headers["Authorization"] == nil
+                        ? HTTPResponse(status: 404)
+                        : HTTPResponse(status: 200, body: Data(#"{"workflow_runs":[],"check_runs":[]}"#.utf8))
+                }, count: 16))
+        let source = CISource(transport: stub, credentials: credentials)
+        #expect(
+            await source.fetch(repository).0?.problem == .unauthenticated(hint: "gh auth login --hostname github.com"))
+        signedIn.add("yes")
+        #expect(await source.fetch(repository).0?.problem == nil)
+        _ = await source.fetch(repository)
+        #expect(asked.all.count == 2, "a token once found is kept")
+    }
+
     @Test func anExhaustedRateLimitWaitsForItsReset() async {
         let reset = Date().addingTimeInterval(600).timeIntervalSince1970.rounded()
         let limited = HTTPResponse(

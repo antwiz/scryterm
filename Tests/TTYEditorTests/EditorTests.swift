@@ -150,3 +150,33 @@ struct FileLocationTests {
         #expect(!found.contains { $0.path == "Version" })
     }
 }
+
+struct MixedLineEndingTests {
+    @Test(arguments: [
+        Data("a\nb\rc\nd\n".utf8), Data("a\r\nb\r\nc\nd\r\n".utf8), Data("a\r\nb\n".utf8), Data("a\rb\r\nc".utf8),
+        Data([0xFE, 0xFF, 0, 0x61, 0, 0x0A]), Data([0xFF, 0xFE, 0x61, 0, 0x0A, 0]),
+    ])
+    func aFileSavedUntouchedIsTheSameBytes(_ data: Data) throws {
+        let (text, file) = try TextFile.decode(data)
+        #expect(file.encode(text) == data)
+        #expect(file.saved(as: data).encode(text) == data)
+    }
+
+    @Test func anEditChangesOnlyTheLinesItTouched() throws {
+        let (text, file) = try TextFile.decode(Data("one\r\ntwo\nthree\r\nfour\nfive\r\n".utf8))
+        #expect(text == "one\ntwo\nthree\nfour\nfive\n")
+        // Two edits apart, a line added, a line gone.
+        let edited = "ONE\ntwo\nthree\nnew\nfour\nFIVE\n"
+        let saved = file.encode(edited)
+        #expect(saved == Data("ONE\r\ntwo\nthree\r\nnew\r\nfour\nFIVE\r\n".utf8))
+        // And the next save goes by what this one wrote.
+        #expect(file.saved(as: saved).encode(edited + "six\n") == saved + Data("six\r\n".utf8))
+        #expect(file.encode("two\nfour\n") == Data("two\nfour\n".utf8))
+        #expect(file.encode("") == Data())
+    }
+
+    @Test func aBigEndianFileStaysOne() throws {
+        let (text, file) = try TextFile.decode(Data([0xFE, 0xFF, 0, 0x61]))
+        #expect(file.encode(text + "é") == Data([0xFE, 0xFF, 0, 0x61, 0, 0xE9]))
+    }
+}

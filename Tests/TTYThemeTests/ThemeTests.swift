@@ -592,3 +592,24 @@ private func contrast(_ a: ThemeColor, _ b: ThemeColor) -> Double {
     #expect(try resolve("tabbar { marks: pixel; }").tabs.pixelMarks)
     #expect(try resolve("tabbar { marks: smooth; }").tabs.pixelMarks == false)
 }
+
+/// A number no layout can hold must not end the app on a hot reload.
+@Test(arguments: ["99999999999999999999", "1" + String(repeating: "0", count: 400), "-99999999999999999999"])
+func aNumberPastItsRangeIsHeldToIt(_ number: String) throws {
+    for schema in ThemeVocabulary.elements {
+        for (property, kind) in schema.properties {
+            guard case .number = kind else { continue }
+            let sheet = try StyleSheetParser.parse("\(schema.element) { \(property): \(number); }", file: "test.css")
+            let cascade = Cascade([sheet])
+            _ = ResolvedTheme(cascade)
+            #expect(!ThemeVocabulary.validate(cascade).isEmpty, "\(schema.element).\(property) is still reported")
+        }
+    }
+    #expect(try resolve("tab { padding: 99999999999999999999; }").tabs.padding == 100)
+    #expect(try resolve("terminal { padding: 12; }").padding == 12)
+}
+
+@Test func aSpritesBurstFarOutsideItIsRefused() {
+    let text = "colors\n  a #ffffff\nparticles p\n  color a\nanimation idle 6\n  a\n  emit p 9223372036854775807 0\n"
+    #expect(throws: SpriteSheet.ParseError.self) { try SpriteSheet(parsing: text) }
+}

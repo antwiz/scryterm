@@ -457,7 +457,7 @@ public struct Settings: Sendable, Equatable {
     /// The text a key is written back as, or nil when it is unset.
     func value(for name: String) -> String? {
         func number(_ value: Double?) -> String? {
-            value.map { $0.rounded() == $0 ? String(Int($0)) : String($0) }
+            value.map { number in Int(exactly: number).map { String($0) } ?? String(number) }
         }
         return switch name {
         case "theme": theme

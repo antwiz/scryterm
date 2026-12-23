@@ -17,19 +17,28 @@ public struct ConfigFile: Sendable, Equatable {
     }
 
     private enum Line: Sendable, Equatable {
-        case entry(key: String, value: String)
+        /// `written` is the line as the file has it, for one not changed since.
+        case entry(key: String, value: String, written: String? = nil)
         /// A comment, a blank, or something unparseable -- kept verbatim.
         case other(String)
         /// A line that is neither blank, a comment nor `key = value`.
         case malformed(String)
     }
 
+    /// A line keeps the `\r` of a Windows line ending, so a file with them
+    /// is written back with them.
     private var lines: [Line]
+    /// Whether a line written new ends the Windows way, as most here do.
+    private var windowsLineEndings = false
 
     public init(parsing text: String) {
-        lines = text.split(separator: "\n", omittingEmptySubsequences: false).map { raw in
-            let line = String(raw)
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
+        // Cut at the byte: `\r\n` is one character to Swift, and cutting at
+        // the character read a whole Windows file as one line.
+        let raws = text.utf8.split(separator: UInt8(ascii: "\n"), omittingEmptySubsequences: false)
+        windowsLineEndings = raws.count { $0.last == UInt8(ascii: "\r") } * 2 > raws.count - 1
+        lines = raws.map { raw in
+            let line = String(Substring(raw))
+            let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
             if trimmed.isEmpty || trimmed.hasPrefix("#") { return .other(line) }
             guard let equals = trimmed.firstIndex(of: "=") else { return .malformed(line) }
             let key = trimmed[..<equals].trimmingCharacters(in: .whitespaces)
@@ -38,7 +47,7 @@ public struct ConfigFile: Sendable, Equatable {
                 key: key,
                 value: Self.unquote(
                     trimmed[trimmed.index(after: equals)...].trimmingCharacters(in: .whitespaces)
-                ))
+                ), written: line)
         }
         // A file ending in a newline splits into a final empty line; keep
         // it out of the model so writing back does not add another.
@@ -50,7 +59,7 @@ public struct ConfigFile: Sendable, Equatable {
     /// Every `key = value`, in file order.
     public var entries: [Entry] {
         lines.enumerated().compactMap { index, line in
-            guard case .entry(let key, let value) = line else { return nil }
+            guard case .entry(let key, let value, _) = line else { return nil }
             return Entry(key: key, value: value, line: index + 1)
         }
     }
@@ -59,7 +68,7 @@ public struct ConfigFile: Sendable, Equatable {
     public var malformedLines: [(line: Int, text: String)] {
         lines.enumerated().compactMap { index, line in
             guard case .malformed(let text) = line else { return nil }
-            return (index + 1, text)
+            return (index + 1, text.trimmingCharacters(in: .newlines))
         }
     }
 
@@ -76,11 +85,11 @@ public struct ConfigFile: Sendable, Equatable {
     /// after the last. Unchanged values leave their lines untouched.
     public mutating func setAll(_ key: String, _ values: [String]) {
         let matching = lines.indices.filter {
-            if case .entry(key, _) = lines[$0] { return true }
+            if case .entry(key, _, _) = lines[$0] { return true }
             return false
         }
         for (index, value) in zip(matching, values) {
-            if case .entry(_, let current) = lines[index], current == value { continue }
+            if case .entry(_, let current, _) = lines[index], current == value { continue }
             lines[index] = .entry(key: key, value: value)
         }
         if matching.count > values.count {
@@ -94,7 +103,7 @@ public struct ConfigFile: Sendable, Equatable {
 
     public mutating func set(_ key: String, _ value: String?) {
         let matching = lines.indices.filter {
-            if case .entry(key, _) = lines[$0] { return true }
+            if case .entry(key, _, _) = lines[$0] { return true }
             return false
         }
         guard let value else {
@@ -112,7 +121,8 @@ public struct ConfigFile: Sendable, Equatable {
     public var text: String {
         lines.map { line in
             switch line {
-            case .entry(let key, let value): "\(key) = \(Self.quote(value))"
+            case .entry(let key, let value, let written):
+                written ?? "\(key) = \(Self.quote(value))" + (windowsLineEndings ? "\r" : "")
             case .other(let text), .malformed(let text): text
             }
         }.joined(separator: "\n") + (lines.isEmpty ? "" : "\n")

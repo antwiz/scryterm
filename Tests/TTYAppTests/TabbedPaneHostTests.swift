@@ -824,3 +824,40 @@ private func mouse(_ type: NSEvent.EventType, at point: CGPoint, clicks: Int = 1
     #expect(panes.companion != nil && panes.companion !== agent, "a fresh companion took its place")
     #expect(agent.session.process.pid > 0)
 }
+
+/// Its shell exits, a job's run is tidied away, its button is clicked: what
+/// is being typed in front must not land in another shell.
+@MainActor
+@Test func closingATabBehindTheOneInFrontLeavesItInFront() throws {
+    let host = try makeHost()
+    defer { teardown(host) }
+    for _ in 0..<3 { host.openTab(select: false) }
+    host.select(1)
+    let front = try #require(host.activePanes)
+    var told = 0
+    host.onActiveChanged = { _ in told += 1 }
+
+    host.closeTab(at: 3)
+    #expect(host.activePanes === front, "one after it")
+    #expect(host.activeTabIndex == 1)
+    host.closeTab(at: 0)
+    #expect(host.activePanes === front, "one before it")
+    #expect(host.activeTabIndex == 0)
+    #expect(!front.isHidden)
+    #expect(told == 0, "nothing came to the front")
+    #expect(host.tabBar.tabs.map(\.isActive) == [true, false])
+
+    host.closeTab(at: 0)
+    #expect(host.activePanes != nil && host.activePanes !== front, "the one in front gives way to a neighbour")
+}
+
+@MainActor
+@Test func closingATabBehindTheDashboardLeavesTheDashboard() throws {
+    let host = try makeHost()
+    defer { teardown(host) }
+    host.openTab(select: false)
+    host.openDashboard()
+    host.closeTab(at: 0)
+    #expect(host.showsDashboard)
+    #expect(host.homePanes != nil, "and it follows a tab that is there")
+}

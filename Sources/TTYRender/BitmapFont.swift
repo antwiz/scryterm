@@ -76,7 +76,7 @@ public final class BitmapFont: GlyphProvider {
         var bitmapRows: [String] = []
         var readingBitmap = false
 
-        for line in contents.split(separator: "\n", omittingEmptySubsequences: false) {
+        for line in contents.split(omittingEmptySubsequences: false, whereSeparator: { $0 == "\n" || $0 == "\r\n" }) {
             let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
             if trimmed.isEmpty { continue }
 

@@ -7,7 +7,9 @@ import TTYVT
 /// A rule is words, each a glob (`*`, `?`, `[…]`), matched against the first
 /// words of each command in a line -- after `sudo`, `time` and assignments
 /// like `NODE_ENV=test` -- so `gh auth token` withholds `gh auth token` and
-/// `gh auth token --hostname x`, not `gh pr list`. A file rule is a glob
+/// `gh auth token --hostname x`, not `gh pr list`. Options between the
+/// words are passed over, so `kubectl get secret` withholds
+/// `kubectl -n prod get secret` too. A file rule is a glob
 /// matched against every word naming a path: its whole spelling, its name,
 /// and each tail of it from a folder down (`.aws/*` names
 /// `~/.aws/credentials`).
@@ -18,7 +20,8 @@ public struct CompanionRules: Sendable, Equatable {
         "export", "setenv", "typeset -*x*", "declare -*x*", "env", "printenv", "set",
         "history", "fc",
         "security find-*-password", "security dump-keychain",
-        "gh auth token", "gh auth status --show-token", "glab auth status --show-token",
+        "gh auth token", "gh auth status --show-token", "gh auth status -t", "glab auth status -t",
+        "glab auth status --show-token",
         "op read", "op item get", "pass", "vault read", "vault kv get",
         "aws configure get", "aws configure export-credentials", "aws sts get-session-token",
         "aws ecr get-login-password",
@@ -147,7 +150,8 @@ public struct CompanionFilter: Sendable {
         if line.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return "the shell did not say what ran"
         }
-        let segments = ShellWords.segments(of: line)
+        let (segments, complete) = Self.commandLines(in: line)
+        guard complete else { return "runs commands inside commands too deep to read" }
         for words in segments {
             // `TOKEN=…` on its own sets a shell variable: an export without
             // the word.
@@ -155,9 +159,10 @@ public struct CompanionFilter: Sendable {
             if let variable = words.lazy.compactMap(Self.secretVariable(in:)).first {
                 return "expands $\(variable)"
             }
-            let command = Self.commandWords(of: words)
-            if let rule = rules.commands.first(where: { Self.matches(rule: $0, command) }) {
-                return "matches `\(rule)`"
+            for command in Self.commands(in: words) {
+                if let rule = rules.commands.first(where: { Self.matches(rule: $0, command) }) {
+                    return "matches `\(rule)`"
+                }
             }
             for word in words {
                 let path = ShellWords.path(in: word, home: home)
@@ -191,22 +196,177 @@ public struct CompanionFilter: Sendable {
         return [(program as NSString).lastPathComponent] + rest.dropFirst()
     }
 
+    /// Whether a rule's words are the command's first words, in order.
+    /// Options may stand between them, each with a value or without: which
+    /// options take one only the program knows, so both are tried.
     static func matches(rule: String, _ command: [String]) -> Bool {
         let patterns = rule.split(whereSeparator: \.isWhitespace).map(String.init)
-        guard !patterns.isEmpty, patterns.count <= command.count else { return false }
-        return zip(patterns, command).allSatisfy { glob($0, $1) }
+        guard let first = patterns.first, let program = command.first, glob(first, program) else { return false }
+        // The places in the command the rule could have been read up to.
+        var reached: Set<Int> = [1]
+        for pattern in patterns.dropFirst() {
+            var next: Set<Int> = []
+            var frontier = reached
+            while let index = frontier.popFirst() {
+                guard index < command.count else { continue }
+                if glob(pattern, command[index]) { next.insert(index + 1) }
+                guard command[index].hasPrefix("-") else { continue }
+                for skipped in [index + 1, index + 2] where reached.insert(skipped).inserted {
+                    frontier.insert(skipped)
+                }
+            }
+            reached = next
+        }
+        return !reached.isEmpty
     }
 
     static func matches(file rule: String, _ path: String) -> Bool {
         guard !path.isEmpty else { return false }
-        if glob(rule, path) { return true }
+        if glob(rule, path) || expands(path, to: rule) { return true }
         // Each tail from a folder down: `.aws/*` names `~/.aws/credentials`.
         var index = path.startIndex
         while let slash = path[index...].firstIndex(of: "/") {
             index = path.index(after: slash)
-            if index < path.endIndex, glob(rule, String(path[index...])) { return true }
+            guard index < path.endIndex else { break }
+            let tail = String(path[index...])
+            if glob(rule, tail) || expands(tail, to: rule) { return true }
         }
         return false
+    }
+
+    // MARK: - Commands inside commands
+
+    /// The commands a line runs, those it hands to another shell included:
+    /// `bash -c 'cat .env'`, `ssh host 'printenv'`, `eval "…"`. Not complete
+    /// when they nest past what anyone types: the line is a program's to
+    /// choose, and reading one must end.
+    static func commandLines(in line: String) -> (segments: [[String]], complete: Bool) {
+        var segments: [[String]] = []
+        var seen: Set<String> = [line]
+        var pending = [line]
+        for _ in 0..<5 {
+            var inner: [String] = []
+            for text in pending {
+                let found = ShellWords.segments(of: text)
+                segments += found
+                for nested in found.flatMap(scripts(in:)) where seen.insert(nested).inserted { inner.append(nested) }
+            }
+            if inner.isEmpty { return (segments, true) }
+            pending = inner
+        }
+        return (segments, false)
+    }
+
+    private static let shells: Set<String> = ["sh", "bash", "zsh", "dash", "ksh", "fish"]
+    /// Programs that run the command their later words spell, after options
+    /// and a host or a name.
+    private static let runners: Set<String> = ["ssh", "xargs", "watch", "su", "parallel"]
+    private static let containers: Set<String> = ["docker", "podman", "kubectl"]
+
+    /// What a command may run: itself, and for one that runs another, every
+    /// place that one could begin, since where the options and the host end
+    /// only the program knows.
+    static func commands(in words: [String]) -> [[String]] {
+        let own = commandWords(of: words)
+        guard let program = own.first else { return [] }
+        var found = [own]
+        if let start = words.firstIndex(where: wrappers.contains),
+            words.dropFirst(start + 1).first?.hasPrefix("-") == true
+        {
+            // `sudo -u postgres printenv`: the first word left may be the
+            // option's value.
+            found.append(commandWords(of: Array(own.dropFirst())))
+        }
+        var from: Int?
+        if runners.contains(program) {
+            from = 1
+        } else if containers.contains(program) {
+            from = own.firstIndex(of: "exec").map { $0 + 1 }
+        }
+        if let from {
+            // Not past what anyone types before a command: a line's length is
+            // a program's to choose, and every start is read to its end.
+            for start in own.indices.dropFirst(from).prefix(32) { found.append(commandWords(of: Array(own[start...]))) }
+        }
+        return found.filter { !$0.isEmpty }
+    }
+
+    /// The command lines a command is given as text.
+    static func scripts(in words: [String]) -> [String] {
+        var found: [String] = []
+        for command in commands(in: words) {
+            guard let program = command.first else { continue }
+            if program == "eval" { found.append(command.dropFirst().joined(separator: " ")) }
+            if shells.contains(program),
+                let option = command.firstIndex(where: { $0.hasPrefix("-") && !$0.hasPrefix("--") && $0.contains("c") })
+            {
+                found += command[(option + 1)...].first { !$0.hasPrefix("-") }.map { [$0] } ?? []
+            }
+        }
+        // One quoted word that is a whole line: `ssh host 'cat .env'`.
+        if let program = commandWords(of: words).first, runners.contains(program) {
+            found += words.filter { $0.contains(where: \.isWhitespace) }
+        }
+        return found
+    }
+
+    // MARK: - Globs
+
+    /// Whether a word the shell would expand (`.e*`, `~/.aw?/cred*`,
+    /// `.en{v,x}`) could name a file `rule` is about. One that begins with a
+    /// wildcard names everything, and so nothing in particular; and a lone
+    /// `.` before one is as often a regular expression, so that counts only
+    /// against a rule that is a plain name.
+    static func expands(_ word: String, to rule: String) -> Bool {
+        guard let first = rule.first, !"*?[".contains(first) else { return false }
+        let pattern = wildcards(in: word)
+        let literal = pattern.prefix { $0 != nil }.count
+        guard literal < pattern.count, literal > 0 else { return false }
+        let plain = !rule.contains(where: { "*?[".contains($0) })
+        guard literal > 1 || (pattern[0] == "." && plain) else { return false }
+        return overlaps(pattern, wildcards(in: rule))
+    }
+
+    /// A glob as its characters, with nil for a run of anything. A set or a
+    /// brace list is a run too: near enough to say what it might name.
+    private static func wildcards(in glob: String) -> [Character?] {
+        var result: [Character?] = []
+        var closer: Character?
+        for character in glob {
+            if let end = closer {
+                if character == end { closer = nil }
+                continue
+            }
+            switch character {
+            case "*", "?", "[", "{":
+                if result.last != .some(nil) { result.append(nil) }
+                closer = character == "[" ? "]" : character == "{" ? "}" : nil
+            default: result.append(character)
+            }
+        }
+        return result
+    }
+
+    /// Whether some name matches both.
+    private static func overlaps(_ a: [Character?], _ b: [Character?]) -> Bool {
+        // reachable[j]: a's first i and b's first j can be the same text.
+        var reachable = [Bool](repeating: false, count: b.count + 1)
+        reachable[0] = true
+        for j in b.indices where b[j] == nil { reachable[j + 1] = reachable[j] }
+        for x in a {
+            var next = [Bool](repeating: false, count: b.count + 1)
+            if x == nil { next[0] = reachable[0] }
+            for (j, y) in b.enumerated() {
+                if x == nil || y == nil {
+                    next[j + 1] = reachable[j] || (x == nil && (reachable[j + 1] || next[j])) || (y == nil && next[j])
+                    if y == nil, reachable[j + 1] { next[j + 1] = true }
+                } else {
+                    next[j + 1] = x == y && reachable[j]
+                }
+            }
+            reachable = next
+        }
+        return reachable[b.count]
     }
 
     static func glob(_ pattern: String, _ text: String) -> Bool {
@@ -271,7 +431,7 @@ public struct CompanionFilter: Sendable {
     /// Assigned values (`NAME=value`, `setenv NAME value`) in a line; with
     /// `secretNamesOnly`, only those whose name says secret.
     mutating func remember(assignmentsIn line: String, secretNamesOnly: Bool) {
-        for words in ShellWords.segments(of: line) {
+        for words in Self.commandLines(in: line).segments {
             for (index, word) in words.enumerated() {
                 if let (name, value) = ShellWords.assignment(word),
                     !secretNamesOnly || Self.isSecretName(name)
@@ -374,7 +534,13 @@ public struct CompanionFilter: Sendable {
     ]
 
     static let linePatterns: [Pattern] = [
-        Pattern(#"(?<=\s)(-p)(?=[^\s-])\S+"#, "$1\(CompanionFilter.marker)")
+        Pattern(#"(?<=\s)(-p)(?=[^\s-])\S+"#, "$1\(CompanionFilter.marker)"),
+        // `sshpass -p secret`, where the value is a word of its own.
+        Pattern(#"(\bsshpass\s+(?:-\S+\s+)*?-p\s+)("[^"]*"|'[^']*'|\S+)"#, "$1\(CompanionFilter.marker)"),
+        // `curl -u user:secret` keeps the user, which says who.
+        Pattern(
+            #"(\bcurl\b[^\n|;&]*?\s(?:-[a-zA-Z]*[uU]|--user|--proxy-user)(?:=|\s*)["']?[^\s:"'-][^\s:"']*:)([^\s"']+)"#,
+            "$1\(CompanionFilter.marker)"),
     ]
 
     /// `NAME=value`, `name: value` and `"name": "value"` where the name says

@@ -275,6 +275,8 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   with it.** Frames are not waited for, so each takes its instance buffers
   from `FrameBufferPool` and the completion handler gives them back, and a
   full atlas starts again on new textures rather than packing over the old.
+  One a single screen fills grows, and past the largest leaves glyphs blank:
+  a frame that cannot be built freezes the pane.
   `FramesInFlightTests` holds the queue on an event to put two in flight.
 
 ## Working with the window
@@ -849,7 +851,11 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
 - **The repository is untrusted**: whatever folder a pane is in. Every git
   run turns off `core.fsmonitor`, external diffs and textconv on the
   command line, and passes `--no-optional-locks`. A new git invocation
-  gets the same treatment, through `GitChanges.run`.
+  gets the same treatment, through `GitChanges.run`, which also turns off
+  signature programs and lazy fetches (`mayFetch` is for making a job's
+  worktree only) and pins how a diff is written against the user's config.
+- **Cut git's output at the byte** (`gitLines`): `\r\n` is one `Character`,
+  so splitting at `"\n"` runs a Windows file's lines together.
 - **FSEvents reports real paths.** Compare against a root resolved with
   `realpath`, not one Foundation standardized: `/private/tmp` becomes
   `/tmp` and nothing matches.
@@ -1036,7 +1042,8 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
 - **A new run closes earlier runs' tabs that finished and nobody typed
   into** (`userInputCount`, from the key, paste and text-input paths only),
   without a close question. A closed run's worktree is removed only if
-  clean and its HEAD is its base or on a branch, through `GitChanges.run`
+  clean -- ignored files count, unless they are caches (`RunWorktree.isClean`)
+  -- and its HEAD is its base or on a branch, through `GitChanges.run`
   off the main thread; otherwise it is kept and its path shown.
   `git worktree prune` removes no folder.
 - **The scheduler runs only in the app's own session**, the same test as
@@ -1201,8 +1208,9 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
 - **A key that is dropped goes in `SettingsSchema.retired`**, with a note,
   not just out of the table: someone's file still has it, and "unknown
   setting" tells them their file was wrong when it was right.
-- The config watcher watches the folder, not the file, for the same reason
-  the theme watcher re-arms: editors save by renaming over. It compares
+- The config and jobs watchers watch the folder and the files: a rename over
+  strands a file's descriptor, and a folder's hears nothing of a write in
+  place. File watches are armed again after every change. The config's compares
   content, and the window tells it what it wrote, so a save is not reported
   back as an edit.
 - SwiftUI's `Settings` scene type shadows ours in any file importing both;

@@ -373,6 +373,7 @@ public final class EditorView: NSView, NSMenuItemValidation {
             alert.runModal()
             return false
         }
+        file = file.saved(as: data)
         diskData = data
         savedText = text
         edited = false
