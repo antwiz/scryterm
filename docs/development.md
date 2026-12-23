@@ -136,7 +136,10 @@ private-use codepoint it lacks goes to whichever installed font draws it
 best: fixed-pitch fonts first, since a terminal symbol font is cut to the
 grid, then whichever fills more of the surrounding block. That second rule
 matters because STIX Two Math defines some of the same codepoints, as
-unrelated math glyphs. Each lookup is cached.
+unrelated math glyphs. Each lookup is cached, and made against a list of
+what every installed font covers (`InstalledFonts`), read once: asking the
+system about a codepoint takes about 13 ms on the thread that draws, and a
+screen of binary output holds thousands that no font has.
 
 **Glyph providers.** Glyphs come through `GlyphProvider`, so where they
 come from is not the renderer's business. `BitmapFont` loads BDF;

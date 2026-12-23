@@ -106,3 +106,51 @@ func whenAFixedPitchFontCoversASymbolItIsTheOneChosen() {
     }
     #expect(fonts.discoveries == 0)
 }
+
+/// The fonts the system itself matches for `scalar`, asked one at a time.
+private func systemMatches(_ scalar: Unicode.Scalar) -> Set<String> {
+    let characters = CharacterSet(charactersIn: String(scalar)) as CFCharacterSet
+    let request = CTFontDescriptorCreateWithAttributes([kCTFontCharacterSetAttribute: characters] as CFDictionary)
+    let matches = CTFontDescriptorCreateMatchingFontDescriptors(request, nil) as? [CTFontDescriptor] ?? []
+    return Set(
+        matches.compactMap { CTFontDescriptorCopyAttribute($0, kCTFontNameAttribute) as? String }
+            .map { CTFontCreateWithName($0 as CFString, 26, nil) }
+            .filter { FontStack.hasInk($0, for: scalar) }
+            .map { CTFontCopyPostScriptName($0) as String }
+            .filter { $0 != "LastResort" })
+}
+
+@Test func theListOfFontsFindsWhatTheSystemWouldMatch() {
+    for value: UInt32 in [0xE0A0, 0xE12E, 0xE26E, 0xF179, 0xF8FF, 0xF0001, 0x0378] {
+        guard let scalar = Unicode.Scalar(value) else { continue }
+        let found = FontStack.symbolCandidates(covering: scalar, size: 26)
+            .map { CTFontCopyPostScriptName($0) as String }
+        #expect(Set(found) == systemMatches(scalar), "U+\(String(value, radix: 16))")
+    }
+}
+
+@Test func manyUnknownCodepointsReadTheInstalledFontsOnce() {
+    // A screen of binary output is thousands of these; asking the system
+    // about each one stopped the window for as long as it took.
+    let fonts = InstalledFonts()
+    for value in UInt32(0xE000)..<0xE400 {
+        guard let scalar = Unicode.Scalar(value) else { continue }
+        _ = fonts.names(covering: scalar)
+    }
+    #expect(fonts.loadCount == 1)
+}
+
+@Test func aCodepointNoFontCoversIsLookedForOnce() {
+    let fonts = FontStack(families: ["Menlo"], pointSize: 13, scale: 2)
+    for _ in 0..<3 { _ = fonts.rasterize("\u{0378}", face: GlyphFace()) }
+    #expect(fonts.discoveries == 1)
+}
+
+@Test func installingAFontReadsTheListAgain() {
+    let center = NotificationCenter()
+    let fonts = InstalledFonts(center: center)
+    _ = fonts.names(covering: "\u{E0A0}")
+    center.post(name: Notification.Name(kCTFontManagerRegisteredFontsChangedNotification as String), object: nil)
+    _ = fonts.names(covering: "\u{E0A0}")
+    #expect(fonts.loadCount == 2)
+}

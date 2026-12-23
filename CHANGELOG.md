@@ -118,6 +118,8 @@ The first public release.
 - Closing a tab behind the one you are in, or its shell exiting, leaves
   you where you are. Another tab could come to the front and take what
   you were typing.
+- Printing a binary file, or text full of characters no font has, no
+  longer freezes the window while it looks for a font for each one.
 - A screen with hundreds of different emoji no longer stops its pane
   drawing.
 - A program that quits without clearing its progress no longer leaves
