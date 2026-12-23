@@ -5,6 +5,7 @@ code is, and what bit us. Read one before changing what it covers.
 
 | Feature | Explainer |
 | --- | --- |
+| The first launch: a few choices beside a live preview | [onboarding.md](onboarding.md) |
 | Typing Japanese, Chinese, Korean, accents, emoji, dictation | [input-methods.md](input-methods.md) |
 | Cmd-F through the screen and scrollback | [scrollback-search.md](scrollback-search.md) |
 | How much history a pane keeps, and compressing it at rest | [scrollback.md](scrollback.md) |

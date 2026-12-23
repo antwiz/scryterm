@@ -4,6 +4,13 @@ Everything Scry does, every shortcut and every setting. How each feature
 works inside is in [explainers](explainers/README.md); writing a theme is
 in [themes.md](themes.md).
 
+## The first launch
+
+The first time Scry opens, it asks for a theme, a font, status symbols and
+a few settings, beside a preview that updates as you choose. You can skip
+it, and open it again with **Scry → Welcome to Scry…**. Choices are saved
+to the config file as you make them.
+
 ## Windows, tabs and panes
 
 | Shortcut | |
@@ -35,9 +42,10 @@ an agent opened sits indented under its own. Hover a tab, or press ⌘I, for
 its activity card: what every pane in it is doing, and for how long.
 
 At the foot of a sidebar, **What's new** opens this version's changelog
-on a card while the pointer rests on it, and the gear beside it opens
-Settings (⌘,). The card is the newest section of `CHANGELOG.md`, which
-the app carries with it.
+on a card while the pointer rests on it, the question mark opens Scry's
+issues on GitHub, where you can report a problem (also **Help › Report an
+Issue on GitHub**), and the gear opens Settings (⌘,). The card is the
+newest section of `CHANGELOG.md`, which the app carries with it.
 
 Drag the tab bar's inner edge to resize it: a sidebar's width, or the
 height of a bar along the top or bottom. The size is saved as
@@ -290,6 +298,8 @@ decides.
 | `tab-font-family`, `tab-font-size`, `tab-detail-font-size` | The font of tab labels and the lines under them, and their sizes. |
 | `tab-bar-width`, `tab-bar-height` | The tab bar's size down the side, or along the top or bottom, in points. Dragging its edge sets these. |
 | `tab-folder` | Show each tab's folder, short and dimmed, after its name in a sidebar. |
+| `status-symbols` | The pixel symbols for a tab that is working, waiting, finished or failed: `theme` (the default) for the theme's own, `shapes`, `signs`, `faces` or `weather`. |
+| `status-symbol-working`, `status-symbol-waiting`, `status-symbol-finished`, `status-symbol-failed` | Take one status's symbol from another set, by the same names. |
 | `directory-bar` | Each pane's directory bar: `top` (the default), `bottom` or `off`. |
 | `window-directory` | Put the focused pane's folder in the title bar. |
 | `sprites`, `sprite-scale` | Experimental: draw the theme's pixel-art sprites, and scale them. Off by default. |

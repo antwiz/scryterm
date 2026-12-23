@@ -99,6 +99,16 @@ private let sample = """
     }
 }
 
+@Test func theStatusSymbolKeysMakeOneChoiceInAnyOrder() {
+    let lines = ["status-symbols = signs", "status-symbol-waiting = theme", "status-symbol-failed = weather"]
+    for text in [lines, lines.reversed()].map({ $0.joined(separator: "\n") }) {
+        let choice = Settings(ConfigFile(parsing: text)).symbolChoice
+        #expect(choice.set == .signs)
+        #expect(choice.picks == [.waiting: .theme, .failed: .weather])
+    }
+    #expect(Settings().symbolChoice == StatusSymbolChoice(.theme))
+}
+
 @Test func settingsBecomeOverridesUnderTheCommandLine() {
     var settings = Settings()
     settings.fontSize = 15

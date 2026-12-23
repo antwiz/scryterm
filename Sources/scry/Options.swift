@@ -60,6 +60,9 @@ struct Options {
     /// Write a PNG of the settings window, on this pane, and exit.
     var captureSettings: String?
     var captureSettingsPane = 0
+    /// Write a PNG of onboarding, on this screen, and exit.
+    var captureWelcome: String?
+    var captureWelcomeStep = OnboardingStep.welcome
 }
 
 /// A command line that cannot be followed, and what to say about it.
@@ -128,6 +131,14 @@ func parseOptions(_ given: [String]) throws(UsageError) -> Options {
         case "--config": options.config = try value()
         case "--capture-settings": options.captureSettings = try value()
         case "--capture-settings-pane": options.captureSettingsPane = Int(try number())
+        case "--capture-welcome": options.captureWelcome = try value()
+        case "--capture-welcome-step":
+            let name = try value()
+            guard let step = OnboardingStep(name: name) else {
+                let names = OnboardingStep.allCases.map { "\($0)" }.joined(separator: ", ")
+                throw UsageError(message: "--capture-welcome-step expects one of \(names)")
+            }
+            options.captureWelcomeStep = step
         case "--font":
             options.overrides.fontFamily = try value()
             options.pinned.insert("font-family")

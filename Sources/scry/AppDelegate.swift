@@ -119,10 +119,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // Before the first pane, which is told where the socket is.
             startControl()
             applyScheduledJobs(launching: true)
-            let restored = effective.restoreSession ? restoreSession() : []
+            // Onboarding opens the first window itself, when it ends.
+            let welcomes = options.captureWelcome != nil || isFirstRun
+            let restored = effective.restoreSession && !welcomes ? restoreSession() : []
             let window =
-                try restored.first
-                ?? openWindow(program: effective.launchConfiguration, history: setAsideNotice)
+                try welcomes
+                ? nil
+                : restored.first ?? openWindow(program: effective.launchConfiguration, history: setAsideNotice)
             startSaving()
 
             if let path = effective.themePath, effective.watchTheme {
@@ -138,7 +141,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
 
-            runCaptureHooks(window)
+            if let window { runCaptureHooks(window) } else { try startWelcome() }
             NSApp.activate(ignoringOtherApps: true)
         } catch {
             FileHandle.standardError.write(Data("could not start: \(error)\n".utf8))
@@ -147,6 +150,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        welcome?.close()
         scheduler.stop()
         saveTimer?.invalidate()
         saveSession(finished: true)
@@ -171,6 +175,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc func closeWindow(_ sender: Any?) {
+        if let welcome, welcome.window.isKeyWindow { return welcome.window.performClose(sender) }
         activeWindow?.window.performClose(sender)
     }
 
@@ -231,6 +236,61 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    // MARK: - Onboarding
+
+    private var welcome: OnboardingWindowController?
+
+    /// Whether to open on onboarding instead of a terminal. Only in the
+    /// app's own session, for the reasons only that keeps one: a capture, a
+    /// test or a `swift run` with a command is not someone's first launch.
+    private var isFirstRun: Bool {
+        guard let sessions, savesSession else { return false }
+        return FirstRun.standard().claim(
+            hasConfig: FileManager.default.fileExists(atPath: configFile.path), hasSession: sessions.load() != nil)
+    }
+
+    @objc func showWelcome(_ sender: Any?) {
+        do {
+            try startWelcome()
+        } catch {
+            NSLog("could not open onboarding: \(error)")
+        }
+    }
+
+    /// Opens onboarding, or brings it forward. Without it there would be no
+    /// window at all on a first launch, so a failure to open it is thrown.
+    private func startWelcome() throws {
+        if let welcome { return welcome.window.makeKeyAndOrderFront(nil) }
+        guard let factory else { throw StartupError.notLaunched }
+        let controller = try OnboardingWindowController(
+            settings: settings, theme: factory.theme, step: options.captureWelcomeStep,
+            makePane: factory.makePreviewPane)
+        controller.openTerminal = { [weak self] in
+            // Opened from the menu, there is a terminal to go back to.
+            guard let self, self.windows.isEmpty, self.options.captureWelcome == nil else { return nil }
+            do {
+                return try self.openWindow().window
+            } catch {
+                FileHandle.standardError.write(Data("could not start: \(error)\n".utf8))
+                exit(1)
+            }
+        }
+        controller.onClose = { [weak self] in self?.welcome = nil }
+        welcome = controller
+        controller.present()
+        guard let path = options.captureWelcome else { return }
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(self.options.captureAfter))
+            do {
+                try controller.capturePNG(to: path)
+                print("wrote \(path)")
+            } catch {
+                FileHandle.standardError.write(Data("capture failed: \(error)\n".utf8))
+            }
+            NSApp.terminate(nil)
+        }
+    }
+
     // MARK: - Quick terminal
 
     private var quickTerminal: QuickTerminal?
@@ -285,7 +345,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private lazy var sessions: SessionStore? = {
         let isApp = Bundle.main.bundleURL.pathExtension == "app"
         let isOwnSession =
-            options.command.isEmpty && options.captureSettings == nil
+            options.command.isEmpty && options.captureSettings == nil && options.captureWelcome == nil
             && options.splits.isEmpty && options.extraTabs == 0
         return isApp && isOwnSession ? SessionStore.standard() : nil
     }()
@@ -534,11 +594,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         present(loadedTheme)
     }
 
-    /// A loaded theme as the windows get it: at the current zoom, and
-    /// without its sprites unless the settings ask for them.
+    /// A loaded theme as the windows get it: at the current zoom, without
+    /// its sprites unless the settings ask for them, and with the user's
+    /// status symbols.
     private func shown(_ theme: ResolvedTheme) -> ResolvedTheme {
         var shown = zoom.applied(to: theme)
         if !effective.sprites { shown.sprites = [:] }
+        shown.use(effective.statusSymbols)
         return shown
     }
 
@@ -548,6 +610,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let zoomed = shown(theme)
         factory?.update(zoomed)
         for window in allWindows { window.apply(zoomed) }
+        welcome?.apply(zoomed)
         // Rule themes are laid over this one, so they are rebuilt with it.
         ruleThemes.removeAll()
         ruleChoices.removeAll()
@@ -639,6 +702,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         settingsWindow?.present()
     }
 
+    /// Opens Scry's issues in the browser: where to report a problem, and
+    /// where to see whether someone already has. Nothing about the user or
+    /// their machine goes with it.
+    @objc func showIssues(_ sender: Any?) {
+        NSWorkspace.shared.open(URL(string: "https://github.com/antwiz/scryterm/issues")!)
+    }
+
     @objc func openConfigFile(_ sender: Any?) {
         if !FileManager.default.fileExists(atPath: configFile.path) { settings.saveNow() }
         let probe = URL(fileURLWithPath: "/tmp/scry.txt")
@@ -667,7 +737,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             || (turned && settings.themeAdapts)
         {
             reloadTheme()
-        } else if effective.sprites != previous.sprites, let loadedTheme {
+        } else if effective.sprites != previous.sprites || effective.statusSymbols != previous.statusSymbols,
+            let loadedTheme
+        {
             present(loadedTheme)
         }
         if effective.themePath != previous.themePath || effective.watchTheme != previous.watchTheme

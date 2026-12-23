@@ -32,6 +32,8 @@ struct Effective: Equatable {
     var tabBarHeight: Int?
     /// Whether a tab names its folder after its name, dimmed.
     var tabFolder: Bool
+    /// The state marks to draw over the theme's.
+    var statusSymbols: StatusSymbolChoice
     var confirmsClose: Bool
     /// A bar of each pane's directory, above it unless the file says
     /// otherwise, and the focused pane's folder in the title bar.
@@ -101,6 +103,7 @@ struct Effective: Equatable {
         tabBarWidth = settings.tabBarWidth
         tabBarHeight = settings.tabBarHeight
         tabFolder = settings.tabFolder ?? false
+        statusSymbols = settings.symbolChoice
         confirmsClose = settings.confirmClose ?? true
         directoryBar = settings.directoryBar.flatMap(DirectoryBarPlacement.init(rawValue:)) ?? .top
         windowDirectory = settings.windowDirectory ?? false

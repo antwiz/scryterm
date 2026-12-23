@@ -954,7 +954,7 @@ public final class TabbedPaneHost: NSView {
         tabBar.spriteStyle = theme.sprites[.tab]
         tabBar.separator = Ornament(theme.ornaments[.tab])
         tabBar.seam = Ornament(theme.ornaments[.tabbar])
-        tabBar.icons = ThemeIcons(theme.icons)
+        tabBar.icons = ThemeIcons(theme)
         ornamentFrame.ornament = Ornament(theme.ornaments[.window])
         // A theme that says nothing about tabs still gets a bar that belongs
         // to it, taken from the terminal palette rather than the system's.

@@ -158,6 +158,8 @@ private struct AppearancePane: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
 
+            SymbolsSection(model: model)
+
             Section {
                 OverrideRow(
                     model: model, key: "minimum-contrast", label: "Minimum contrast",
@@ -258,6 +260,44 @@ private struct AppearancePane: View {
         guard let folder = model.catalog.directories.first else { return }
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         NSWorkspace.shared.activateFileViewerSelecting([folder])
+    }
+}
+
+/// The status symbols, as onboarding offers them.
+private struct SymbolsSection: View {
+    @ObservedObject var model: SettingsModel
+    @State private var themeIcons: ThemeIcons?
+
+    var body: some View {
+        Section {
+            SymbolTable(
+                choice: model.settings.symbolChoice,
+                sets: SymbolTable.sets(for: model.settings.symbolChoice, themeIcons: themeIcons),
+                look: .init(
+                    ink: .primary, accent: .accentColor, fill: .primary.opacity(0.03),
+                    selectedFill: .accentColor.opacity(0.14)),
+                themeIcons: themeIcons, colour: colour
+            ) { model.settings.symbolChoice = $0 }
+            .padding(.vertical, 4)
+        } header: {
+            Text("Status Symbols")
+        } footer: {
+            Text("Choose a set, or click a symbol to use it for one status.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        .task(id: model.selectedTheme) {
+            let path = model.selectedTheme ?? model.catalog.resolve("scry")
+            themeIcons = path.flatMap { try? Cascade.load(contentsOf: $0) }.flatMap { ThemeIcons(ResolvedTheme($0)) }
+        }
+    }
+
+    private func colour(_ status: StatusSymbols.Status) -> Color {
+        switch status {
+        case .working: .accentColor
+        case .waiting: .orange
+        case .finished: .green
+        case .failed: .red
+        }
     }
 }
 

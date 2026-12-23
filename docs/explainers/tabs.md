@@ -29,6 +29,17 @@ tabs share the width that is left. Drawn like the rest of the bar
 does. A sidebar too full to fit it above the foot goes without, rather than
 lay it over a tab.
 
+**The status symbols can be the user's.** `status-symbols` picks a set
+(`StatusSymbols`: shapes, signs, faces, weather) that goes over the
+theme's marks in `ThemeIcons`, so the tabs, the rows under them and the
+activity card all draw the same one. `status-symbol-waiting` and its three
+siblings take one status's symbol from another set; `StatusSymbolChoice`
+is the five keys as one value, and four statuses picked from one set are
+that set. `SymbolTable` is the chooser, in onboarding and in Settings.
+`AppDelegate.shown` puts it on every
+theme the windows get, as it takes the sprites off. A set changes shapes
+only; the colour is still the state's.
+
 **Out of the experiment.** Tabs began behind `--experimental tabs`. They are
 on for everyone now; the experiment switch, its flag and its settings pane are
 gone. `experimental = tabs` left in a config file is reported as a line that

@@ -1,6 +1,4 @@
 import AppKit
-import CoreGraphics
-import ImageIO
 import TTYAttention
 import TTYChanges
 import TTYEditor
@@ -10,7 +8,6 @@ import TTYRender
 import TTYSchedule
 import TTYSession
 import TTYTheme
-import UniformTypeIdentifiers
 
 /// A window of tabs, each a tree of panes.
 ///
@@ -692,136 +689,8 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
     public func cycleFocus(reversed: Bool = false) { panes.cycleFocus(reversed: reversed) }
 
     /// Writes a PNG of the window's panes, laid out as they are on screen.
-    ///
-    /// Each pane draws itself through the renderer and is composited at its
-    /// own frame, so this needs no screen-recording permission and shows the
-    /// arrangement rather than one surface.
     public func capturePNG(to path: String) throws {
-        let scale = window.backingScaleFactor
-        let size = CGSize(
-            width: host.bounds.width * scale, height: host.bounds.height * scale
-        )
-        guard size.width > 0, size.height > 0,
-            let context = CGContext(
-                data: nil,
-                width: Int(size.width), height: Int(size.height),
-                bitsPerComponent: 8, bytesPerRow: 0,
-                space: CGColorSpaceCreateDeviceRGB(),
-                bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue
-                    | CGBitmapInfo.byteOrder32Little.rawValue
-            )
-        else { throw TerminalView.CaptureError.couldNotWrite(path) }
-
-        context.setFillColor(NSColor.black.cgColor)
-        context.fill(CGRect(origin: .zero, size: size))
-
-        /// The host is flipped and CGContext is not, so a subview's y is
-        /// measured from the bottom here.
-        func flipped(_ frame: CGRect) -> CGRect {
-            CGRect(
-                x: frame.minX * scale,
-                y: (host.bounds.height - frame.maxY) * scale,
-                width: frame.width * scale,
-                height: frame.height * scale
-            )
-        }
-
-        // The tab bar draws with CoreGraphics, so it can be cached into a
-        // bitmap. The panes cannot: they are Metal-backed, and only the
-        // renderer knows how to produce their pixels.
-        let panes = self.panes
-        if !host.tabBar.isHidden, host.tabBar.bounds.width > 0,
-            let rep = host.tabBar.bitmapImageRepForCachingDisplay(in: host.tabBar.bounds)
-        {
-            host.tabBar.cacheDisplay(in: host.tabBar.bounds, to: rep)
-            if let image = rep.cgImage {
-                context.draw(image, in: flipped(host.tabBar.frame))
-            }
-        }
-
-        for leaf in panes.tree.leaves {
-            guard let view = panes.view(for: leaf) else { continue }
-            let image = try view.captureImage()
-            // Unfocused panes are dimmed with the view's alpha, which the
-            // renderer never sees -- so the capture has to apply it, or it
-            // would show every pane equally lit and disagree with the screen.
-            context.setAlpha(view.alphaValue)
-            // A pane's frame is relative to its container, which itself sits
-            // below or beside the bar.
-            let frame = view.frame.offsetBy(dx: panes.frame.minX, dy: panes.frame.minY)
-            context.draw(image, in: flipped(frame))
-        }
-        // An editor is AppKit through and through; it draws itself.
-        for editor in panes.editorViews {
-            guard let rep = editor.bitmapImageRepForCachingDisplay(in: editor.bounds) else { continue }
-            editor.cacheDisplay(in: editor.bounds, to: rep)
-            guard let image = rep.cgImage else { continue }
-            context.setAlpha(editor.alphaValue)
-            context.draw(image, in: flipped(editor.frame.offsetBy(dx: panes.frame.minX, dy: panes.frame.minY)))
-        }
-        context.setAlpha(1)
-
-        // Attention rings, like the focus ring, are AppKit overlays the
-        // renderer never sees.
-        for ring in panes.visibleAttentionRings {
-            guard let rep = ring.bitmapImageRepForCachingDisplay(in: ring.bounds) else { continue }
-            ring.cacheDisplay(in: ring.bounds, to: rep)
-            if let image = rep.cgImage {
-                let frame = ring.frame.offsetBy(dx: panes.frame.minX, dy: panes.frame.minY)
-                context.draw(image, in: flipped(frame))
-            }
-        }
-
-        if let ring = panes.visibleFocusRing,
-            let rep = ring.bitmapImageRepForCachingDisplay(in: ring.bounds)
-        {
-            ring.cacheDisplay(in: ring.bounds, to: rep)
-            if let image = rep.cgImage {
-                let frame = ring.frame.offsetBy(dx: panes.frame.minX, dy: panes.frame.minY)
-                context.draw(image, in: flipped(frame))
-            }
-        }
-
-        // Sprites are overlays too: each pane's, then the window's. A tab's
-        // live inside the bar and were cached with it. Dividers draw their
-        // own colour and ornament, and the window's frame goes over all of
-        // it but the window's sprite.
-        var overlays =
-            (panes.visibleDividers + panes.visibleDirectoryBars + panes.visibleStatusStrips
-            + panes.visibleSprites).map {
-                ($0, $0.frame.offsetBy(dx: panes.frame.minX, dy: panes.frame.minY))
-            }
-        // A find bar lives inside its pane, which the renderer drew without it.
-        for leaf in panes.tree.leaves {
-            guard let pane = panes.view(for: leaf) else { continue }
-            if let bar = pane.findBar { overlays.append((bar, host.convert(bar.frame, from: pane))) }
-            // So is a recap card, for the moment it is up.
-            if let card = pane.recapCard { overlays.append((card, host.convert(card.frame, from: pane))) }
-        }
-        for panel in [host.changesPanel] as [NSView] where !panel.isHidden && panel.superview != nil {
-            overlays.append((panel, panel.frame))
-        }
-        if !host.ornamentFrame.isHidden { overlays.append((host.ornamentFrame, host.ornamentFrame.frame)) }
-        if !host.windowSprite.isHidden { overlays.append((host.windowSprite, host.windowSprite.frame)) }
-        if !host.speechBubble.isHidden { overlays.append((host.speechBubble, host.speechBubble.frame)) }
-        if let palette = host.palette { overlays.append((palette, palette.frame)) }
-        if !host.activityCard.isHidden { overlays.append((host.activityCard, host.activityCard.frame)) }
-        for (overlay, frame) in overlays where overlay.bounds.width > 0 {
-            guard let rep = overlay.bitmapImageRepForCachingDisplay(in: overlay.bounds) else { continue }
-            overlay.cacheDisplay(in: overlay.bounds, to: rep)
-            if let image = rep.cgImage { context.draw(image, in: flipped(frame)) }
-        }
-
-        guard let image = context.makeImage(),
-            let destination = CGImageDestinationCreateWithURL(
-                URL(fileURLWithPath: path) as CFURL,
-                UTType.png.identifier as CFString, 1, nil
-            )
-        else { throw TerminalView.CaptureError.couldNotWrite(path) }
-        CGImageDestinationAddImage(destination, image, nil)
-        guard CGImageDestinationFinalize(destination) else {
-            throw TerminalView.CaptureError.couldNotWrite(path)
-        }
+        try host.captureImage(of: panes, scale: window.backingScaleFactor).writePNG(to: path)
     }
 
     public func apply(_ theme: ResolvedTheme) {

@@ -103,7 +103,7 @@ final class HistoryView: NSView, PanelBody {
 
     func apply(_ theme: ResolvedTheme) {
         self.theme = theme
-        icons = ThemeIcons(theme.icons)
+        icons = ThemeIcons(theme)
         needsDisplay = true
     }
 
