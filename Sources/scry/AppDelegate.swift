@@ -686,6 +686,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         settingsWindow?.present()
     }
 
+    /// Opens Scry's issues in the browser: where to report a problem, and
+    /// where to see whether someone already has. Nothing about the user or
+    /// their machine goes with it.
+    @objc func showIssues(_ sender: Any?) {
+        NSWorkspace.shared.open(URL(string: "https://github.com/antwiz/scryterm/issues")!)
+    }
+
     @objc func openConfigFile(_ sender: Any?) {
         if !FileManager.default.fileExists(atPath: configFile.path) { settings.saveNow() }
         let probe = URL(fileURLWithPath: "/tmp/scry.txt")
