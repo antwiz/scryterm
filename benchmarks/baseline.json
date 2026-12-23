@@ -212,6 +212,16 @@
       "samples" : 200,
       "tolerance" : 0.5,
       "unit" : "µs"
+    },
+    {
+      "better" : "lower",
+      "median" : 27.666,
+      "min" : 27.125,
+      "name" : "frame.prepare.typing",
+      "p90" : 28.792,
+      "samples" : 200,
+      "tolerance" : 0.15,
+      "unit" : "µs"
     }
   ],
   "os" : "macOS 15.7.2"

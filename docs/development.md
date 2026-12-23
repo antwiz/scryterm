@@ -197,6 +197,18 @@ The harness pins itself to performance cores for the same reason.
 Re-record deliberately and only the metrics a change was meant to move; a
 filtered `--record` merges into the baseline rather than replacing it.
 
+### Real programs
+
+```bash
+scripts/bench-replay.py              # what keeping unchanged rows saves
+scripts/bench-replay.py --check      # the same pixels as building every row?
+```
+
+It records a shell, vim, less, top and git on a tty, with three scripted
+programs beside them, and draws each recording with rows kept and with every
+row built (`docs/explainers/row-reuse.md`). Run it after a change to
+`appendCells`. `--check` fails if any colour is more than one step in 255 off.
+
 ## Sprites
 
 The shipped sprites are drawn at 16-48 pixels with shaded shapes and bold

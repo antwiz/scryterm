@@ -9,6 +9,7 @@ code is, and what bit us. Read one before changing what it covers.
 | Cmd-F through the screen and scrollback | [scrollback-search.md](scrollback-search.md) |
 | How much history a pane keeps, and compressing it at rest | [scrollback.md](scrollback.md) |
 | Synchronized output: not drawing a half-finished screen | [render-holds.md](render-holds.md) |
+| Building only the rows that changed | [row-reuse.md](row-reuse.md) |
 | Cmd-click to open a link | [links.md](links.md) |
 | Files beside the agent: the editor pane, and recaps | [editor.md](editor.md) |
 | The commits as pixel art, and a commit's lines in the editor | [history.md](history.md) |

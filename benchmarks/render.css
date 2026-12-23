@@ -1,0 +1,12 @@
+@theme "Render benchmark";
+@description "Text on a plain page, so a renderer is measured and not a theme's effects.";
+
+terminal {
+  font-family: "Menlo";
+  font-size: 13;
+  background: #16151d;
+  color: #e4e2ec;
+  padding: 0;
+  recency-glow: 0;
+}
+tabbar { position: hidden; }

@@ -616,7 +616,6 @@ public final class TerminalView: NSView {
             }
             try frameState.withState { state in
                 try renderer.draw(state, into: drawable.texture, drawable: drawable)
-                try state.markClean()
             }
         } catch {
             NSLog("frame failed: \(error)")

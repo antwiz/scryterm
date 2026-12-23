@@ -217,7 +217,7 @@ public final class TerminalRenderer {
 
     /// The atlas and pipelines, possibly shared with other renderers.
     public let resources: RenderResources
-    public var options: Options
+    public var options: Options { didSet { built = nil } }
 
     public var device: MTLDevice { resources.device }
     /// Where glyphs come from. Not necessarily a font -- see ``GlyphProvider``.
@@ -233,13 +233,20 @@ public final class TerminalRenderer {
     private var backgrounds: [CellBackground] = []
     private var textCells: [CellVertex] = []
 
+    /// What `backgrounds` and `textCells` were built from, while a row in
+    /// them may still be used again; nil builds every row.
+    private var built: BuiltFrame?
+    /// The frame before's text, for the next one to be written over: rows
+    /// are copied out of one array into the other.
+    private var spareTextCells: [CellVertex] = []
+
     private var recency = RecencyTracker()
     private let startTime = Date()
 
     /// Replaces the renderer's clock, for a test stepping through a
-    /// particle's lifetime. Optional rather than a default closure: building
+    /// particle's lifetime or a benchmark replaying a recording. Optional rather than a default closure: building
     /// a closure per renderer was most of what opening a pane cost.
-    var clock: (() -> Double)?
+    public var clock: (() -> Double)?
 
     /// Seconds since the renderer started. Particles are born and drawn on
     /// this clock.
@@ -331,7 +338,9 @@ public final class TerminalRenderer {
 
     /// Builds the frame from `state` and draws it into `target`.
     ///
-    /// The caller must have completed a render-state update; this only reads.
+    /// The caller must have completed a render-state update. Its dirty flags
+    /// are cleared once the frame is built, as the renderer's to consume: a
+    /// row they say is unchanged is not built again.
     /// - Parameter waitForCompletion: block until the GPU is done. Needed
     ///   only when the target is about to be read back; a presented drawable
     ///   must not stall the frame loop.
@@ -661,6 +670,62 @@ public final class TerminalRenderer {
 
     // MARK: - Frame building
 
+    /// The frame last built, as far as it decides whether a row's instances
+    /// are still right. The render state answers for a row's content; this is
+    /// everything else a cell is made of. Options are not here: setting them
+    /// forgets the frame.
+    private struct BuiltFrame {
+        /// The dirty flags are relative to this.
+        var cleaning: RenderState.Cleaning?
+        /// Instances hold places in the atlas, which another pane can reset.
+        var atlasGeneration: Int
+        var columns: Int
+        var defaultBackground: SIMD4<UInt8>
+        var defaultForeground: SIMD4<UInt8>
+        var palette: [SIMD4<UInt8>]
+        /// By viewport row.
+        var rows: [BuiltRow?]
+
+        func matches(_ other: BuiltFrame) -> Bool {
+            cleaning != nil && cleaning === other.cleaning
+                && atlasGeneration == other.atlasGeneration
+                && columns == other.columns && rows.count == other.rows.count
+                && defaultBackground == other.defaultBackground
+                && defaultForeground == other.defaultForeground
+                && palette == other.palette
+        }
+    }
+
+    private struct BuiltRow {
+        var id: RenderState.RowID
+        var selection: ClosedRange<Int>?
+        var searchMatches: [TerminalSearch.Highlight]?
+        /// Its instances in `textCells`.
+        var text: Range<Int>
+        /// No cell in it changed recently enough to be glowing. Ages are
+        /// written into the instances, so one that is must be built again.
+        var isSettled: Bool
+    }
+
+    /// The age at which a change no longer shows. The glow falls off as
+    /// `exp(-age * decay)`, and at 8 it is under a tenth of a colour step; a
+    /// cell of the default background carries its age for a second whatever
+    /// the decay.
+    private static func settledAge(_ options: Options) -> Float {
+        guard options.effectsEnabled else { return 0 }
+        guard options.glowStrength > 0 else { return 1 }
+        return max(1, 8 / max(options.glowDecay, .leastNormalMagnitude))
+    }
+
+    /// Makes the next frame build every row, for measuring what that costs.
+    public func forgetFrame() { built = nil }
+
+    /// How many rows the last frame built rather than kept.
+    public private(set) var rowsBuilt = 0
+
+    /// The last frame's instances, for a test to compare with another's.
+    var instances: (backgrounds: [CellBackground], text: [CellVertex]) { (backgrounds, textCells) }
+
     /// Builds a frame's instance buffers without drawing it, and reports how
     /// many instances each pass would draw.
     ///
@@ -685,12 +750,12 @@ public final class TerminalRenderer {
             atlas.reset()
             try appendCells(state)
         }
+        // Only now: a build that threw has consumed nothing.
+        try state.markClean()
+        built?.cleaning = state.cleaning
     }
 
     private func appendCells(_ state: RenderState) throws {
-        backgrounds.removeAll(keepingCapacity: true)
-        textCells.removeAll(keepingCapacity: true)
-
         let columns = state.columns
         let rows = max(1, state.rows)
         let colors = try state.colors()
@@ -701,14 +766,7 @@ public final class TerminalRenderer {
             colors.foreground.r, colors.foreground.g, colors.foreground.b, 255
         )
 
-        // The background pass indexes cells by instance id, so it needs a dense
-        // grid. Text is sparse -- one instance per glyph that exists.
-        backgrounds = Array(
-            repeating: CellBackground(color: defaultBackground),
-            count: columns * rows
-        )
-
-        let now = Date().timeIntervalSince(startTime)
+        let now = currentTime()
         let metrics = glyphs.metrics
         // Everything the loop touches per cell is a local: reached through
         // `self`, each read and append is an exclusivity check and a retain,
@@ -720,17 +778,46 @@ public final class TerminalRenderer {
         var contrasted = ContrastMemo()
         var recency = RecencyTracker()
         swap(&recency, &self.recency)
+        var lastTextCells: [CellVertex] = []
+        swap(&lastTextCells, &self.textCells)
         var textCells: [CellVertex] = []
-        swap(&textCells, &self.textCells)
+        swap(&textCells, &self.spareTextCells)
+        textCells.removeAll(keepingCapacity: true)
         var backgrounds: [CellBackground] = []
         swap(&backgrounds, &self.backgrounds)
         defer {
             self.recency = recency
             self.textCells = textCells
+            self.spareTextCells = lastTextCells
             self.backgrounds = backgrounds
         }
         recency.beginFrame()
         let palette = colors.palette.map { SIMD4<UInt8>($0.r, $0.g, $0.b, 255) }
+
+        // Taken out first, so a build that throws leaves nothing to reuse.
+        let last = built
+        built = nil
+        var frame = BuiltFrame(
+            cleaning: state.cleaning,
+            atlasGeneration: resources.atlas.generation,
+            columns: columns,
+            defaultBackground: defaultBackground,
+            defaultForeground: defaultForeground,
+            palette: palette,
+            rows: Array(repeating: nil, count: rows)
+        )
+        let lastRows = last.flatMap { state.dirty != .full && $0.matches(frame) ? $0.rows : nil }
+        let settledAge = Self.settledAge(options)
+        var rowsBuilt = 0
+
+        // The background pass indexes cells by instance id, so it needs a dense
+        // grid. Text is sparse -- one instance per glyph that exists. A row
+        // kept from the last frame keeps its backgrounds where they are.
+        let blank = CellBackground(color: defaultBackground)
+        if lastRows == nil {
+            backgrounds.removeAll(keepingCapacity: true)
+            backgrounds.append(contentsOf: repeatElement(blank, count: columns * rows))
+        }
         /// A style's colour, or nil where the program left it undecided.
         func resolve(_ color: CellStyle.Color?) -> SIMD4<UInt8>? {
             switch color {
@@ -768,6 +855,29 @@ public final class TerminalRenderer {
             // Once per row: with Find closed this is one lookup in an empty
             // dictionary, rather than one per cell.
             let rowMatches = searchHighlights.isEmpty ? nil : searchHighlights[viewportY]
+
+            // Overscan rows have no slot, so they are always built. So is the
+            // cursor's: what it covers is read from the cells.
+            let slot = viewportY >= 0 && viewportY < rows && rowKey.isValid ? viewportY : nil
+            if let slot, let lastRows, slot != cursorRow, !row.isDirty,
+                var kept = lastRows[slot], kept.isSettled, kept.id == rowKey,
+                kept.selection == selection, kept.searchMatches == rowMatches
+            {
+                let start = textCells.count
+                textCells.append(contentsOf: lastTextCells[kept.text])
+                kept.text = start..<textCells.count
+                frame.rows[slot] = kept
+                if effectsEnabled { recency.keep(rowKey) }
+                return
+            }
+            rowsBuilt += 1
+            let textStart = textCells.count
+            var youngest = Float.greatestFiniteMagnitude
+            if lastRows != nil, viewportY >= 0, viewportY < rows {
+                for index in viewportY * columns..<(viewportY + 1) * columns {
+                    backgrounds[index] = blank
+                }
+            }
 
             try row.forEachCell { cell in
                 let column = cell.column
@@ -865,6 +975,7 @@ public final class TerminalRenderer {
                             UnsafeRawBufferPointer(rebasing: graphemeScratch[0..<length]), foreground, background),
                         now: now
                     )
+                    youngest = min(youngest, effects.age)
                 }
 
                 // Only viewport rows have a slot in the dense background array;
@@ -966,8 +1077,16 @@ public final class TerminalRenderer {
                     }
                 }
             }
+            if let slot {
+                frame.rows[slot] = BuiltRow(
+                    id: rowKey, selection: selection, searchMatches: rowMatches,
+                    text: textStart..<textCells.count, isSettled: youngest >= settledAge
+                )
+            }
         }
         recency.endFrame()
+        built = frame
+        self.rowsBuilt = rowsBuilt
 
         if cursorRow >= 0 {
             appendCursor(
