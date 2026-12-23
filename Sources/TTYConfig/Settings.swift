@@ -91,6 +91,22 @@ public enum SettingsSchema {
             summary:
                 "Show each tab's folder, short and dimmed, after its name in a tab bar down the side. Off by default."),
         SettingKey(
+            name: "status-symbols", kind: .keyword(StatusSymbols.allCases.map(\.rawValue)),
+            summary:
+                "The set of pixel symbols that show what each tab is doing; `theme` (the default) is the theme's own."),
+        SettingKey(
+            name: "status-symbol-working", kind: .keyword(StatusSymbols.allCases.map(\.rawValue)),
+            summary: "The set to take the symbol for a working tab from, instead of `status-symbols`."),
+        SettingKey(
+            name: "status-symbol-waiting", kind: .keyword(StatusSymbols.allCases.map(\.rawValue)),
+            summary: "The set to take the symbol for a tab waiting on you from, instead of `status-symbols`."),
+        SettingKey(
+            name: "status-symbol-finished", kind: .keyword(StatusSymbols.allCases.map(\.rawValue)),
+            summary: "The set to take the symbol for a finished tab from, instead of `status-symbols`."),
+        SettingKey(
+            name: "status-symbol-failed", kind: .keyword(StatusSymbols.allCases.map(\.rawValue)),
+            summary: "The set to take the symbol for a failed tab from, instead of `status-symbols`."),
+        SettingKey(
             name: "bitmap-font", kind: .text,
             summary: "A BDF font to draw the grid with, as pixel art."),
         SettingKey(
@@ -245,6 +261,11 @@ public struct Settings: Sendable, Equatable {
     public var tabBarWidth: Int?
     public var tabBarHeight: Int?
     public var tabFolder: Bool?
+    public var statusSymbols: String?
+    public var statusSymbolWorking: String?
+    public var statusSymbolWaiting: String?
+    public var statusSymbolFinished: String?
+    public var statusSymbolFailed: String?
     public var bitmapFont: String?
     public var windowWidth: Int?
     public var windowHeight: Int?
@@ -416,6 +437,11 @@ public struct Settings: Sendable, Equatable {
         case "pixel-scale": pixelScale = integer()
         case "sprites": sprites = boolean()
         case "tab-folder": tabFolder = boolean()
+        case "status-symbols": statusSymbols = text()
+        case "status-symbol-working": statusSymbolWorking = text()
+        case "status-symbol-waiting": statusSymbolWaiting = text()
+        case "status-symbol-finished": statusSymbolFinished = text()
+        case "status-symbol-failed": statusSymbolFailed = text()
         case "sprite-scale": spriteScale = number()
         case "tab-font-family": tabFontFamily = text()
         case "tab-font-size": tabFontSize = number()
@@ -472,6 +498,11 @@ public struct Settings: Sendable, Equatable {
         case "pixel-scale": pixelScale.map(String.init)
         case "sprites": sprites.map { $0 ? "true" : "false" }
         case "tab-folder": tabFolder.map { $0 ? "true" : "false" }
+        case "status-symbols": statusSymbols
+        case "status-symbol-working": statusSymbolWorking
+        case "status-symbol-waiting": statusSymbolWaiting
+        case "status-symbol-finished": statusSymbolFinished
+        case "status-symbol-failed": statusSymbolFailed
         case "sprite-scale": number(spriteScale)
         case "tab-font-family": tabFontFamily
         case "tab-font-size": number(tabFontSize)
@@ -511,5 +542,30 @@ extension Settings {
     /// `appearance`, with the default for a file that does not say.
     public var appearanceChoice: AppearanceChoice {
         appearance.flatMap(AppearanceChoice.init(rawValue:)) ?? .standard
+    }
+}
+
+extension Settings {
+    private static let symbolKeys: [(StatusSymbols.Status, WritableKeyPath<Settings, String?> & Sendable)] = [
+        (.working, \.statusSymbolWorking), (.waiting, \.statusSymbolWaiting),
+        (.finished, \.statusSymbolFinished), (.failed, \.statusSymbolFailed),
+    ]
+
+    /// The five status symbol keys as the one choice they make. Setting it
+    /// writes only what is not the default.
+    public var symbolChoice: StatusSymbolChoice {
+        get {
+            var choice = StatusSymbolChoice(statusSymbols.flatMap(StatusSymbols.init(rawValue:)) ?? .theme)
+            for (status, key) in Self.symbolKeys {
+                if let symbols = self[keyPath: key].flatMap(StatusSymbols.init(rawValue:)) {
+                    choice.pick(symbols, for: status)
+                }
+            }
+            return choice
+        }
+        set {
+            statusSymbols = newValue.set == .theme ? nil : newValue.set.rawValue
+            for (status, key) in Self.symbolKeys { self[keyPath: key] = newValue.picks[status]?.rawValue }
+        }
     }
 }

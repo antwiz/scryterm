@@ -821,6 +821,11 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   node sits in a seven-pixel lane, a tab's mark in a column every tab
   reserves. A larger one is drawn as built in, and
   `everyShippedThemesIconsExistAndFit` fails for a shipped one.
+- **The user's status symbols go over a sheet's marks** (`StatusSymbols`,
+  `status-symbols`), in `ThemeIcons` and nowhere else, so every surface
+  shows the same set. Build icons with `ThemeIcons(theme)`: from the path
+  alone, the set is lost. A new set fits five pixels, tells its states
+  apart without colour, and its frames divide the spinner's 24 steps.
 - **The sheets are generated** by `scripts/sprites/icons_<theme>.py`
   through `icons.py`, which writes role keys as their letters; `pixel.write`
   assigns keys by colour and would scramble them. A night sheet is the
@@ -1201,6 +1206,26 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   back as an edit.
 - SwiftUI's `Settings` scene type shadows ours in any file importing both;
   write `TTYConfig.Settings`.
+
+## Working with onboarding
+
+- **It has no settings of its own.** Each choice goes through
+  `SettingsModel` into the config file and comes back as any edit does, so
+  leaving half way keeps what was chosen and choosing nothing writes
+  nothing.
+- **The preview is a real `TabbedPaneHost` on a script**, never a drawing
+  of one, and it must never have the keyboard: a host gives its focused
+  pane focus as it is shown, and the pane swallows Return.
+  `OnboardingWindow.makeFirstResponder` refuses it.
+- The pixel field's display link runs only while a wave crosses.
+- Only the app's own session has a first run (`AppDelegate.isFirstRun`),
+  and `FirstRun` leaves its marker before the window shows.
+- **Its words are plain.** A screen is titled with what it sets, and a
+  switch says what it does: no slogans, no metaphors, no second person
+  addressed as a friend.
+- A theme offered there needs a day and a night, and passes
+  `everyOfferedThemeIsLegibleByDayAndByNight`. Look at each screen with
+  `scry --capture-welcome out.png --capture-welcome-step <name>`.
 
 ## Working with shell integration
 

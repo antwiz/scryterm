@@ -51,6 +51,11 @@ public enum Agent: String, Sendable, CaseIterable, Identifiable {
     /// system `PATH`, so the app's own is no help; the run itself goes
     /// through the user's login shell, which knows better.
     public func locate(home: String = NSHomeDirectory()) -> String? {
+        Self.locate(executable, home: home)
+    }
+
+    /// The same, for an agent no job can run: onboarding names those too.
+    public static func locate(_ executable: String, home: String = NSHomeDirectory()) -> String? {
         let folders = [
             home + "/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", home + "/.npm-global/bin",
             home + "/.bun/bin", home + "/.volta/bin", home + "/bin", "/opt/local/bin",

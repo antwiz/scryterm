@@ -60,6 +60,9 @@ struct Options {
     /// Write a PNG of the settings window, on this pane, and exit.
     var captureSettings: String?
     var captureSettingsPane = 0
+    /// Write a PNG of onboarding, on this screen, and exit.
+    var captureWelcome: String?
+    var captureWelcomeStep = OnboardingStep.welcome
 }
 
 func parseOptions() -> Options {
@@ -115,6 +118,15 @@ func parseOptions() -> Options {
         case "--config": options.config = value()
         case "--capture-settings": options.captureSettings = value()
         case "--capture-settings-pane": options.captureSettingsPane = Int(number())
+        case "--capture-welcome": options.captureWelcome = value()
+        case "--capture-welcome-step":
+            let name = value()
+            guard let step = OnboardingStep(name: name) else {
+                let names = OnboardingStep.allCases.map { "\($0)" }.joined(separator: ", ")
+                FileHandle.standardError.write(Data("--capture-welcome-step expects one of \(names)\n".utf8))
+                exit(2)
+            }
+            options.captureWelcomeStep = step
         case "--font":
             options.overrides.fontFamily = value()
             options.pinned.insert("font-family")

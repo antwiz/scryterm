@@ -120,6 +120,13 @@ final class PaneFactory {
         )
     }
 
+    /// A pane for onboarding's preview: the current theme and typography on
+    /// a script. It has no number, so the control socket cannot reach it and
+    /// the user's first pane is still pane 1.
+    func makePreviewPane(_ program: PtyProcess.Configuration) throws -> TerminalView {
+        try makeView(makeSession(program: program))
+    }
+
     /// A pane, numbered for the control socket: ids are never reused while
     /// the app runs, so a script holding one cannot reach a different pane.
     func makePane(

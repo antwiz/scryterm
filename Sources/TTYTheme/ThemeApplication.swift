@@ -66,6 +66,17 @@ public struct ResolvedTheme: Equatable, Sendable {
     /// The `.sprite` file whose parts redraw the app's small drawings
     /// (`IconPart`); nil draws every one as built in.
     public var icons: String?
+    /// The user's own state marks, over the icon sheet's: a setting, not
+    /// something a stylesheet says.
+    public private(set) var symbols = StatusSymbolChoice()
+
+    /// Draws state marks from `symbols`. They are pixel art, so a tab bar
+    /// with smooth marks draws its marks as pixels too.
+    public mutating func use(_ symbols: StatusSymbolChoice) {
+        self.symbols = symbols
+        if symbols != StatusSymbolChoice() { tabs.pixelMarks = true }
+    }
+
     /// What a clicked sprite speaks in.
     public var bubble: BubbleStyle
     public var effectsEnabled: Bool

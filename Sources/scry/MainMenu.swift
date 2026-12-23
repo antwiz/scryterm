@@ -51,6 +51,7 @@ enum MainMenu {
         menu.addItem(item("Settings…", #selector(AppDelegate.showSettings(_:)), ","))
         menu.addItem(item("Open Config File", #selector(AppDelegate.openConfigFile(_:)), ""))
         menu.addItem(item("Reload Configuration", #selector(AppDelegate.reloadConfig(_:)), ",", [.command, .shift]))
+        menu.addItem(item("Welcome to Scry…", #selector(AppDelegate.showWelcome(_:)), ""))
         menu.addItem(.separator())
         menu.addItem(item("Hide Scry", #selector(NSApplication.hide(_:)), "h"))
         menu.addItem(item("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]))
