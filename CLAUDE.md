@@ -305,6 +305,12 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
 - **The frame loop is demand-driven**, not free-running. Draw when output
   arrived, when an effect is still animating, or when something structural
   changed. Anything that makes the loop unconditional is a battery regression.
+- **With nothing to draw, the display link is paused**: a tick that only
+  finds nothing to do still wakes the CPU 120 times a second. So a new reason
+  to draw has to wake the loop, by setting `needsRedraw`; one that `tick()`
+  would merely notice is a frozen pane. Something due at a time (a render
+  hold running out) needs a timer. A test ticks the view itself and asserts
+  `isFrameLoopAsleep` (`FrameLoopTests`). `docs/explainers/frame-loop.md`.
 - **Glyphs are rasterized at device pixels**, so a window moving between
   displays with different scale factors needs the font stack and renderer
   rebuilt, not a scaled bitmap.

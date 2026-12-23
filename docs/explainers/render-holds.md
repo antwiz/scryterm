@@ -28,7 +28,9 @@ called with neither held.
 
 - After a second, the pane clears the mode itself: the terminal has no clock,
   and a program that crashed mid-redraw would freeze the pane. Setting the
-  mode again during a hold does not push that back.
+  mode again during a hold does not push that back. The frame loop sleeps
+  through a quiet hold, so a timer wakes it for the end
+  ([frame-loop.md](frame-loop.md)).
 - A resize ends it; the library does that.
 - Scrolling ignores it: the user is asking to see what is there.
 

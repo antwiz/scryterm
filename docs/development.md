@@ -89,7 +89,9 @@ it moves the viewport through scrollback.
 The frame loop is demand-driven. A terminal is idle almost all the time,
 and a pane redrawing at the display's rate while nothing changes is only
 battery drain. A frame is drawn when output arrives, when an effect is
-still animating, or when something structural changed.
+still animating, or when something structural changed. With none of those
+the display link is paused, and whatever wants a frame next resumes it
+(`docs/explainers/frame-loop.md`).
 
 ## Rendering
 
