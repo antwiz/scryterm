@@ -99,6 +99,16 @@ private let sample = """
     }
 }
 
+@Test func theStatusSymbolKeysMakeOneChoiceInAnyOrder() {
+    let lines = ["status-symbols = signs", "status-symbol-waiting = theme", "status-symbol-failed = weather"]
+    for text in [lines, lines.reversed()].map({ $0.joined(separator: "\n") }) {
+        let choice = Settings(ConfigFile(parsing: text)).symbolChoice
+        #expect(choice.set == .signs)
+        #expect(choice.picks == [.waiting: .theme, .failed: .weather])
+    }
+    #expect(Settings().symbolChoice == StatusSymbolChoice(.theme))
+}
+
 @Test func settingsBecomeOverridesUnderTheCommandLine() {
     var settings = Settings()
     settings.fontSize = 15
@@ -366,4 +376,51 @@ private final class Locked<Value>: @unchecked Sendable {
     try FileManager.default.createDirectory(
         at: parent.appendingPathComponent("scry"), withIntermediateDirectories: true)
     #expect(ConfigLocation.directory(environment: environment).lastPathComponent == "scry")
+}
+
+@Test func aConfigFileWithWindowsLineEndingsIsReadAndKeepsThem() {
+    let text = "# mine\r\ntheme=scry\r\n\r\nfont-size = 14\r\nnonsense\r\n"
+    var file = ConfigFile(parsing: text)
+    #expect(file.entries.map(\.key) == ["theme", "font-size"])
+    #expect(file.entries.map(\.value) == ["scry", "14"])
+    #expect(file.entries.map(\.line) == [2, 4])
+    #expect(file.malformedLines.map(\.text) == ["nonsense"])
+    #expect(file.text == text, "written back as it was")
+    file.set("font-size", "15")
+    file.set("appearance", "light")
+    #expect(
+        file.text
+            == "# mine\r\ntheme=scry\r\n\r\nfont-size = 15\r\nnonsense\r\nappearance = light\r\n")
+}
+
+@Test func theWatcherReportsAnEditInPlace() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let file = root.appendingPathComponent("config")
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    try "a = 1\n".write(to: file, atomically: true, encoding: .utf8)
+    let seen = Locked<[String]>([])
+    let watcher = ConfigWatcher(file: file) { text in seen.mutate { $0.append(text) } }
+    watcher.start(current: "a = 1\n")
+    defer { watcher.stop() }
+    try await Task.sleep(for: .milliseconds(100))
+
+    func append(_ line: String) throws {
+        let handle = try FileHandle(forWritingTo: file)
+        try handle.seekToEnd()
+        try handle.write(contentsOf: Data(line.utf8))
+        try handle.close()
+    }
+    func waitFor(_ count: Int) async throws {
+        for _ in 0..<40 where seen.value.count < count { try await Task.sleep(for: .milliseconds(50)) }
+    }
+    try append("b = 2\n")
+    try await waitFor(1)
+    #expect(seen.value.last == "a = 1\nb = 2\n")
+    // Replaced by a rename, then the new file edited in place.
+    try "c = 3\n".write(to: file, atomically: true, encoding: .utf8)
+    try await waitFor(2)
+    try append("d = 4\n")
+    try await waitFor(3)
+    #expect(seen.value.last == "c = 3\nd = 4\n")
 }

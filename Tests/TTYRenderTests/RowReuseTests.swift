@@ -32,8 +32,8 @@ private final class Pane {
     }
 }
 
-private func makeResources() throws -> RenderResources? {
-    guard let device = MTLCreateSystemDefaultDevice() else { return nil }
+private func makeResources() throws -> RenderResources {
+    let device = try #require(MTLCreateSystemDefaultDevice())
     return try RenderResources(
         device: device, glyphs: FontStack(families: ["Menlo"], pointSize: 13, scale: 1))
 }
@@ -75,7 +75,7 @@ private func difference(_ kept: Pane, _ full: Pane) -> String? {
 // One at a time: fonts built in parallel can stall in the font daemon.
 @Test(.serialized, arguments: 1...12)
 func keptRowsAreWhatBuildingThemWouldGive(seed: UInt64) throws {
-    guard let resources = try makeResources() else { return }
+    let resources = try makeResources()
     var random = SplitMix(state: seed)
     let options = seed % 3 == 0 ? TerminalRenderer.Options() : glowing
     let kept = try Pane(resources, options: options)
@@ -165,7 +165,7 @@ func keptRowsAreWhatBuildingThemWouldGive(seed: UInt64) throws {
 }
 
 @Test func typingBuildsOnlyTheRowsItTouched() throws {
-    guard let resources = try makeResources() else { return }
+    let resources = try makeResources()
     let pane = try Pane(resources, options: .init())
     pane.terminal.write("one\r\ntwo\r\nthree\r\nfour")
     try pane.frame()
@@ -182,7 +182,7 @@ func keptRowsAreWhatBuildingThemWouldGive(seed: UInt64) throws {
 }
 
 @Test func aGlowingRowIsBuiltUntilItHasFaded() throws {
-    guard let resources = try makeResources() else { return }
+    let resources = try makeResources()
     let pane = try Pane(resources, options: glowing)
     pane.terminal.write("glow\u{1b}[5;1H")
     try pane.frame()
@@ -199,7 +199,7 @@ func keptRowsAreWhatBuildingThemWouldGive(seed: UInt64) throws {
 }
 
 @Test func aFrameSomebodyElseConsumedIsBuiltWhole() throws {
-    guard let resources = try makeResources() else { return }
+    let resources = try makeResources()
     let pane = try Pane(resources, options: .init())
     let other = try TerminalRenderer(resources: resources)
     pane.terminal.write("before")

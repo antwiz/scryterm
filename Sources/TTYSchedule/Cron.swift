@@ -71,7 +71,14 @@ public struct CronSchedule: Sendable, Hashable, CustomStringConvertible {
 
     /// The first run strictly after `date`, or nil if none comes within the
     /// next nine years.
+    ///
+    /// Of `calendar` only the time zone counts. The fields are Gregorian, as
+    /// cron's are: in a Mac's Buddhist or Islamic calendar the year, month
+    /// and day are other numbers, and fall on other weekdays here.
     public func next(after date: Date, in calendar: Calendar = .autoupdatingCurrent) -> Date? {
+        let zone = calendar.timeZone
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
         let fields: Set<Calendar.Component> = [.year, .month, .day, .hour, .minute]
         var start = calendar.dateComponents(fields, from: date.addingTimeInterval(60))
         for _ in 0..<4 {

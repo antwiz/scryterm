@@ -104,7 +104,9 @@ a change is the part that needs the agent.
     a hairline.
   - `RepositoryWatcher` is one FSEvents stream for the tree. Inside
     `.git` only the index, `HEAD` and refs count; objects and lock files
-    are git working, not git done.
+    are git working, not git done. A linked worktree keeps those outside
+    its own folder, so that git folder is watched as well (`GitFolders`),
+    and another worktree's `HEAD` and index in it are passed over.
 - `ChangesController` (TTYApp) follows the focused pane's directory to its
   repository on the one-second beat, keeps a history per repository, and
   runs git off the main thread, one run at a time, at most every 0.75s.
@@ -121,11 +123,24 @@ a change is the part that needs the agent.
   watcher resolves its root with `realpath(3)`.
 - **The repository is untrusted.** It is whatever folder a pane is in,
   including one just cloned, and its config can name programs for git to
-  run. `core.fsmonitor`, an external diff and textconv are turned off on
-  the command line, which outranks the repository; `--no-optional-locks`
+  run. `core.fsmonitor`, hooks, an external diff, textconv and the signature
+  check of `log.showSignature` are turned off on the command line, which
+  outranks the repository; `--no-optional-locks`
   keeps the refresh from taking the index lock an agent's own `git add`
   would trip over. A clean filter named in `.gitattributes` still runs, as
   it does for the `git status` in nearly every prompt.
+- **Reading a partial clone can connect.** Git fetches an object it left
+  behind when something reads it, through the command the repository gives
+  as `core.sshCommand`. Reading never fetches (`GIT_NO_LAZY_FETCH`, and no
+  protocol allowed, for a git too old to know that), so a change that needs
+  a missing object may not show. Only making a job's worktree may fetch, in
+  a folder the user chose.
+- **The user's own config changes how a diff is written.** With
+  `diff.noprefix` or `diff.mnemonicPrefix` set, paths came out wrong. Every
+  setting the parser counts on is pinned (`GitChanges.overrides`).
+- **`"\r\n"` is one `Character` in Swift**, so splitting git's output at
+  `"\n"` does not cut there: a file with Windows line endings ran into the
+  ones after it, and hid them. `gitLines` cuts at the byte.
 - **`/usr/bin/git` is a shim** that offers to install the developer tools
   when they are missing. The panel looks for a real git and says so when
   there is none, rather than raise a dialog nobody asked for.

@@ -129,3 +129,72 @@ private func sheetFile(_ text: String) throws -> String {
         }
     }
 }
+
+@Test func everySymbolSetFitsATabAndTellsTheStatesApart() {
+    for set in StatusSymbols.allCases where set != .theme {
+        for part in StatusSymbols.parts {
+            let frames = set.frames(part) ?? []
+            #expect(!frames.isEmpty, "\(set) has no \(part.rawValue)")
+            #expect(24 % frames.count == 0, "\(set) \(part.rawValue) jumps when the spinner starts again")
+            for rows in frames {
+                #expect(rows.count <= part.maxSize.height && Set(rows.map(\.count)).count == 1)
+                #expect(rows.allSatisfy { $0.count <= part.maxSize.width })
+                #expect(rows.joined().allSatisfy { $0 == "." || IconPart.toneKeys[$0] != nil })
+            }
+        }
+        // By shape alone, without the colour.
+        let marks = [IconPart.markWorking, .markWaiting, .markDone, .markFailed].compactMap { set.frames($0)?.first }
+        #expect(Set(marks).count == 4, "\(set)")
+        let rows = [IconPart.rowWorking, .rowWaiting, .rowDone, .rowFailed].compactMap { set.frames($0)?.first }
+        #expect(Set(rows).count == 4, "\(set)")
+        #expect(StatusSymbols.parts.count == 10 && set.frames(.markJob) == nil, "a job's clock is not a state")
+    }
+}
+
+@Test @MainActor func aChosenSetGoesOverTheThemesMarksAndNothingElse() throws {
+    let path = try sheetFile(
+        """
+        colors
+          x #ffffff
+        animation mark-waiting 1
+          xxxxx
+        animation mark-job 1
+          x
+        """)
+    let icons = try #require(ThemeIcons(path, symbols: .init(.signs)))
+    #expect(icons.rows(.markWaiting) == StatusSymbols.signs.frames(.markWaiting)?.first)
+    #expect(icons.rows(.markJob) == ["x"], "the theme's other drawings stay")
+    #expect(ThemeIcons(nil) == nil)
+    #expect(ThemeIcons(nil, symbols: .init(.faces))?.rows(.markDone) != nil, "a theme with no sheet takes a set too")
+
+    var mixed = StatusSymbolChoice(.signs)
+    mixed.pick(.theme, for: .waiting)
+    #expect(ThemeIcons(path, symbols: mixed)?.rows(.markWaiting) == ["xxxxx"], "one status can stay the theme's")
+
+    var theme = ResolvedTheme.defaults
+    theme.use(StatusSymbolChoice())
+    #expect(theme.tabs.pixelMarks == ResolvedTheme.defaults.tabs.pixelMarks)
+    theme.use(.init(.weather))
+    #expect(theme.tabs.pixelMarks, "a smooth bar draws a set as pixels")
+}
+
+@Test @MainActor func theShapesSetIsWhatTheBarDrawsWithNoSheet() {
+    #expect(StatusSymbols.shapes.frames(.markFailed) == [TabBarView.pixelCross])
+    #expect(
+        StatusSymbols.shapes.frames(.markDone) == [TabBarView.pixelGlyph(for: BadgeStyle(shape: .ring, size: 7))])
+    #expect(StatusSymbols.shapes.frames(.markWaiting) == [TabBarView.pixelGlyph(for: BadgeStyle(shape: .dot, size: 7))])
+}
+
+@Test func aSymbolPickedForOneStatusLeavesTheOthersOnTheSet() {
+    var choice = StatusSymbolChoice(.signs)
+    choice.pick(.faces, for: .waiting)
+    #expect(!choice.isWhole)
+    #expect(choice.frames(.markWaiting) == StatusSymbols.faces.frames(.markWaiting))
+    #expect(choice.frames(.rowWaiting) == StatusSymbols.faces.frames(.rowWaiting), "its row's mark goes with it")
+    #expect(choice.frames(.markFailed) == StatusSymbols.signs.frames(.markFailed))
+    choice.pick(.signs, for: .waiting)
+    #expect(choice == StatusSymbolChoice(.signs))
+
+    for status in StatusSymbols.Status.allCases { choice.pick(.weather, for: status) }
+    #expect(choice == StatusSymbolChoice(.weather), "four picked from one set are that set")
+}

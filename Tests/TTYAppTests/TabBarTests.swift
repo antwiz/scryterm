@@ -35,7 +35,7 @@ private func render(_ view: TabBarView) -> NSBitmapImageRep? {
     .bottom,
     .left,
 ])
-func everyPositionDrawsWithoutCrashing(_ position: TabBarStyle.Position) {
+func everyPositionDrawsItsTabs(_ position: TabBarStyle.Position) throws {
     // A vertical bar is a different enough layout that it crashed the first
     // time it was drawn; every placement gets exercised here.
     var style = TabBarStyle()
@@ -46,8 +46,9 @@ func everyPositionDrawsWithoutCrashing(_ position: TabBarStyle.Position) {
         ? CGSize(width: 170, height: 500)
         : CGSize(width: 600, height: 30)
 
-    let view = bar(style: style, size: size)
-    #expect(render(view) != nil)
+    let tabs = try #require(render(bar(style: style, size: size))?.tiffRepresentation)
+    let empty = try #require(render(bar(style: style, titles: [], size: size))?.tiffRepresentation)
+    #expect(tabs != empty)
 }
 
 @MainActor
@@ -57,12 +58,15 @@ func everyPositionDrawsWithoutCrashing(_ position: TabBarStyle.Position) {
     .pill,
     .glow,
 ])
-func everyIndicatorDrawsWithoutCrashing(_ indicator: TabBarStyle.Indicator) {
+func everyIndicatorDrawsItself(_ indicator: TabBarStyle.Indicator) throws {
     var style = TabBarStyle()
-    style.indicator = indicator
     style.activeBackground = ThemeColor(hex: "#2a0d1f")
     style.indicatorColor = ThemeColor(hex: "#ff2e88")
-    #expect(render(bar(style: style)) != nil)
+    style.indicator = .none
+    let without = try #require(render(bar(style: style))?.tiffRepresentation)
+    style.indicator = indicator
+    let with = try #require(render(bar(style: style))?.tiffRepresentation)
+    #expect((with == without) == (indicator == .none))
 }
 
 @MainActor
@@ -123,14 +127,17 @@ func everyIndicatorDrawsWithoutCrashing(_ indicator: TabBarStyle.Indicator) {
 }
 
 @MainActor
-@Test func clickingATabSelectsIt() {
+@Test func clickingATabSelectsIt() throws {
     let view = bar(style: TabBarStyle(), size: CGSize(width: 600, height: 30))
     _ = render(view)
 
     var selected: Int?
     view.onSelect = { selected = $0 }
-    #expect(view.tabIndex(at: CGPoint(x: 300, y: 15)) == 1)
-    view.onSelect?(1)
+    view.mouseDown(
+        with: try #require(
+            NSEvent.mouseEvent(
+                with: .leftMouseDown, location: view.convert(CGPoint(x: 300, y: 15), to: nil), modifierFlags: [],
+                timestamp: 0, windowNumber: 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)))
     #expect(selected == 1)
 }
 
@@ -653,16 +660,18 @@ private func bannerBar(
 }
 
 @MainActor
-@Test func aSidebarsFootHasWhatsNewAndSettings() throws {
+@Test func aSidebarsFootHasWhatsNewHelpAndSettings() throws {
     var style = TabBarStyle()
     style.position = .left
     style.size = 200
     let view = bar(style: style, size: CGSize(width: 200, height: 500))
     view.version = "0.1.0"
     var hovers: [Bool] = []
+    var help = 0
     var settings = 0
     var shown = 0
     view.onHoverChangelog = { hovers.append($0) }
+    view.onOpenHelp = { help += 1 }
     view.onOpenSettings = { settings += 1 }
     view.onShowChangelog = { shown += 1 }
     let rep = try #require(render(view))
@@ -676,13 +685,21 @@ private func bannerBar(
     let lastTab = try #require(view.frame(ofTab: 2))
     #expect(changelog.minY > lastTab.maxY, "at the foot, under the tabs")
     #expect(footer.settings.maxY <= view.bounds.maxY)
-    #expect(footer.settings.minX > changelog.maxX, "the gear at the trailing end")
+    #expect(footer.help.minX > changelog.maxX)
+    #expect(footer.settings.minX >= footer.help.maxX, "the gear at the trailing end")
 
     // Resting on "What's new" says so, and leaving it says so once.
     view.hover(at: CGPoint(x: changelog.midX, y: changelog.midY))
     view.hover(at: CGPoint(x: changelog.midX + 1, y: changelog.midY))
     view.hover(at: CGPoint(x: footer.settings.midX, y: footer.settings.midY))
     #expect(hovers == [true, false])
+
+    // A question mark alone does not say where it goes; its tooltip does.
+    #expect(view.toolTip == nil)
+    view.hover(at: CGPoint(x: footer.help.midX, y: footer.help.midY))
+    #expect(view.toolTip == "Help on GitHub")
+    view.hover(at: nil)
+    #expect(view.toolTip == nil)
 
     func click(_ point: CGPoint) throws {
         view.mouseDown(
@@ -691,12 +708,15 @@ private func bannerBar(
                     with: .leftMouseDown, location: view.convert(point, to: nil), modifierFlags: [], timestamp: 0,
                     windowNumber: 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)))
     }
+    try click(CGPoint(x: footer.help.midX, y: footer.help.midY))
+    #expect(help == 1)
+    #expect(settings == 0)
     try click(CGPoint(x: footer.settings.midX, y: footer.settings.midY))
     try click(CGPoint(x: changelog.midX, y: changelog.midY))
     #expect(settings == 1)
     #expect(shown == 1)
 
-    // With no changelog only the gear is there; across the top, nothing.
+    // With no changelog only the buttons are there; across the top, nothing.
     view.version = nil
     #expect(view.layoutFooter()?.changelog == nil)
     style.position = .top

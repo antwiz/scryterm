@@ -19,7 +19,7 @@ public enum DiffParser {
             current = nil
         }
 
-        for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
+        for line in text.gitLines() {
             if oldLeft > 0 || newLeft > 0 {
                 if line.hasPrefix("-") { oldLeft -= 1 } else if line.hasPrefix("+") { newLeft -= 1 }
                 // "\ No newline at end of file" belongs to the line before.

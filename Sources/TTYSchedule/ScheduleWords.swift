@@ -64,7 +64,9 @@ extension Job {
     public var cadence: String {
         guard case .repeating(let schedule) = when else {
             guard case .once(let moment) = when else { return "" }
-            let calendar = Calendar.autoupdatingCurrent
+            // Its months have these names, and its file this date.
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = .autoupdatingCurrent
             let c = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: moment)
             let thisYear = calendar.component(.year, from: Date())
             let year = c.year == thisYear ? "" : " \(c.year ?? thisYear)"

@@ -58,6 +58,10 @@ token --hostname` or `glab config get token --host` gives it.
   Buildkite or Jenkins show up with no provider of their own.
 - On GitLab it reads the commit's newest pipeline and its jobs, in stage
   order.
+- A forge answers a stranger asking about a private repository with 404 or
+  403, never "sign in". With no token, such an answer makes the next fetch
+  ask the CLI again, so signing in is noticed without a relaunch. A token
+  once found is kept.
 - Each request carries the last `ETag`. An unchanged answer comes back as
   a 304, served from memory, which on GitHub costs no rate limit.
 

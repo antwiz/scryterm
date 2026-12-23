@@ -91,11 +91,8 @@ extension AppDelegate {
             let text = view.session.withTerminal { try? $0.text() } ?? ""
             // The text is the whole scrollback, read back uncompressed.
             view.session.noteHistoryRead()
-            if request.all == true { return ControlResponse(pane: view.controlID, text: text) }
-            let count = request.lines ?? view.session.size.rows
-            var lines = text.split(separator: "\n", omittingEmptySubsequences: false)
-            while lines.last?.isEmpty == true { lines.removeLast() }
-            return ControlResponse(pane: view.controlID, text: lines.suffix(count).joined(separator: "\n"))
+            return ControlResponse(
+                pane: view.controlID, text: request.selection(of: text, visibleRows: view.session.size.rows))
 
         case .ci, .ports, .containers:
             guard let report = window.report(request.command.rawValue, for: view) else {

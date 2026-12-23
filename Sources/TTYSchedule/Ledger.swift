@@ -112,12 +112,21 @@ public struct JobLedger: Codable, Sendable, Equatable {
     }
 
     /// Records a run at the front of its job's history, dropping the
-    /// oldest past `kept`.
+    /// oldest past `kept` -- but never one still going. A run waiting on an
+    /// answer is what the skipped times after it are skipped for, and
+    /// forgotten, the next time would start beside it.
     public mutating func record(_ run: JobRun, for name: String) {
         var history = self[name]
         history.runs.insert(run, at: 0)
-        if history.runs.count > Self.kept { history.runs.removeLast(history.runs.count - Self.kept) }
+        while history.runs.count > Self.kept, let oldest = history.runs.lastIndex(where: { !$0.isLive }), oldest > 0 {
+            history.runs.remove(at: oldest)
+        }
         self[name] = history
+    }
+
+    /// The job a run belongs to now, whatever it was called when it began.
+    public func job(of id: UUID) -> String? {
+        jobs.first { $0.value.runs.contains { $0.id == id } }?.key
     }
 
     /// Changes a run in place, wherever it is.

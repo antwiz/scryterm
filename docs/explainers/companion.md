@@ -38,11 +38,15 @@ tested against a corpus):
    out, nothing else. Command rules are words with globs, matched from the
    start of each command in a line, after `sudo`, `time` and leading
    assignments, so `gh auth token` holds back `gh auth token --hostname x`
-   and `ls && env` but not `gh pr list`. A substitution inside double
-   quotes is read as commands too, since the shell runs it. File rules
-   withhold any command naming a matching file, by its whole spelling, its
-   name or any tail from a folder down (`.aws/*` names
-   `~/.aws/credentials`). A line expanding a variable whose name says
+   and `ls && env` but not `gh pr list`. Options between a rule's words are
+   passed over, so `kubectl get secret` covers `kubectl -n prod get secret`.
+   Commands inside commands are read too, since they run: a substitution in
+   double quotes, the script of `bash -c` or `eval`, and what `ssh`, `xargs`,
+   `watch`, `su`, `parallel` or `docker exec` is given. A line nested too
+   deep to read is withheld. File rules withhold any command naming a
+   matching file, by its whole spelling, its name or any tail from a folder
+   down (`.aws/*` names `~/.aws/credentials`), or by a glob that could stand
+   for it (`cat .e*`). A line expanding a variable whose name says
    secret (`$GITHUB_TOKEN`, `${apiKey}`) is withheld too; names go by
    their parts, so `$AUTHOR` and `$PWD` are not.
 3. What a withheld command reveals is remembered and blanked wherever it
@@ -53,13 +57,19 @@ tested against a corpus):
 4. Everything shared has known shapes blanked: issuers' token formats,
    private key blocks, passwords in URLs, `Authorization:` headers,
    `--password`/`--token` arguments, `NAME=value` and `name: value` where the
-   name says secret, and on a command line `-p` run into its value.
+   name says secret, and on a command line `-p` run into its value, the
+   password in `curl -u user:password` and the one `sshpass -p` is given.
 
 The built-in lists are `CompanionRules.builtInCommands` and `builtInFiles`.
 `companion-withhold` and `companion-secret-file` lines add to them; a line
 with a leading `-` takes a built-in away. The settings window's Companion
 tab writes those lines: a built-in turned off is a `-` line, so a file that
 never chose follows the built-ins as they grow.
+
+When it cannot tell, it withholds. Where `ssh`'s options and host end only
+`ssh` knows, so every place its command could begin is tried, and now and
+then a harmless command is held back; the agent still sees its program's
+name and how it ended.
 
 It raises the bar against accidents. It is no boundary against an agent
 that goes looking: an agent runs as the user and can read what the user

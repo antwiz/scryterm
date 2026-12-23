@@ -67,7 +67,8 @@ public final class JobScheduler {
     var git: GitChanges? = GitChanges.locate()
 
     private struct Live {
-        let job: String
+        /// Follows the job when it is renamed.
+        var job: String
         weak var pane: TerminalView?
         /// When its tab opened, for how long its agent has had to show.
         let opened: Date
@@ -104,12 +105,16 @@ public final class JobScheduler {
 
     // MARK: - Lifecycle
 
-    public func start() {
+    /// - Parameter catchingUp: false when the user has just turned jobs on:
+    ///   like resuming a paused job, that runs nothing that came due while
+    ///   they were off.
+    public func start(catchingUp: Bool = true) {
         guard !started else { return }
         started = true
         (ledger, ledgerProblem) = JobLedger.load(from: ledgerURL, now: now())
         // Runs live at the last quit went with it.
         ledger.closeLiveRuns(at: now())
+        if !catchingUp { for name in Array(ledger.jobs.keys) { ledger[name].checked = nil } }
         reload()
         // Their tabs went too, so their worktrees are done with.
         for (name, history) in ledger.jobs {
@@ -149,6 +154,7 @@ public final class JobScheduler {
     public func stop() {
         timer?.cancel()
         timer = nil
+        nextWake = nil
         watcher?.stop()
         watcher = nil
         for observer in observers {
@@ -318,7 +324,7 @@ public final class JobScheduler {
             // the `cd` and git runs with the repository's programs off.
             self.makeWorktree(in: directory, at: tree, commit: nil) { base in
                 guard let base else { return self.fail(id, of: job, because: .noWorktree) }
-                self.ledger.update(id, in: job.name) {
+                self.ledger.update(id, in: self.ledger.job(of: id) ?? job.name) {
                     $0.worktree = RunWorktree(path: directory + "/" + tree, base: base)
                 }
                 self.open(id, of: job, in: directory, command: command)
@@ -329,27 +335,29 @@ public final class JobScheduler {
     /// Opens a started run's tab, and tidies the job's earlier runs.
     private func open(_ id: UUID, of job: Job, in directory: String, command: String) {
         guard let pane = openRun?(directory, command) else { return fail(id, of: job, because: .couldNotStart) }
-        live[id] = Live(job: job.name, pane: pane, opened: now(), inputBaseline: pane.userInputCount)
+        // Renamed while its sign-in was checked or its worktree made.
+        let name = ledger.job(of: id) ?? job.name
+        live[id] = Live(job: name, pane: pane, opened: now(), inputBaseline: pane.userInputCount)
         // Paused only now its tab is open: a run that failed its check
         // leaves the job as it was, for the user to run again once the
         // reason is fixed. It is not retried by itself -- the reason, a
         // sign-in or a folder, needs the user, and its time has gone by.
         if !job.repeats {
-            set("paused", to: "true", of: job.name)
-            if let index = jobs.firstIndex(where: { $0.name == job.name }) { jobs[index].paused = true }
+            set("paused", to: "true", of: name)
+            if let index = jobs.firstIndex(where: { $0.name == name }) { jobs[index].paused = true }
         }
         // Looked at again once its agent has had time to show itself, in
         // case nothing in the pane changes to prompt a look.
         DispatchQueue.main.asyncAfter(deadline: .now() + RunRules.startAllowance + 1) { [weak self] in
             MainActor.assumeIsolated { self?.refreshRuns() }
         }
-        closeFinishedRuns(of: job.name, except: id)
+        closeFinishedRuns(of: name, except: id)
         save()
         NotificationCenter.default.post(name: Self.didChange, object: self)
     }
 
     private func fail(_ id: UUID, of job: Job, because problem: JobRun.Problem) {
-        ledger.update(id, in: job.name) {
+        ledger.update(id, in: ledger.job(of: id) ?? job.name) {
             $0.outcome = .failed
             $0.ended = now()
             $0.problem = problem
@@ -466,6 +474,10 @@ public final class JobScheduler {
         if let original, original != job.name {
             try? folder.trash(original)
             ledger.rename(original, to: job.name)
+            // Its open runs go on under the new name, or their ends would be
+            // looked for under the old and never found: a run "working" for
+            // good, which skips every later time.
+            for (id, entry) in live where entry.job == original { live[id]?.job = job.name }
         }
         ledger[job.name].approval = digest
         ledger[job.name].noticed = nil
@@ -581,7 +593,9 @@ public final class JobScheduler {
             }
         }
         let add = ["worktree", "add", "--detach", "--", tree, head]
-        guard (try? git.run(add, in: folder, timeout: GitChanges.checkoutTimeout)) != nil else { return nil }
+        guard (try? git.run(add, in: folder, timeout: GitChanges.checkoutTimeout, mayFetch: true)) != nil else {
+            return nil
+        }
         return head
     }
 
@@ -602,7 +616,7 @@ public final class JobScheduler {
             DispatchQueue.main.async {
                 MainActor.assumeIsolated { [weak self] in
                     guard let self else { return }
-                    self.ledger.update(id, in: name) {
+                    self.ledger.update(id, in: self.ledger.job(of: id) ?? name) {
                         // Continued in the meantime: it is in use again.
                         guard $0.worktree?.state == .inUse, self.live[id] == nil else { return }
                         $0.worktree?.state = removed ? .removed : .kept
@@ -620,12 +634,13 @@ public final class JobScheduler {
     ) -> (removed: Bool, head: String?) {
         guard FileManager.default.fileExists(atPath: path) else { return (true, nil) }
         let head = (try? git.run(["rev-parse", "--verify", "HEAD"], in: path)).map(Self.line)
-        let status = try? git.run(["status", "--porcelain", "--untracked-files=all"], in: path)
+        let status = try? git.run(RunWorktree.statusArguments, in: path)
         let branches = head.flatMap {
             try? git.run(["for-each-ref", "--contains", $0, "--format=%(refname)", "refs/heads"], in: path)
         }
         let removable = RunWorktree.isRemovable(
-            clean: status?.isEmpty == true, head: head, base: base, onBranch: branches?.isEmpty == false)
+            clean: status.map { RunWorktree.isClean($0, in: path) } == true, head: head, base: base,
+            onBranch: branches?.isEmpty == false)
         guard removable else { return (false, head) }
         let remove = ["worktree", "remove", "--", path]
         let removed = (try? git.run(remove, in: folder, timeout: GitChanges.checkoutTimeout)) != nil

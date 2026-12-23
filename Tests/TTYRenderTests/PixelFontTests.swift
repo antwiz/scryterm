@@ -161,14 +161,13 @@ private final class RampProvider: GlyphProvider {
     }
 }
 
-@Test func pixelizingSnapsCoverageToFullyOnOrOff() {
+@Test func pixelizingSnapsCoverageToFullyOnOrOff() throws {
     let source = RampProvider()
     let pixelized = PixelizedFont(source: source, threshold: 110)
 
-    let glyph = pixelized.rasterize("x", face: .regular)
-    let pixels = try? #require(glyph?.pixels)
+    let glyph = try #require(pixelized.rasterize("x", face: .regular))
     // Antialiased edges are exactly what pixel art must not have.
-    #expect(pixels == [0, 0, 255, 255])
+    #expect(glyph.pixels == [0, 0, 255, 255])
 }
 
 @Test func pixelizingRespectsTheThreshold() {
@@ -201,7 +200,6 @@ private final class RampProvider: GlyphProvider {
 // MARK: - Magnification
 
 @Test func pixelScaleMultipliesTheCellSize() throws {
-    guard MTLCreateSystemDefaultDevice() != nil else { return }
     let fonts = FontStack(families: ["Menlo"], pointSize: 13, scale: 1)
 
     var options = TerminalRenderer.Options()
@@ -215,7 +213,6 @@ private final class RampProvider: GlyphProvider {
 }
 
 @Test func gridAndSurfaceRoundTripAtEveryScale() throws {
-    guard MTLCreateSystemDefaultDevice() != nil else { return }
     let fonts = FontStack(families: ["Menlo"], pointSize: 13, scale: 1)
 
     for scale in 1...4 {
@@ -231,7 +228,6 @@ private final class RampProvider: GlyphProvider {
 }
 
 @Test func magnifiedFramesAreLargerButHoldTheSameGrid() throws {
-    guard MTLCreateSystemDefaultDevice() != nil else { return }
     let fonts = FontStack(families: ["Menlo"], pointSize: 8, scale: 1)
     let terminal = try TTYVTTerminalStub()
 
@@ -248,6 +244,8 @@ private final class RampProvider: GlyphProvider {
 
     // Three times the pixels for the same 20x4 grid -- the grid is magnified,
     // not re-laid-out.
-    #expect(magnifiedImage.width > plainImage.width * 2)
-    #expect(magnifiedImage.height > plainImage.height * 2)
+    // The padding is device pixels and stays as it is.
+    let padding = plain.padding * 2
+    #expect(magnifiedImage.width - padding == (plainImage.width - padding) * 3)
+    #expect(magnifiedImage.height - padding == (plainImage.height - padding) * 3)
 }

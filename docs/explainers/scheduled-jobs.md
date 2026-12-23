@@ -1,5 +1,13 @@
 # Scheduled jobs
 
+**Experimental: off unless `scheduled-jobs = true`.** While it is off the
+scheduler never starts, so no job runs, and since windows show jobs only
+from a running scheduler, the sidebar, the panel and the dashboard have
+none; the Shell menu hides its two commands, which also takes them out of
+the palette. Files, history and open runs' tabs are left alone. Turning it
+on in a running app catches nothing up (`start(catchingUp: false)`), as
+resuming a paused job does not: a switch must not start agents at once.
+
 A scheduled job is an agent, a prompt and a time. Shell › New Scheduled
 Job… (⌥⌘J) makes one. When its time comes, the run opens as a tab behind
 the one in front, with the agent's own interface in it. A run is a
@@ -25,6 +33,9 @@ Check the dependencies and say which are out of date.
 
 The file is the source of truth, like the config file. The New job sheet
 writes it and the scheduler reads it back, the same path a hand edit takes.
+`JobsWatcher` watches the folder and the files in it: a folder hears of a
+file renamed into it but not of one written in place, and an editor may do
+either.
 Unknown keys are ignored. A file that does not parse shows in the
 Scheduled section in red, with why, rather than silently not running.
 
@@ -146,7 +157,11 @@ in the ledger by `RunRules`. A closed tab ends its run as stopped.
 - **A closed run's worktree is removed when nothing in it would be lost**:
   no changes, tracked or not, and a HEAD that is where it started or that
   a branch holds, by `git worktree remove` without `--force`. Otherwise it
-  is kept, and the run's history says where. `git worktree prune` would
+  is kept, and the run's history says where. A file git ignores counts,
+  since git deletes it without a word: a `.env`, a report, a `dist` folder.
+  Caches do not, or every worktree a package was installed in would stay:
+  `node_modules`, `.build` and the others in `RunWorktree.caches`, and any
+  folder its tool marked with a `CACHEDIR.TAG`. `git worktree prune` would
   not do: it only drops the records of trees already deleted. Continue
   This Run makes a removed worktree again, at the commit it was left at,
   since the agent finds its session by the folder it ran in.
@@ -197,6 +212,9 @@ A shell that takes too long answers "unknown", and the run goes ahead.
   bitset per field: about a microsecond a call. Testing every minute takes
   up to seconds for a leap day. A test checks it against the every-minute
   way over hundreds of runs.
+- **Schedules are Gregorian**, in the Mac's time zone, whatever calendar the
+  Mac shows. Cron's months and days are that calendar's; read in another,
+  "Mondays at 9:00" came on some other day.
 - **Cron's own rules**: when both day of month and day of week are given,
   either matching is enough (crontab(5), and launchd's man page). A time
   skipped as clocks go forward runs when the clock reaches it on the far
@@ -217,9 +235,13 @@ A shell that takes too long answers "unknown", and the run goes ahead.
   every second time through. A stopped or failed run holds nothing up.
 
 The ledger, `~/Library/Application Support/Scry/jobs.json`, keeps when
-each job was last checked and its last 30 runs. A job whose file stops
+each job was last checked and its last 30 runs, and never drops one still
+going: thirty skipped times used to push out the run they were skipped for,
+and the next time started a second beside it. A job whose file stops
 parsing -- caught mid-save, a typo -- keeps its history until it is fixed,
-and a job renamed in the sheet takes its history with it. It is state, not settings,
+and a job renamed in the sheet takes its history with it, a run under way
+included: what that run does next is filed by its id (`JobLedger.job(of:)`),
+not by the name it began under. It is state, not settings,
 so it lives apart from the job files. A ledger that cannot be read is copied
 aside as `jobs.json.bad-<time>` before an empty one replaces it, and the
 Scheduled section says so: the next save would otherwise have overwritten

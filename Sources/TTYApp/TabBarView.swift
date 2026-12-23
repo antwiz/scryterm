@@ -124,7 +124,7 @@ public final class TabBarView: NSView {
     private var hoveredJob: CGRect?
 
     /// The buttons at the foot of a sidebar.
-    enum FooterButton { case changelog, settings }
+    enum FooterButton { case changelog, help, settings }
     /// The version the changelog's newest section is for, shown beside
     /// "What's new"; nil when the app has no changelog to show.
     var version: String? {
@@ -135,6 +135,8 @@ public final class TabBarView: NSView {
     var onHoverChangelog: ((Bool) -> Void)?
     /// "What's new" was clicked, which opens its card at once.
     var onShowChangelog: (() -> Void)?
+    /// The question mark was clicked.
+    var onOpenHelp: (() -> Void)?
     /// The gear was clicked.
     var onOpenSettings: (() -> Void)?
     private(set) var hoveredFooter: FooterButton?
@@ -390,19 +392,21 @@ public final class TabBarView: NSView {
     /// Room the footer takes at the foot of a sidebar, its rule included.
     private var footerHeight: CGFloat { style.isVertical ? jobRowHeight + 10 : 0 }
 
-    /// "What's new" and the gear, along the foot of a sidebar; nothing
-    /// across the top or bottom, where Settings is in the menu.
-    func layoutFooter() -> (changelog: CGRect?, settings: CGRect)? {
+    /// "What's new", the question mark and the gear, along the foot of a
+    /// sidebar; nothing across the top or bottom, where Help and Settings
+    /// are in the menu.
+    func layoutFooter() -> (changelog: CGRect?, help: CGRect, settings: CGRect)? {
         guard style.isVertical else { return nil }
         let area = bounds.insetBy(dx: CGFloat(style.barPadding), dy: CGFloat(style.barPadding))
         let height = jobRowHeight
         let y = area.maxY - height
         // Held in from the edge as far as the labels are from theirs.
         let settings = CGRect(x: area.maxX - height - 4, y: y, width: height, height: height)
+        let help = settings.offsetBy(dx: -height, dy: 0)
         let changelog =
             version == nil
-            ? nil : CGRect(x: area.minX, y: y, width: max(1, settings.minX - 4 - area.minX), height: height)
-        return (changelog, settings)
+            ? nil : CGRect(x: area.minX, y: y, width: max(1, help.minX - 4 - area.minX), height: height)
+        return (changelog, help, settings)
     }
 
     /// The heading and a line per job, below the tabs and the plus; nothing across
@@ -1543,21 +1547,24 @@ public final class TabBarView: NSView {
 
     // MARK: - Footer
 
-    /// A sparkle for what is new, and a gear for Settings, in pixels.
+    /// A sparkle for what is new, a question mark for Help and a gear for
+    /// Settings, in pixels.
     private static let sparkle = ["..x..", "..x..", "xx.xx", "..x..", "..x.."]
+    private static let question = [".xxxx.", "xx..xx", "....xx", "...xx.", "..xx..", "......", "..xx.."]
     private static let gear = [
         "..x..x..", ".xxxxxx.", "xxx..xxx", ".x....x.", ".x....x.", "xxx..xxx", ".xxxxxx.", "..x..x..",
     ]
 
-    /// The foot of a sidebar: a rule, "What's new" with the version, and
-    /// the gear. Quiet at rest; the one under the pointer lights.
+    /// The foot of a sidebar: a rule, "What's new" with the version, the
+    /// question mark and the gear. Quiet at rest; the one under the pointer
+    /// lights.
     private func drawFooter(
         color: NSColor, accent: NSColor, radius: CGFloat, leading: CGFloat, painter: ChromePainter
     ) {
         guard let layout = layoutFooter() else { return }
         let inset = max(6, CGFloat(style.padding) / 2)
         let quiet = color.withAlphaComponent(color.alphaComponent * 0.8)
-        let row = layout.changelog ?? layout.settings
+        let row = layout.changelog ?? layout.help
         painter.fill(
             .rect(
                 snap(
@@ -1589,17 +1596,22 @@ public final class TabBarView: NSView {
             painter.draw(label, in: CGRect(x: textX, y: y, width: min(ceil(label.size().width), room), height: height))
         }
 
-        let lit = hoveredFooter == .settings
-        if lit { painter.fill(.rect(layout.settings, radius: radius), color.withAlphaComponent(0.08)) }
-        drawPixels(
-            Self.gear, centre: CGPoint(x: layout.settings.midX, y: layout.settings.midY), cell: cell,
-            color: lit ? color : quiet, painter: painter)
+        for (button, rect, art) in [
+            (FooterButton.help, layout.help, Self.question), (.settings, layout.settings, Self.gear),
+        ] {
+            let lit = hoveredFooter == button
+            if lit { painter.fill(.rect(rect, radius: radius), color.withAlphaComponent(0.08)) }
+            drawPixels(
+                art, centre: CGPoint(x: rect.midX, y: rect.midY), cell: cell,
+                color: lit ? color : quiet, painter: painter)
+        }
     }
 
     /// Which footer button is at a point.
     func footerButton(at point: CGPoint) -> FooterButton? {
         guard let layout = layoutFooter() else { return nil }
         if layout.changelog?.contains(point) == true { return .changelog }
+        if layout.help.contains(point) { return .help }
         if layout.settings.contains(point) { return .settings }
         return nil
     }
@@ -1635,7 +1647,6 @@ public final class TabBarView: NSView {
         let onNew = point.map { layoutNewTab(after: tabFrames)?.contains($0) == true } ?? false
         if onNew != hoveringNewTab {
             hoveringNewTab = onNew
-            toolTip = onNew ? "New Tab (⌘T)" : nil
             needsDisplay = true
         }
         let footer = point.flatMap(footerButton(at:))
@@ -1645,6 +1656,8 @@ public final class TabBarView: NSView {
             needsDisplay = true
             if wasOnChangelog != (footer == .changelog) { onHoverChangelog?(footer == .changelog) }
         }
+        let tip = onNew ? "New Tab (⌘T)" : footer == .help ? "Help on GitHub" : nil
+        if tip != toolTip { toolTip = tip }
         let index = point.flatMap { p in tabFrames.firstIndex { $0.contains(p) } }
         let onClose =
             index.map { tabs.count > 1 && closeRect(in: head(ofTab: $0)).insetBy(dx: -2, dy: -2).contains(point!) }
@@ -1670,6 +1683,7 @@ public final class TabBarView: NSView {
         }
         switch footerButton(at: point) {
         case .changelog: return onShowChangelog?() ?? ()
+        case .help: return onOpenHelp?() ?? ()
         case .settings: return onOpenSettings?() ?? ()
         case nil: break
         }

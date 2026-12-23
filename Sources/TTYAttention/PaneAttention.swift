@@ -247,6 +247,7 @@ public struct PaneAttention: Equatable, Sendable {
         runningCommand = nil
         commandRunning = false
         commandStarted = nil
+        terminalProgress = nil
         agent = nil
         agentUnseen = false
     }
@@ -426,6 +427,9 @@ public struct PaneAttention: Equatable, Sendable {
             records = records.filter {
                 $0.value.state != .working && $0.value.state != .blocked
             }
+            // OSC 9;4 is the running program's to clear, and one that was
+            // interrupted or crashed never did.
+            terminalProgress = nil
             agent = nil
             agentUnseen = false
             return false
@@ -448,6 +452,7 @@ public struct PaneAttention: Equatable, Sendable {
             commandStarted = nil
             lastExitCode = exitCode
             lastCommand = command
+            terminalProgress = nil
             agent = nil
             agentUnseen = false
             guard !visible else { return false }

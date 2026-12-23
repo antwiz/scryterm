@@ -382,7 +382,10 @@ public final class TabbedPaneHost: NSView {
     public func closeTab(at index: Int) {
         guard tabs.indices.contains(index) else { return }
 
+        let wasInFront = index == activeIndex
         let tab = tabs.remove(at: index)
+        // Before anything else is told: the tab in front stays in front.
+        if index < activeIndex { activeIndex -= 1 }
         if let panes = tab.panes {
             // Detach first: the container reports emptiness as it tears
             // down, and that callback would otherwise close this tab twice.
@@ -397,6 +400,17 @@ public final class TabbedPaneHost: NSView {
         guard tabs.contains(where: { !$0.isDashboard }) else {
             tabs.removeAll()
             onEmpty?()
+            return
+        }
+        // Closing a tab behind the one in front -- its shell exited, a job's
+        // run was tidied away, its button was clicked -- must not move the
+        // keyboard: what is being typed would land in another shell.
+        guard wasInFront else {
+            refreshTitles()
+            updateBar()
+            needsLayout = true
+            layoutContents()
+            refreshActivity()
             return
         }
         if tab.isDashboard, let home = homeTab, let back = tabs.firstIndex(where: { $0.id == home }) {
@@ -959,7 +973,7 @@ public final class TabbedPaneHost: NSView {
         tabBar.spriteStyle = theme.sprites[.tab]
         tabBar.separator = Ornament(theme.ornaments[.tab])
         tabBar.seam = Ornament(theme.ornaments[.tabbar])
-        tabBar.icons = ThemeIcons(theme.icons)
+        tabBar.icons = ThemeIcons(theme)
         ornamentFrame.ornament = Ornament(theme.ornaments[.window])
         // A theme that says nothing about tabs still gets a bar that belongs
         // to it, taken from the terminal palette rather than the system's.

@@ -18,8 +18,10 @@ import UniformTypeIdentifiers
 ///
 /// The frame loop is demand-driven rather than free-running. A terminal is
 /// idle almost all the time, and a pane redrawing at the display's rate while
-/// nothing changes is pure battery drain. A frame is drawn when output has arrived, when
-/// an effect is still animating, or when something structural changed.
+/// nothing changes is pure battery drain. A frame is drawn when output has
+/// arrived, when an effect is still animating, or when something structural
+/// changed; with none of those the display link is paused, since even a tick
+/// that draws nothing wakes the CPU.
 @MainActor
 public final class TerminalView: NSView {
     public let session: TerminalSession
@@ -40,11 +42,14 @@ public final class TerminalView: NSView {
 
     /// Set from the pty's read queue when output has been applied, cleared on
     /// the main thread when a frame is drawn.
-    private let outputPending = Flag()
+    private let demand = FrameDemand()
     /// When the last content change happened, so effects can keep animating
     /// for their own duration after the terminal goes quiet.
     private var lastChange = Date.distantPast
-    var needsRedraw = true
+    /// Asks for a frame, and wakes the loop to draw it.
+    var needsRedraw = true {
+        didSet { if needsRedraw { wakeFrameLoop() } }
+    }
 
     /// Cmd-F's search and its bar, while open. Driven from
     /// `TerminalView+Search.swift`.
@@ -132,8 +137,17 @@ public final class TerminalView: NSView {
         wantsLayer = true
         layerContentsRedrawPolicy = .duringViewResize
 
-        let pending = outputPending
-        session.setOutputAppliedHandler { pending.set() }
+        let wake: @Sendable () -> Void = { [weak self] in
+            MainActor.assumeIsolated { self?.wakeFrameLoop() }
+        }
+        session.setOutputAppliedHandler { [demand] in
+            guard demand.noteOutput() else { return }
+            // A run loop block, not a main-queue one: the main queue stands
+            // still under a modal alert that was opened from it, and the
+            // panes behind the alert would freeze.
+            CFRunLoopPerformBlock(CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue, wake)
+            CFRunLoopWakeUp(CFRunLoopGetMain())
+        }
         session.setRenderHoldHandler { [frameState] terminal, held in frameState.setHeld(held, by: terminal) }
 
         // Events arrive on the read queue in batches; attention is main-actor
@@ -413,9 +427,11 @@ public final class TerminalView: NSView {
 
     public override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        // Whatever window it was made for: a view can move straight from one
+        // to another, and a link left behind would never be paused again.
+        displayLink?.invalidate()
+        displayLink = nil
         guard window != nil else {
-            displayLink?.invalidate()
-            displayLink = nil
             // Removing the first responder from its window does not call
             // `resignFirstResponder`.
             reportFocus(false)
@@ -429,6 +445,8 @@ public final class TerminalView: NSView {
         let link = displayLink(target: self, selector: #selector(tick))
         link.add(to: .main, forMode: .common)
         displayLink = link
+        // Output may have arrived with no link to draw it.
+        wakeFrameLoop()
     }
 
     public override func viewDidChangeBackingProperties() {
@@ -595,6 +613,7 @@ public final class TerminalView: NSView {
         // safe.
         MainActor.assumeIsolated {
             resizeTimer?.invalidate()
+            holdTimer?.invalidate()
             guard search != nil else { return }
             session.withTerminal { _ in search = nil }
         }
@@ -602,8 +621,47 @@ public final class TerminalView: NSView {
 
     // MARK: - Frame loop
 
-    @objc private func tick() {
-        let hadOutput = outputPending.takeIfSet()
+    /// Wakes the loop when the render hold in force runs out. Letting go is
+    /// output, but a program that crashed holding the screen prints nothing.
+    private var holdTimer: Timer?
+
+    /// Whether the display link is paused, with nothing to draw.
+    private(set) var isFrameLoopAsleep = false
+
+    /// Resumes the display link, whose next tick draws what is wanted. A
+    /// resumed link ticks as soon as one that never stopped, so there is no
+    /// latency to save by keeping it running for a while.
+    private func wakeFrameLoop() {
+        guard isFrameLoopAsleep else { return }
+        isFrameLoopAsleep = false
+        demand.wake()
+        displayLink?.isPaused = false
+    }
+
+    /// Pauses the display link until something asks for a frame: output,
+    /// `needsRedraw`, or the end of a render hold.
+    private func restFrameLoop() {
+        guard demand.sleep() else { return }
+        isFrameLoopAsleep = true
+        displayLink?.isPaused = true
+
+        // One timer at a time. A later hold ends later, so the timer in
+        // force comes early for it, and the tick it wakes sets the next.
+        guard holdTimer == nil, let remaining = frameState.holdTimeRemaining else { return }
+        let timer = Timer(timeInterval: remaining, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.holdTimer = nil
+                self?.wakeFrameLoop()
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        holdTimer = timer
+    }
+
+    /// One beat of the display link. Internal so a test can stand in for a
+    /// display.
+    @objc func tick() {
+        let hadOutput = demand.takeOutput()
         if hadOutput { lastChange = Date() }
 
         // Particles keep the loop drawing only while one is alive; with none
@@ -616,7 +674,7 @@ public final class TerminalView: NSView {
             frameState.ignoreHold()
             needsRedraw = true
         }
-        guard hadOutput || needsRedraw || animating else { return }
+        guard hadOutput || needsRedraw || animating else { return restFrameLoop() }
         needsRedraw = false
 
         do {
@@ -922,11 +980,14 @@ public final class TerminalView: NSView {
         needsRedraw = true
     }
 
+    /// Where copy and paste go. A test gives a view its own, or running the
+    /// tests would replace what the user had copied.
+    var pasteboard = NSPasteboard.general
+
     /// Copies the selection, or does nothing when there is none.
     @discardableResult
     public func copySelection() -> Bool {
         guard let text = session.selectedText(), !text.isEmpty else { return false }
-        let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         pasteboard.setString(text, forType: .string)
         return true
@@ -939,7 +1000,7 @@ public final class TerminalView: NSView {
     /// inside something that looks like one copied line. A newline does that
     /// unless the program asked for bracketed paste.
     public func paste() {
-        guard let text = NSPasteboard.general.string(forType: .string),
+        guard let text = pasteboard.string(forType: .string),
             !text.isEmpty
         else { return }
 
@@ -1134,31 +1195,6 @@ public final class TerminalView: NSView {
         }
         guard let bytes, !bytes.isEmpty else { return false }
         try? session.send(bytes)
-        return true
-    }
-}
-
-/// A one-shot flag settable from any thread.
-///
-/// The pty's read queue sets it; the display link clears it. An actor would
-/// need an await on the render path, and this carries no data -- only "there
-/// is something to draw".
-final class Flag: @unchecked Sendable {
-    private let lock = NSLock()
-    private var value = false
-
-    func set() {
-        lock.lock()
-        value = true
-        lock.unlock()
-    }
-
-    /// Returns true if the flag was set, and clears it.
-    func takeIfSet() -> Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        guard value else { return false }
-        value = false
         return true
     }
 }

@@ -32,6 +32,8 @@ struct Effective: Equatable {
     var tabBarHeight: Int?
     /// Whether a tab names its folder after its name, dimmed.
     var tabFolder: Bool
+    /// The state marks to draw over the theme's.
+    var statusSymbols: StatusSymbolChoice
     var confirmsClose: Bool
     /// A bar of each pane's directory, above it unless the file says
     /// otherwise, and the focused pane's folder in the title bar.
@@ -43,6 +45,9 @@ struct Effective: Equatable {
     var ci: Bool
     var ports: Bool
     var containers: Bool
+    /// Whether scheduled jobs exist at all. Off unless asked for: while it
+    /// is off nothing shows them and nothing runs.
+    var scheduledJobs: Bool
     var desktopNotifications: Bool
     /// Whether a Cmd-clicked file opens in the editor beside its pane.
     var opensFilesInEditor: Bool
@@ -98,6 +103,7 @@ struct Effective: Equatable {
         tabBarWidth = settings.tabBarWidth
         tabBarHeight = settings.tabBarHeight
         tabFolder = settings.tabFolder ?? false
+        statusSymbols = settings.symbolChoice
         confirmsClose = settings.confirmClose ?? true
         directoryBar = settings.directoryBar.flatMap(DirectoryBarPlacement.init(rawValue:)) ?? .top
         windowDirectory = settings.windowDirectory ?? false
@@ -105,6 +111,7 @@ struct Effective: Equatable {
         ci = settings.ci != "off"
         ports = settings.ports != "off"
         containers = settings.containers != "off"
+        scheduledJobs = settings.scheduledJobs ?? false
         desktopNotifications = settings.desktopNotifications ?? true
         opensFilesInEditor = settings.fileLinks != "system"
         recaps = settings.recaps ?? true

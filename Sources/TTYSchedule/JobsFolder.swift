@@ -114,16 +114,20 @@ public struct JobsFolder: Sendable {
 
 /// Reports when anything in the jobs folder changes.
 ///
-/// Watches the folder, not each file, for the reason `ConfigWatcher` does:
-/// editors save by renaming a new file over the old one, which strands a
-/// watch on the file. A burst of events -- a save is several -- is one
-/// report.
+/// Watches the folder and each job's file, as `ConfigWatcher` does: the
+/// folder for files that come and go and for editors that save by renaming a
+/// new file over the old one, each file for one written in place, which the
+/// folder says nothing about. The files are armed again after every change.
+/// A burst of events -- a save is several -- is one report.
 public final class JobsWatcher: @unchecked Sendable {
     private let folder: URL
     private let queue = DispatchQueue(label: "dev.scry.jobs-watch")
     private let onChange: @Sendable () -> Void
     // Touched only on `queue`.
     private var source: DispatchSourceFileSystemObject?
+    private var fileSources: [DispatchSourceFileSystemObject] = []
+    /// A descriptor each: more jobs than this are still seen come and go.
+    private static let filesWatched = 200
     private var pending: DispatchWorkItem?
 
     public init(folder: URL, onChange: @escaping @Sendable () -> Void) {
@@ -131,7 +135,10 @@ public final class JobsWatcher: @unchecked Sendable {
         self.onChange = onChange
     }
 
-    deinit { source?.cancel() }
+    deinit {
+        source?.cancel()
+        for source in fileSources { source.cancel() }
+    }
 
     public func start() {
         queue.async { [self] in
@@ -145,6 +152,23 @@ public final class JobsWatcher: @unchecked Sendable {
             source.setCancelHandler { close(descriptor) }
             source.resume()
             self.source = source
+            armFiles()
+        }
+    }
+
+    private func armFiles() {
+        for source in fileSources { source.cancel() }
+        let names = ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [])
+            .filter { $0.hasSuffix(".md") && !$0.hasPrefix(".") }.sorted()
+        fileSources = names.prefix(Self.filesWatched).compactMap { name in
+            let descriptor = open(folder.appendingPathComponent(name).path, O_EVTONLY)
+            guard descriptor >= 0 else { return nil }
+            let source = DispatchSource.makeFileSystemObjectSource(
+                fileDescriptor: descriptor, eventMask: [.write, .extend, .delete, .rename, .revoke], queue: queue)
+            source.setEventHandler { [weak self] in self?.schedule() }
+            source.setCancelHandler { close(descriptor) }
+            source.resume()
+            return source
         }
     }
 
@@ -152,13 +176,20 @@ public final class JobsWatcher: @unchecked Sendable {
         queue.async { [self] in
             source?.cancel()
             source = nil
+            for source in fileSources { source.cancel() }
+            fileSources = []
             pending?.cancel()
         }
     }
 
     private func schedule() {
         pending?.cancel()
-        let work = DispatchWorkItem { [weak self] in self?.onChange() }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.source != nil else { return }
+            // Before anything is read, so a write during it is heard.
+            self.armFiles()
+            self.onChange()
+        }
         pending = work
         queue.asyncAfter(deadline: .now() + 0.3, execute: work)
     }

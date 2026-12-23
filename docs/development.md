@@ -89,7 +89,9 @@ it moves the viewport through scrollback.
 The frame loop is demand-driven. A terminal is idle almost all the time,
 and a pane redrawing at the display's rate while nothing changes is only
 battery drain. A frame is drawn when output arrives, when an effect is
-still animating, or when something structural changed.
+still animating, or when something structural changed. With none of those
+the display link is paused, and whatever wants a frame next resumes it
+(`docs/explainers/frame-loop.md`).
 
 ## Rendering
 
@@ -99,7 +101,11 @@ vertex payload.
 Glyphs come from CoreText: one rasterization per distinct grapheme cluster
 and face, packed into a grayscale atlas for text and a colour atlas for
 emoji, with the choice made by the font CoreText *substituted*, not the one
-we asked for. A terminal grid removes the hardest part of text layout,
+we asked for. A full atlas starts again, which drops the glyphs no longer on
+screen; when one screen alone needs more than it holds, as a wall of emoji
+does, it doubles, up to 4096 pixels a side. Past that the glyphs that do not
+fit are left blank, since a frame that cannot be built would freeze the pane.
+A terminal grid removes the hardest part of text layout,
 since glyphs sit at integral cell origins and need no subpixel horizontal
 positioning.
 
@@ -130,7 +136,10 @@ private-use codepoint it lacks goes to whichever installed font draws it
 best: fixed-pitch fonts first, since a terminal symbol font is cut to the
 grid, then whichever fills more of the surrounding block. That second rule
 matters because STIX Two Math defines some of the same codepoints, as
-unrelated math glyphs. Each lookup is cached.
+unrelated math glyphs. Each lookup is cached, and made against a list of
+what every installed font covers (`InstalledFonts`), read once: asking the
+system about a codepoint takes about 13 ms on the thread that draws, and a
+screen of binary output holds thousands that no font has.
 
 **Glyph providers.** Glyphs come through `GlyphProvider`, so where they
 come from is not the renderer's business. `BitmapFont` loads BDF;

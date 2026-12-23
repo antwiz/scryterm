@@ -164,7 +164,7 @@ struct BranchCache {
                 // A worktree or submodule has a file pointing at its git dir.
                 if !isDirectory.boolValue,
                     let pointer = try? String(contentsOf: dotGit, encoding: .utf8),
-                    let line = pointer.split(separator: "\n").first,
+                    let line = pointer.split(whereSeparator: \.isNewline).first,
                     line.hasPrefix("gitdir: ")
                 {
                     let target = String(line.dropFirst("gitdir: ".count))

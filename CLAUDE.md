@@ -190,6 +190,13 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   program that asks faster than it reads would stop its own output and
   every frame of its pane. `Pty.write` sends what fits and queues the rest
   behind a write source.
+- **A read of the master returns about a kilobyte**, and the program waits
+  for it. So the reader lingers for the next one, and output slow to parse
+  goes to a second queue (`OutputHandoff`): `onOutput` is called in order,
+  one call at a time, but not always from the same queue. The master stays
+  non-blocking, or a write would wait too.
+- **The terminal's lock is taken in turns** (`TerminalLock`). With a plain
+  one the parser takes it straight back, and frames wait milliseconds.
 - **The master closes in the read source's cancel handler**, never beside
   the `cancel()`: dispatch may still be watching the descriptor, and a
   reused number is another file. Everything but a source reaches the
@@ -275,6 +282,8 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   with it.** Frames are not waited for, so each takes its instance buffers
   from `FrameBufferPool` and the completion handler gives them back, and a
   full atlas starts again on new textures rather than packing over the old.
+  One a single screen fills grows, and past the largest leaves glyphs blank:
+  a frame that cannot be built freezes the pane.
   `FramesInFlightTests` holds the queue on an event to put two in flight.
 
 ## Working with the window
@@ -305,6 +314,12 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
 - **The frame loop is demand-driven**, not free-running. Draw when output
   arrived, when an effect is still animating, or when something structural
   changed. Anything that makes the loop unconditional is a battery regression.
+- **With nothing to draw, the display link is paused**: a tick that only
+  finds nothing to do still wakes the CPU 120 times a second. So a new reason
+  to draw has to wake the loop, by setting `needsRedraw`; one that `tick()`
+  would merely notice is a frozen pane. Something due at a time (a render
+  hold running out) needs a timer. A test ticks the view itself and asserts
+  `isFrameLoopAsleep` (`FrameLoopTests`). `docs/explainers/frame-loop.md`.
 - **Glyphs are rasterized at device pixels**, so a window moving between
   displays with different scale factors needs the font stack and renderer
   rebuilt, not a scaled bitmap.
@@ -396,6 +411,11 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   glyph where it meant an Apple logo. Unless the primary font defines one,
   `FontStack` ranks the installed candidates itself: fixed pitch first, then
   how much of the surrounding block a font fills.
+- **Never ask the font daemon about one codepoint.** A search is a round
+  trip of about 13 ms while a frame is built, and a file of binary output
+  is thousands of them: the window froze for as long as they took.
+  `InstalledFonts` reads what every font covers once, on the first miss,
+  and again only when a font is installed or removed.
 - **A font made from a matching descriptor keeps the search's character
   set** and maps nothing else. Build candidates by name, or every one of them
   measures as proportional and the ranking silently degrades to alphabetical.
@@ -442,6 +462,9 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
 - **A tab's panes stay alive while it is hidden.** Switching back must find
   the splits, scrollback and running programs as they were; rebuilding them
   would be cheaper and wrong.
+- **A tab closed behind the one in front leaves it in front**, and leaves
+  the keyboard where it is: a program exiting in a background tab must not
+  move the user.
 - **Detach a tab's `onEmpty` before tearing it down**, or the container
   reports emptiness mid-teardown and the tab is closed twice.
 - **The bar shows its state while it changes and nothing at rest**, but
@@ -474,7 +497,9 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   `refreshActivity` runs on every beat and attention change and must stay
   a no-op while the card is shut; anything it reads is program text and
   goes through `Untrusted.text`.
-- **A sidebar's foot is "What's new" and Settings**, there at rest too. The card is the newest section of
+- **A sidebar's foot is "What's new", Help and Settings**, there at rest too.
+  Help opens the GitHub issues page and sends nothing with it: Scry has no
+  telemetry. The "What's new" card is the newest section of
   `CHANGELOG.md`, which `bundle-app.sh` copies into Resources and
   `Changelog` parses; never a second list of what is new, so a release
   updates one file. Tabs lay out above the foot (`footerHeight`).
@@ -821,6 +846,11 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   node sits in a seven-pixel lane, a tab's mark in a column every tab
   reserves. A larger one is drawn as built in, and
   `everyShippedThemesIconsExistAndFit` fails for a shipped one.
+- **The user's status symbols go over a sheet's marks** (`StatusSymbols`,
+  `status-symbols`), in `ThemeIcons` and nowhere else, so every surface
+  shows the same set. Build icons with `ThemeIcons(theme)`: from the path
+  alone, the set is lost. A new set fits five pixels, tells its states
+  apart without colour, and its frames divide the spinner's 24 steps.
 - **The sheets are generated** by `scripts/sprites/icons_<theme>.py`
   through `icons.py`, which writes role keys as their letters; `pixel.write`
   assigns keys by colour and would scramble them. A night sheet is the
@@ -843,7 +873,11 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
 - **The repository is untrusted**: whatever folder a pane is in. Every git
   run turns off `core.fsmonitor`, external diffs and textconv on the
   command line, and passes `--no-optional-locks`. A new git invocation
-  gets the same treatment, through `GitChanges.run`.
+  gets the same treatment, through `GitChanges.run`, which also turns off
+  signature programs and lazy fetches (`mayFetch` is for making a job's
+  worktree only) and pins how a diff is written against the user's config.
+- **Cut git's output at the byte** (`gitLines`): `\r\n` is one `Character`,
+  so splitting at `"\n"` runs a Windows file's lines together.
 - **FSEvents reports real paths.** Compare against a root resolved with
   `realpath`, not one Foundation standardized: `/private/tmp` becomes
   `/tmp` and nothing matches.
@@ -1017,6 +1051,11 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
 
 ## Working with scheduled jobs
 
+- **They are experimental, off unless `scheduled-jobs` is on**
+  (`AppDelegate.applyScheduledJobs`). Every surface shows jobs only from a
+  running scheduler, so a new one takes `window.scheduler` and needs no
+  check of its own; a new menu command takes `MainMenu.jobsTag`.
+
 - **A job is a file, `<config>/jobs/<name>.md`**, and the sheet is an
   editor of it, as the settings window is of the config. The scheduler
   reads the folder back on every change; a file that does not parse is
@@ -1050,7 +1089,8 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
 - **A new run closes earlier runs' tabs that finished and nobody typed
   into** (`userInputCount`, from the key, paste and text-input paths only),
   without a close question. A closed run's worktree is removed only if
-  clean and its HEAD is its base or on a branch, through `GitChanges.run`
+  clean -- ignored files count, unless they are caches (`RunWorktree.isClean`)
+  -- and its HEAD is its base or on a branch, through `GitChanges.run`
   off the main thread; otherwise it is kept and its path shown.
   `git worktree prune` removes no folder.
 - **The scheduler runs only in the app's own session**, the same test as
@@ -1218,12 +1258,33 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
 - **A key that is dropped goes in `SettingsSchema.retired`**, with a note,
   not just out of the table: someone's file still has it, and "unknown
   setting" tells them their file was wrong when it was right.
-- The config watcher watches the folder, not the file, for the same reason
-  the theme watcher re-arms: editors save by renaming over. It compares
+- The config and jobs watchers watch the folder and the files: a rename over
+  strands a file's descriptor, and a folder's hears nothing of a write in
+  place. File watches are armed again after every change. The config's compares
   content, and the window tells it what it wrote, so a save is not reported
   back as an edit.
 - SwiftUI's `Settings` scene type shadows ours in any file importing both;
   write `TTYConfig.Settings`.
+
+## Working with onboarding
+
+- **It has no settings of its own.** Each choice goes through
+  `SettingsModel` into the config file and comes back as any edit does, so
+  leaving half way keeps what was chosen and choosing nothing writes
+  nothing.
+- **The preview is a real `TabbedPaneHost` on a script**, never a drawing
+  of one, and it must never have the keyboard: a host gives its focused
+  pane focus as it is shown, and the pane swallows Return.
+  `OnboardingWindow.makeFirstResponder` refuses it.
+- The pixel field's display link runs only while a wave crosses.
+- Only the app's own session has a first run (`AppDelegate.isFirstRun`),
+  and `FirstRun` leaves its marker before the window shows.
+- **Its words are plain.** A screen is titled with what it sets, and a
+  switch says what it does: no slogans, no metaphors, no second person
+  addressed as a friend.
+- A theme offered there needs a day and a night, and passes
+  `everyOfferedThemeIsLegibleByDayAndByNight`. Look at each screen with
+  `scry --capture-welcome out.png --capture-welcome-step <name>`.
 
 ## Working with shell integration
 
@@ -1354,3 +1415,9 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   credit or license notice. Never as precedent ("as X does") or comparison;
   a decision stands on its reasons.
 - Tests assert behavior through the public wrapper, not the C API.
+- **A test never passes by not running.** What it needs is a `#require`;
+  what a machine may lack (an installed font) is an `.enabled(if:)`, which
+  the run reports. It sends the click rather than calling the callback a
+  click would, waits for output rather than sleeping, and touches nothing
+  of the user's: a view's `pasteboard` is replaced, a config is a temporary
+  file.

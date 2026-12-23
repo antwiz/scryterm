@@ -3,10 +3,13 @@ import Foundation
 
 /// Reports the config file's text whenever it changes.
 ///
-/// Watches the folder rather than the file. An editor's atomic save renames
-/// a new file over the old, which strands a watch on the file's descriptor
-/// (see `ThemeWatcher`); a folder's descriptor sees every rename into it, and
-/// sees the file appear when there was none. Content is compared, so the
+/// Watches the folder and the file. An editor's atomic save renames a new
+/// file over the old, which strands a watch on the file's descriptor (see
+/// `ThemeWatcher`); a folder's descriptor sees every rename into it, and sees
+/// the file appear when there was none. But it hears nothing of a write in
+/// place -- `echo … >>`, `vim` with `backupcopy`, a file that is a link into
+/// a dotfiles folder -- which only the file's own does, so that is armed
+/// again on whatever has the name after each change. Content is compared, so the
 /// settings window's own saves and unrelated files in the folder report
 /// nothing.
 public final class ConfigWatcher: @unchecked Sendable {
@@ -15,6 +18,7 @@ public final class ConfigWatcher: @unchecked Sendable {
     private let onChange: @Sendable (String) -> Void
     // Touched only on `queue`.
     private var source: DispatchSourceFileSystemObject?
+    private var fileSource: DispatchSourceFileSystemObject?
     private var pending: DispatchWorkItem?
     private var last: String?
 
@@ -23,7 +27,10 @@ public final class ConfigWatcher: @unchecked Sendable {
         self.onChange = onChange
     }
 
-    deinit { source?.cancel() }
+    deinit {
+        source?.cancel()
+        fileSource?.cancel()
+    }
 
     /// Starts watching. `current` is the text already applied, so it is not
     /// reported again.
@@ -42,13 +49,29 @@ public final class ConfigWatcher: @unchecked Sendable {
             source.setCancelHandler { close(descriptor) }
             source.resume()
             self.source = source
+            armFile()
         }
+    }
+
+    private func armFile() {
+        fileSource?.cancel()
+        fileSource = nil
+        let descriptor = open(file.path, O_EVTONLY)
+        guard descriptor >= 0 else { return }
+        let source = DispatchSource.makeFileSystemObjectSource(
+            fileDescriptor: descriptor, eventMask: [.write, .extend, .delete, .rename, .revoke], queue: queue)
+        source.setEventHandler { [weak self] in self?.schedule() }
+        source.setCancelHandler { close(descriptor) }
+        source.resume()
+        fileSource = source
     }
 
     public func stop() {
         queue.async { [self] in
             source?.cancel()
             source = nil
+            fileSource?.cancel()
+            fileSource = nil
             pending?.cancel()
         }
     }
@@ -68,6 +91,9 @@ public final class ConfigWatcher: @unchecked Sendable {
     }
 
     private func check() {
+        guard source != nil else { return }
+        // Before reading, so a write during it is heard.
+        armFile()
         let text = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
         guard text != last else { return }
         last = text

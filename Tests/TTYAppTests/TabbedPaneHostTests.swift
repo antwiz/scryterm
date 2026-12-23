@@ -93,9 +93,14 @@ private func teardown(_ host: TabbedPaneHost) {
     host.newTab()
     #expect(host.tabCount == 3)
 
+    let tabs = host.allPanes
+    host.select(1)
     host.closeTab(at: 1)
     #expect(host.tabCount == 2)
-    #expect(host.activePanes != nil, "something is still active")
+    #expect(host.activePanes === tabs[2], "the tab after it")
+
+    host.closeTab(at: 1)
+    #expect(host.activePanes === tabs[0], "and the one before, when it was the last")
 }
 
 @MainActor
@@ -136,11 +141,13 @@ private func teardown(_ host: TabbedPaneHost) {
     host.newTab()
     host.select(0)
 
+    let tabs = host.allPanes
     host.selectNext()
-    let second = host.activePanes
+    #expect(host.activePanes === tabs[1])
     host.selectNext()
+    #expect(host.activePanes === tabs[2])
     host.selectNext()
-    #expect(host.activePanes !== second)
+    #expect(host.activePanes === tabs[0], "next from the last wraps")
 
     host.selectPrevious()
     #expect(host.activePanes === host.allPanes.last, "previous from the first wraps")
@@ -375,11 +382,13 @@ private func mouse(_ type: NSEvent.EventType, at point: CGPoint, clicks: Int = 1
     var pending: (@MainActor () -> Void)?
     host.confirmClose = { _, close in pending = close }
 
+    let second = host.allPanes[1]
     host.requestClose(tabAt: 2)
     // While the question is open, another tab closes and the indices shift.
     host.closeTab(at: 0)
     pending?()
-    #expect(host.tabCount == 1, "the third tab went, not whichever is third now")
+    #expect(host.tabCount == 1)
+    #expect(host.allPanes.first === second, "the third tab went, not whichever is third now")
 }
 
 @MainActor
@@ -822,5 +831,56 @@ private func mouse(_ type: NSEvent.EventType, at point: CGPoint, clicks: Int = 1
     #expect(!panes.contains(agent), "the agent left the tab")
     #expect(host.allPanes.last?.contains(agent) == true, "and has a tab of its own")
     #expect(panes.companion != nil && panes.companion !== agent, "a fresh companion took its place")
-    #expect(agent.session.process.pid > 0)
+    #expect(kill(agent.session.process.pid, 0) == 0, "moved, not restarted")
+}
+
+/// Its shell exits, a job's run is tidied away, its button is clicked: what
+/// is being typed in front must not land in another shell.
+@MainActor
+@Test func closingATabBehindTheOneInFrontLeavesItInFront() throws {
+    let host = try makeHost()
+    defer { teardown(host) }
+    for _ in 0..<3 { host.openTab(select: false) }
+    host.select(1)
+    let front = try #require(host.activePanes)
+    var told = 0
+    host.onActiveChanged = { _ in told += 1 }
+
+    host.closeTab(at: 3)
+    #expect(host.activePanes === front, "one after it")
+    #expect(host.activeTabIndex == 1)
+    host.closeTab(at: 0)
+    #expect(host.activePanes === front, "one before it")
+    #expect(host.activeTabIndex == 0)
+    #expect(!front.isHidden)
+    #expect(told == 0, "nothing came to the front")
+    #expect(host.tabBar.tabs.map(\.isActive) == [true, false])
+
+    host.closeTab(at: 0)
+    #expect(host.activePanes != nil && host.activePanes !== front, "the one in front gives way to a neighbour")
+}
+
+@MainActor
+@Test func aBackgroundTabsLastPaneClosingLeavesTheOneInFront() throws {
+    let host = try makeHost()
+    defer { teardown(host) }
+    host.newTab()
+    let tabs = host.allPanes
+    #expect(host.activePanes === tabs[1])
+
+    tabs[0].closeFocused()
+    #expect(host.tabCount == 1)
+    #expect(host.activePanes === tabs[1])
+    #expect(!tabs[1].isHidden)
+}
+
+@MainActor
+@Test func closingATabBehindTheDashboardLeavesTheDashboard() throws {
+    let host = try makeHost()
+    defer { teardown(host) }
+    host.openTab(select: false)
+    host.openDashboard()
+    host.closeTab(at: 0)
+    #expect(host.showsDashboard)
+    #expect(host.homePanes != nil, "and it follows a tab that is there")
 }

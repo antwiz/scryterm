@@ -4,6 +4,13 @@ Everything Scry does, every shortcut and every setting. How each feature
 works inside is in [explainers](explainers/README.md); writing a theme is
 in [themes.md](themes.md).
 
+## The first launch
+
+The first time Scry opens, it asks for a theme, a font, status symbols and
+a few settings, beside a preview that updates as you choose. You can skip
+it, and open it again with **Scry → Welcome to Scry…**. Choices are saved
+to the config file as you make them.
+
 ## Windows, tabs and panes
 
 | Shortcut | |
@@ -35,9 +42,10 @@ an agent opened sits indented under its own. Hover a tab, or press ⌘I, for
 its activity card: what every pane in it is doing, and for how long.
 
 At the foot of a sidebar, **What's new** opens this version's changelog
-on a card while the pointer rests on it, and the gear beside it opens
-Settings (⌘,). The card is the newest section of `CHANGELOG.md`, which
-the app carries with it.
+on a card while the pointer rests on it, the question mark opens Scry's
+issues on GitHub, where you can report a problem (also **Help › Report an
+Issue on GitHub**), and the gear opens Settings (⌘,). The card is the
+newest section of `CHANGELOG.md`, which the app carries with it.
 
 Drag the tab bar's inner edge to resize it: a sidebar's width, or the
 height of a bar along the top or bottom. The size is saved as
@@ -157,8 +165,8 @@ section with nothing to say is not drawn, and a folded one stops asking.
 - **Containers**: Docker, OrbStack, Colima or Podman, grouped by Compose
   project, live from the engine's events. Logs and a shell open in a
   split; stopping or removing anything asks first.
-- **Scheduled**: each scheduled job as an alarm clock counting down to its
-  next run.
+- **Scheduled**, once [scheduled jobs](#scheduled-jobs) are turned on: each
+  job as an alarm clock counting down to its next run.
 
 The panel reads git only while it is open, and never runs anything a
 repository could use to run code of its own. `ci`, `ports` and
@@ -179,19 +187,26 @@ as a leaf of the same layout.
   nothing remote: images are named, never fetched.
 - **The file on disk wins.** A clean buffer follows the file at once; with
   edits of your own, Scry asks before replacing them.
-- **⌘S** saves in place, keeping the file's encoding, line endings, byte
-  order mark and permissions, so a save shows in a diff as what you
-  changed.
+- **⌘S** saves in place, keeping the file's encoding, line endings (mixed
+  ones too), byte order mark and permissions, so a save shows in a diff as
+  what you changed.
 - Closing a pane, tab or window, or quitting, asks about unsaved files
   first.
 
 ## Scheduled jobs
 
+*Experimental, and off by default.* Turn them on in Settings, or with
+`scheduled-jobs = true`. While they are off, nothing shows them and no job
+runs; job files and their history are kept. Turning them on runs nothing
+that came due while they were off.
+
 **⌥⌘J** makes a job: pick an agent and a model, write a prompt, and say
 when -- a cron schedule, or once at a date. Each run opens as a tab behind
 the one in front, typed into its shell where you can see it, so you can
 answer it or pick it up later. A job can run in a worktree of its own, so
-it never touches what you are working on.
+it never touches what you are working on. That worktree goes when the run's
+tab closes, unless it holds something you would lose: a change, a commit no
+branch has, or a file git ignores that is not a cache.
 
 A job is a text file, `~/.config/scry/jobs/<name>.md`, and the sheet edits
 it. A job runs on its schedule only once you have approved the file as it
@@ -285,6 +300,8 @@ decides.
 | `tab-font-family`, `tab-font-size`, `tab-detail-font-size` | The font of tab labels and the lines under them, and their sizes. |
 | `tab-bar-width`, `tab-bar-height` | The tab bar's size down the side, or along the top or bottom, in points. Dragging its edge sets these. |
 | `tab-folder` | Show each tab's folder, short and dimmed, after its name in a sidebar. |
+| `status-symbols` | The pixel symbols for a tab that is working, waiting, finished or failed: `theme` (the default) for the theme's own, `shapes`, `signs`, `faces` or `weather`. |
+| `status-symbol-working`, `status-symbol-waiting`, `status-symbol-finished`, `status-symbol-failed` | Take one status's symbol from another set, by the same names. |
 | `directory-bar` | Each pane's directory bar: `top` (the default), `bottom` or `off`. |
 | `window-directory` | Put the focused pane's folder in the title bar. |
 | `sprites`, `sprite-scale` | Experimental: draw the theme's pixel-art sprites, and scale them. Off by default. |
@@ -316,6 +333,7 @@ decides.
 | `ci` | Show the branch's CI, read with your `gh` or `glab` login (`auto`), or never ask (`off`). |
 | `ports` | Show what each pane's programs serve (`auto`), or never read them (`off`). |
 | `containers` | Show the container engine's containers (`auto`), or never ask (`off`). |
+| `scheduled-jobs` | Experimental: run agents on a [schedule](#scheduled-jobs). Off by default. |
 | `control` | Who may drive Scry with `scry-ctl`: `panes` (programs in its panes, the default), `all`, or `off`. Applies at the next launch. |
 
 ### From the command line

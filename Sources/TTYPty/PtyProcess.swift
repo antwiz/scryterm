@@ -89,6 +89,15 @@ public final class PtyProcess: @unchecked Sendable {
     public let pid: pid_t
     public let configuration: Configuration
 
+    /// How long one visit to the tty may last, in nanoseconds.
+    private static let longestTurn: UInt64 = 8_000_000
+    /// A read this large comes from a program with more to print; a prompt,
+    /// a spinner or an echo is shorter, and nothing is worth waiting for.
+    private static let fullRead = 512
+    /// More than a tty holds. A program the child left running can print
+    /// without end, and the child has still exited.
+    private static let mostLeftByExit = 1 << 20
+
     private let queue: DispatchQueue
     private let lock = NSLock()
     private var readSource: DispatchSourceRead?
@@ -97,9 +106,10 @@ public final class PtyProcess: @unchecked Sendable {
 
     /// Spawns `configuration` on a fresh pty sized to `size`.
     ///
-    /// Output is delivered to `onOutput` on a private serial queue, as a
-    /// borrowed buffer that must not escape the call -- it is reused for every
-    /// read so a terminal can consume bytes with no copy. `onExit` fires once,
+    /// Output is delivered to `onOutput` in order, one call at a time, as a
+    /// borrowed buffer that must not escape the call. Which of two private
+    /// queues calls it changes with the output (`OutputHandoff`), so it must
+    /// not depend on one. `onExit` fires once,
     /// after the final output has been delivered.
     public init(
         _ configuration: Configuration,
@@ -109,7 +119,7 @@ public final class PtyProcess: @unchecked Sendable {
     ) throws {
         self.configuration = configuration
         self.pty = try Pty(size: size)
-        self.queue = DispatchQueue(label: "dev.scry.pty.\(configuration.executable)")
+        self.queue = DispatchQueue(label: "dev.scry.pty.\(configuration.executable)", qos: .userInitiated)
 
         do {
             guard let slave = pty.slaveFD else { throw PtyError.closed }
@@ -277,22 +287,43 @@ public final class PtyProcess: @unchecked Sendable {
             byteCount: capacity, alignment: 16
         )
 
+        let handoff = OutputHandoff(
+            label: "dev.scry.pty.parse.\(configuration.executable)", qos: .userInitiated, handler: onOutput)
+
         /// Reads until the tty has nothing more to give. Returns true once the
         /// child has closed it. Both sources call this, and both run on the
         /// same serial queue, so reads never overlap on the shared buffer.
-        let drain: @Sendable () -> Bool = { [weak self] in
+        ///
+        /// The read source reads ahead of a program in full flow, when there
+        /// is a core to spare for it: it lingers for the next write, and may
+        /// hand over the parsing. It goes back to dispatch now and then all
+        /// the same, since the child's exit waits on this queue. The exit
+        /// takes only what the child can have left.
+        let drain: @Sendable (_ isExit: Bool) -> Bool = { [weak self] isExit in
             guard let self else { return true }
+            let turnEnds = DispatchTime.now().uptimeNanoseconds + Self.longestTurn
+            var taken = 0
+            var hasSlot = false
+            defer { if hasSlot { ReadAheadSlots.shared.give() } }
+            var isFlowing = false
             while true {
                 let outcome: Pty.ReadOutcome
                 do {
-                    outcome = try self.pty.read(into: buffer)
+                    outcome = try isFlowing ? self.pty.readLingering(into: buffer) : self.pty.read(into: buffer)
                 } catch {
                     return true
                 }
                 switch outcome {
                 case .bytes(let count):
                     guard count > 0 else { return false }
-                    onOutput(UnsafeRawBufferPointer(rebasing: buffer[0..<count]))
+                    let isFull = !isExit && count >= Self.fullRead
+                    if isFull, !hasSlot { hasSlot = ReadAheadSlots.shared.take() }
+                    isFlowing = isFull && hasSlot
+                    handoff.take(UnsafeRawBufferPointer(rebasing: buffer[0..<count]), mayHandOver: hasSlot)
+                    taken += count
+                    if isExit ? taken > Self.mostLeftByExit : DispatchTime.now().uptimeNanoseconds > turnEnds {
+                        return false
+                    }
                 case .wouldBlock:
                     return false
                 case .endOfFile:
@@ -306,7 +337,8 @@ public final class PtyProcess: @unchecked Sendable {
         )
         self.readSource = readSource
         readSource.setEventHandler { [weak self] in
-            guard drain() else { return }
+            guard drain(false) else { return }
+            handoff.finish()
             self?.finish(onExit: onExit)
         }
         // The master closes here, not when the child is reaped: dispatch
@@ -327,7 +359,8 @@ public final class PtyProcess: @unchecked Sendable {
         )
         self.exitSource = exitSource
         exitSource.setEventHandler { [weak self] in
-            _ = drain()
+            _ = drain(true)
+            handoff.finish()
             self?.finish(onExit: onExit)
         }
 

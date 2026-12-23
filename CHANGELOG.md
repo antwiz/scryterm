@@ -15,12 +15,22 @@ The first public release.
   `@media (prefers-color-scheme: …)`. The window opens on the night;
   `appearance = light` keeps to the day, `appearance = system` follows
   macOS between them, and a name like `cozy-night` keeps to one half.
+- Setup on first launch: choose a theme, a font, status symbols and a few
+  settings, with a live preview. It can be skipped, and opened again from
+  the Scry menu.
+- Four sets of pixel status symbols for tabs, besides each theme's own:
+  shapes, signs, faces and weather. Use a whole set, or choose the symbol
+  for each status.
+- Help, in the menu bar and at the foot of the sidebar, opens Scry's
+  issues on GitHub to report a problem.
 - Pixel-art sprites in the window, each tab and each pane that act out
   commands, failures, bells and agents' turns, and speak when clicked.
 - Splits, tabs and windows; a command palette; search through scrollback;
   ⌘-click links; a quick terminal on a global hotkey.
 - A deep scrollback: 50 MB a pane, about 48,000 lines, compressed while the
   pane is quiet to a few percent of that (`scrollback-limit-bytes`).
+- Output is read while earlier output is still being parsed, so long
+  coloured or wide-character output prints nearly twice as fast.
 - Synchronized output (mode 2026): a program's redraw is shown whole or not
   at all.
 - Session restore, after a quit or a crash: windows, tabs, splits,
@@ -61,13 +71,14 @@ The first public release.
     each is local, on the network or public through a tunnel.
   - **Containers**: the Docker engine's containers and images.
 - A dashboard tab (⌥⌘B) with all of the panel at once.
-- Scheduled jobs (⌥⌘J): an agent, a model, a prompt and a time, as a text
+- Experimental, and off until `scheduled-jobs = true` or its switch in
+  Settings: scheduled jobs (⌥⌘J), an agent, a model, a prompt and a time, as a text
   file. Each run opens as a tab you can answer or continue later; the
   panel's Scheduled section shows each job as a pixel alarm clock and its
   runs as small terminals. Times missed while asleep run once on wake.
   A job file the sheet did not save waits for your approval before it
   runs on its schedule.
-- Scheduled jobs are listed under the tabs too, each with a clock
+- Scheduled jobs, once on, are listed under the tabs too, each with a clock
   counting down to its next run; a click goes to its run or the job.
 - A plus under the last tab, or at the end of a bar across the top or
   bottom, opens a new tab.
@@ -119,3 +130,33 @@ The first public release.
   not reading wait their turn instead of spinning the app.
 - The wheel over a pager or editor that never asked for the mouse sends
   the arrow keys it expects in application cursor mode.
+- Closing a tab behind the one you are in, or its shell exiting, leaves
+  you where you are. Another tab could come to the front and take what
+  you were typing.
+- Printing a binary file, or text full of characters no font has, no
+  longer freezes the window while it looks for a font for each one.
+- A screen with hundreds of different emoji no longer stops its pane
+  drawing.
+- A program that quits without clearing its progress no longer leaves
+  its tab working.
+- A number far out of range in a theme, or a negative line count given
+  to `scry-ctl read`, no longer ends the app.
+- Opening the Changes or History section on a repository runs no
+  signature checker it names, and fetches nothing a partial clone left
+  behind.
+- Companion panes withhold more: commands inside `bash -c`, `ssh`,
+  `xargs` and the like, options placed between a rule's words, and
+  patterns such as `cat .e*` that could name a secret file.
+- Changes lists every file when one of them has Windows line endings,
+  gives the right paths whatever your git `diff` settings, and notices a
+  commit made in a linked worktree.
+- CI notices that you have signed in to `gh` or `glab`, without a
+  relaunch.
+- Scheduled jobs: a run's worktree is kept when it holds files git
+  ignores, unless they are caches; a job renamed during its run still
+  sees it end; a run waiting for you is never joined by a second; and
+  schedules keep to the right day on a Mac set to another calendar.
+- The config file and job files are read again when an editor saves them
+  in place, and a config file with Windows line endings is understood.
+- The editor keeps a file's mixed line endings, and the byte order of a
+  UTF-16 file.

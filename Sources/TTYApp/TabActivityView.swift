@@ -332,7 +332,7 @@ public final class TabActivityView: NSView {
         foreground = colour(theme.foreground)
         fontFamily = theme.tabs.fontFamily
         pixelMarks = theme.tabs.pixelMarks
-        icons = ThemeIcons(theme.icons)
+        icons = ThemeIcons(theme)
         needsDisplay = true
     }
 }

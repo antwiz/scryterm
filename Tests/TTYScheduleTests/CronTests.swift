@@ -144,3 +144,19 @@ struct CronNextTests {
         #expect(cron.latest(after: date(2026, 12, 1, 12), through: date(2026, 12, 1, 15), in: newYork) == nil)
     }
 }
+
+struct CalendarTests {
+    /// A Mac set to another calendar numbers its years, months and days
+    /// otherwise; a Monday is a Monday in all of them.
+    @Test(arguments: [Calendar.Identifier.buddhist, .japanese, .islamicUmmAlQura, .hebrew, .persian, .chinese])
+    func aScheduleIsGregorianWhateverTheMacShows(_ identifier: Calendar.Identifier) throws {
+        var other = Calendar(identifier: identifier)
+        other.timeZone = newYork.timeZone
+        let now = date(2026, 12, 23, 12)
+        for line in ["0 9 * * 1", "30 6 15 * *", "0 0 1 1 *", "0 9 29 2 *"] {
+            let schedule = try CronSchedule(line)
+            #expect(schedule.next(after: now, in: other) == schedule.next(after: now, in: newYork), "\(line)")
+        }
+        #expect(try CronSchedule("0 9 * * 1").next(after: now, in: other) == date(2026, 12, 28, 9))
+    }
+}

@@ -15,8 +15,9 @@ func report(_ diagnostics: [Diagnostic]) {
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let options: Options
-    /// Every terminal window, oldest first.
-    private(set) var windows: [TerminalWindow] = []
+    /// Every terminal window, oldest first. Only `adopt` and a window's
+    /// closing change it, and a test, which never puts one on screen.
+    var windows: [TerminalWindow] = []
     private var themeWatcher: ThemeWatcher?
     private(set) var factory: PaneFactory?
     /// The theme as last loaded, before the zoom, so zooming does not read the
@@ -39,6 +40,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Scheduled jobs, one scheduler for every window. It runs only in the
     /// app's own session, never in a capture, a test or a `swift run` with
     /// a command: a job firing there would start an agent nobody asked for.
+    /// And only while the `scheduled-jobs` setting is on.
     let scheduler = JobScheduler.standard(configDirectory: ConfigLocation.directory())
 
     init(options: Options) {
@@ -116,11 +118,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             factory?.companionRules = effective.companionRules
             // Before the first pane, which is told where the socket is.
             startControl()
-            startJobs()
-            let restored = effective.restoreSession ? restoreSession() : []
+            applyScheduledJobs(launching: true)
+            // Onboarding opens the first window itself, when it ends.
+            let welcomes = options.captureWelcome != nil || isFirstRun
+            let restored = effective.restoreSession && !welcomes ? restoreSession() : []
             let window =
-                try restored.first
-                ?? openWindow(program: effective.launchConfiguration, history: setAsideNotice)
+                try welcomes
+                ? nil
+                : restored.first ?? openWindow(program: effective.launchConfiguration, history: setAsideNotice)
             startSaving()
 
             if let path = effective.themePath, effective.watchTheme {
@@ -136,7 +141,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
 
-            runCaptureHooks(window)
+            if let window { runCaptureHooks(window) } else { try startWelcome() }
             NSApp.activate(ignoringOtherApps: true)
         } catch {
             FileHandle.standardError.write(Data("could not start: \(error)\n".utf8))
@@ -145,6 +150,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        welcome?.close()
         scheduler.stop()
         saveTimer?.invalidate()
         saveSession(finished: true)
@@ -169,6 +175,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc func closeWindow(_ sender: Any?) {
+        if let welcome, welcome.window.isKeyWindow { return welcome.window.performClose(sender) }
         activeWindow?.window.performClose(sender)
     }
 
@@ -216,7 +223,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // tab bar, dividers, focus ring -- only learns it here.
         window.apply(theme)
         configure(window)
-        if scheduler.isRunning { window.scheduler = scheduler }
         // What a drag leaves goes into the config file, and comes back the way
         // a hand edit would.
         window.host.onTabBarResized = { [weak self] isWidth, size in
@@ -227,6 +233,61 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self.settings.settings.tabBarHeight = size
             }
             self.settings.saveNow()
+        }
+    }
+
+    // MARK: - Onboarding
+
+    private var welcome: OnboardingWindowController?
+
+    /// Whether to open on onboarding instead of a terminal. Only in the
+    /// app's own session, for the reasons only that keeps one: a capture, a
+    /// test or a `swift run` with a command is not someone's first launch.
+    private var isFirstRun: Bool {
+        guard let sessions, savesSession else { return false }
+        return FirstRun.standard().claim(
+            hasConfig: FileManager.default.fileExists(atPath: configFile.path), hasSession: sessions.load() != nil)
+    }
+
+    @objc func showWelcome(_ sender: Any?) {
+        do {
+            try startWelcome()
+        } catch {
+            NSLog("could not open onboarding: \(error)")
+        }
+    }
+
+    /// Opens onboarding, or brings it forward. Without it there would be no
+    /// window at all on a first launch, so a failure to open it is thrown.
+    private func startWelcome() throws {
+        if let welcome { return welcome.window.makeKeyAndOrderFront(nil) }
+        guard let factory else { throw StartupError.notLaunched }
+        let controller = try OnboardingWindowController(
+            settings: settings, theme: factory.theme, step: options.captureWelcomeStep,
+            makePane: factory.makePreviewPane)
+        controller.openTerminal = { [weak self] in
+            // Opened from the menu, there is a terminal to go back to.
+            guard let self, self.windows.isEmpty, self.options.captureWelcome == nil else { return nil }
+            do {
+                return try self.openWindow().window
+            } catch {
+                FileHandle.standardError.write(Data("could not start: \(error)\n".utf8))
+                exit(1)
+            }
+        }
+        controller.onClose = { [weak self] in self?.welcome = nil }
+        welcome = controller
+        controller.present()
+        guard let path = options.captureWelcome else { return }
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(self.options.captureAfter))
+            do {
+                try controller.capturePNG(to: path)
+                print("wrote \(path)")
+            } catch {
+                FileHandle.standardError.write(Data("capture failed: \(error)\n".utf8))
+            }
+            NSApp.terminate(nil)
         }
     }
 
@@ -284,7 +345,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private lazy var sessions: SessionStore? = {
         let isApp = Bundle.main.bundleURL.pathExtension == "app"
         let isOwnSession =
-            options.command.isEmpty && options.captureSettings == nil
+            options.command.isEmpty && options.captureSettings == nil && options.captureWelcome == nil
             && options.splits.isEmpty && options.extraTabs == 0
         return isApp && isOwnSession ? SessionStore.standard() : nil
     }()
@@ -385,6 +446,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.showsDirectory = effective.windowDirectory
         window.changesFollowAgents = effective.changesFollowAgents
         window.setIntegrations(ci: effective.ci, ports: effective.ports, containers: effective.containers)
+        // Set only when it moves: the panel lays out again for it.
+        let jobs = scheduler.isRunning ? scheduler : nil
+        if window.scheduler !== jobs { window.scheduler = jobs }
         window.notifier = notifier
         notifier?.isEnabled = effective.desktopNotifications
     }
@@ -393,8 +457,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: - Scheduled jobs
 
-    private func startJobs() {
-        guard sessions != nil, savesSession else { return }
+    /// Starts or stops the scheduler with its setting, and shows or hides
+    /// its commands. Stopping leaves the job files, their history and any
+    /// run's tab alone.
+    private func applyScheduledJobs(launching: Bool = false) {
+        MainMenu.showJobs(effective.scheduledJobs, in: NSApp.mainMenu)
+        if effective.scheduledJobs {
+            startJobs(catchingUp: launching)
+        } else {
+            scheduler.stop()
+        }
+    }
+
+    private func startJobs(catchingUp: Bool) {
+        guard sessions != nil, savesSession, !scheduler.isRunning else { return }
         // A run opens behind the tab in front of the user's terminal window
         // -- never the quick terminal, which hides itself.
         scheduler.openRun = { [weak self] directory, command in
@@ -411,7 +487,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSApp.activate(ignoringOtherApps: true)
             _ = self?.allWindows.first { $0.reveal(pane) }
         }
-        scheduler.start()
+        scheduler.start(catchingUp: catchingUp)
     }
 
     @objc func newScheduledJob(_ sender: Any?) {
@@ -518,11 +594,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         present(loadedTheme)
     }
 
-    /// A loaded theme as the windows get it: at the current zoom, and
-    /// without its sprites unless the settings ask for them.
+    /// A loaded theme as the windows get it: at the current zoom, without
+    /// its sprites unless the settings ask for them, and with the user's
+    /// status symbols.
     private func shown(_ theme: ResolvedTheme) -> ResolvedTheme {
         var shown = zoom.applied(to: theme)
         if !effective.sprites { shown.sprites = [:] }
+        shown.use(effective.statusSymbols)
         return shown
     }
 
@@ -532,6 +610,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let zoomed = shown(theme)
         factory?.update(zoomed)
         for window in allWindows { window.apply(zoomed) }
+        welcome?.apply(zoomed)
         // Rule themes are laid over this one, so they are rebuilt with it.
         ruleThemes.removeAll()
         ruleChoices.removeAll()
@@ -623,6 +702,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         settingsWindow?.present()
     }
 
+    /// Opens Scry's issues in the browser: where to report a problem, and
+    /// where to see whether someone already has. Nothing about the user or
+    /// their machine goes with it.
+    @objc func showIssues(_ sender: Any?) {
+        NSWorkspace.shared.open(URL(string: "https://github.com/antwiz/scryterm/issues")!)
+    }
+
     @objc func openConfigFile(_ sender: Any?) {
         if !FileManager.default.fileExists(atPath: configFile.path) { settings.saveNow() }
         let probe = URL(fileURLWithPath: "/tmp/scry.txt")
@@ -651,7 +737,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             || (turned && settings.themeAdapts)
         {
             reloadTheme()
-        } else if effective.sprites != previous.sprites, let loadedTheme {
+        } else if effective.sprites != previous.sprites || effective.statusSymbols != previous.statusSymbols,
+            let loadedTheme
+        {
             present(loadedTheme)
         }
         if effective.themePath != previous.themePath || effective.watchTheme != previous.watchTheme
@@ -661,6 +749,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             themeWatcher = nil
             if let path = effective.themePath, effective.watchTheme { startWatching(path) }
         }
+        if effective.scheduledJobs != previous.scheduledJobs { applyScheduledJobs() }
         for window in allWindows { configure(window) }
         if effective.themeRules != previous.themeRules {
             chosen.removeAll()

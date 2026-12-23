@@ -91,6 +91,22 @@ public enum SettingsSchema {
             summary:
                 "Show each tab's folder, short and dimmed, after its name in a tab bar down the side. Off by default."),
         SettingKey(
+            name: "status-symbols", kind: .keyword(StatusSymbols.allCases.map(\.rawValue)),
+            summary:
+                "The set of pixel symbols that show what each tab is doing; `theme` (the default) is the theme's own."),
+        SettingKey(
+            name: "status-symbol-working", kind: .keyword(StatusSymbols.allCases.map(\.rawValue)),
+            summary: "The set to take the symbol for a working tab from, instead of `status-symbols`."),
+        SettingKey(
+            name: "status-symbol-waiting", kind: .keyword(StatusSymbols.allCases.map(\.rawValue)),
+            summary: "The set to take the symbol for a tab waiting on you from, instead of `status-symbols`."),
+        SettingKey(
+            name: "status-symbol-finished", kind: .keyword(StatusSymbols.allCases.map(\.rawValue)),
+            summary: "The set to take the symbol for a finished tab from, instead of `status-symbols`."),
+        SettingKey(
+            name: "status-symbol-failed", kind: .keyword(StatusSymbols.allCases.map(\.rawValue)),
+            summary: "The set to take the symbol for a failed tab from, instead of `status-symbols`."),
+        SettingKey(
             name: "bitmap-font", kind: .text,
             summary: "A BDF font to draw the grid with, as pixel art."),
         SettingKey(
@@ -174,6 +190,11 @@ public enum SettingsSchema {
                 "Show the container engine's containers and images in the side panel when Docker, OrbStack, Colima or Podman answers (the default), or never ask."
         ),
         SettingKey(
+            name: "scheduled-jobs", kind: .boolean,
+            summary:
+                "Experimental: run a coding agent on a schedule, each run in a tab of its own. While off, no job is shown and none runs. Off by default."
+        ),
+        SettingKey(
             name: "companion-withhold", kind: .list,
             summary:
                 "A command a companion pane never shares, as words with globs: `terraform output`. One per line, added to the built-in list; `-env` shares a built-in again."
@@ -245,6 +266,11 @@ public struct Settings: Sendable, Equatable {
     public var tabBarWidth: Int?
     public var tabBarHeight: Int?
     public var tabFolder: Bool?
+    public var statusSymbols: String?
+    public var statusSymbolWorking: String?
+    public var statusSymbolWaiting: String?
+    public var statusSymbolFinished: String?
+    public var statusSymbolFailed: String?
     public var bitmapFont: String?
     public var windowWidth: Int?
     public var windowHeight: Int?
@@ -267,6 +293,7 @@ public struct Settings: Sendable, Equatable {
     public var ci: String?
     public var ports: String?
     public var containers: String?
+    public var scheduledJobs: Bool?
     /// Lines of `companion-withhold` and `companion-secret-file`, in order:
     /// each adds a rule, or with a leading `-` takes a built-in away.
     public var companionWithhold: [String] = []
@@ -416,6 +443,11 @@ public struct Settings: Sendable, Equatable {
         case "pixel-scale": pixelScale = integer()
         case "sprites": sprites = boolean()
         case "tab-folder": tabFolder = boolean()
+        case "status-symbols": statusSymbols = text()
+        case "status-symbol-working": statusSymbolWorking = text()
+        case "status-symbol-waiting": statusSymbolWaiting = text()
+        case "status-symbol-finished": statusSymbolFinished = text()
+        case "status-symbol-failed": statusSymbolFailed = text()
         case "sprite-scale": spriteScale = number()
         case "tab-font-family": tabFontFamily = text()
         case "tab-font-size": tabFontSize = number()
@@ -450,6 +482,7 @@ public struct Settings: Sendable, Equatable {
         case "ci": ci = text()
         case "ports": ports = text()
         case "containers": containers = text()
+        case "scheduled-jobs": scheduledJobs = boolean()
         default: break
         }
     }
@@ -457,7 +490,7 @@ public struct Settings: Sendable, Equatable {
     /// The text a key is written back as, or nil when it is unset.
     func value(for name: String) -> String? {
         func number(_ value: Double?) -> String? {
-            value.map { $0.rounded() == $0 ? String(Int($0)) : String($0) }
+            value.map { number in Int(exactly: number).map { String($0) } ?? String(number) }
         }
         return switch name {
         case "theme": theme
@@ -472,6 +505,11 @@ public struct Settings: Sendable, Equatable {
         case "pixel-scale": pixelScale.map(String.init)
         case "sprites": sprites.map { $0 ? "true" : "false" }
         case "tab-folder": tabFolder.map { $0 ? "true" : "false" }
+        case "status-symbols": statusSymbols
+        case "status-symbol-working": statusSymbolWorking
+        case "status-symbol-waiting": statusSymbolWaiting
+        case "status-symbol-finished": statusSymbolFinished
+        case "status-symbol-failed": statusSymbolFailed
         case "sprite-scale": number(spriteScale)
         case "tab-font-family": tabFontFamily
         case "tab-font-size": number(tabFontSize)
@@ -502,6 +540,7 @@ public struct Settings: Sendable, Equatable {
         case "ci": ci
         case "ports": ports
         case "containers": containers
+        case "scheduled-jobs": scheduledJobs.map { $0 ? "true" : "false" }
         default: nil
         }
     }
@@ -511,5 +550,30 @@ extension Settings {
     /// `appearance`, with the default for a file that does not say.
     public var appearanceChoice: AppearanceChoice {
         appearance.flatMap(AppearanceChoice.init(rawValue:)) ?? .standard
+    }
+}
+
+extension Settings {
+    private static let symbolKeys: [(StatusSymbols.Status, WritableKeyPath<Settings, String?> & Sendable)] = [
+        (.working, \.statusSymbolWorking), (.waiting, \.statusSymbolWaiting),
+        (.finished, \.statusSymbolFinished), (.failed, \.statusSymbolFailed),
+    ]
+
+    /// The five status symbol keys as the one choice they make. Setting it
+    /// writes only what is not the default.
+    public var symbolChoice: StatusSymbolChoice {
+        get {
+            var choice = StatusSymbolChoice(statusSymbols.flatMap(StatusSymbols.init(rawValue:)) ?? .theme)
+            for (status, key) in Self.symbolKeys {
+                if let symbols = self[keyPath: key].flatMap(StatusSymbols.init(rawValue:)) {
+                    choice.pick(symbols, for: status)
+                }
+            }
+            return choice
+        }
+        set {
+            statusSymbols = newValue.set == .theme ? nil : newValue.set.rawValue
+            for (status, key) in Self.symbolKeys { self[keyPath: key] = newValue.picks[status]?.rawValue }
+        }
     }
 }

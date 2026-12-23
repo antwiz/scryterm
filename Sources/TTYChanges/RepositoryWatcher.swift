@@ -10,13 +10,17 @@ import Foundation
 public final class RepositoryWatcher: @unchecked Sendable {
     private var stream: FSEventStreamRef?
     private let root: String
+    /// Folders watched besides the root: where a linked worktree's `HEAD`,
+    /// index and refs are.
+    private let alsoWatched: [String]
     private let handler: @Sendable ([String]) -> Void
 
-    private init(root: String, handler: @escaping @Sendable ([String]) -> Void) {
+    private init(root: String, alsoWatched: [String] = [], handler: @escaping @Sendable ([String]) -> Void) {
         // FSEvents reports real paths. Foundation's standardizing turns
         // `/private/tmp` into `/tmp`, and a root spelled that way matches
         // no event at all.
         self.root = Self.realPath(root)
+        self.alsoWatched = alsoWatched
         self.handler = handler
     }
 
@@ -33,8 +37,15 @@ public final class RepositoryWatcher: @unchecked Sendable {
         handler: @escaping @Sendable () -> Void
     ) -> RepositoryWatcher? {
         let resolved = realPath(root)
-        let watcher = RepositoryWatcher(root: root) { paths in
-            if paths.contains(where: { matters($0, root: resolved) }) { handler() }
+        let folders = GitFolders(outside: resolved)
+        // Once each: a worktree's own folder is inside the shared one.
+        let watched = folders.map { $0.own.hasPrefix($0.common + "/") ? [$0.common] : Array(Set([$0.own, $0.common])) }
+        let watcher = RepositoryWatcher(root: root, alsoWatched: watched ?? []) { paths in
+            if paths.contains(where: { path in
+                matters(path, root: resolved) || folders.map { matters(path, in: $0) } == true
+            }) {
+                handler()
+            }
         }
         return watcher.start(queue: queue, latency: latency) ? watcher : nil
     }
@@ -81,7 +92,7 @@ public final class RepositoryWatcher: @unchecked Sendable {
                 | kFSEventStreamCreateFlagNoDefer)
         guard
             let created = FSEventStreamCreate(
-                nil, repositoryWatcherCallback, &context, [root] as CFArray,
+                nil, repositoryWatcherCallback, &context, ([root] + alsoWatched) as CFArray,
                 FSEventStreamEventId(kFSEventStreamEventIdSinceNow), latency, flags
             )
         else { return false }
@@ -116,8 +127,23 @@ public final class RepositoryWatcher: @unchecked Sendable {
         let relative = path.dropFirst(prefix.count)
         guard relative.hasPrefix(".git/") || relative == ".git" else { return true }
         let inside = relative.dropFirst(min(5, relative.count))
-        if inside.hasSuffix(".lock") { return false }
-        return inside == "index" || inside == "HEAD" || inside == "packed-refs" || inside.hasPrefix("refs/")
+        return isCheckoutState(inside) || isRef(inside)
+    }
+
+    /// The same for a checkout whose git folder is elsewhere. Another
+    /// worktree's `HEAD` and index are in the shared folder too, and say
+    /// nothing about this one.
+    static func matters(_ path: String, in folders: GitFolders) -> Bool {
+        func inside(_ folder: String) -> Substring? {
+            path.hasPrefix(folder + "/") ? path.dropFirst(folder.count + 1) : nil
+        }
+        return inside(folders.own).map(isCheckoutState) == true || inside(folders.common).map(isRef) == true
+    }
+
+    private static func isCheckoutState(_ name: Substring) -> Bool { name == "index" || name == "HEAD" }
+
+    private static func isRef(_ name: Substring) -> Bool {
+        !name.hasSuffix(".lock") && (name == "packed-refs" || name.hasPrefix("refs/"))
     }
 }
 

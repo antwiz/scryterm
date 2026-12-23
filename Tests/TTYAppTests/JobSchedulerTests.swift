@@ -181,6 +181,25 @@ struct JobSchedulerTests {
         #expect(run.scheduled == harness.date(2026, 12, 1, 12))
     }
 
+    @Test func turningJobsOnRunsNothingThatCameDueWhileTheyWereOff() throws {
+        let harness = try Harness(at: Date())
+        defer { harness.teardown() }
+        harness.clock = harness.date(2026, 12, 1, 8)
+        try harness.write("sweep", schedule: "0 9 * * *")
+        harness.scheduler.start()
+        harness.scheduler.stop()
+        #expect(harness.scheduler.nextWake == nil)
+        #expect(TabbedPaneHost.scheduledJobs(harness.scheduler, at: harness.clock).isEmpty)
+
+        harness.clock = harness.date(2026, 12, 3, 13)
+        harness.scheduler.start(catchingUp: false)
+        #expect(harness.opened.isEmpty)
+        #expect(harness.scheduler.nextWake == harness.date(2026, 12, 4, 9))
+        harness.clock = harness.date(2026, 12, 4, 9, 0, 1)
+        harness.scheduler.evaluate()
+        #expect(harness.opened.count == 1, "its next time runs as usual")
+    }
+
     @Test func aJobThatRunsOncePausesItselfInItsFile() throws {
         let harness = try Harness(at: Date())
         defer { harness.teardown() }
@@ -262,6 +281,27 @@ struct JobSchedulerTests {
         #expect(harness.scheduler.ledger["issue-triage"].runs.count == 1)
     }
 
+    /// Its end is looked for under the job's name, which is now another.
+    @Test func aJobRenamedDuringItsRunStillSeesItEnd() throws {
+        let harness = try Harness(at: Date())
+        defer { harness.teardown() }
+        harness.clock = harness.date(2026, 12, 1, 8, 59)
+        try harness.write("old-name", schedule: "0 * * * *")
+        harness.scheduler.start()
+        harness.clock = harness.date(2026, 12, 1, 9, 0, 1)
+        harness.scheduler.evaluate()
+        var job = try #require(harness.scheduler.jobs.first)
+        job.name = "new-name"
+        try harness.scheduler.save(job, replacing: "old-name")
+        #expect(harness.scheduler.runs(of: "new-name").first?.isLive == true, "still going")
+
+        harness.host.closeTab(at: 1)
+        #expect(harness.scheduler.runs(of: "new-name").first?.outcome == .stopped)
+        harness.clock = harness.date(2026, 12, 1, 10, 0, 1)
+        harness.scheduler.evaluate()
+        #expect(harness.opened.count == 2, "and the next time runs")
+    }
+
     /// The worktree is made from Swift, with git hardened, before the
     /// command is typed; the line only moves into it. Closed clean, it is
     /// removed; with changes in it, it is kept and the run says where.
@@ -312,6 +352,20 @@ struct JobSchedulerTests {
         await harness.pump { harness.scheduler.ledger["sweep"].runs.first?.worktree?.state != .inUse }
         #expect(harness.scheduler.ledger["sweep"].runs.first?.worktree?.state == .kept)
         #expect(FileManager.default.fileExists(atPath: second.path + "/notes.txt"))
+
+        // A third leaves only a file git ignores, which a removal would take
+        // with it unsaid.
+        try "*.log\n".write(toFile: harness.work + "/.git/info/exclude", atomically: true, encoding: .utf8)
+        harness.clock = harness.date(2026, 12, 1, 12)
+        harness.scheduler.runNow("sweep")
+        await harness.pump { harness.opened.count == 3 }
+        let third = try #require(harness.scheduler.ledger["sweep"].runs.first?.worktree)
+        try "report".write(toFile: third.path + "/report.log", atomically: true, encoding: .utf8)
+        harness.host.closeTab(at: 1)
+        _ = harness.scheduler.runs(of: "sweep")
+        await harness.pump { harness.scheduler.ledger["sweep"].runs.first?.worktree?.state != .inUse }
+        #expect(harness.scheduler.ledger["sweep"].runs.first?.worktree?.state == .kept)
+        #expect(FileManager.default.fileExists(atPath: third.path + "/report.log"))
     }
 
     /// A run that would sit at the CLI's sign-in message never opens a tab:

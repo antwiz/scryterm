@@ -113,7 +113,7 @@ private func change(_ path: String, _ added: Int, _ removed: Int = 0) -> FileCha
     let changed = history.update([change("a", 9, 1), change("b", 2)], at: start + 1)
     #expect(Set(changed) == ["a", "b"])
     #expect(history.bursts.last?.lines == 5 + 2)
-    #expect(history.ordered.first?.path == "a" || history.ordered.first?.path == "b")
+    #expect(history.ordered.map(\.path) == ["a", "b"], "changed together, so the larger change first")
     #expect(history.recency(of: "a", at: start + 1) == 1)
     #expect(history.recency(of: "a", at: start + 7, fade: 12) == 0.5)
     #expect(history.recency(of: "a", at: start + 20, fade: 12) == 0)
@@ -233,7 +233,7 @@ private func change(_ path: String, _ added: Int, _ removed: Int = 0) -> FileCha
 // MARK: - Git
 
 @Test func aRealRepositoryIsReadAgainstItsLastCommit() throws {
-    guard let git = GitChanges.locate() else { return }
+    let git = try #require(GitChanges.locate())
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("scry-changes-\(UUID().uuidString)")
         .path
     try FileManager.default.createDirectory(atPath: root, withIntermediateDirectories: true)
@@ -247,6 +247,7 @@ private func change(_ path: String, _ added: Int, _ removed: Int = 0) -> FileCha
         process.standardError = FileHandle.nullDevice
         try process.run()
         process.waitUntilExit()
+        try #require(process.terminationStatus == 0, "git \(arguments.joined(separator: " "))")
     }
     try sh(["init", "-q"])
     try "one\ntwo\nthree\n".write(toFile: root + "/kept.txt", atomically: true, encoding: .utf8)

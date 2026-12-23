@@ -217,3 +217,65 @@ struct LedgerTests {
         #expect(problem?.contains(kept[0]) == true)
     }
 }
+
+struct LiveRunTests {
+    /// Skipped times fill the history while a run waits on an answer. Were
+    /// it pushed out, the next time would start a second run beside it.
+    @Test func aRunWaitingOnTheUserIsNeverForgotten() throws {
+        let start = date(2026, 12, 1)
+        let job = sampleJob(schedule: "*/10 * * * *")
+        var ledger = JobLedger()
+        ledger[job.name].checked = start
+        let waiting = JobRun(scheduled: start, started: start, outcome: .waiting)
+        ledger.record(waiting, for: job.name)
+        for minute in stride(from: 10, through: 1000, by: 10) {
+            let now = start.addingTimeInterval(Double(minute) * 60 + 1)
+            let (decision, checked) = JobPlanner.decide(
+                job, history: ledger[job.name], approved: true, now: now, calendar: newYork)
+            ledger[job.name].checked = checked
+            #expect(decision?.action == .skip)
+            ledger.record(JobRun(scheduled: now, outcome: .skipped), for: job.name)
+        }
+        #expect(ledger[job.name].runs.count == JobLedger.kept)
+        #expect(ledger[job.name].runs.last?.id == waiting.id)
+        #expect(ledger.job(of: waiting.id) == job.name)
+    }
+}
+
+private final class Heard: @unchecked Sendable {
+    private let lock = NSLock()
+    private var times = 0
+    func add() { lock.withLock { times += 1 } }
+    var count: Int { lock.withLock { times } }
+}
+
+struct JobsWatcherTests {
+    /// A folder says nothing of a file in it written where it is.
+    @Test func aJobEditedInPlaceIsNoticedEveryTime() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("jobs-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("a.md")
+        try "one".write(to: file, atomically: true, encoding: .utf8)
+        let heard = Heard()
+        let watcher = JobsWatcher(folder: folder) { heard.add() }
+        watcher.start()
+        defer { watcher.stop() }
+        try await Task.sleep(for: .milliseconds(200))
+
+        func append() throws {
+            let handle = try FileHandle(forWritingTo: file)
+            try handle.seekToEnd()
+            try handle.write(contentsOf: Data("more".utf8))
+            try handle.close()
+        }
+        // In place, then replaced by a rename, then the new one in place.
+        for change in [append, { try "two".write(to: file, atomically: true, encoding: .utf8) }, append] {
+            let before = heard.count
+            try change()
+            for _ in 0..<60 where heard.count == before { try await Task.sleep(for: .milliseconds(50)) }
+            #expect(heard.count > before)
+            try await Task.sleep(for: .milliseconds(400))
+        }
+    }
+}

@@ -237,8 +237,13 @@ private final class Folder {
     defer { teardown(container) }
     container.openFile(file)
     let editor = try #require(container.focusedEditor)
-    editor.onClose?(editor)
+    func button(in view: NSView) -> NSButton? {
+        if let button = view as? NSButton, button.accessibilityLabel() == "Close file" { return button }
+        return view.subviews.lazy.compactMap(button(in:)).first
+    }
+    try #require(button(in: editor)).performClick(nil)
     #expect(container.paneCount == 1)
+    #expect(container.focusedEditor == nil)
 }
 
 @MainActor
@@ -324,7 +329,7 @@ private func row(_ text: String) -> [Terminal.CellText] {
 
 @MainActor
 @Test func aChangedFileOpensAtItsChangeWithTheLinesKnown() throws {
-    guard let git = GitChanges.locate() else { return }
+    let git = try #require(GitChanges.locate())
     let folder = try Folder()
     let root = folder.url.path
     func sh(_ arguments: [String]) throws {
@@ -336,6 +341,7 @@ private func row(_ text: String) -> [Terminal.CellText] {
         process.standardError = FileHandle.nullDevice
         try process.run()
         process.waitUntilExit()
+        try #require(process.terminationStatus == 0, "git \(arguments.joined(separator: " "))")
     }
     try sh(["init", "-q"])
     let file = try folder.write("a.txt", "one\ntwo\nthree\n")
@@ -352,7 +358,7 @@ private func row(_ text: String) -> [Terminal.CellText] {
 
 @MainActor
 @Test func aPickedCommitsLinesAreTheOnesItWrote() async throws {
-    guard let git = GitChanges.locate() else { return }
+    let git = try #require(GitChanges.locate())
     let folder = try Folder()
     let root = folder.url.path
     func sh(_ arguments: [String]) throws {
@@ -364,6 +370,7 @@ private func row(_ text: String) -> [Terminal.CellText] {
         process.standardError = FileHandle.nullDevice
         try process.run()
         process.waitUntilExit()
+        try #require(process.terminationStatus == 0, "git \(arguments.joined(separator: " "))")
     }
     try sh(["init", "-q"])
     let file = try folder.write("a.txt", "one\ntwo\n")

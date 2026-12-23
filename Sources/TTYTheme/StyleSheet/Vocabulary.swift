@@ -84,7 +84,8 @@ public enum ValueKind: Sendable {
     }
 
     private static func format(_ value: Double) -> String {
-        value == value.rounded() ? String(Int(value)) : String(value)
+        // Any number a theme can hold is formatted here, to say it is wrong.
+        Int(exactly: value).map { String($0) } ?? String(value)
     }
 }
 
@@ -366,6 +367,12 @@ public enum ThemeVocabulary {
         Dictionary(uniqueKeysWithValues: elements.map { ($0.element, $0) })
 
     public static func schema(for element: String) -> ElementSchema? { byName[element] }
+
+    /// A number as near to what was written as its property allows.
+    static func clamp(_ value: Double, element: String, property: String) -> Double {
+        guard case .number(let range)? = byName[element]?.properties[property] else { return value }
+        return min(max(value, range.lowerBound), range.upperBound)
+    }
 
     // MARK: - Validation
 

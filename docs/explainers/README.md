@@ -5,10 +5,13 @@ code is, and what bit us. Read one before changing what it covers.
 
 | Feature | Explainer |
 | --- | --- |
+| The first launch: a few choices beside a live preview | [onboarding.md](onboarding.md) |
 | Typing Japanese, Chinese, Korean, accents, emoji, dictation | [input-methods.md](input-methods.md) |
 | Cmd-F through the screen and scrollback | [scrollback-search.md](scrollback-search.md) |
 | How much history a pane keeps, and compressing it at rest | [scrollback.md](scrollback.md) |
 | Synchronized output: not drawing a half-finished screen | [render-holds.md](render-holds.md) |
+| From a program to the terminal, quickly | [reading-output.md](reading-output.md) |
+| When a pane draws, and sleeping when it need not | [frame-loop.md](frame-loop.md) |
 | Building only the rows that changed | [row-reuse.md](row-reuse.md) |
 | Cmd-click to open a link | [links.md](links.md) |
 | Files beside the agent: the editor pane, and recaps | [editor.md](editor.md) |
