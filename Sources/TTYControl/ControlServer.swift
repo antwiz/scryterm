@@ -22,6 +22,11 @@ public final class ControlServer: @unchecked Sendable {
     /// `send` of a pasted file a few megabytes at most.
     static let requestLimit = 16 << 20
 
+    /// The umask is the process's, so one server at a time changes it: two
+    /// at once would each put back what the other had set. A folder made
+    /// meanwhile would be shut to its owner, so that takes the lock too.
+    private static let binding = NSLock()
+
     public init(path: String, handler: @escaping Handler) {
         self.path = path
         self.handler = handler
@@ -29,9 +34,11 @@ public final class ControlServer: @unchecked Sendable {
 
     public func start() throws {
         let folder = (path as NSString).deletingLastPathComponent
-        try FileManager.default.createDirectory(
-            atPath: folder, withIntermediateDirectories: true,
-            attributes: [.posixPermissions: 0o700])
+        try Self.binding.withLock {
+            try FileManager.default.createDirectory(
+                atPath: folder, withIntermediateDirectories: true,
+                attributes: [.posixPermissions: 0o700])
+        }
         // A socket left by a crashed run with this pid would refuse the bind.
         unlink(path)
         let descriptor = socket(AF_UNIX, SOCK_STREAM, 0)
@@ -39,13 +46,15 @@ public final class ControlServer: @unchecked Sendable {
         var address = try ControlSocket.socketAddress(path)
         // Created 0600 from the start, not chmod-ed after a moment of being
         // anyone's: the umask applies to the bind.
-        let previous = umask(0o177)
-        let bound = withUnsafePointer(to: &address) {
-            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                bind(descriptor, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
+        let bound = Self.binding.withLock {
+            let previous = umask(0o177)
+            defer { umask(previous) }
+            return withUnsafePointer(to: &address) {
+                $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                    bind(descriptor, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
+                }
             }
         }
-        umask(previous)
         // On the listener, which every connection inherits it from: set on
         // the connection it fails with EINVAL once the client has hung up,
         // which is exactly when the answer's write would raise the signal.

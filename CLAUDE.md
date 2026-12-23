@@ -1171,6 +1171,9 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   pane's environment.
 - The socket is bound under `umask(0o177)`, so it is never briefly open to
   others before a chmod.
+  The umask is the whole process's, so the bind and the folder it is in
+  take one lock: two servers at once restored each other's, and every
+  folder the process made afterwards was shut to it.
 - **The command the app is launched with runs in the first pane only.**
   Given to every pane, an agent launched that way that opens a split starts
   itself again in it, and that one splits too: a fork bomb of agents.
