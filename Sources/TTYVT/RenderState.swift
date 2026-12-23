@@ -92,7 +92,16 @@ public final class RenderState {
     /// single call rather than two setters.
     public func markClean() throws {
         try check(ghostty_render_state_clean(handle))
+        cleaning = Cleaning()
     }
+
+    /// One call of ``markClean()``, compared by identity.
+    public final class Cleaning: Sendable {}
+
+    /// The last time the flags were cleared: what they are relative to. A
+    /// reader that kept work from its own clearing can trust them only while
+    /// this is still that one, since anyone else's hides changes from it.
+    public private(set) var cleaning: Cleaning?
 
     // MARK: - Frame-level reads
 

@@ -20,6 +20,10 @@ var recordPath: String?
 var comparePath: String?
 var filter: String?
 var quick = false
+/// A recording to replay with rows kept and with every row built, for
+/// `bench-replay.py`; see `Replay`.
+var replayPath: String?
+var replayChecks = false
 var themePath = "themes/cyberpunk.css"
 
 var arguments = Array(CommandLine.arguments.dropFirst())
@@ -31,6 +35,8 @@ while let argument = arguments.first {
     case "--filter": filter = arguments.isEmpty ? nil : arguments.removeFirst()
     case "--theme": themePath = arguments.isEmpty ? themePath : arguments.removeFirst()
     case "--quick": quick = true
+    case "--replay": replayPath = arguments.isEmpty ? nil : arguments.removeFirst()
+    case "--check": replayChecks = true
     default:
         FileHandle.standardError.write(Data("unknown option \(argument)\n".utf8))
         exit(2)
@@ -135,6 +141,12 @@ func run(_ name: String, _ make: () throws -> Measurement) rethrows {
     )
 }
 
+if let replayPath {
+    let replay = try Replay(path: replayPath, theme: theme, device: device, fonts: fonts)
+    try replayChecks ? replay.check() : replay.measure()
+    exit(0)
+}
+
 print("ttybench — \(Harness.machine()), \(Harness.os())")
 print("grid \(columns)x\(rows), theme \(theme.name)\n")
 
@@ -182,6 +194,7 @@ try run("frame.prepare.plain") {
     try state.update(from: terminal)
     let renderer = try TerminalRenderer(device: device, glyphs: fonts)
     return try Harness.time("frame.prepare.plain", iterations: iterations(200)) {
+        renderer.forgetFrame()
         try renderer.prepareFrame(state)
     }
 }
@@ -197,6 +210,25 @@ try run("frame.prepare.themed") {
         device: device, glyphs: fonts, options: ThemeBridge.rendererOptions(for: theme)
     )
     return try Harness.time("frame.prepare.themed", iterations: iterations(200)) {
+        renderer.forgetFrame()
+        try renderer.prepareFrame(state)
+    }
+}
+
+// One character typed into a full screen: the frame that is drawn most, and
+// where a row that has not changed must cost next to nothing.
+try run("frame.prepare.typing") {
+    let terminal = try filledTerminal()
+    ThemeBridge.applyColors(theme, to: terminal)
+    let state = try RenderState()
+    let renderer = try TerminalRenderer(
+        device: device, glyphs: fonts, options: ThemeBridge.rendererOptions(for: theme)
+    )
+    var typed = false
+    return try Harness.time("frame.prepare.typing", iterations: iterations(200)) {
+        typed.toggle()
+        terminal.write(typed ? "\u{1b}[1;1Hx" : "\u{1b}[1;1Hy")
+        try state.update(from: terminal)
         try renderer.prepareFrame(state)
     }
 }
@@ -216,6 +248,7 @@ func themedVariant(
     adjust(&options)
     let renderer = try TerminalRenderer(device: device, glyphs: fonts, options: options)
     return try Harness.time(name, iterations: iterations(200)) {
+        renderer.forgetFrame()
         try renderer.prepareFrame(state)
     }
 }
@@ -259,6 +292,7 @@ try run("frame.draw.themed") {
         throw RendererError.textureAllocationFailed(size: surface.width, format: .bgra8Unorm)
     }
     return try Harness.time("frame.draw.themed", iterations: iterations(100), tolerance: 0.25) {
+        renderer.forgetFrame()
         try renderer.draw(state, into: target, waitForCompletion: true)
     }
 }
@@ -286,6 +320,7 @@ try run("frame.draw.paper") {
         throw RendererError.textureAllocationFailed(size: surface.width, format: .bgra8Unorm)
     }
     return try Harness.time("frame.draw.paper", iterations: iterations(100), tolerance: 0.25) {
+        renderer.forgetFrame()
         try renderer.draw(state, into: target, waitForCompletion: true)
     }
 }
@@ -325,6 +360,7 @@ try run("frame.draw.particles") {
         throw RendererError.textureAllocationFailed(size: surface.width, format: .bgra8Unorm)
     }
     return try Harness.time("frame.draw.particles", iterations: iterations(100), tolerance: 0.25) {
+        renderer.forgetFrame()
         try renderer.draw(state, into: target, waitForCompletion: true)
     }
 }

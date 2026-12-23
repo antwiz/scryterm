@@ -237,6 +237,11 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   cursor-text colour or the cell's background. Cell data does not outlive the
   traversal, so the glyph and background are captured during the cell pass.
   A cursor on a wide character's tail belongs to the head.
+- **A row that has not changed keeps its instances** (`BuiltFrame`), so
+  anything new a cell is drawn from must be compared there too, or the row
+  keeps its old look until it is next written to. The renderer clears the
+  dirty flags itself; a second `markClean()` after a draw only turns the
+  reuse off. `docs/explainers/row-reuse.md`.
 - **The cell pass touches only locals.** `appendCells` moves the instance
   arrays and the recency tracker out of `self` for the loop and back in a
   `defer`; reached through `self`, each append and read is an exclusivity

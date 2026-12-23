@@ -78,6 +78,10 @@ struct RecencyTracker {
         return Float(max(0, now - changedAt))
     }
 
+    /// Counts a row as visited without looking at its cells: the caller
+    /// knows they have not changed.
+    mutating func keep(_ key: RowKey) { seen.insert(key) }
+
     /// Forgets rows that were not visited this frame, which is how scrollback
     /// that left the viewport stops costing memory.
     mutating func endFrame() {

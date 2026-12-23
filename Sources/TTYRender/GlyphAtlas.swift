@@ -131,6 +131,10 @@ public final class GlyphAtlas {
         return texture
     }
 
+    /// How many times the atlas has started again. A placement kept from an
+    /// earlier one points at whatever has been packed there since.
+    private(set) var generation = 0
+
     /// Number of distinct glyphs currently resident.
     public var count: Int { placements.count }
 
@@ -147,6 +151,7 @@ public final class GlyphAtlas {
             grayscaleTexture = grayscale
             colorTexture = color
         }
+        generation += 1
         placements.removeAll(keepingCapacity: true)
         blanks.removeAll(keepingCapacity: true)
         ascii = [Known](repeating: .unknown, count: 128 * 4)
