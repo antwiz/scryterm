@@ -404,6 +404,11 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   glyph where it meant an Apple logo. Unless the primary font defines one,
   `FontStack` ranks the installed candidates itself: fixed pitch first, then
   how much of the surrounding block a font fills.
+- **Never ask the font daemon about one codepoint.** A search is a round
+  trip of about 13 ms while a frame is built, and a file of binary output
+  is thousands of them: the window froze for as long as they took.
+  `InstalledFonts` reads what every font covers once, on the first miss,
+  and again only when a font is installed or removed.
 - **A font made from a matching descriptor keeps the search's character
   set** and maps nothing else. Build candidates by name, or every one of them
   measures as proportional and the ranking silently degrades to alphabetical.
