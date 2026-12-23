@@ -15,7 +15,7 @@ compared, and `BuiltFrame` and `BuiltRow` in `TerminalRenderer` are that list:
 - the default colours and the palette;
 - the selection and Find's matches on the row;
 - the atlas's `generation`, since instances hold places in an atlas that
-  another pane can reset;
+  another pane can reset or make grow;
 - the options, by forgetting the frame whenever they are set.
 
 **Anything new that a cell is drawn from goes in that list**, or a row keeps
@@ -26,6 +26,9 @@ redraws the glyph under it, and one that is still glowing, because a cell's
 age is written into its instance. A row counts as settled once its newest
 change is too old to show. Its age then stands still, which can round a
 colour one step in 255 away from what building the row would give.
+
+A frame that had to leave glyphs blank, because the atlas is as large as it
+gets, is not kept: its blanks are not what the rows hold.
 
 Under a glow this matters most. The frame loop draws every tick until the
 glow has faded, so one keystroke is some seventy frames, and all but the

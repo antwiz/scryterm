@@ -101,7 +101,11 @@ vertex payload.
 Glyphs come from CoreText: one rasterization per distinct grapheme cluster
 and face, packed into a grayscale atlas for text and a colour atlas for
 emoji, with the choice made by the font CoreText *substituted*, not the one
-we asked for. A terminal grid removes the hardest part of text layout,
+we asked for. A full atlas starts again, which drops the glyphs no longer on
+screen; when one screen alone needs more than it holds, as a wall of emoji
+does, it doubles, up to 4096 pixels a side. Past that the glyphs that do not
+fit are left blank, since a frame that cannot be built would freeze the pane.
+A terminal grid removes the hardest part of text layout,
 since glyphs sit at integral cell origins and need no subpixel horizontal
 positioning.
 

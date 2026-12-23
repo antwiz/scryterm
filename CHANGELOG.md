@@ -114,3 +114,31 @@ The first public release.
   not reading wait their turn instead of spinning the app.
 - The wheel over a pager or editor that never asked for the mouse sends
   the arrow keys it expects in application cursor mode.
+- Closing a tab behind the one you are in, or its shell exiting, leaves
+  you where you are. Another tab could come to the front and take what
+  you were typing.
+- A screen with hundreds of different emoji no longer stops its pane
+  drawing.
+- A program that quits without clearing its progress no longer leaves
+  its tab working.
+- A number far out of range in a theme, or a negative line count given
+  to `scry-ctl read`, no longer ends the app.
+- Opening the Changes or History section on a repository runs no
+  signature checker it names, and fetches nothing a partial clone left
+  behind.
+- Companion panes withhold more: commands inside `bash -c`, `ssh`,
+  `xargs` and the like, options placed between a rule's words, and
+  patterns such as `cat .e*` that could name a secret file.
+- Changes lists every file when one of them has Windows line endings,
+  gives the right paths whatever your git `diff` settings, and notices a
+  commit made in a linked worktree.
+- CI notices that you have signed in to `gh` or `glab`, without a
+  relaunch.
+- Scheduled jobs: a run's worktree is kept when it holds files git
+  ignores, unless they are caches; a job renamed during its run still
+  sees it end; a run waiting for you is never joined by a second; and
+  schedules keep to the right day on a Mac set to another calendar.
+- The config file and job files are read again when an editor saves them
+  in place, and a config file with Windows line endings is understood.
+- The editor keeps a file's mixed line endings, and the byte order of a
+  UTF-16 file.

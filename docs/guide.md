@@ -177,9 +177,9 @@ as a leaf of the same layout.
   nothing remote: images are named, never fetched.
 - **The file on disk wins.** A clean buffer follows the file at once; with
   edits of your own, Scry asks before replacing them.
-- **⌘S** saves in place, keeping the file's encoding, line endings, byte
-  order mark and permissions, so a save shows in a diff as what you
-  changed.
+- **⌘S** saves in place, keeping the file's encoding, line endings (mixed
+  ones too), byte order mark and permissions, so a save shows in a diff as
+  what you changed.
 - Closing a pane, tab or window, or quitting, asks about unsaved files
   first.
 
@@ -189,7 +189,9 @@ as a leaf of the same layout.
 when -- a cron schedule, or once at a date. Each run opens as a tab behind
 the one in front, typed into its shell where you can see it, so you can
 answer it or pick it up later. A job can run in a worktree of its own, so
-it never touches what you are working on.
+it never touches what you are working on. That worktree goes when the run's
+tab closes, unless it holds something you would lose: a change, a commit no
+branch has, or a file git ignores that is not a cache.
 
 A job is a text file, `~/.config/scry/jobs/<name>.md`, and the sheet edits
 it. A job runs on its schedule only once you have approved the file as it
