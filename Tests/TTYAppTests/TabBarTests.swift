@@ -725,6 +725,36 @@ private func bannerBar(
     #expect(view.layoutFooter() == nil)
 }
 
+/// Squares push the tabs' names right. The foot's words follow while there
+/// is room, and two agents in a tab used to cut "What's new" to "What's".
+@MainActor
+@Test func whatsNewIsNeverCutByTheTabsSquares() throws {
+    var style = TabBarStyle()
+    style.position = .left
+    style.size = 220
+    let view = bar(style: style, size: CGSize(width: 220, height: 500))
+    view.version = "0.1.0"
+    let plain = try #require(view.layoutFooterText())
+    let whole = plain.label.width
+    var last = plain.label.minX
+    for count in 1...4 {
+        view.tabs = [TabBarView.Tab(title: "one", isActive: true, agents: Array(repeating: .systemTeal, count: count))]
+        let text = try #require(view.layoutFooterText())
+        #expect(text.label.width == whole, "\(count) squares")
+        #expect(text.label.maxX < (try #require(text.version)).minX, "\(count) squares")
+        #expect(text.label.minX >= last, "\(count) squares")
+        last = text.label.minX
+    }
+    #expect(last > plain.label.minX, "it follows the names while it can")
+
+    // With no room for both, the version goes and the words stay whole.
+    view.setFrameSize(CGSize(width: 160, height: 500))
+    let narrow = try #require(view.layoutFooterText())
+    #expect(narrow.version == nil)
+    #expect(narrow.label.width == whole)
+    #expect(narrow.label.maxX <= (try #require(view.layoutFooter()?.changelog)).maxX)
+}
+
 @MainActor
 @Test(arguments: [TabBarStyle.Position.left, .top, .bottom])
 func thePlusOpensATabAndSelectsNone(_ position: TabBarStyle.Position) throws {

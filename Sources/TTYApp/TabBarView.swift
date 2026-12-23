@@ -409,6 +409,36 @@ public final class TabBarView: NSView {
         return (changelog, help, settings)
     }
 
+    /// As many agent squares as any tab has: every tab keeps room for them,
+    /// so names line up whether or not a tab has an agent in it.
+    private var squareColumns: Int {
+        guard style.isVertical else { return 0 }
+        return tabs.map { min($0.agents.count, Self.swatchLimit) + ($0.companion == nil ? 0 : 1) }.max() ?? 0
+    }
+
+    /// Where "What's new" and the version go. The words line up with the
+    /// tabs' names while there is room, and move towards their mark when
+    /// the squares leave too little; the version goes before a word is cut.
+    func layoutFooterText() -> (label: CGRect, version: CGRect?)? {
+        guard let rect = layoutFooter()?.changelog, let version else { return nil }
+        let attributes: [NSAttributedString.Key: Any] = [.font: Self.font(for: .directory, style: style, bold: false)]
+        let label = NSAttributedString(string: Self.changelogLabel, attributes: attributes).size()
+        let height = ceil(label.height)
+        let y = (rect.midY - height / 2).rounded()
+        let padding = CGFloat(style.padding)
+        let first = rect.minX + padding + max(0, labelColumn - padding / 2)
+        let aligned = rect.minX + padding + max(0, labelColumn + Self.swatchesWidth(squareColumns) - padding / 2)
+        let end = rect.maxX - max(6, padding / 2)
+        let numberX = end - ceil(NSAttributedString(string: version, attributes: attributes).size().width)
+        let showsVersion = first + ceil(label.width) <= numberX - 8
+        let limit = showsVersion ? numberX - 8 : end
+        let x = max(first, min(aligned, limit - ceil(label.width)))
+        return (
+            CGRect(x: x, y: y, width: max(0, min(ceil(label.width), limit - x)), height: height),
+            showsVersion ? CGRect(x: numberX, y: y, width: end - numberX, height: height) : nil
+        )
+    }
+
     /// The heading and a line per job, below the tabs and the plus; nothing across
     /// the top or bottom, or with no jobs.
     private func layoutJobs(below tabs: [CGRect]) -> (heading: CGRect, rows: [(rect: CGRect, name: String?)])? {
@@ -495,11 +525,7 @@ public final class TabBarView: NSView {
         // the widest leading mark any of them might show; otherwise a title
         // jumps sideways as its badge comes and goes.
         let column = style.isVertical ? labelColumn : 0
-        // And room for as many agent squares as any tab has, so names line
-        // up whether or not a tab has an agent in it.
-        let squares =
-            style.isVertical
-            ? tabs.map { min($0.agents.count, Self.swatchLimit) + ($0.companion == nil ? 0 : 1) }.max() ?? 0 : 0
+        let squares = squareColumns
 
         for (index, tab) in tabs.enumerated() where index < tabFrames.count {
             let frame = tabFrames[index]
@@ -602,9 +628,7 @@ public final class TabBarView: NSView {
         drawJobs(
             color: inactiveForeground, accent: accent, radius: radius,
             leading: column + Self.swatchesWidth(squares), painter: painter)
-        drawFooter(
-            color: inactiveForeground, accent: accent, radius: radius,
-            leading: column + Self.swatchesWidth(squares), painter: painter)
+        drawFooter(color: inactiveForeground, accent: accent, radius: radius, painter: painter)
 
         if let border = style.borderColor.map(Self.color), style.borderWidth > 0 {
             let width = CGFloat(style.borderWidth)
@@ -1555,11 +1579,13 @@ public final class TabBarView: NSView {
         "..x..x..", ".xxxxxx.", "xxx..xxx", ".x....x.", ".x....x.", "xxx..xxx", ".xxxxxx.", "..x..x..",
     ]
 
+    private static let changelogLabel = "What's new"
+
     /// The foot of a sidebar: a rule, "What's new" with the version, the
     /// question mark and the gear. Quiet at rest; the one under the pointer
     /// lights.
     private func drawFooter(
-        color: NSColor, accent: NSColor, radius: CGFloat, leading: CGFloat, painter: ChromePainter
+        color: NSColor, accent: NSColor, radius: CGFloat, painter: ChromePainter
     ) {
         guard let layout = layoutFooter() else { return }
         let inset = max(6, CGFloat(style.padding) / 2)
@@ -1574,26 +1600,22 @@ public final class TabBarView: NSView {
             color.withAlphaComponent(0.12))
         let cell = markCell(painter)
 
-        if let rect = layout.changelog, let version {
+        if let rect = layout.changelog, let version, let text = layoutFooterText() {
             let lit = hoveredFooter == .changelog
             if lit { painter.fill(.rect(rect, radius: radius), color.withAlphaComponent(0.08)) }
             drawPixels(
                 Self.sparkle, centre: CGPoint(x: rect.minX + inset + Self.spinnerSize / 2, y: rect.midY), cell: cell,
                 color: lit ? accent : quiet, painter: painter)
             let font = Self.font(for: .directory, style: style, bold: false)
-            let textX = rect.minX + CGFloat(style.padding) + max(0, leading - CGFloat(style.padding) / 2)
-            let label = NSAttributedString(
-                string: "What's new", attributes: [.font: font, .foregroundColor: lit ? color : quiet])
-            let number = NSAttributedString(
-                string: version,
-                attributes: [.font: font, .foregroundColor: quiet.withAlphaComponent(quiet.alphaComponent * 0.7)])
-            let height = ceil(label.size().height)
-            let y = (rect.midY - height / 2).rounded()
-            let numberWidth = ceil(number.size().width)
             painter.draw(
-                number, in: CGRect(x: rect.maxX - inset - numberWidth, y: y, width: numberWidth, height: height))
-            let room = max(0, rect.maxX - inset - numberWidth - 8 - textX)
-            painter.draw(label, in: CGRect(x: textX, y: y, width: min(ceil(label.size().width), room), height: height))
+                NSAttributedString(
+                    string: Self.changelogLabel, attributes: [.font: font, .foregroundColor: lit ? color : quiet]),
+                in: text.label)
+            if let number = text.version {
+                let faint = quiet.withAlphaComponent(quiet.alphaComponent * 0.7)
+                painter.draw(
+                    NSAttributedString(string: version, attributes: [.font: font, .foregroundColor: faint]), in: number)
+            }
         }
 
         for (button, rect, art) in [
