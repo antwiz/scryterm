@@ -354,7 +354,7 @@ private struct TerminalPane: View {
             }
 
             Section {
-                Toggle("Load shell integration into zsh", isOn: onByDefault(\.shellIntegration))
+                Toggle("Load shell integration into zsh and bash", isOn: onByDefault(\.shellIntegration))
                 Toggle("Ask before closing a running program", isOn: onByDefault(\.confirmClose))
                 Toggle("Notify when a pane in the background needs you", isOn: onByDefault(\.desktopNotifications))
                 Toggle("Reopen windows, tabs and splits after quitting", isOn: onByDefault(\.restoreSession))

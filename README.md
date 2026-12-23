@@ -101,7 +101,7 @@ is not drawn, and a folded one stops asking.
 - Windows, tabs, splits, directories and scrollback come back after a
   restart.
 - Input methods, dead keys and dictation; the Kitty keyboard protocol;
-  synchronized output; zsh integration without editing your dotfiles.
+  synchronized output; zsh and bash integration without editing your dotfiles.
 - A deep scrollback, compressed while the pane is quiet.
 - An idle window costs nothing: frames are drawn only when something
   changed.

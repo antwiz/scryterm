@@ -1,4 +1,5 @@
 import Foundation
+import TTYPty
 
 extension TerminalView {
     /// Types a command into a new pane's shell once the shell is at its
@@ -47,12 +48,9 @@ extension TerminalView {
     }
 
     /// Whether the shell was started with Scry's integration, which says
-    /// when its line editor reads input. Only zsh has a way in, through the
-    /// `ZDOTDIR` the integration sets in the pane's own environment.
+    /// when its line editor reads input.
     var expectsInputMarks: Bool {
-        let configuration = session.process.configuration
-        return URL(fileURLWithPath: configuration.executable).lastPathComponent == "zsh"
-            && configuration.environment["ZDOTDIR"] != nil
+        ShellIntegration.isApplied(to: session.process.configuration)
     }
 }
 

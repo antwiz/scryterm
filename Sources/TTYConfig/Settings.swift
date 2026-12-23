@@ -117,7 +117,7 @@ public enum SettingsSchema {
             summary: "Rows in a new window."),
         SettingKey(
             name: "shell-integration", kind: .boolean,
-            summary: "Load Scry's shell integration into zsh, without editing your own startup files."),
+            summary: "Load Scry's shell integration into zsh and bash, without editing your own startup files."),
         SettingKey(
             name: "confirm-close", kind: .boolean,
             summary: "Ask before closing a pane, tab or window, or quitting, while a program is running in it."),

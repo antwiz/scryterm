@@ -55,7 +55,7 @@ The first public release.
   commands that print secrets are withheld, and tokens and passwords are
   blanked. The lists are editable in Settings › Companion.
 - Theme rules that pick a pane's theme by host, directory or program.
-- zsh shell integration with no setup; input methods, dead keys and
+- zsh and bash integration with no setup; input methods, dead keys and
   dictation.
 - A side panel of stacked sections, each folding to a header that keeps
   its state:

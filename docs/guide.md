@@ -312,7 +312,7 @@ decides.
 | --- | --- |
 | `command` | What a new pane runs, through `/bin/sh`; empty runs your login shell. |
 | `window-width`, `window-height` | Columns and rows in a new window. |
-| `shell-integration` | Load Scry's zsh integration without editing your own startup files. On by default. |
+| `shell-integration` | Load Scry's zsh or bash integration without editing your own startup files. On by default. |
 | `scrollback-limit-bytes` | History per pane, in bytes before compression. Default 50000000, about 48,000 lines at 120 columns. |
 | `confirm-close` | Ask before closing a pane, tab or window, or quitting, while a program is running in it. |
 | `restore-session`, `restore-scrollback` | Reopen the windows, tabs and splits you quit with; keep each pane's scrollback too. |

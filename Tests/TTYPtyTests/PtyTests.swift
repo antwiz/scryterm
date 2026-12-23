@@ -279,7 +279,10 @@ private final class Took: @unchecked Sendable {
     )
     #expect(finished.wait(timeout: .now() + 60) == .success)
     #expect(atExit.exit == .exited(code: 0))
-    #expect(atExit.text == (1...120_000).map { "\($0)\r\n" }.joined())
+    // The kernel turns a newline into a return and a newline, and when its
+    // buffer fills between the two it sends the return again.
+    let text = atExit.text.replacingOccurrences(of: "\r\r\n", with: "\r\n")
+    #expect(text == (1...120_000).map { "\($0)\r\n" }.joined())
     withExtendedLifetime(process) {}
 }
 

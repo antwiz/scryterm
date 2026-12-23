@@ -1293,6 +1293,16 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
 - **A zle hook added while `.zshenv` runs is silently dropped**: the line
   editor is not loaded yet. That one hook waits for the first prompt; `precmd`
   and `preexec` are added at once, so `precmd` reads `$?` first.
+- **After the user's file runs, nothing of ours may be parsed plainly**:
+  their aliases would rewrite it. `.zshenv` is one command from there on, and
+  the integrations load with aliases off.
+- **bash's `DEBUG` trap is set from `PROMPT_COMMAND`, never from a file or a
+  function**: bash puts the trap away while either runs and restores the
+  user's after. It writes marks to `/dev/tty`, since it runs inside a loop's
+  redirections.
+- **bash names a command only when the history grew by exactly one line.**
+  Otherwise `history 1` is an earlier command, and a companion withholds by
+  that name. bash 3.2 is the one to test: it is what macOS ships.
 - Test a change against a real interactive zsh on a pty, and against the
   user's own dotfiles as well as an empty home: each bug above only showed up
   one way or the other.
