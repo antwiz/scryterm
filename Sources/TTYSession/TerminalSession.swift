@@ -21,7 +21,7 @@ public final class TerminalSession: @unchecked Sendable {
     /// Guards `terminal`. Hold times are microseconds and nothing inside
     /// waits on I/O: the terminal's replies are queued by the pty, never
     /// waited for.
-    private let terminalLock = NSLock()
+    private let terminalLock = TerminalLock()
     private let terminal: Terminal
 
     /// The child process and its pty.
@@ -164,8 +164,8 @@ public final class TerminalSession: @unchecked Sendable {
     ///     what a program may ask about on its first line: a shell that
     ///     queries the background colour must hear the theme's, not the
     ///     library's default. Before any handler, so it sends no report.
-    ///   - onOutputApplied: invoked on the read queue once output has been
-    ///     written into the terminal. Do minimal work here -- set a flag,
+    ///   - onOutputApplied: invoked on one of the pty's queues once output has
+    ///     been written into the terminal. Do minimal work here -- set a flag,
     ///     signal a display link -- because it runs on the I/O path.
     public init(
         _ configuration: PtyProcess.Configuration,

@@ -21,6 +21,8 @@ The first public release.
   ⌘-click links; a quick terminal on a global hotkey.
 - A deep scrollback: 50 MB a pane, about 48,000 lines, compressed while the
   pane is quiet to a few percent of that (`scrollback-limit-bytes`).
+- Output is read while earlier output is still being parsed, so long
+  coloured or wide-character output prints nearly twice as fast.
 - Synchronized output (mode 2026): a program's redraw is shown whole or not
   at all.
 - Session restore, after a quit or a crash: windows, tabs, splits,

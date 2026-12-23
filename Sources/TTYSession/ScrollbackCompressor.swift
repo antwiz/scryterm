@@ -12,7 +12,7 @@ import TTYVT
 /// nothing.
 final class ScrollbackCompressor: @unchecked Sendable {
     private let terminal: Terminal
-    private let terminalLock: NSLock
+    private let terminalLock: TerminalLock
     private let queue = DispatchQueue(label: "dev.scry.compress", qos: .utility)
     private let idle: TimeInterval
     private static let step: TimeInterval = 0.001
@@ -25,7 +25,7 @@ final class ScrollbackCompressor: @unchecked Sendable {
     /// Touched only on `queue`.
     private var activity: UInt64?
 
-    init(terminal: Terminal, lock: NSLock, idle: TimeInterval = 0.25) {
+    init(terminal: Terminal, lock: TerminalLock, idle: TimeInterval = 0.25) {
         self.terminal = terminal
         terminalLock = lock
         self.idle = idle
