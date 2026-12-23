@@ -102,3 +102,11 @@ private actor PeerLog {
     var all: [pid_t] = []
     func add(_ pid: pid_t) { all.append(pid) }
 }
+
+@Test func aReportedWriteAndAPanesCheckoutTravelAsJSON() throws {
+    var request = ControlRequest(.wrote)
+    request.paths = ["/work/ferry/Router.swift"]
+    let decoded = try JSONDecoder().decode(ControlRequest.self, from: JSONEncoder().encode(request))
+    #expect(decoded.command == .wrote)
+    #expect(decoded.paths == ["/work/ferry/Router.swift"])
+}

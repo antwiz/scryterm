@@ -219,14 +219,30 @@ public final class TerminalView: NSView {
     /// runs before it.
     public private(set) var inputMarks = 0
 
-    /// Where this pane is: what the shell reported (OSC 7), else what the
-    /// kernel says the foreground process's directory is.
+    /// Where this pane is: the folder of the agent running in it, else what
+    /// the shell reported (OSC 7), else what the kernel says the foreground
+    /// process's directory is.
+    ///
+    /// The agent comes first because the shell's report is from before it
+    /// started: an agent that moves into a worktree of its own changes its
+    /// process's directory, and the shell waiting behind it says nothing.
     public var currentDirectory: String? {
+        if attention.agent != nil, let place = agentDirectory { return place }
         if let reported = session.withTerminal({ $0.workingDirectory }),
             let path = TabDetails.path(fromReported: reported)
         {
             return path
         }
+        return session.process.workingDirectory
+    }
+
+    /// The foreground program's directory, when that program can be the
+    /// agent: not the shell itself, nor an ssh whose agent is on another
+    /// machine.
+    private var agentDirectory: String? {
+        guard session.process.foregroundProcess != nil,
+            remoteHost(foreground: session.process.foregroundCommandLine) == nil
+        else { return nil }
         return session.process.workingDirectory
     }
 

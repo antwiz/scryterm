@@ -873,8 +873,9 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   its folder's listing, so revealing re-reads a folder that lacks the
   next step to it rather than wait for FSEvents. A deleted file is listed
   as a ghost in its folder until committed.
-- **A write is an agent's only when exactly one agent was working in its
-  repository** as the snapshot landed (`AgentTrails.author`), counting
+- **A write is an agent's only when the agent reported it (`scry-ctl
+  wrote`), or exactly one agent was working in its checkout** as the
+  snapshot landed (`AgentTrails.author`), counting
   every window and a turn ended in the last three seconds, since git runs
   behind the writes. Two at once, or none, and it lights in the accent: a
   guessed colour sends the user to the wrong tab.
@@ -884,6 +885,25 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   agent's writes out of its successor's colour.
 - The agent's mark and its path show only mid-turn (working or waiting).
   At rest the tree is plain: state shows while it changes, and nothing at rest.
+
+## Working with worktrees
+
+- **Which checkout a pane is in is `Checkouts`, never a path prefix.**
+  Agents keep worktrees inside the repository, and a prefix test put each
+  one's agent in the main checkout as well. It reads git's files; never
+  run git for it, since every pane asks on the beat.
+- **While an agent runs, the pane is where its process is**
+  (`TerminalView.currentDirectory`), not where the shell last said: an
+  agent enters a worktree without the shell hearing of it.
+- **`AgentWork` is one for the app**, not per window: the agents that
+  collide need not share one. Its git runs are cued by HEAD, a new
+  contested file or a turn, never a timer.
+- **A contested file is amber until it is committed**, not for as long as
+  a glow. With no report and two agents working, the write is nobody's and
+  contests nothing; the squares say only that they share the checkout.
+- **Scry shows worktrees and makes none.** Creating and removing them is
+  git's, through the user or their agent. Scheduled jobs are the exception
+  and keep their own.
 
 ## Working with history
 

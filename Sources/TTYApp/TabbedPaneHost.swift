@@ -107,17 +107,28 @@ public final class TabbedPaneHost: NSView {
     let jobsPanel = JobsView()
     /// The panel's History section: the repository's commits.
     let historyPanel = HistoryView()
+    /// The panel's Worktrees section: the repository's checkouts and who is
+    /// in each.
+    let worktreesPanel = WorktreesView()
     /// Repository roots by directory, for following CI with the panel shut.
     var repositoryRoots: [String: String?] = [:]
 
-    /// Who wrote what, by repository, as the changes panel's controller
-    /// reports changes (`TabbedPaneHost+Agents`).
-    var agentTrails: [String: AgentTrails] = [:]
     /// Repository roots as FSEvents and the panel's tree spell them.
     var realRoots: [String: String] = [:]
 
     /// The terminal tab the dashboard was opened from and goes back to.
     private var homeTabStorage: TabID?
+
+    /// Asked to open the side panel, as its button does.
+    var onOpenPanel: (() -> Void)?
+
+    /// Shows a file in the panel's tree, opening the panel if it is shut.
+    func showFile(_ path: String) {
+        if !showsChanges, !showsDashboard { onOpenPanel?() }
+        followFocusedPane()
+        changesPanel.expand(.files)
+        changesPanel.files.show(path)
+    }
 
     /// Points the panel at the focused pane's directory.
     func followFocusedPane() {
@@ -174,7 +185,8 @@ public final class TabbedPaneHost: NSView {
         }
         speechBubble.isHidden = true
         changesPanel.controller.onChanged = { [weak self] root, paths, at in
-            self?.attribute(paths, in: root, at: at)
+            guard let self else { return }
+            AgentWork.shared.record(paths, in: self.realRoot(root), at: at)
         }
         changesPanel.onChanges = { [weak self] in self?.refreshFilesLight() }
         changesPanel.install(ciPanel, as: .ci)
@@ -182,6 +194,10 @@ public final class TabbedPaneHost: NSView {
         changesPanel.install(containersPanel, as: .containers)
         changesPanel.install(jobsPanel, as: .jobs)
         changesPanel.install(historyPanel, as: .history)
+        changesPanel.install(worktreesPanel, as: .worktrees)
+        worktreesPanel.occupants = { [weak self] in self?.occupants() ?? [:] }
+        worktreesPanel.onReveal = { TerminalWindow.reveal(anywhere: $0) }
+        worktreesPanel.onOpenTab = { [weak self] root in _ = self?.openTab(directory: root) }
         runningPanel.containerForPort = { [weak self] port in self?.containersPanel.container(publishing: port) }
         runningPanel.panes = { [weak self] in self?.runningPanes() ?? [] }
         ciPanel.agentForPush = { [weak self] root in self?.agentWorking(in: root) }
@@ -284,6 +300,8 @@ public final class TabbedPaneHost: NSView {
             }
             return (server.port, url)
         }
+        panes.onShowFile = { [weak self] path in self?.showFile(path) }
+        panes.onRevealPane = { TerminalWindow.reveal(anywhere: $0) }
         panes.onCompanionChanged = { [weak self] in self?.updateBar() }
         panes.onMoveToNewTab = { [weak self, weak panes] view in
             guard let self, let panes else { return }
@@ -493,6 +511,7 @@ public final class TabbedPaneHost: NSView {
             Task { @MainActor in
                 self?.refreshTitles()
                 self?.pollActivity()
+                AgentWork.shared.tick()
                 // Directories and branches change without telling anyone.
                 self?.updateBar()
                 self?.activePanes?.refreshDirectoryBars()

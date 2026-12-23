@@ -84,7 +84,9 @@ its title. For waiting, either:
   or merge `scripts/agents/claude-hooks.json` into `~/.claude/settings.json`.
 
   The hooks also report each subagent while it runs (`SubagentStart`,
-  `SubagentStop`), and its tab lists them under its name.
+  `SubagentStop`), and its tab lists them under its name. And they report
+  each file Claude edits (`scry-status wrote`), which is what lets Scry
+  tell two agents apart when both are working in one checkout.
 
 **Codex** needs nothing: its title says all three. Do not point its
 `notify` setting at `scry-status` -- it fires only at the end of a turn,
@@ -111,6 +113,23 @@ input (`agent_id`, `agent_type`) and reports the subagent as a record
 beneath the agent's own, `id=agents/<id>`, titled with its type, and
 clears it when it stops. Another agent's subagents can be reported the
 same way, as long as each has a stable id.
+
+## Two agents, one repository
+
+Each pane's directory bar names the worktree it is in, and shows a square
+for every other agent in the same checkout. Once two agents have changed
+the same file the mark turns amber, with how many files, and stays until
+the file is committed; a click goes to it. The side panel's Worktrees
+section lists every checkout and who is in it.
+
+Who changed a file is exact for an agent that reports its edits: Claude
+Code and OpenCode with the hooks and plugin above, or any agent that runs
+`scry-ctl wrote <file>` after an edit. Without that, Scry can tell only
+while one agent at a time is working, and two at once show as sharing the
+checkout and no more. An edit made by a shell command is not reported.
+
+Scry makes no worktrees itself. Ask the agent for one, or start it in one
+(`claude --worktree`); the bar follows it there.
 
 ## After a restart
 

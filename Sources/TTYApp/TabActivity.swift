@@ -1,5 +1,6 @@
 import Foundation
 import TTYAttention
+import TTYIntegrations
 
 /// What one tab is doing, pane by pane: what the hover card draws.
 ///
@@ -22,6 +23,9 @@ public struct TabActivity: Equatable, Sendable {
         public var place: String?
         /// Why it wants the user, when it does.
         public var why: String?
+        /// The files this pane's agent and another have both changed, in
+        /// words, while nobody has committed them.
+        public var overlap: String? = nil
         /// What the agent's last finished turn did, in one line, while the
         /// agent is still in the pane.
         public var lastTurn: String? = nil
@@ -87,19 +91,40 @@ public struct TabActivity: Equatable, Sendable {
 }
 
 extension TabActivity {
+    /// The folder and branch; in a linked worktree, the repository and the
+    /// tree's name, which say more than the path to wherever it is kept.
+    @MainActor
+    static func place(_ directory: String, checkout: Checkout?, branch: String?) -> String {
+        guard let checkout, let worktree = checkout.worktree else {
+            let folder = TabDetails.abbreviate(directory)
+            return branch.map { "\(folder) · \($0)" } ?? folder
+        }
+        let label = DirectoryBarView.label(worktree: worktree, branch: branch)
+        return (["\(checkout.repository)", "worktree \(label.name)"] + (label.branch.map { [$0] } ?? []))
+            .joined(separator: " · ")
+    }
+
     /// The activity of one tab's panes.
     @MainActor
     static func gather(title: String, panes: PaneContainerView, branches: inout BranchCache) -> TabActivity {
         var rows: [Pane] = []
         var tabPlace: String?
+        let agents = AgentWork.shared.agents()
         for leaf in panes.tree.leaves {
             guard let view = panes.view(for: leaf) else { continue }
             let attention = view.attention
             let (what, state, since) = describe(attention, program: view.runningProgram)
             var place: String?
             if let directory = view.currentDirectory {
-                let folder = TabDetails.abbreviate(directory)
-                place = branches.branch(for: directory).map { "\(folder) · \($0)" } ?? folder
+                place = Self.place(
+                    directory, checkout: Checkouts.shared.checkout(for: directory),
+                    branch: branches.branch(for: directory))
+            }
+            let overlap = AgentWork.shared.overlap(for: view, among: agents).flatMap { overlap in
+                overlap.files.isEmpty
+                    ? nil
+                    : AgentWork.names(of: overlap.others, besides: attention.agent?.name) + " also changed "
+                        + AgentWork.names(ofFiles: overlap.files)
             }
             let mood = attention.mood
             let why = mood == .idle ? nil : attention.summary
@@ -113,6 +138,7 @@ extension TabActivity {
                     progress: attention.progress?.fraction,
                     place: place.map { Untrusted.text($0, limit: 160) },
                     why: why.map { Untrusted.text($0, limit: 200) }.flatMap { $0.isEmpty ? nil : $0 },
+                    overlap: overlap,
                     lastTurn: lastTurn(view.journal, attention: attention),
                     subtasks: attention.subtasks.map {
                         Subtask(

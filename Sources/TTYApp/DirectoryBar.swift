@@ -100,6 +100,26 @@ final class DirectoryBarView: NSView {
     /// A click on the companion mark: what it means, and for a paused one,
     /// the ways out.
     var onCompanionClick: (() -> Void)?
+
+    /// The linked worktree the pane is in; nil in a main checkout, which
+    /// needs no telling apart.
+    private(set) var worktree: String?
+
+    /// The other agents in this pane's checkout, as squares in their own
+    /// colours; on amber, with how many, once they and this pane's agent
+    /// have changed the same files.
+    struct OverlapMark: Equatable {
+        var colours: [NSColor]
+        /// How many files both have changed and nobody has committed.
+        var files: Int
+        var warn: NSColor
+        /// Who and which files, for the tooltip.
+        var words: String
+    }
+    private(set) var overlap: OverlapMark?
+    private var overlapRect: CGRect?
+    /// A click on the overlap mark: to the file, or to the other agent.
+    var onOverlapClick: (() -> Void)?
     private var theme: ResolvedTheme?
     private var isFocused = false
     /// Where each shown segment was drawn, for clicks and hover.
@@ -113,15 +133,19 @@ final class DirectoryBarView: NSView {
     /// is updated on the one-second beat, which usually changes nothing.
     func show(
         path: String?, branch: String?, theme: ResolvedTheme?, focused: Bool, ci: PaneAttention.Mood = .idle,
-        link: (port: Int, url: URL)? = nil, companion: CompanionMark? = nil
+        link: (port: Int, url: URL)? = nil, companion: CompanionMark? = nil, worktree: String? = nil,
+        overlap: OverlapMark? = nil
     ) {
         guard
             path != self.path || branch != self.branch || theme != self.theme || focused != isFocused || ci != self.ci
-                || link?.url != self.link?.url || companion != self.companion
+                || link?.url != self.link?.url || companion != self.companion || worktree != self.worktree
+                || overlap != self.overlap
         else {
             return
         }
         self.companion = companion
+        self.worktree = worktree
+        self.overlap = overlap
         self.path = path
         self.branch = branch
         self.ci = ci
@@ -130,7 +154,9 @@ final class DirectoryBarView: NSView {
         isFocused = focused
         // Words only on hover: the mark says it, the tooltip names it.
         let role = companion.map { $0.paused ? "companion, paused while an agent runs in it" : "companion" }
-        toolTip = [path.map(TabDetails.abbreviate), role].compactMap { $0 }.joined(separator: " · ")
+        let tree = worktree.map { "worktree " + Untrusted.text($0, limit: 80) }
+        toolTip = [path.map(TabDetails.abbreviate), tree, overlap?.words, role].compactMap { $0 }
+            .joined(separator: " · ")
         needsDisplay = true
     }
 
@@ -173,6 +199,7 @@ final class DirectoryBarView: NSView {
         hitAreas = []
         linkRect = nil
         companionRect = nil
+        overlapRect = nil
         let alpha: CGFloat = isFocused ? 1 : 0.7
         let inset: CGFloat = 10
         var x = inset
@@ -182,8 +209,12 @@ final class DirectoryBarView: NSView {
         guard let path else { return }
         var right = bounds.maxX - inset
 
+        // A worktree's name in an outline of its own, so two panes in two
+        // trees of one repository are told apart at a glance.
+        let label = worktree.map { Self.label(worktree: $0, branch: branch) }
+        let chip = label.map { Untrusted.text($0.name, limit: 60) }.flatMap { $0.isEmpty ? nil : $0 }
         // The branch, right-aligned, with a glyph rather than a word.
-        if let branch, !branch.isEmpty {
+        if let branch = label == nil ? self.branch : label?.branch, !branch.isEmpty {
             let text = NSAttributedString(
                 string: Untrusted.text(branch, limit: 60),
                 attributes: [
@@ -194,11 +225,15 @@ final class DirectoryBarView: NSView {
             text.draw(with: textRect, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
             right = textRect.minX - 5
             drawBranchGlyph(at: CGPoint(x: right - 8, y: bounds.midY), color: ink.withAlphaComponent(0.5 * alpha))
-            right -= 8 + 16
-            // Is the branch green? The cheapest place to say, and it
-            // needs no panel open.
-            if drawCIMark(right: right + 2) { right -= 14 }
+            right -= 8 + (chip == nil ? 16 : 8)
         }
+        if let chip {
+            right = drawWorktree(chip, right: right, alpha: alpha) - 12
+        }
+        // Is the branch green? The cheapest place to say, and it needs no
+        // panel open.
+        if branch?.isEmpty == false, drawCIMark(right: right + 2) { right -= 14 }
+        if let overlap { right = drawOverlap(overlap, right: right, alpha: alpha) - 12 }
 
         // The dev server, as a link left of the branch: one click to the
         // browser, no URL to read off the screen.
@@ -274,6 +309,108 @@ final class DirectoryBarView: NSView {
     private func textY(_ text: NSAttributedString) -> CGFloat {
         let shift: CGFloat = placement == .top ? -0.5 : 0.5
         return (bounds.midY - ceil(text.size().height) / 2 + shift).rounded()
+    }
+
+    /// What a worktree is called, and its branch where that says more. A
+    /// tree is often named for its branch, or the branch for the tree, and
+    /// the bar has no room to say one name twice: `fix/docs` in a tree
+    /// called `docs` is `fix/docs`.
+    static func label(worktree: String, branch: String?) -> (name: String, branch: String?) {
+        guard let branch else { return (worktree, nil) }
+        if branch == "worktree-" + worktree { return (worktree, nil) }
+        return branch.split(separator: "/").last.map(String.init) == worktree ? (branch, nil) : (worktree, branch)
+    }
+
+    /// The worktree's outline, ending at `right`; returns where it starts.
+    private func drawWorktree(_ name: String, right: CGFloat, alpha: CGFloat) -> CGFloat {
+        let text = NSAttributedString(
+            string: name,
+            attributes: [.font: font(bold: true), .foregroundColor: ink.withAlphaComponent(0.85 * alpha)])
+        let size = text.size()
+        let width = min(ceil(size.width), bounds.width * 0.3)
+        let glyph: CGFloat = 9
+        // A theme's focus colour is often deliberately quiet, and this has
+        // to be seen, so it is lifted toward the text.
+        let accent = accent.blended(withFraction: 0.35, of: ink) ?? accent
+        let pill = CGRect(x: right - width - glyph - 17, y: bounds.midY - 8, width: width + glyph + 17, height: 16)
+        let shape = NSBezierPath(roundedRect: pill.insetBy(dx: 0.5, dy: 0.5), xRadius: 5, yRadius: 5)
+        accent.withAlphaComponent(0.14 * alpha).setFill()
+        shape.fill()
+        accent.withAlphaComponent(0.55 * alpha).setStroke()
+        shape.lineWidth = 1
+        shape.stroke()
+        Self.drawWorktreeGlyph(
+            in: CGRect(x: pill.minX + 6, y: pill.midY - 4.5, width: glyph, height: 9),
+            colour: accent.withAlphaComponent(0.95 * alpha))
+        text.draw(
+            with: CGRect(x: pill.minX + glyph + 11, y: textY(text), width: width, height: ceil(size.height)),
+            options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+        return pill.minX
+    }
+
+    /// A worktree: a second sheet in front of the first.
+    static func drawWorktreeGlyph(in rect: CGRect, colour: NSColor) {
+        colour.setStroke()
+        let side = rect.width * 0.66
+        let back = NSBezierPath()
+        back.lineWidth = 1.2
+        back.lineJoinStyle = .round
+        back.lineCapStyle = .round
+        back.move(to: CGPoint(x: rect.minX + 0.6, y: rect.minY + side))
+        back.line(to: CGPoint(x: rect.minX + 0.6, y: rect.minY + 0.6))
+        back.line(to: CGPoint(x: rect.minX + side, y: rect.minY + 0.6))
+        back.stroke()
+        let front = NSBezierPath(
+            roundedRect: CGRect(
+                x: rect.maxX - side - 0.6, y: rect.maxY - side - 0.6, width: side, height: side),
+            xRadius: 1, yRadius: 1)
+        front.lineWidth = 1.2
+        colour.withAlphaComponent(colour.alphaComponent * 0.3).setFill()
+        front.fill()
+        front.stroke()
+    }
+
+    /// The other agents' squares, ending at `right`; returns where the mark
+    /// starts. Quiet while they only share the checkout; once they share a
+    /// file, the waiting dot and a count, on amber: it is the user's move.
+    private func drawOverlap(_ mark: OverlapMark, right: CGFloat, alpha: CGFloat) -> CGFloat {
+        let size: CGFloat = 8
+        let colours = mark.colours.prefix(4)
+        let squares = CGFloat(colours.count) * (size + 3) - 3
+        var left = right - squares
+        if mark.files > 0 {
+            let count = NSAttributedString(
+                string: "\(mark.files)",
+                attributes: [
+                    .font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .semibold),
+                    .foregroundColor: ink.withAlphaComponent(0.95),
+                ])
+            let width = ceil(count.size().width)
+            let pill = CGRect(
+                x: right - squares - width - 28, y: bounds.midY - 8, width: squares + width + 28, height: 16)
+            let shape = NSBezierPath(roundedRect: pill.insetBy(dx: 0.5, dy: 0.5), xRadius: 5, yRadius: 5)
+            mark.warn.withAlphaComponent(0.24).setFill()
+            shape.fill()
+            mark.warn.setStroke()
+            shape.lineWidth = 1
+            shape.stroke()
+            mark.warn.setFill()
+            NSBezierPath(ovalIn: CGRect(x: pill.minX + 6, y: pill.midY - 3.5, width: 7, height: 7)).fill()
+            count.draw(at: CGPoint(x: pill.minX + 17, y: textY(count)))
+            left = pill.maxX - 6 - squares
+            overlapRect = pill
+        } else {
+            overlapRect = CGRect(x: left - 5, y: 0, width: squares + 10, height: bounds.height)
+        }
+        for (index, colour) in colours.enumerated() {
+            colour.withAlphaComponent(mark.files > 0 ? 1 : 0.9 * alpha).setFill()
+            NSBezierPath(
+                roundedRect: CGRect(
+                    x: left + CGFloat(index) * (size + 3), y: (bounds.midY - size / 2).rounded(), width: size,
+                    height: size), xRadius: 2, yRadius: 2
+            ).fill()
+        }
+        return overlapRect?.minX ?? left
     }
 
     /// The companion's mark at `x`, returning where the path starts after it.
@@ -417,11 +554,16 @@ final class DirectoryBarView: NSView {
     override func resetCursorRects() {
         for area in hitAreas { addCursorRect(area.rect, cursor: .pointingHand) }
         if let companionRect { addCursorRect(companionRect, cursor: .pointingHand) }
+        if let overlapRect { addCursorRect(overlapRect, cursor: .pointingHand) }
     }
 
     override func mouseUp(with event: NSEvent) {
         if let companionRect, companionRect.contains(convert(event.locationInWindow, from: nil)) {
             onCompanionClick?()
+            return
+        }
+        if let overlapRect, overlapRect.contains(convert(event.locationInWindow, from: nil)) {
+            onOverlapClick?()
             return
         }
         if let link, let linkRect, linkRect.contains(convert(event.locationInWindow, from: nil)) {

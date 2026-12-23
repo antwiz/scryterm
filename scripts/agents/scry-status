@@ -4,6 +4,7 @@
 #
 #   scry-status <state> [kind] [app] [message]
 #   scry-status subagent <start|stop> [app]
+#   scry-status wrote
 #
 # state:   idle, working, done, blocked, error or clear
 # kind:    for blocked -- permission, question or auth
@@ -15,6 +16,10 @@
 # the agent's own, so the terminal can list it while it runs, and clears
 # it when it stops.
 #
+# The wrote form reads the JSON of a hook that ran after an edit and tells
+# the terminal which file it wrote (tool_input.file_path), through scry-ctl
+# rather than the tty, so two agents in one checkout can be told apart.
+#
 # Hooks run with their output captured, so the report goes to /dev/tty --
 # the agent's own terminal, which a hook inherits. With no terminal to
 # write to it says nothing, and it never fails: a hook that errors can
@@ -24,11 +29,19 @@ send() {
     { printf '\033]7501;%s\033\\' "$1" >/dev/tty; } 2>/dev/null
 }
 
+# plutil reads JSON and ships with macOS. A missing key fails, with the
+# complaint on standard output, so only a success is kept.
+field() { value=$(printf %s "$input" | plutil -extract "$1" raw -o - - 2>/dev/null) && printf %s "$value"; }
+
+if [ "$1" = wrote ]; then
+    input=$(cat)
+    file=$(field tool_input.file_path) || file=$(field tool_input.notebook_path) || exit 0
+    if [ -n "$SCRY_SOCKET" ] && [ -n "$file" ]; then scry-ctl wrote -- "$file" >/dev/null 2>&1; fi
+    exit 0
+fi
+
 if [ "$1" = subagent ]; then
     input=$(cat)
-    # plutil reads JSON and ships with macOS. A missing key fails, with
-    # the complaint on standard output, so only a success is kept.
-    field() { value=$(printf %s "$input" | plutil -extract "$1" raw -o - - 2>/dev/null) && printf %s "$value"; }
     # An id is names joined by slashes, of letters, digits and _.+- only,
     # each at most 32 bytes.
     agent=$(field agent_id | tr -cd 'A-Za-z0-9_.+-' | cut -c1-32)

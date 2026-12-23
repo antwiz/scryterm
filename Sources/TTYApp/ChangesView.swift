@@ -42,7 +42,9 @@ public final class ChangesView: NSView {
 
     /// The panel's sections, top to bottom. Files and Changes are drawn
     /// here; the rest are bodies installed by whoever owns their source.
-    public enum Section: CaseIterable, Sendable { case files, ci, running, containers, jobs, history, changes }
+    public enum Section: CaseIterable, Sendable {
+        case files, worktrees, ci, running, containers, jobs, history, changes
+    }
     /// Open sections. Several at once, so the tree and the build for the
     /// same commit sit together.
     /// The panel laid over the panes, its sections in three columns, all
@@ -56,7 +58,7 @@ public final class ChangesView: NSView {
         }
     }
     var expanded: Set<Section> { expandedStorage }
-    var expandedStorage: Set<Section> = [.files, .ci, .running, .containers, .jobs, .history]
+    var expandedStorage: Set<Section> = [.files, .worktrees, .ci, .running, .containers, .jobs, .history]
     var bodies: [Section: PanelBody] { bodiesStorage }
     var bodiesStorage: [Section: PanelBody] = [:]
     var headerRects: [(rect: CGRect, section: Section)] { headerRectsStorage }

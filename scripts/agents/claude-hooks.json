@@ -2,7 +2,10 @@
   "hooks": {
     "SessionStart": [{ "hooks": [{ "type": "command", "command": "scry-status idle '' claude-code" }] }],
     "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "scry-status working '' claude-code" }] }],
-    "PostToolUse": [{ "hooks": [{ "type": "command", "command": "scry-status working '' claude-code" }] }],
+    "PostToolUse": [
+      { "hooks": [{ "type": "command", "command": "scry-status working '' claude-code" }] },
+      { "matcher": "Edit|Write|MultiEdit|NotebookEdit", "hooks": [{ "type": "command", "command": "scry-status wrote" }] }
+    ],
     "PermissionRequest": [{ "hooks": [{ "type": "command", "command": "scry-status blocked permission claude-code" }] }],
     "Notification": [{ "matcher": "elicitation_dialog", "hooks": [{ "type": "command", "command": "scry-status blocked question claude-code" }] }],
     "SubagentStart": [{ "hooks": [{ "type": "command", "command": "scry-status subagent start claude-code" }] }],

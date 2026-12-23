@@ -25,6 +25,9 @@ public struct ControlRequest: Codable, Sendable, Equatable {
         /// The commands run in the asking pane's tab's companion: the last
         /// `count`, or with `failed`, the last that failed.
         case companion
+        /// Files the asking pane's agent has just written, so its writes are
+        /// told from another agent's in the same checkout.
+        case wrote
     }
 
     public var command: Command
@@ -43,6 +46,8 @@ public struct ControlRequest: Codable, Sendable, Equatable {
     public var count: Int?
     /// `companion`: only commands that exited non-zero.
     public var failed: Bool?
+    /// `wrote`: the files, as absolute paths.
+    public var paths: [String]?
 
     public init(_ command: Command, pane: String? = nil) {
         self.command = command
@@ -94,10 +99,19 @@ public struct PaneInfo: Codable, Sendable, Equatable {
     /// Whether it is its tab's companion: the user's own terminal, whose
     /// commands the tab's agents read with `companion` and never type into.
     public var companion: Bool?
+    /// The top of the working tree the pane is in, when it is in one.
+    public var checkout: String?
+    /// The linked worktree's name; nil in a main checkout.
+    public var worktree: String?
+    public var branch: String?
+    /// Files in that checkout this pane's agent and another have both
+    /// changed and nobody has committed, relative to it.
+    public var contested: [String]?
 
     public init(
         id: String, window: Int, tab: Int, title: String?, directory: String?, program: String?,
-        focused: Bool, visible: Bool, mood: String, companion: Bool? = nil
+        focused: Bool, visible: Bool, mood: String, companion: Bool? = nil, checkout: String? = nil,
+        worktree: String? = nil, branch: String? = nil, contested: [String]? = nil
     ) {
         self.id = id
         self.window = window
@@ -109,6 +123,10 @@ public struct PaneInfo: Codable, Sendable, Equatable {
         self.visible = visible
         self.mood = mood
         self.companion = companion
+        self.checkout = checkout
+        self.worktree = worktree
+        self.branch = branch
+        self.contested = contested
     }
 }
 

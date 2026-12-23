@@ -69,7 +69,7 @@ public final class TabActivityView: NSView {
     private func rowHeight(_ pane: TabActivity.Pane, in activity: TabActivity) -> CGFloat {
         let place = shownPlace(pane, in: activity) == nil ? 0 : small
         return line + place + (pane.why == nil ? 0 : small) + CGFloat(pane.subtasks.count) * small
-            + (pane.lastTurn == nil ? 0 : small)
+            + (pane.lastTurn == nil ? 0 : small) + (pane.overlap == nil ? 0 : small)
     }
 
     /// A pane's place, when it is not the tab's: the head says that once.
@@ -191,6 +191,13 @@ public final class TabActivityView: NSView {
             draw(
                 why, in: CGRect(x: left, y: y, width: width, height: small), font: font(11, bold: false),
                 colour: (tint ?? foreground).withAlphaComponent(0.9))
+            y += small
+        }
+        if let overlap = pane.overlap {
+            drawMark(.waiting, centre: CGPoint(x: left + 4, y: y + small / 2), size: 6)
+            draw(
+                overlap, in: CGRect(x: left + 14, y: y, width: width - 14, height: small),
+                font: font(11, bold: false), colour: colours.waiting)
             y += small
         }
         for task in pane.subtasks {

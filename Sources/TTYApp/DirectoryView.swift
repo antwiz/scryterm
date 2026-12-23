@@ -317,6 +317,20 @@ public final class DirectoryView: NSView, NSDraggingSource {
         controller.follow(root: root, here: here)
     }
 
+    /// Selects a file, by its real path, and brings its row into view.
+    func show(_ path: String) {
+        controller.reveal([path])
+        selected = path
+        topPath = nil
+        if let index = controller.tree?.rows.firstIndex(where: {
+            if case .entry(let entry, _) = $0 { entry.path == path } else { false }
+        }) {
+            firstRow = max(0, index - Int(listArea.height / rowHeight) / 3)
+            lastScroll = Date()
+        }
+        needsDisplay = true
+    }
+
     /// The folder shown, for tests and the title.
     var root: String? { controller.tree?.root }
 
@@ -453,6 +467,7 @@ public final class DirectoryView: NSView, NSDraggingSource {
                     entry, depth: depth, open: open, in: rect,
                     glow: open && entry.isDirectory ? nil : lit.glow[entry.path],
                     tint: lit.tint[entry.path], change: changes[entry.path], held: lit.held[entry.path],
+                    contested: open && entry.isDirectory ? [] : lit.contested[entry.path] ?? [],
                     reserve: CGFloat(lit.marks[index] ?? 0) * Self.markStep, p)
             case .more(let count, let depth):
                 let x = rect.minX + indent(depth, rect) + 14
@@ -492,7 +507,7 @@ public final class DirectoryView: NSView, NSDraggingSource {
 
     private func drawRow(
         _ entry: DirectoryEntry, depth: Int, open: Bool, in rect: CGRect, glow: Lighting.Glow?, tint: NSColor?,
-        change: FileChange?, held: Int?, reserve: CGFloat, _ p: Palette
+        change: FileChange?, held: Int?, contested: [NSColor], reserve: CGFloat, _ p: Palette
     ) {
         if selected == entry.path {
             p.accent.withAlphaComponent(0.16).setFill()
@@ -556,6 +571,24 @@ public final class DirectoryView: NSView, NSDraggingSource {
             let width = ceil(string.size().width)
             right -= width
             string.draw(at: CGPoint(x: right, y: rect.minY + 5))
+            right -= 5
+        }
+
+        // A file more than one agent has changed: the waiting dot, and a
+        // square for each of them. A closed folder carries it for the files
+        // it hides.
+        if !contested.isEmpty {
+            for colour in contested.prefix(4).reversed() {
+                right -= 7
+                colour.setFill()
+                NSBezierPath(
+                    roundedRect: CGRect(x: right, y: mid - 3.5, width: 7, height: 7), xRadius: 1.5, yRadius: 1.5
+                ).fill()
+                right -= 2
+            }
+            right -= 9
+            p.mixed.setFill()
+            NSBezierPath(ovalIn: CGRect(x: right, y: mid - 3.5, width: 7, height: 7)).fill()
             right -= 5
         }
 
@@ -863,6 +896,9 @@ struct Lighting {
     private(set) var markList: [Mark] = []
     private(set) var marksBySerial: [Int: Int] = [:]
     private(set) var paths: [Path] = []
+    /// The colours of the agents that have each changed a file nobody has
+    /// committed, for the file and every folder above it.
+    private(set) var contested: [String: [NSColor]] = [:]
 
     init(
         _ light: DirectoryLight?, tree: DirectoryTree, rows: [DirectoryTree.Row], palette p: ChangesView.Palette,
@@ -881,6 +917,16 @@ struct Lighting {
             while folder.count > root.count, folder.hasPrefix(root + "/") {
                 held[folder, default: 0] += 1
                 folder = (folder as NSString).deletingLastPathComponent
+            }
+        }
+
+        for (file, serials) in light.trails.contested.sorted(by: { $0.key < $1.key }) {
+            let colours = serials.compactMap { light.agents[$0]?.colour }
+            var path = light.absolute(file)
+            guard colours.count > 1 else { continue }
+            while path.count > root.count, path.hasPrefix(root + "/") {
+                contested[path, default: []] += colours.filter { contested[path]?.contains($0) != true }
+                path = (path as NSString).deletingLastPathComponent
             }
         }
 

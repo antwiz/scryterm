@@ -26,10 +26,13 @@ what the title bar says.
 
 ## How it works
 
-The directory is `TerminalView.currentDirectory`: what the shell last
-reported with OSC 7, else the foreground process's directory from the
-kernel. The branch is `BranchCache`, which reads `.git/HEAD` and keeps the
-answer for two seconds. Neither tells anyone when it changes, so both are
+The directory is `TerminalView.currentDirectory`: while an agent runs, its
+own process's folder; else what the shell last reported with OSC 7, else
+the foreground process's directory from the kernel. The branch, and the
+worktree's name outlined beside it when the pane is in one, come from
+`Checkouts`, which reads git's files and keeps the answer for two seconds.
+The squares before them are the other agents in the same checkout, on
+amber once two have changed the same file ([worktrees.md](worktrees.md)). Neither tells anyone when it changes, so both are
 polled on the title timer's one-second beat (`TabbedPaneHost`), for the
 active tab only, and a bar that would show the same thing does not redraw.
 

@@ -15,24 +15,6 @@ extension TabbedPaneHost {
             .map { palette.agent($0.slot) }
     }
 
-    /// Puts a snapshot's changed files down to the one agent working in
-    /// their repository, in any window, or to nobody.
-    func attribute(_ paths: [String], in root: String, at date: Date) {
-        let real = realRoot(root)
-        let uptime = ProcessInfo.processInfo.systemUptime
-        let working = AgentRoster.shared.live().compactMap { pane, member -> Int? in
-            guard let view = pane as? TerminalView, let agent = view.attention.agent else { return nil }
-            // A turn that ended a moment ago still wrote what git saw
-            // only now: snapshots run up to a second behind the writes.
-            guard agent.phase == .working || uptime - agent.since < 3,
-                let directory = view.currentDirectory
-            else { return nil }
-            let place = RepositoryWatcher.realPath(directory)
-            return place == real || place.hasPrefix(real + "/") ? member.serial : nil
-        }
-        agentTrails[root, default: AgentTrails()].record(paths, by: AgentTrails.author(among: working), at: date)
-    }
-
     /// Hands the panel's tree what lights its rows. Cheap when nothing
     /// changed: the viewer compares before redrawing.
     func refreshFilesLight() {
@@ -50,9 +32,7 @@ extension TabbedPaneHost {
                 present: agent.phase == .working || agent.phase == .waiting,
                 working: agent.phase == .working)
         }
-        var trails = agentTrails[root] ?? AgentTrails()
-        trails.keep(agents: Set(agents.keys))
-        agentTrails[root] = trails
+        let trails = AgentWork.shared.trails(in: realRoot(root))
         tree.light = DirectoryLight(
             root: realRoot(root), history: changesPanel.controller.history, trails: trails, agents: agents)
     }
@@ -60,19 +40,40 @@ extension TabbedPaneHost {
     /// The one agent working in a repository now, if exactly one is: what
     /// a push from it is put down to.
     func agentWorking(in root: String) -> (colour: NSColor, name: String)? {
-        let real = realRoot(root)
-        let uptime = ProcessInfo.processInfo.systemUptime
         let palette = ChangesView.Palette(theme ?? .defaults)
-        let working = AgentRoster.shared.live().compactMap { pane, member -> (Int, NSColor, String)? in
-            guard let view = pane as? TerminalView, let agent = view.attention.agent,
-                agent.phase == .working || uptime - agent.since < 10, let directory = view.currentDirectory
-            else { return nil }
-            let place = RepositoryWatcher.realPath(directory)
-            guard place == real || place.hasPrefix(real + "/") else { return nil }
-            return (member.serial, palette.agent(member.slot), agent.name)
+        let working = AgentWork.shared.working(in: realRoot(root), grace: 10).map {
+            ($0.member.serial, palette.agent($0.member.slot), $0.turn.name)
         }
         guard Set(working.map(\.0)).count == 1, let only = working.first else { return nil }
         return (only.1, only.2)
+    }
+
+    /// The panes standing in each checkout, by its root: every window's
+    /// agents, and this window's other panes.
+    func occupants() -> [String: [WorktreesView.Occupant]] {
+        let palette = ChangesView.Palette(theme ?? .defaults)
+        var found: [String: [WorktreesView.Occupant]] = [:]
+        var seen: Set<ObjectIdentifier> = []
+        let focused = homePanes?.focusedView
+        for agent in AgentWork.shared.agents() {
+            seen.insert(ObjectIdentifier(agent.view))
+            guard let root = agent.checkout?.root else { continue }
+            found[root, default: []].append(
+                .init(
+                    view: agent.view, colour: palette.agent(agent.member.slot), mood: agent.view.attention.mood,
+                    name: agent.name, isFocused: agent.view === focused))
+        }
+        for view in allPanes.flatMap(\.terminalViews) where !seen.contains(ObjectIdentifier(view)) {
+            guard let root = view.currentDirectory.flatMap({ Checkouts.shared.checkout(for: $0) })?.root else {
+                continue
+            }
+            let what = view.isCompanion ? "Companion" : view.attention.runningCommand ?? "Shell"
+            found[root, default: []].append(
+                .init(
+                    view: view, colour: nil, mood: view.attention.mood, name: Untrusted.text(what, limit: 60),
+                    isFocused: view === focused))
+        }
+        return found
     }
 
     /// Every pane in every tab, named for the Running section: its title,

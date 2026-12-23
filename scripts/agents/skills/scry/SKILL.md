@@ -65,10 +65,25 @@ scry-ctl send --pane "$pane" $'\x03'       # Ctrl-C
 `--enter` presses Return after the text. Without it the text is typed and
 left on the line.
 
+## When another agent is in your checkout
+
+`scry-ctl list --json` gives each pane's `checkout`, `worktree`, `branch`
+and `mood`, and in `contested` the files that pane's agent and another have
+both changed and nobody has committed. Look before a task that edits many
+files:
+
+- Another agent `working` in your `checkout` will break your builds and
+  tests as it goes, and you its. Say so to the user and offer to work in a
+  git worktree of your own.
+- A failure in a file you did not touch may be that agent halfway through
+  a change. Check before fixing it.
+- Commit only your own changes, by path. Never revert or commit a
+  contested file whole without asking: part of it is not yours.
+
 ## Everything else
 
 ```bash
-scry-ctl list              # every pane: id, window, tab, mood, program, directory
+scry-ctl list              # every pane: id, window, tab, mood, program, worktree, directory
 scry-ctl list --json
 scry-ctl focus --pane 4    # bring a pane forward, when the user should look
 scry-ctl close --pane 4    # close it, and whatever runs in it, without asking
