@@ -15,6 +15,7 @@ enum MainMenu {
         menu.addItem(submenu(viewMenu()))
         menu.addItem(submenu(paneMenu(commands)))
         menu.addItem(submenu(tabMenu(commands)))
+        menu.addItem(submenu(helpMenu()))
         return menu
     }
 
@@ -201,6 +202,14 @@ enum MainMenu {
         for ordinal in 1...9 {
             add("Tab \(ordinal)", #selector(PaneCommands.selectTab(_:)), String(ordinal), tag: ordinal)
         }
+        return menu
+    }
+
+    /// Last, and named Help: that is how AppKit knows to put its search of
+    /// the menus in it.
+    private static func helpMenu() -> NSMenu {
+        let menu = NSMenu(title: "Help")
+        menu.addItem(item("Report an Issue on GitHub", #selector(AppDelegate.showIssues(_:)), ""))
         return menu
     }
 }

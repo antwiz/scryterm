@@ -14,14 +14,16 @@ struct ChangelogState {
 }
 
 /// The foot of the sidebar: "What's new", which opens the changelog's
-/// card while the pointer rests on it, and a gear for Settings.
+/// card while the pointer rests on it, a question mark for Help and a gear
+/// for Settings.
 extension TabbedPaneHost {
     func wireFooter() {
         tabBar.version = ChangelogState.shipped?.version
         tabBar.onHoverChangelog = { [weak self] inside in self?.hoverChangelog(inside) }
         tabBar.onShowChangelog = { [weak self] in self?.showChangelog() }
-        // Settings belong to the app, which answers the menu's action; the
-        // window has no settings of its own to open.
+        // Help and Settings belong to the app, which answers the menu's
+        // actions; the window has none of its own to open.
+        tabBar.onOpenHelp = { NSApp.sendAction(Selector(("showIssues:")), to: nil, from: nil) }
         tabBar.onOpenSettings = { NSApp.sendAction(Selector(("showSettings:")), to: nil, from: nil) }
         changelogCard.onHover = { [weak self] inside in self?.hoverChangelogCard(inside) }
         changelogCard.isHidden = true
