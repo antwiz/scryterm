@@ -19,7 +19,7 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       # Swift 6 and xcodebuild come from Xcode 26 (docs/building.md); take the
       # newest the runner image has rather than pinning a point release that
