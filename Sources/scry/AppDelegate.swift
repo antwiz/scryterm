@@ -22,7 +22,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private(set) var factory: PaneFactory?
     /// The theme as last loaded, before the zoom, so zooming does not read the
     /// file again.
-    private var loadedTheme: ResolvedTheme?
+    private var loadedTheme: ResolvedTheme? {
+        didSet {
+            guard let page = loadedTheme?.page, page != oldValue?.page else { return }
+            DockIcon.show(page)
+        }
+    }
     /// macOS switching between light and dark, for as long as the app runs.
     private var appearanceObservation: NSKeyValueObservation?
     private var zoom = FontZoom()

@@ -15,6 +15,7 @@ The first public release.
   `@media (prefers-color-scheme: …)`. The window opens on the night;
   `appearance = light` keeps to the day, `appearance = system` follows
   macOS between them, and a name like `cozy-night` keeps to one half.
+- An icon for each: the Dock shows the day's while Scry runs on a day page.
 - Setup on first launch: choose a theme, a font, status symbols and a few
   settings, with a live preview. It can be skipped, and opened again from
   the Scry menu.
