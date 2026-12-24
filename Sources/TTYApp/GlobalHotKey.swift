@@ -30,6 +30,58 @@ public struct HotKey: Equatable, Sendable {
         self.modifiers = modifiers
     }
 
+    /// The key an event presses, or nil when it is no use as a global one:
+    /// Shift alone with a letter is typing, and a key with no name could not
+    /// be written in the file.
+    @MainActor init?(_ event: NSEvent) {
+        let flags = event.modifierFlags
+        var modifiers: UInt32 = 0
+        for (flag, carbon, _, _) in Self.modifierOrder where flags.contains(flag) { modifiers |= carbon }
+        let code = UInt32(event.keyCode)
+        guard let name = Self.names[code] else { return nil }
+        let isFunctionKey = name.count > 1 && name.hasPrefix("f")
+        guard modifiers & ~UInt32(shiftKey) != 0 || isFunctionKey else { return nil }
+        self.keyCode = code
+        self.modifiers = modifiers
+    }
+
+    /// The key as the config file writes it: `ctrl+grave`.
+    var text: String {
+        (Self.modifierOrder.filter { modifiers & $0.1 != 0 }.map(\.2) + [Self.names[keyCode] ?? ""])
+            .joined(separator: "+")
+    }
+
+    /// The key as menus show it: ``⌃` ``.
+    var symbols: String {
+        let key =
+            switch Int(keyCode) {
+            case kVK_Space: "Space"
+            case kVK_Return: "↩"
+            case kVK_Tab: "⇥"
+            case kVK_Escape: "⎋"
+            default:
+                // A key that types something has a one-character name too.
+                Self.keys.first { $0.value == keyCode && $0.key.count == 1 }?.key.uppercased()
+                    ?? Self.names[keyCode]?.uppercased() ?? ""
+            }
+        return Self.modifierOrder.filter { modifiers & $0.1 != 0 }.map(\.3).joined() + key
+    }
+
+    /// In the order macOS lists them, with each one's name in the file.
+    private static let modifierOrder: [(NSEvent.ModifierFlags, UInt32, String, String)] = [
+        (.control, UInt32(controlKey), "ctrl", "⌃"), (.option, UInt32(optionKey), "alt", "⌥"),
+        (.shift, UInt32(shiftKey), "shift", "⇧"), (.command, UInt32(cmdKey), "cmd", "⌘"),
+    ]
+
+    /// One name for each key: a word where it has one, since `ctrl+-` reads
+    /// as a slip.
+    private static let names: [UInt32: String] = Dictionary(
+        keys.map { ($0.value, $0.key) }
+    ) { a, b in
+        if (a.count == 1) != (b.count == 1) { return a.count == 1 ? b : a }
+        return (a.count, a) < (b.count, b) ? a : b
+    }
+
     private static let modifierNames: [String: UInt32] = [
         "cmd": UInt32(cmdKey), "command": UInt32(cmdKey), "super": UInt32(cmdKey),
         "ctrl": UInt32(controlKey), "control": UInt32(controlKey),

@@ -62,8 +62,8 @@ tested against a corpus):
 
 The built-in lists are `CompanionRules.builtInCommands` and `builtInFiles`.
 `companion-withhold` and `companion-secret-file` lines add to them; a line
-with a leading `-` takes a built-in away. The settings window's Companion
-tab writes those lines: a built-in turned off is a `-` line, so a file that
+with a leading `-` takes a built-in away. The settings window's Privacy
+pane writes those lines: a built-in turned off is a `-` line, so a file that
 never chose follows the built-ins as they grow.
 
 When it cannot tell, it withholds. Where `ssh`'s options and host end only

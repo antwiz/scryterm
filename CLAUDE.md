@@ -1309,6 +1309,13 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   place. File watches are armed again after every change. The config's compares
   content, and the window tells it what it wrote, so a save is not reported
   back as an edit.
+- **A setting goes in the pane for what it changes**: General (startup,
+  shell, closing), Appearance (theme and text), Window (tabs, folder, side
+  panel), Agents, Privacy. No pane for leftovers, and an experiment sits
+  with its subject, marked in its section's title.
+- **A switch means on or off, never "override the theme"**: that is
+  `ThemeRow`, which shows the theme's own value (`themeDefaults`) until it
+  is changed. What a setting does goes under its label (`Described`).
 - SwiftUI's `Settings` scene type shadows ours in any file importing both;
   write `TTYConfig.Settings`.
 
