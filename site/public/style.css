@@ -410,7 +410,8 @@ button.tab { cursor: pointer; }
 .agent-2 { --agent: var(--accent); }
 .tab.calls { color: var(--text); animation: calls 1.2s steps(2) infinite; }
 @keyframes calls { 50% { background: color-mix(in srgb, var(--warn) 26%, transparent); } }
-.side-foot { display: flex; justify-content: space-between; margin: 0 10px; padding: 11px 0 5px; border-top: 1px solid var(--line); color: var(--dim); font-size: 12px; }
+.side-foot { display: flex; align-items: center; gap: 12px; margin: 0 10px; padding: 11px 0 5px; border-top: 1px solid var(--line); color: var(--dim); font-size: 12px; }
+.side-foot .px:first-child { margin-right: auto; }
 
 .pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--page); }
 .crumbs { display: flex; align-items: center; gap: 7px; min-height: 28px; padding: 0 14px; background: var(--raised); color: var(--dim); font-size: 12px; }

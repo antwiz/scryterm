@@ -867,7 +867,7 @@ export function startDemo(root, { onMood = () => {}, onTheme = () => {}, themes 
     screens = el("div", "screens");
     panel = el("div", "panel");
     windowBox = el("div", "scry window",
-      el("div", "side", tabList, el("div", "side-foot", span("", "What's new"), span("", "0.1.0"))),
+      el("div", "side", tabList, el("div", "side-foot", px("present", 2), px("question", 2), px("gear", 2))),
       el("div", "pane", crumbs, sweep, screens),
       panel);
     windowBox.setAttribute("role", "group");
