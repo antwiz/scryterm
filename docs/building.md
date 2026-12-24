@@ -144,6 +144,12 @@ profile is saved once, with `xcrun notarytool store-credentials scry`.
 Without the two variables the zip is signed ad hoc and runs only on the Mac
 that built it.
 
+A signed release also updates itself. The public half of the key updates are
+signed with is in `scripts/app/updates.sh`; the private half is in the release
+Mac's keychain, and a release made elsewhere needs it imported there with
+`vendor/sparkle/bin/generate_keys --account scry -f <file>`. After a release, `scripts/appcast.sh` writes the feed that offers it to installed
+copies: [updates.md](explainers/updates.md) has the steps and their order.
+
 The hardened runtime refuses a notarized app the camera, microphone,
 contacts, AppleScript and the rest unless it claims them, and macOS holds a
 terminal responsible for its programs. `scripts/app/Scry.entitlements`

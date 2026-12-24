@@ -21,6 +21,8 @@ The first public release.
 - Four sets of pixel status symbols for tabs, besides each theme's own:
   shapes, signs, faces and weather. Use a whole set, or choose the symbol
   for each status.
+- Updates: Scry › Check for Updates…, or once a day if you say so
+  (`update-checks`). Each is signed, and installed only when you choose to.
 - Help, in the menu bar and at the foot of the sidebar, opens Scry's
   issues on GitHub to report a problem.
 - Pixel-art sprites in the window, each tab and each pane that act out

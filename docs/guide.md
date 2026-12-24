@@ -317,6 +317,7 @@ decides.
 | `confirm-close` | Ask before closing a pane, tab or window, or quitting, while a program is running in it. |
 | `restore-session`, `restore-scrollback` | Reopen the windows, tabs and splits you quit with; keep each pane's scrollback too. |
 | `resume-agents` | The agent that was running in a reopened pane: `type` its resume command at the prompt (the default), `run` it, or `off`. |
+| `update-checks` | Look for a new version of Scry once a day. Unset, Scry asks the second time it opens. Installing one always waits for you. Only in a downloaded release. |
 | `quick-terminal-hotkey` | A key that drops a terminal from the top of the screen from any app, like `ctrl+grave`. |
 | `file-links` | Where a ⌘-clicked file goes: `editor` (beside the pane) or `system` (its own app). |
 | `theme-rule` | A theme for panes by host, directory or program. One per line. |

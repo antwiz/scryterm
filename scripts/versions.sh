@@ -20,3 +20,9 @@ GHOSTTY_REPO="https://github.com/ghostty-org/ghostty.git"
 GHOSTTY_COMMIT="573c4a21e02311ae87844af26b6a7a179f82858e"
 GHOSTTY_VT_VERSION="1.0.2"
 GHOSTTY_DESCRIBE="libghostty-vt $GHOSTTY_VT_VERSION (2026-11-24)"
+
+# --- Sparkle -----------------------------------------------------------------
+# Updates the app in place. Its release zip holds the framework and the tools
+# that sign an update, so one hash covers both.
+SPARKLE_VERSION="2.11.1"
+SPARKLE_SHA256="a2117a9371eae8058cee212525e16c0613b553ab068e66e70642e3b0a3ef9628"

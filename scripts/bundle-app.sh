@@ -32,11 +32,17 @@ swift build -c release --product scry
 swift build -c release --product scry-ctl
 
 rm -rf "$app"
-mkdir -p "$contents/MacOS" "$contents/Resources"
+mkdir -p "$contents/MacOS" "$contents/Resources" "$contents/Frameworks"
 bin="$(swift build -c release --show-bin-path)"
 cp "$bin/scry" "$contents/MacOS/scry"
 # Beside the app, where its panes find it on PATH.
 cp "$bin/scry-ctl" "$contents/MacOS/scry-ctl"
+# Sparkle, without the services that only a sandboxed app needs. The linker's
+# search path is for a build folder, where the framework is beside the binary.
+framework="$contents/Frameworks/Sparkle.framework"
+ditto vendor/sparkle/Sparkle.xcframework/macos-arm64_x86_64/Sparkle.framework "$framework"
+rm -rf "$framework/XPCServices" "$framework/Versions/B/XPCServices"
+install_name_tool -add_rpath "@executable_path/../Frameworks" "$contents/MacOS/scry" 2>/dev/null
 # Sprites and ornaments resolve against the theme that names them, so the
 # folder goes whole.
 cp -R themes "$contents/Resources/themes"
@@ -51,6 +57,13 @@ build="$(git rev-list --count HEAD 2>/dev/null || echo 1)"
 sed -e "s/__NAME__/$NAME/g" -e "s/__IDENTIFIER__/$IDENTIFIER/g" \
     -e "s/__VERSION__/$VERSION/g" -e "s/__BUILD__/$build/g" \
     scripts/app/Info.plist > "$contents/Info.plist"
+# Where to look for updates, and the key they must be signed with. Only
+# scripts/release.sh gives them: a build from a checkout must not offer to
+# replace itself with a release.
+if [[ -n "${SCRY_FEED_URL:-}" && -n "${SCRY_FEED_KEY:-}" ]]; then
+    plutil -insert SUFeedURL -string "$SCRY_FEED_URL" "$contents/Info.plist"
+    plutil -insert SUPublicEDKey -string "$SCRY_FEED_KEY" "$contents/Info.plist"
+fi
 plutil -lint -s "$contents/Info.plist"
 
 work="$(mktemp -d)"
@@ -66,6 +79,7 @@ done
 iconutil -c icns "$iconset" -o "$contents/Resources/AppIcon.icns"
 
 # Last: a signature covers everything above, and a change after it invalidates it.
+codesign --force --sign - --timestamp=none "$framework"
 codesign --force --sign - --timestamp=none "$app"
 echo "built $app"
 

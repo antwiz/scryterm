@@ -48,6 +48,8 @@ enum MainMenu {
         let menu = NSMenu()
         // The standard panel reads the version and copyright from Info.plist.
         menu.addItem(item("About Scry", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), ""))
+        menu.addItem(item("Check for Updates…", #selector(AppDelegate.checkForUpdates(_:)), ""))
+        menu.items.last?.tag = updatesTag
         menu.addItem(.separator())
         menu.addItem(item("Settings…", #selector(AppDelegate.showSettings(_:)), ","))
         menu.addItem(item("Open Config File", #selector(AppDelegate.openConfigFile(_:)), ""))
@@ -60,6 +62,15 @@ enum MainMenu {
         menu.addItem(.separator())
         menu.addItem(item("Quit Scry", #selector(NSApplication.terminate(_:)), "q"))
         return menu
+    }
+
+    /// Marks Check for Updates, which a build with no feed leaves out.
+    private static let updatesTag = 7302
+
+    static func showUpdates(_ shown: Bool, in menu: NSMenu?) {
+        for item in menu?.items.compactMap(\.submenu).flatMap(\.items) ?? [] where item.tag == updatesTag {
+            item.isHidden = !shown
+        }
     }
 
     /// Marks the Shell menu's scheduled-jobs items, separator included.

@@ -40,6 +40,13 @@ let package = Package(
             path: "vendor/artifacts/GhosttyVt.xcframework"
         ),
 
+        // Updates the app in place. Fetched and checked by
+        // `scripts/fetch-sparkle.sh`, and linked by the app alone.
+        .binaryTarget(
+            name: "Sparkle",
+            path: "vendor/sparkle/Sparkle.xcframework"
+        ),
+
         // Swift wrapper: ownership, error handling, and safe iteration over
         // the terminal and render-state C APIs. Deliberately thin -- it adds
         // memory safety and Swift ergonomics, not policy.
@@ -217,7 +224,7 @@ let package = Package(
         // The terminal, in a window.
         .executableTarget(
             name: "scry",
-            dependencies: ["TTYApp", "TTYAttention", "TTYConfig", "TTYControl", "TTYPanes"],
+            dependencies: ["TTYApp", "TTYAttention", "TTYConfig", "TTYControl", "TTYPanes", "Sparkle"],
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),
 
