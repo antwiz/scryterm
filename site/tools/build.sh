@@ -15,12 +15,16 @@ case "${SITE:-}" in
   *) echo "site.env: SITE must be the site's https:// address." >&2; exit 1 ;;
 esac
 NAME=${APP_REPO#*/}
+# The download button: the release's disk image, from GitHub, or the list of
+# releases while the site names none.
+DMG="https://github.com/$APP_REPO/releases"
+if [ -n "${RELEASE:-}" ]; then DMG="$DMG/download/$RELEASE/Scry-${RELEASE#v}.dmg"; fi
 rm -rf dist
 cp -R public dist
 find dist -name .DS_Store -delete
 python3 tools/vision.py vision.md dist/index.html
 for f in dist/*.html; do
-  sed -e "s|__REPO__|$APP_REPO|g" -e "s|__NAME__|$NAME|g" -e "s|__SITE__|$SITE|g" "$f" > "$f.tmp"
+  sed -e "s|__REPO__|$APP_REPO|g" -e "s|__NAME__|$NAME|g" -e "s|__SITE__|$SITE|g" -e "s|__DMG__|$DMG|g" "$f" > "$f.tmp"
   mv "$f.tmp" "$f"
 done
 if grep -l '__[A-Z]*__' dist/*.html >&2; then

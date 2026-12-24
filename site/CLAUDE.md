@@ -156,7 +156,8 @@ and serves it as it will be deployed.
 as the site is built and puts them where installed copies and the `curl`
 command look: `/download/`, `/appcast.xml` and `/install.sh`. It fails the
 build unless they all name one zip. Never commit one of them here, and never
-edit one: the feed is signed. Building with `RELEASE` set needs `gh`, signed
+edit one: the feed is signed. The page's download button (`__DMG__`) leads
+to that release's disk image on GitHub, and the build fails if it has none. Building with `RELEASE` set needs `gh`, signed
 in while the repository is private.
 
 ## Deploying
