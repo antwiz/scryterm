@@ -1,7 +1,7 @@
 import AppKit
 import TTYTheme
 
-/// The card the sidebar's "What's new" opens while the pointer rests on it:
+/// The card the present at the sidebar's foot opens while the pointer rests on it:
 /// the newest section of the changelog, in the bar's colours and type.
 ///
 /// It is read-only text that scrolls when the section is longer than the

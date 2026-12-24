@@ -42,8 +42,8 @@ the panes an agent opened hang beneath their tab while they run, and a tab
 an agent opened sits indented under its own. Hover a tab, or press ⌘I, for
 its activity card: what every pane in it is doing, and for how long.
 
-At the foot of a sidebar, **What's new** opens this version's changelog
-on a card while the pointer rests on it, the question mark opens Scry's
+At the foot of a sidebar, the present opens **What's new**, this version's
+changelog, on a card while the pointer rests on it, the question mark opens Scry's
 issues on GitHub, where you can report a problem (also **Help › Report an
 Issue on GitHub**), and the gear opens Settings (⌘,). The card is the
 newest section of `CHANGELOG.md`, which the app carries with it.
@@ -316,7 +316,7 @@ decides.
 | `theme-watch` | Reapply the theme when it, or anything it imports, is saved. |
 | `font-family`, `font-size` | Override the theme's font and size, in points. |
 | `minimum-contrast` | Override the theme's minimum contrast ratio between text and background, 1-21. |
-| `recency-glow`, `recency-decay` | How brightly just-changed cells glow (0 turns it off), and how fast the glow settles. |
+| `recency-glow`, `recency-decay` | How brightly just-changed cells glow, and how fast the glow settles. `recency-glow = 0` turns it off in every theme, as *Glow when text changes* does in Settings. |
 | `pixel-mode`, `pixel-scale` | Pixel-art rendering of the grid (`off` or `threshold`), and how many screen pixels make one art pixel. |
 | `bitmap-font` | A BDF font to draw the grid with, as pixel art. |
 | `tab-font-family`, `tab-font-size`, `tab-detail-font-size` | The font of tab labels and the lines under them, and their sizes. |

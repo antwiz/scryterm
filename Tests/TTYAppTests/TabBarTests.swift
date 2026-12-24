@@ -665,7 +665,7 @@ private func bannerBar(
     style.position = .left
     style.size = 200
     let view = bar(style: style, size: CGSize(width: 200, height: 500))
-    view.version = "0.1.0"
+    view.hasChangelog = true
     var hovers: [Bool] = []
     var help = 0
     var settings = 0
@@ -688,7 +688,7 @@ private func bannerBar(
     #expect(footer.help.minX > changelog.maxX)
     #expect(footer.settings.minX >= footer.help.maxX, "the gear at the trailing end")
 
-    // Resting on "What's new" says so, and leaving it says so once.
+    // Resting on the present says so, and leaving it says so once.
     view.hover(at: CGPoint(x: changelog.midX, y: changelog.midY))
     view.hover(at: CGPoint(x: changelog.midX + 1, y: changelog.midY))
     view.hover(at: CGPoint(x: footer.settings.midX, y: footer.settings.midY))
@@ -717,7 +717,7 @@ private func bannerBar(
     #expect(shown == 1)
 
     // With no changelog only the buttons are there; across the top, nothing.
-    view.version = nil
+    view.hasChangelog = false
     #expect(view.layoutFooter()?.changelog == nil)
     style.position = .top
     style.size = 30
@@ -725,34 +725,23 @@ private func bannerBar(
     #expect(view.layoutFooter() == nil)
 }
 
-/// Squares push the tabs' names right. The foot's words follow while there
-/// is room, and two agents in a tab used to cut "What's new" to "What's".
+/// The foot's buttons are symbols, so neither a narrow bar nor the squares
+/// beside the tabs' names leave one without room.
 @MainActor
-@Test func whatsNewIsNeverCutByTheTabsSquares() throws {
+@Test(arguments: [100, 160, 220])
+func theFootsButtonsNeverOverlap(width: Int) throws {
     var style = TabBarStyle()
     style.position = .left
-    style.size = 220
-    let view = bar(style: style, size: CGSize(width: 220, height: 500))
-    view.version = "0.1.0"
-    let plain = try #require(view.layoutFooterText())
-    let whole = plain.label.width
-    var last = plain.label.minX
-    for count in 1...4 {
-        view.tabs = [TabBarView.Tab(title: "one", isActive: true, agents: Array(repeating: .systemTeal, count: count))]
-        let text = try #require(view.layoutFooterText())
-        #expect(text.label.width == whole, "\(count) squares")
-        #expect(text.label.maxX < (try #require(text.version)).minX, "\(count) squares")
-        #expect(text.label.minX >= last, "\(count) squares")
-        last = text.label.minX
-    }
-    #expect(last > plain.label.minX, "it follows the names while it can")
-
-    // With no room for both, the version goes and the words stay whole.
-    view.setFrameSize(CGSize(width: 160, height: 500))
-    let narrow = try #require(view.layoutFooterText())
-    #expect(narrow.version == nil)
-    #expect(narrow.label.width == whole)
-    #expect(narrow.label.maxX <= (try #require(view.layoutFooter()?.changelog)).maxX)
+    style.size = width
+    let view = bar(style: style, size: CGSize(width: width, height: 500))
+    view.hasChangelog = true
+    view.tabs = [TabBarView.Tab(title: "one", isActive: true, agents: Array(repeating: .systemTeal, count: 4))]
+    let footer = try #require(view.layoutFooter())
+    let present = try #require(footer.changelog)
+    #expect(view.bounds.contains(present))
+    #expect(present.size == footer.help.size)
+    #expect(present.maxX <= footer.help.minX)
+    #expect(footer.help.maxX <= footer.settings.minX)
 }
 
 @MainActor
@@ -764,7 +753,7 @@ func thePlusOpensATabAndSelectsNone(_ position: TabBarStyle.Position) throws {
     let view = bar(
         style: style, size: position == .left ? CGSize(width: 200, height: 500) : CGSize(width: 600, height: 30))
     view.jobs = [.init(name: "triage", label: "in 1h")]
-    view.version = "0.1.0"
+    view.hasChangelog = true
     var opened = 0
     var selected: [Int] = []
     view.onNewTab = { opened += 1 }

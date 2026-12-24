@@ -334,6 +334,10 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   would merely notice is a frozen pane. Something due at a time (a render
   hold running out) needs a timer. A test ticks the view itself and asserts
   `isFrameLoopAsleep` (`FrameLoopTests`). `docs/explainers/frame-loop.md`.
+- **A fading glow draws thirty times a second, by a timer, and nothing else
+  waits for that pace.** An agent's output never lets a glow finish, so a
+  frame every beat for the fade alone was most of what its pane cost. One
+  last frame is owed once it is over (`isGlowFading`).
 - **Glyphs are rasterized at device pixels**, so a window moving between
   displays with different scale factors needs the font stack and renderer
   rebuilt, not a scaled bitmap.
@@ -525,7 +529,9 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   `refreshActivity` runs on every beat and attention change and must stay
   a no-op while the card is shut; anything it reads is program text and
   goes through `Untrusted.text`.
-- **A sidebar's foot is "What's new", Help and Settings**, there at rest too.
+- **A sidebar's foot is "What's new", Help and Settings**, there at rest
+  too: a present, a question mark and a gear, with no words to run out of
+  room. The version is on the card, which names itself as it opens.
   Help opens the GitHub issues page and sends nothing with it: Scry has no
   telemetry. The "What's new" card is the newest section of
   `CHANGELOG.md`, which `bundle-app.sh` copies into Resources and

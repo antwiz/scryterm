@@ -264,6 +264,16 @@ public struct Settings: Sendable, Equatable {
     public var minimumContrast: Double?
     public var recencyGlow: Double?
     public var recencyDecay: Double?
+    /// Whether text that just changed may glow, as far as the settings go: on
+    /// leaves it to the theme. One key says both this and how strongly, so
+    /// the two cannot disagree.
+    public var allowsGlow: Bool {
+        get { recencyGlow != 0 }
+        set {
+            guard newValue != allowsGlow else { return }
+            recencyGlow = newValue ? nil : 0
+        }
+    }
     public var pixelMode: String?
     public var pixelScale: Int?
     public var sprites: Bool?

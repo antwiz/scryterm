@@ -49,7 +49,7 @@ cp -R themes "$contents/Resources/themes"
 cp -R shell-integration "$contents/Resources/shell-integration"
 # The licenses travel with the binary: libghostty-vt and what it links are in it.
 cp LICENSE THIRD_PARTY_NOTICES.txt "$contents/Resources/"
-# The sidebar's "What's new" reads the changelog itself, so a release
+# The sidebar's "What's new" card reads the changelog itself, so a release
 # updates the one file.
 cp CHANGELOG.md "$contents/Resources/"
 

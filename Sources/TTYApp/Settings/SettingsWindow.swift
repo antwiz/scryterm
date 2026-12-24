@@ -169,18 +169,27 @@ private struct AppearancePane: View {
                         Text(String(format: "%.1f : 1", value.wrappedValue)).monospacedDigit()
                     }
                 }
-                OverrideRow(
-                    model: model, key: "recency-glow", label: "Recency glow",
-                    value: $model.settings.recencyGlow, fallback: 0
-                ) { value in
-                    Slider(value: value, in: 0...2) {
-                        Text(String(format: "%.2f", value.wrappedValue)).monospacedDigit()
+                Toggle("Glow when text changes", isOn: $model.settings.allowsGlow)
+                if model.settings.allowsGlow {
+                    // Never down to 0, which is the switch above. It starts
+                    // at the default theme's strength.
+                    OverrideRow(
+                        model: model, key: "recency-glow", label: "Set the glow's strength",
+                        value: $model.settings.recencyGlow, fallback: 0.35
+                    ) { value in
+                        Slider(value: value, in: 0.05...2) {
+                            Text(String(format: "%.2f", value.wrappedValue)).monospacedDigit()
+                        }
                     }
                 }
             } header: {
                 Text("Effects")
             } footer: {
-                Text("Unticked, the theme decides.").font(.caption).foregroundStyle(.secondary)
+                Text(
+                    "Text that just changed is drawn brighter, then fades. Some themes have no glow. "
+                        + "The theme decides the contrast and the glow's strength unless you set them."
+                )
+                .font(.caption).foregroundStyle(.secondary)
             }
 
             Section {

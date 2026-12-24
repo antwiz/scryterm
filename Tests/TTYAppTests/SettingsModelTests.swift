@@ -1,5 +1,6 @@
 import Foundation
 import TTYConfig
+import TTYTheme
 import Testing
 
 @testable import TTYApp
@@ -102,4 +103,32 @@ private func temporaryConfig(_ text: String) throws -> URL {
     model.saveNow()
     #expect(try String(contentsOf: file, encoding: .utf8) == "# mine\n")
     #expect(model.isWithheld("env", in: .commands))
+}
+
+@MainActor
+@Test func turningTheGlowOffIsWrittenAsNoGlowAndOnLeavesItToTheTheme() throws {
+    let file = try temporaryConfig("# mine\n")
+    defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+    let model = SettingsModel(file: file, text: "# mine\n", catalog: ThemeCatalog(directories: []))
+    #expect(model.settings.allowsGlow)
+
+    model.settings.allowsGlow = false
+    model.saveNow()
+    #expect(try String(contentsOf: file, encoding: .utf8) == "# mine\nrecency-glow = 0\n")
+    let glowing = "@theme \"T\"; terminal { recency-glow: 0.35; }"
+    func strength() throws -> Float {
+        let sheet = try StyleSheetParser.parse(glowing, file: "theme.css")
+        let theme = ResolvedTheme(Cascade([sheet, model.settings.overrides.stylesheet]))
+        return ThemeBridge.rendererOptions(for: theme).glowStrength
+    }
+    #expect(try strength() == 0, "whatever the theme asks for")
+
+    model.settings.allowsGlow = true
+    model.saveNow()
+    #expect(try String(contentsOf: file, encoding: .utf8) == "# mine\n")
+    #expect(try strength() == 0.35)
+
+    model.settings.recencyGlow = 0.8
+    model.settings.allowsGlow = true
+    #expect(model.settings.recencyGlow == 0.8, "a strength of the user's own is kept")
 }

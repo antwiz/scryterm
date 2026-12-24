@@ -43,9 +43,15 @@ public final class TerminalView: NSView {
     /// Set from the pty's read queue when output has been applied, cleared on
     /// the main thread when a frame is drawn.
     private let demand = FrameDemand()
-    /// When the last content change happened, so effects can keep animating
-    /// for their own duration after the terminal goes quiet.
-    private var lastChange = Date.distantPast
+    /// When the last content change happened, so the glow can go on fading
+    /// after the terminal goes quiet. Uptime, which a clock change leaves be.
+    private var lastChange = -TimeInterval.infinity
+    /// When the last frame was drawn, on the same clock.
+    private var lastFrame = -TimeInterval.infinity
+    /// Whether the last frame drawn still showed a glow, so another is owed.
+    private(set) var isGlowFading = false
+    /// Frames drawn so far, for a test to count.
+    private(set) var framesDrawn = 0
     /// Asks for a frame, and wakes the loop to draw it.
     var needsRedraw = true {
         didSet { if needsRedraw { wakeFrameLoop() } }
@@ -66,6 +72,11 @@ public final class TerminalView: NSView {
     /// Text an input method committed during the key event being handled;
     /// nil outside one.
     var committedDuringKey: [String]?
+
+    /// How long after a frame the glow asks for the next: a thirtieth of a
+    /// second, less a little so that the display's beat nearest to it is not
+    /// missed. Nothing but the fade waits for this.
+    private static let glowFrameInterval: TimeInterval = 1.0 / 30 - 0.005
 
     /// How long to keep drawing after the last change when effects are on.
     /// Past this the recency term has decayed to nothing and there is nothing
@@ -629,6 +640,7 @@ public final class TerminalView: NSView {
         MainActor.assumeIsolated {
             resizeTimer?.invalidate()
             holdTimer?.invalidate()
+            glowTimer?.invalidate()
             guard search != nil else { return }
             session.withTerminal { _ in search = nil }
         }
@@ -639,6 +651,8 @@ public final class TerminalView: NSView {
     /// Wakes the loop when the render hold in force runs out. Letting go is
     /// output, but a program that crashed holding the screen prints nothing.
     private var holdTimer: Timer?
+    /// Wakes the loop for the next frame of a fading glow.
+    private var glowTimer: Timer?
 
     /// Whether the display link is paused, with nothing to draw.
     private(set) var isFrameLoopAsleep = false
@@ -649,17 +663,30 @@ public final class TerminalView: NSView {
     private func wakeFrameLoop() {
         guard isFrameLoopAsleep else { return }
         isFrameLoopAsleep = false
+        glowTimer?.invalidate()
+        glowTimer = nil
         demand.wake()
         displayLink?.isPaused = false
     }
 
     /// Pauses the display link until something asks for a frame: output,
-    /// `needsRedraw`, or the end of a render hold.
+    /// `needsRedraw`, the glow's next frame, or the end of a render hold.
     private func restFrameLoop() {
         guard demand.sleep() else { return }
         isFrameLoopAsleep = true
         displayLink?.isPaused = true
         if isFocusedForReporting { refreshSecureInput() }
+
+        glowTimer?.invalidate()
+        glowTimer = nil
+        if isGlowFading {
+            let remaining = max(0, glowFrameDue - ProcessInfo.processInfo.systemUptime)
+            let timer = Timer(timeInterval: remaining, repeats: false) { [weak self] _ in
+                MainActor.assumeIsolated { self?.wakeFrameLoop() }
+            }
+            RunLoop.main.add(timer, forMode: .common)
+            glowTimer = timer
+        }
 
         // One timer at a time. A later hold ends later, so the timer in
         // force comes early for it, and the tick it wakes sets the next.
@@ -674,26 +701,35 @@ public final class TerminalView: NSView {
         holdTimer = timer
     }
 
+    /// When the glow next wants a frame: at its own pace, and once it is over,
+    /// or what is left of it would stay on screen.
+    private var glowFrameDue: TimeInterval {
+        min(lastFrame + Self.glowFrameInterval, max(lastFrame, lastChange + effectTail))
+    }
+
     /// One beat of the display link. Internal so a test can stand in for a
     /// display.
     @objc func tick() {
         let hadOutput = demand.takeOutput()
+        let now = ProcessInfo.processInfo.systemUptime
         if hadOutput {
-            lastChange = Date()
+            lastChange = now
             if isFocusedForReporting { refreshSecureInput() }
         }
 
-        // Particles keep the loop drawing only while one is alive; with none
-        // this is a comparison, and the loop rests as before.
-        let animating =
-            Date().timeIntervalSince(lastChange) < effectTail
-            || renderer.particlesAnimating
         if frameState.holdHasExpired {
             session.withTerminal { $0.endRenderHold() }
             frameState.ignoreHold()
             needsRedraw = true
+            // What it held is new on screen now, and glows from now.
+            lastChange = now
         }
-        guard hadOutput || needsRedraw || animating else { return restFrameLoop() }
+        // Particles keep the loop drawing only while one is alive. A glow
+        // alone draws at its own pace and sleeps between: under output that
+        // never lets it finish, a frame every beat was most of what the pane
+        // cost.
+        let wanted = hadOutput || needsRedraw || renderer.particlesAnimating
+        guard wanted || (isGlowFading && now >= glowFrameDue) else { return restFrameLoop() }
         needsRedraw = false
 
         do {
@@ -710,9 +746,15 @@ public final class TerminalView: NSView {
             try frameState.withState { state in
                 try renderer.draw(state, into: drawable.texture, drawable: drawable)
             }
+            framesDrawn += 1
+            lastFrame = now
+            isGlowFading = now < lastChange + effectTail
         } catch {
             NSLog("frame failed: \(error)")
         }
+        // The beat after a frame of the fade would find nothing to do. One
+        // is left to look after output, since more often follows.
+        if !wanted, !needsRedraw { restFrameLoop() }
     }
 
     /// The program running in this pane, other than the shell waiting at
