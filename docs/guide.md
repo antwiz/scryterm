@@ -20,7 +20,7 @@ to the config file as you make them.
 | ⌘1 … ⌘9 | jump to a tab |
 | ⇧⌘[ / ⇧⌘] | previous / next tab |
 | ⇧⌘W | close the tab |
-| ⌘D / ⇧⌘D | split right / down |
+| ⌘D / ⇧⌘D | split right / down, as the two buttons on each pane do |
 | ⌥⌘ arrow | move focus to the pane that way |
 | ⌘[ / ⌘] | previous / next pane |
 | ⌘W | close the focused pane |
@@ -56,7 +56,16 @@ edge to go back to the theme's size.
 
 Each pane has a **directory bar** with its folder as a path you can click
 through to the Finder, and its git branch (`directory-bar` moves it below
-the pane or turns it off).
+the pane or turns it off). The two buttons at its right end split that pane,
+to the right or down, whichever pane you are typing in.
+
+**Drag to rearrange.** Drag a pane by its directory bar: to another pane's
+edge to go beside it, to its middle to trade places, onto a tab to join it,
+or past the last tab for a tab of its own. Drag a tab onto another to combine
+the two, or onto a pane to put it there. Wait on a tab to bring it forward
+first, and press Escape to put everything back. Programs keep running.
+**Window › Move Tab to New Window** and **Move Pane to New Tab** do it from
+the menu.
 
 **Sessions survive a restart**, and a crash: windows, tabs, splits,
 directories and scrollback come back. Scrollback is saved to disk, readable
@@ -174,7 +183,12 @@ section with nothing to say is not drawn, and a folded one stops asking.
 - **Scheduled**, once [scheduled jobs](#scheduled-jobs) are turned on: each
   job as an alarm clock counting down to its next run.
 
-The panel reads git only while it is open, and never runs anything a
+**Any section can have a window of its own**: click the button at the right
+of its header, or choose it in the **Window** menu or the command palette.
+Move and resize it as you like; it goes on following the pane you are in.
+Close it to put the section back in the panel.
+
+The panel reads git only while it or one of those windows is open, and never runs anything a
 repository could use to run code of its own. `ci`, `ports` and
 `containers` turn each source off; [SECURITY.md](../SECURITY.md) says what
 each one reads and sends.

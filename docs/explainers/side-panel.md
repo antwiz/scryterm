@@ -35,6 +35,8 @@ status.
   which it follows (`homePanes`) and goes back to. Pane commands act on
   that tab while the dashboard is in front, and a saved session leaves
   the dashboard out: it holds nothing to restore.
+- **The button at a header's right end** gives the section a window of its
+  own; closing that puts it back ([moving-panes.md](moving-panes.md)).
 
 ## CI
 

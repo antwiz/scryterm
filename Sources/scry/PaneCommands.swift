@@ -30,8 +30,29 @@ final class PaneCommands: NSObject, NSMenuItemValidation {
         panes.makeCompanion(view.isCompanion ? nil : view)
     }
 
+    /// Moves a section of the side panel to a window of its own, or back.
+    @objc func toggleSectionWindow(_ sender: Any?) {
+        guard let item = sender as? NSMenuItem, let section = MainMenu.section(of: item) else { return }
+        window?.toggleWindow(of: section)
+    }
+    @objc func separateSections(_ sender: Any?) { window?.separateSections() }
+    @objc func putSectionsBack(_ sender: Any?) { window?.putSectionsBack() }
+    @objc func movePaneToNewTab(_ sender: Any?) { window?.movePaneToNewTab() }
+
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
-        guard item.action == #selector(toggleCompanion(_:)) else { return true }
+        switch item.action {
+        case #selector(toggleSectionWindow(_:)):
+            guard let section = MainMenu.section(of: item) else { return false }
+            item.title =
+                window?.hasWindow(of: section) == true
+                ? "Return \(section.name) to Panel" : "Open \(section.name) in Window"
+            return window?.canSeparateSections == true
+        case #selector(separateSections(_:)): return window?.canSeparateSections == true
+        case #selector(putSectionsBack(_:)): return window?.hasSectionWindows == true
+        case #selector(movePaneToNewTab(_:)): return window?.canMovePane == true
+        case #selector(toggleCompanion(_:)): break
+        default: return true
+        }
         guard let view = window?.panes.focusedView else { return false }
         item.title = view.isCompanion ? "Make Regular Pane" : "Make Companion"
         // A pane running an agent cannot be the companion; it can stop being one.

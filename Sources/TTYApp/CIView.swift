@@ -214,7 +214,10 @@ final class CIView: NSView, PanelBody {
     /// looking. Not for success: a notice per green build would bury the
     /// ones that matter.
     private func announce(_ state: CIState) {
-        let looking = NSApp.isActive && window?.isKeyWindow == true
+        // In a window of its own, the section leaves the keyboard with the
+        // terminal it follows.
+        let looked = (window as? SectionPanel)?.terminal ?? window
+        let looking = NSApp.isActive && looked?.isKeyWindow == true
         guard !looking, let status, let repository else { return }
         let name = (repository.root as NSString).lastPathComponent
         let branch = repository.branch ?? String(status.commit.prefix(7))
@@ -619,7 +622,7 @@ final class CIView: NSView, PanelBody {
         super.updateTrackingAreas()
         if let tracking { removeTrackingArea(tracking) }
         let area = NSTrackingArea(
-            rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow], owner: self, userInfo: nil
+            rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, hoversWhile], owner: self, userInfo: nil
         )
         addTrackingArea(area)
         tracking = area

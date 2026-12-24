@@ -19,6 +19,7 @@ extension ChangesView {
             self?.needsLayout = true
             self?.needsDisplay = true
             self?.updateSpinner()
+            self?.refreshWindows()
         }
         if let theme = themeStorage { body.apply(theme) }
         syncSections()
@@ -33,12 +34,13 @@ extension ChangesView {
     }
 
     func expand(_ section: Section) {
+        if let window = windows[section] { return window.bringForward() }
         guard !expanded.contains(section) else { return }
         expandedStorage.insert(section)
         sectionsChanged()
     }
 
-    private func sectionsChanged() {
+    func sectionsChanged() {
         syncSections()
         needsLayout = true
         needsDisplay = true
@@ -46,24 +48,26 @@ extension ChangesView {
     }
 
     /// The sections drawn, in order. Files always; Changes in a repository;
-    /// a body's only when it has something to say.
+    /// a body's only when it has something to say; none that has a window
+    /// of its own.
     var shownSections: [Section] {
-        Section.allCases.filter { section in
-            switch section {
-            case .files: true
-            case .changes: controller.root != nil
-            default: bodies[section]?.hasContent == true
-            }
-        }
+        Section.allCases.filter { windows[$0] == nil && hasContent($0) }
     }
 
-    /// Tells each body whether the panel is on screen and its section is
-    /// open, which is all that decides what runs.
+    /// Tells each body whether it is on screen and its section is open,
+    /// which is all that decides what runs. In a window of its own a section
+    /// is open for as long as the window can be seen.
     func syncSections() {
-        files.isActive = isActive && (isDashboard || expanded.contains(.files))
+        func open(_ section: Section) -> Bool {
+            windows[section]?.isShowing ?? (isActive && (isDashboard || expanded.contains(section)))
+        }
+        // The tree's marks, the map and History all read the snapshot.
+        controller.isActive =
+            isActive || [Section.files, .changes, .history].contains { windows[$0]?.isShowing == true }
+        files.isActive = open(.files)
         for (section, body) in bodies {
-            body.isActive = isActive
-            body.isExpanded = isActive && (isDashboard || expanded.contains(section))
+            body.isActive = windows[section]?.isShowing ?? isActive
+            body.isExpanded = open(section)
         }
     }
 
@@ -91,8 +95,10 @@ extension ChangesView {
             let frame = CGRect(x: 0, y: top, width: bounds.width, height: max(0, bounds.height - top))
             layoutColumn(shown, in: frame, open: expanded, rects: &rects, changes: &changes)
         }
-        if !shown.contains(.files) { files.isHidden = true }
-        for (section, body) in bodies where !shown.contains(section) { body.view.isHidden = true }
+        if !shown.contains(.files), windows[.files] == nil { files.isHidden = true }
+        for (section, body) in bodies where !shown.contains(section) && windows[section] == nil {
+            body.view.isHidden = true
+        }
         headerRectsStorage = rects.map { ($0.0, $0.1) }
         changesBodyStorage = changes
         updateSpinner()
@@ -217,7 +223,39 @@ extension ChangesView {
             text.draw(with: pill.insetBy(dx: 5, dy: 2), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
             x = pill.maxX + 8
         }
-        drawMark(mark(of: section), right: rect.maxX - 14, left: x, mid: mid, p)
+        let button = separateButton(in: rect)
+        if canSeparate { drawSeparateButton(in: button, lit: hoveredKey == "separate:\(section)", p) }
+        drawMark(mark(of: section), right: canSeparate ? button.minX - 2 : rect.maxX - 14, left: x, mid: mid, p)
+    }
+
+    /// The button at a header's right end that gives its section a window.
+    func separateButton(in header: CGRect) -> CGRect {
+        CGRect(x: header.maxX - 28, y: header.minY + 3, width: 22, height: header.height - 6)
+    }
+
+    /// One window lifted off another. There at rest, faint, or nobody would
+    /// know a section can leave.
+    private func drawSeparateButton(in rect: CGRect, lit: Bool, _ p: Palette) {
+        if lit {
+            p.ink(0.10).setFill()
+            NSBezierPath(roundedRect: rect, xRadius: 4, yRadius: 4).fill()
+        }
+        p.ink(lit ? 0.9 : 0.38).setStroke()
+        let x = rect.midX.rounded()
+        let y = rect.midY.rounded()
+        let front = NSBezierPath(
+            roundedRect: CGRect(x: x - 1.5, y: y - 4.5, width: 7, height: 6), xRadius: 1.2, yRadius: 1.2)
+        let back = NSBezierPath()
+        back.move(to: CGPoint(x: x - 3.5, y: y - 1.5))
+        back.line(to: CGPoint(x: x - 5.5, y: y - 1.5))
+        back.line(to: CGPoint(x: x - 5.5, y: y + 4.5))
+        back.line(to: CGPoint(x: x + 2.5, y: y + 4.5))
+        back.line(to: CGPoint(x: x + 2.5, y: y + 3.5))
+        for path in [front, back] {
+            path.lineWidth = 1
+            path.lineJoinStyle = .round
+            path.stroke()
+        }
     }
 
     /// The mark at a header's right edge, drawn right to left: the state

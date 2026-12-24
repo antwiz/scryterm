@@ -25,8 +25,13 @@ The first public release.
   issues on GitHub to report a problem.
 - Pixel-art sprites in the window, each tab and each pane that act out
   commands, failures, bells and agents' turns, and speak when clicked.
-- Splits, tabs and windows; a command palette; search through scrollback;
-  ⌘-click links; a quick terminal on a global hotkey.
+- Splits, tabs and windows, with buttons on each pane to split it; a
+  command palette; search through scrollback; ⌘-click links; a quick
+  terminal on a global hotkey.
+- Drag panes and tabs to rearrange them: a pane beside another, in its
+  place or into another tab, and one tab onto another to combine them.
+- Files, Changes, CI and the side panel's other sections can each have a
+  window of their own, and a tab can move to a new window as it runs.
 - ⌘↑ and ⌘↓ go to the previous and next prompt. Typing in a pane that is
   scrolled back returns it to the bottom.
 - Secure keyboard entry at password prompts: no other program can read what

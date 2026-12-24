@@ -460,6 +460,14 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   what is on screen.
 - `contentResizeIncrements` only makes sense with one pane: a whole cell in one
   pane is not a whole cell in another.
+- **A drag moves nothing until the drop** (`TabbedPaneHost+Drag`): every
+  move is a resize and a full redraw by the programs in it. What it shows is
+  `PaneDragOverlay`, Core Animation over live panes, never the frame loop.
+- **A drag is followed by the host's event monitor, not the view pressed**:
+  AppKit sends a hidden view no more of the mouse, and a drag can bring
+  another tab forward.
+- **A pane changes tab through `take` and `add`**, which clear its handlers
+  and its companionship and keep its id. `docs/explainers/moving-panes.md`.
 - **A directory bar takes its height from its pane**, in `layoutPanes`,
   rather than covering a row; rings and sprites follow the terminal's
   frame and sit below it. A click opens the Finder there and never types
@@ -1058,6 +1066,11 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
 - **Compare paths standardized.** A repository found from `/tmp/x` and a
   pane reporting `/private/tmp/x` are the same folder; `CIView.mood` and
   `ContainersView` standardize both sides.
+- **A section in a window of its own is the section, moved**
+  (`SectionWindow`), never a second view over a second source. It is open
+  for as long as its window can be seen, panel or no panel, so ask
+  `syncSections`, not `showsChanges`, whether something runs. Its window is
+  never main: `activeWindow` and the menus stay with the terminal.
 - **The dashboard tab is a tab with no panes** (`Tab.panes == nil`),
   whose content is the window's own side panel laid out wide -- never a
   second set of section views, which would poll everything twice. Code

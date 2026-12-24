@@ -1,5 +1,6 @@
 import AppKit
 import TTYAttention
+import TTYPanes
 import TTYTheme
 
 /// Where each pane's directory bar sits, if anywhere. Experimental: the
@@ -127,7 +128,40 @@ final class DirectoryBarView: NSView {
     private var hovered: Int?
     private var tracking: NSTrackingArea?
 
+    /// Splits this bar's pane, whichever has focus.
+    var onSplit: ((SplitTree<PaneContainerView.PaneID>.Axis) -> Void)?
+    let splitButtons = [SplitButton(axis: .horizontal), SplitButton(axis: .vertical)]
+    /// Narrower than this and the bar is all path.
+    static let leastWidthForButtons: CGFloat = 140
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        for button in splitButtons {
+            button.onClick = { [weak self] in self?.onSplit?(button.axis) }
+            addSubview(button)
+        }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not used") }
+
     override var isFlipped: Bool { true }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        placeSplitButtons()
+    }
+
+    private func placeSplitButtons() {
+        var x = bounds.maxX - 6 - SplitButton.size.width * CGFloat(splitButtons.count)
+        for button in splitButtons {
+            button.isHidden = bounds.width < Self.leastWidthForButtons
+            button.frame = CGRect(
+                origin: CGPoint(x: x, y: ((bounds.height - SplitButton.size.height) / 2).rounded()),
+                size: SplitButton.size)
+            x += SplitButton.size.width
+        }
+    }
 
     /// Sets what the bar shows, redrawing only when something changed: it
     /// is updated on the one-second beat, which usually changes nothing.
@@ -157,6 +191,7 @@ final class DirectoryBarView: NSView {
         let tree = worktree.map { "worktree " + Untrusted.text($0, limit: 80) }
         toolTip = [path.map(TabDetails.abbreviate), tree, overlap?.words, role].compactMap { $0 }
             .joined(separator: " · ")
+        for button in splitButtons { button.ink = ink.withAlphaComponent(isFocused ? 1 : 0.7) }
         needsDisplay = true
     }
 
@@ -208,6 +243,7 @@ final class DirectoryBarView: NSView {
         }
         guard let path else { return }
         var right = bounds.maxX - inset
+        if let first = splitButtons.first, !first.isHidden { right = first.frame.minX - 8 }
 
         // A worktree's name in an outline of its own, so two panes in two
         // trees of one repository are told apart at a glance.
@@ -557,7 +593,20 @@ final class DirectoryBarView: NSView {
         if let overlapRect { addCursorRect(overlapRect, cursor: .pointingHand) }
     }
 
+    /// The pane has begun to be dragged by its bar, from a point in the
+    /// window. The window's host hears the rest.
+    var onDrag: ((CGPoint) -> Void)?
+    private var press = DragPress()
+
+    override func mouseDown(with event: NSEvent) { press.down(event) }
+
+    override func mouseDragged(with event: NSEvent) {
+        if let start = press.begins(event) { onDrag?(start) }
+    }
+
     override func mouseUp(with event: NSEvent) {
+        // A drag that ends over a folder is not a click on it.
+        guard press.up() else { return }
         if let companionRect, companionRect.contains(convert(event.locationInWindow, from: nil)) {
             onCompanionClick?()
             return

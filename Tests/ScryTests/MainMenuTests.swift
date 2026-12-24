@@ -23,7 +23,7 @@ private func items(_ menu: NSMenu, shown: Bool = true) -> [NSMenuItem] {
     #expect(zip(visible, visible.dropFirst()).allSatisfy { !($0.isSeparatorItem && $1.isSeparatorItem) })
 
     MainMenu.showJobs(true, in: menu)
-    #expect(jobs() == ["New Scheduled Job…", "Show Scheduled Jobs"])
+    #expect(jobs() == ["New Scheduled Job…", "Show Scheduled Jobs", "Open Scheduled in Window"])
 }
 
 @MainActor
@@ -63,6 +63,15 @@ private func items(_ menu: NSMenu, shown: Bool = true) -> [NSMenuItem] {
     #expect(commands.first?.detail == "Panes  ⇧⌘D")
 }
 
+@MainActor
+@Test func everySectionHasAWindowCommand() throws {
+    let menu = MainMenu.build(commands: PaneCommands())
+    let window = try #require(menu.items.compactMap(\.submenu).first { $0.title == "Window" })
+    let sections = window.items.filter { $0.action == #selector(PaneCommands.toggleSectionWindow(_:)) }
+        .compactMap { MainMenu.section(of: $0) }
+    #expect(sections == ChangesView.Section.allCases)
+}
+
 /// Pressed as a keyboard presses them: an arrow arrives as AppKit's name for
 /// the key, and a menu item with the arrow's character never hears it.
 @MainActor
@@ -71,6 +80,8 @@ private func items(_ menu: NSMenu, shown: Bool = true) -> [NSMenuItem] {
         var title: String?
         @objc func press(_ item: NSMenuItem) { title = item.title }
     }
+    // A menu sends its action through the app, which has to exist.
+    _ = NSApplication.shared
     let pressed = Pressed()
     let menu = MainMenu.build(commands: PaneCommands())
     for submenu in menu.items.compactMap(\.submenu) {

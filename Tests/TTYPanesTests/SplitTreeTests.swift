@@ -341,3 +341,58 @@ private let screen = CGRect(x: 0, y: 0, width: 800, height: 600)
     let data = try JSONEncoder().encode(tree)
     #expect(try JSONDecoder().decode(SplitTree<String>.self, from: data) == tree)
 }
+
+// MARK: - Moving
+
+private func beside(_ a: Tree, _ b: Tree, _ ratio: Double = 0.5) -> Tree {
+    .split(.init(axis: .horizontal, ratio: ratio, first: a, second: b))
+}
+private func over(_ a: Tree, _ b: Tree, _ ratio: Double = 0.5) -> Tree {
+    .split(.init(axis: .vertical, ratio: ratio, first: a, second: b))
+}
+
+@Test func insertingATreeSharesOnePanesRoom() {
+    let tree = beside(.leaf("a"), .leaf("b"), 0.3)
+    let other = over(.leaf("c"), .leaf("d"), 0.7)
+    #expect(tree.inserting(other, beside: "b", toward: .up) == beside(.leaf("a"), over(other, .leaf("b")), 0.3))
+    #expect(tree.inserting(other, beside: "a", toward: .right) == beside(beside(.leaf("a"), other), .leaf("b"), 0.3))
+    #expect(tree.inserting(other, beside: "z", toward: .up) == nil)
+}
+
+@Test func joiningATreePutsItBesideEverything() {
+    let tree = over(.leaf("a"), .leaf("b"))
+    #expect(tree.joining(.leaf("c"), toward: .left) == beside(.leaf("c"), tree))
+    #expect(tree.joining(.leaf("c"), toward: .down) == over(tree, .leaf("c")))
+}
+
+@Test func movingAPaneCollapsesTheSplitItLeaves() {
+    let tree = beside(.leaf("a"), over(.leaf("b"), .leaf("c")), 0.3)
+    #expect(tree.moving("c", beside: "a", toward: .left) == beside(beside(.leaf("c"), .leaf("a")), .leaf("b"), 0.3))
+    #expect(tree.moving("a", beside: "a", toward: .left) == nil)
+    #expect(tree.moving("z", beside: "a", toward: .left) == nil)
+}
+
+@Test func movingAPaneWhereItIsKeepsItsSize() {
+    let tree = beside(.leaf("a"), .leaf("b"), 0.3)
+    #expect(tree.moving("a", beside: "b", toward: .left) == tree)
+    #expect(tree.moving("a", beside: "b", toward: .right) == beside(.leaf("b"), .leaf("a")))
+}
+
+@Test func swappingKeepsEverySplit() {
+    let tree = beside(.leaf("a"), over(.leaf("b"), .leaf("c"), 0.8), 0.3)
+    #expect(tree.swapping("a", "c") == beside(.leaf("c"), over(.leaf("b"), .leaf("a"), 0.8), 0.3))
+}
+
+@Test func aDropGoesToTheNearestSideInThePanesOwnProportions() {
+    let wide = CGRect(x: 100, y: 50, width: 1000, height: 200)
+    typealias Side = Tree.Direction
+    #expect(Side(nearest: CGPoint(x: 250, y: 150), in: wide) == .left)
+    #expect(Side(nearest: CGPoint(x: 1000, y: 150), in: wide) == .right)
+    #expect(Side(nearest: CGPoint(x: 600, y: 70), in: wide) == .up)
+    #expect(Side(nearest: CGPoint(x: 600, y: 240), in: wide) == .down)
+    for side: Side in [.left, .right, .up, .down] {
+        let half = side.half(of: wide)
+        #expect(half.union(side.opposite.half(of: wide)) == wide)
+        #expect(Side(nearest: CGPoint(x: half.midX, y: half.midY), in: wide) == side)
+    }
+}

@@ -382,7 +382,7 @@ final class ContainersView: NSView, PanelBody {
         super.updateTrackingAreas()
         if let tracking { removeTrackingArea(tracking) }
         let area = NSTrackingArea(
-            rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow], owner: self, userInfo: nil
+            rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, hoversWhile], owner: self, userInfo: nil
         )
         addTrackingArea(area)
         tracking = area

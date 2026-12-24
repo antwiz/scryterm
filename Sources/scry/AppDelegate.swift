@@ -202,6 +202,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return window
     }
 
+    /// The tab in front, in a window of its own, its programs undisturbed.
+    @objc func moveTabToNewWindow(_ sender: Any?) {
+        guard let factory, let previous = activeWindow, previous.kind == .standard, let tab = previous.releaseTab(),
+            let window = TerminalWindow(
+                title: factory.theme.name, tab: tab, size: previous.host.frame.size,
+                makePane: { try factory.makePane(directory: $0) })
+        else { return NSSound.beep() }
+        let corner = NSPoint(x: previous.window.frame.minX, y: previous.window.frame.maxY)
+        window.window.setFrameTopLeftPoint(window.window.cascadeTopLeft(from: corner))
+        adopt(window)
+    }
+
     /// Themes, configures and shows a window, and keeps it in the list.
     private func adopt(_ window: TerminalWindow) {
         prepare(window)
@@ -556,6 +568,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc func validateMenuItem(_ item: NSMenuItem) -> Bool {
         if item.action == #selector(newScheduledJob(_:)) || item.action == #selector(showScheduledJobs(_:)) {
             return scheduler.isRunning && activeWindow != nil
+        }
+        if item.action == #selector(moveTabToNewWindow(_:)) {
+            return activeWindow?.kind == .standard && activeWindow?.canMoveTab == true
         }
         if item.action == #selector(toggleChanges(_:)) {
             item.title = activeWindow?.showsChanges == true ? "Hide Changes" : "Show Changes"

@@ -78,6 +78,8 @@ public final class PaneContainerView: NSView {
     /// Called after the panes are laid out, for anything placed by where a
     /// pane is: the window's sprite goes to the pane it acts out.
     public var onLayout: (() -> Void)?
+    /// A pane was split, whoever asked.
+    var onSplit: (() -> Void)?
 
     /// - Parameter makePane: builds the view for a new split, given the
     ///   directory of the pane being split, so the new one starts where the
@@ -239,6 +241,7 @@ public final class PaneContainerView: NSView {
 
         focus(id)
         layoutPanes()
+        onSplit?()
         return true
     }
 
@@ -290,22 +293,99 @@ public final class PaneContainerView: NSView {
     /// another tab to adopt. Nil when it is not here, or is the last pane:
     /// a tab cannot be left empty.
     func detach(_ view: TerminalView) -> TerminalView? {
-        guard let id = views.first(where: { $0.value === view })?.key, let remaining = tree.removing(id) else {
-            return nil
-        }
+        guard let id = views.first(where: { $0.value === view })?.key else { return nil }
+        return take(id)?.terminals[id]
+    }
+
+    // MARK: - Moving
+
+    /// Panes on their way from one tab to another, their programs still
+    /// running. They keep their ids, which no two tabs share.
+    struct Contents {
+        let tree: SplitTree<PaneID>
+        let terminals: [PaneID: TerminalView]
+        let editors: [PaneID: EditorView]
+        let focused: PaneID
+    }
+
+    /// Takes one pane out of the tree. Nil when it is not here, or is the
+    /// last pane: a tab cannot be left empty.
+    func take(_ id: PaneID) -> Contents? {
+        guard tree.contains(id), let remaining = tree.removing(id) else { return nil }
         let successor = id == focused ? remaining.leaves.first : focused
-        views.removeValue(forKey: id)
-        view.session.setExitHandler(nil)
-        view.onAttentionChanged = nil
-        view.onCompanionChanged = nil
-        view.onOpenFile = nil
-        view.removeFromSuperview()
-        if lastTerminal == id { lastTerminal = nil }
+        let taken = Contents(
+            tree: .leaf(id), terminals: views.filter { $0.key == id }, editors: editors.filter { $0.key == id },
+            focused: id)
+        letGo(of: taken)
         tree = remaining
         if let successor { focus(successor) }
         layoutPanes()
-        return view
+        return taken
     }
+
+    /// Takes every pane, leaving a container to be thrown away.
+    func takeAll() -> Contents {
+        let taken = Contents(tree: tree, terminals: views, editors: editors, focused: focused)
+        onEmpty = nil
+        letGo(of: taken)
+        return taken
+    }
+
+    private func letGo(of contents: Contents) {
+        for (id, view) in contents.terminals {
+            views.removeValue(forKey: id)
+            view.session.setExitHandler(nil)
+            view.onAttentionChanged = nil
+            view.onCompanionChanged = nil
+            view.onOpenFile = nil
+            // A companion is shared with the tab it was made in. Another
+            // tab's agents may not read it because a pane was dragged.
+            view.isCompanion = false
+            view.removeFromSuperview()
+            if lastTerminal == id { lastTerminal = nil }
+        }
+        for (id, editor) in contents.editors {
+            editors.removeValue(forKey: id)
+            editor.removeFromSuperview()
+        }
+    }
+
+    /// Adopts panes from another tab on one side of `target`, or of
+    /// everything here, and gives them focus.
+    func add(_ contents: Contents, beside target: PaneID?, toward side: SplitTree<PaneID>.Direction) {
+        let joined =
+            target.flatMap { tree.inserting(contents.tree, beside: $0, toward: side) }
+            ?? tree.joining(contents.tree, toward: side)
+        for (id, view) in contents.terminals {
+            adopt(view, as: id)
+            addSubview(view)
+        }
+        for (id, editor) in contents.editors { adoptEditor(editor, as: id) }
+        tree = joined
+        focus(contents.focused)
+    }
+
+    /// Moves a pane to one side of another in this tab.
+    func move(_ id: PaneID, beside target: PaneID, toward side: SplitTree<PaneID>.Direction) {
+        guard let moved = tree.moving(id, beside: target, toward: side) else { return }
+        tree = moved
+        focus(id)
+    }
+
+    /// Puts two panes in each other's places.
+    func swap(_ id: PaneID, with other: PaneID) {
+        tree = tree.swapping(id, other)
+        focus(id)
+    }
+
+    /// Where each pane is, its directory bar included.
+    var paneFrames: [(id: PaneID, frame: CGRect)] {
+        tree.layout(in: bounds, dividerThickness: dividerThickness).panes.map { ($0.leaf, $0.frame) }
+    }
+
+    /// A pane has begun to be dragged by its directory bar, from a point in
+    /// the window.
+    var onDragPane: ((PaneID, _ from: CGPoint) -> Void)?
 
     /// Asks the window to give a pane a tab of its own: an agent started in
     /// a companion, sent where it can work without taking the companion.
@@ -504,6 +584,14 @@ public final class PaneContainerView: NSView {
                         guard let self, let view else { return }
                         self.followOverlap(of: view)
                     }
+                    bar.onSplit = { [weak self, weak view] axis in
+                        guard let self, let view else { return }
+                        // The pane whose button it is, not the one in use.
+                        self.focus(view)
+                        self.splitFocused(axis: axis)
+                    }
+                    let id = pane.leaf
+                    bar.onDrag = { [weak self] point in self?.onDragPane?(id, point) }
                 }
                 let height = DirectoryBarView.height
                 let barFrame: CGRect
