@@ -379,6 +379,12 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   go through the key encoder: a pager in application cursor mode hears
   `ESC O A`, the arrow its terminfo names.
 - Bytes for a program are built under the terminal lock and sent after it.
+- **An arrow in a menu is AppKit's name for the key** (U+F700-F703), never
+  the character `↑`, which draws the same and answers to nothing.
+  `theArrowShortcutsAnswerToTheArrowKeys` presses them.
+- **Secure input is one counted switch for the whole login session.** Only
+  `SecureInput` touches it, for the pane with the keyboard while its tty
+  reads a password; `refreshSecureInput` needs no timer of its own.
 - **Focus reports track the user, not the last report sent.** The state moves
   while mode 1004 is off, or a new program misses the first "lost" it is owed
   because the previous one heard "lost" before quitting.
@@ -1236,6 +1242,10 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   of JSON starts slowly.
 - Requests are answered on the main actor; the server only reads, decodes
   and writes. A split or tab made for a request leaves focus where it was.
+- **`wait` goes by `latestMood`, never `mood`**, which goes on showing an
+  unseen failure over whatever ran next. Text a program types counts as work
+  until it starts something (`ExpectedWork`), and the app holds a request for
+  seconds, not until the pane rests: a client that left is never heard of.
 - Pane ids come from `PaneFactory` and are never reused while the app runs.
   The id has to exist before the session does, since it goes in the
   pane's environment.

@@ -259,6 +259,11 @@ public final class Pty: @unchecked Sendable {
         return poll(&watched, 1, 1) > 0 ? try read(into: buffer) : .wouldBlock
     }
 
+    /// Runs `body` with the master while it cannot be closed; nil once it is.
+    func withDescriptor<T>(_ body: (Int32) -> T) -> T? {
+        lock.withLock { isClosed ? nil : body(masterFD) }
+    }
+
     /// The foreground process group of the tty, or nil once it is closed.
     public var foregroundProcessGroup: pid_t? {
         lock.withLock {

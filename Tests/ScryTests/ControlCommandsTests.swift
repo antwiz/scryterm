@@ -146,3 +146,25 @@ private final class App {
     let created = try #require(panes.tree.leaves.compactMap { panes.view(for: $0) }.first { $0 !== view })
     #expect(created.openedBy === view)
 }
+
+@MainActor
+@Test func aWaitSaysHowThePaneCameToRest() async throws {
+    let app = try App()
+    defer { app.close() }
+    let asking = try app.open("1").session.process.pid
+    _ = try app.open("2")
+    func mood(_ id: String) -> String? { app.delegate.answer(ControlRequest(.wait, pane: id), from: asking).mood }
+    #expect(mood("2") == "idle")
+
+    var typed = ControlRequest(.send, pane: "2")
+    typed.text = "make\r"
+    #expect(app.delegate.answer(typed, from: asking).ok)
+    #expect(mood("2") == "working", "what was just asked for has not started")
+    #expect(mood("1") == "idle", "and the other pane was asked for nothing")
+
+    let answer = await ControlRequest(.wait, pane: "2").answered(checkingEvery: .milliseconds(50)) {
+        await app.delegate.answer(ControlRequest(.wait, pane: "2"), from: asking)
+    }
+    #expect(answer.mood == "idle", "cat reports no command, so it is given up on")
+    #expect(app.delegate.answer(ControlRequest(.wait, pane: "9"), from: asking).error == "no pane 9")
+}

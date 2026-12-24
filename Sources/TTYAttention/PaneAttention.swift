@@ -518,6 +518,22 @@ public struct PaneAttention: Equatable, Sendable {
         return .idle
     }
 
+    /// How the pane stands now, whatever has gone unseen in it: `mood` goes
+    /// on showing a failure nobody has looked at after the next command has
+    /// started, and even after it succeeds. For a program waiting on the
+    /// pane, which asked about the last thing it ran.
+    public var latestMood: Mood {
+        if isBlocked { return .waiting }
+        if agent != nil { return mood }
+        if commandRunning || progress != nil || records.values.contains(where: { $0.state == .working }) {
+            return .working
+        }
+        if let lastExitCode { return lastExitCode == 0 ? .done : .failed }
+        if records.values.contains(where: { $0.state == .error }) { return .failed }
+        if finishedCommand != nil || records.values.contains(where: { $0.state == .done }) { return .done }
+        return .idle
+    }
+
     /// An agent's turn ended while nobody was looking. Not an alert -- it
     /// asks nothing of anyone -- but what someone running agents in the
     /// background most wants to hear about.

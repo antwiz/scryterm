@@ -452,3 +452,21 @@ private func status(
     prompted.apply(.command(.promptStarted), visible: true, now: 2)
     #expect(prompted.progress == nil)
 }
+
+@Test func anUnseenFailureDoesNotHideWhatThePaneDidNext() {
+    var attention = PaneAttention()
+    func run(_ command: String) { attention.apply(.command(.outputStarted(command: command)), visible: false, now: 0) }
+    func end(_ code: Int32?) { attention.apply(.command(.finished(exitCode: code)), visible: false, now: 1) }
+    #expect(attention.latestMood == .idle)
+    run("make")
+    end(2)
+    #expect(attention.latestMood == .failed)
+    run("sleep 30")
+    #expect(attention.mood == .failed, "nobody has seen it yet")
+    #expect(attention.latestMood == .working)
+    end(0)
+    #expect(attention.latestMood == .done)
+    run("true")
+    end(nil)
+    #expect(attention.latestMood == .done, "a shell that gives no status")
+}

@@ -122,6 +122,9 @@ public enum SettingsSchema {
             name: "confirm-close", kind: .boolean,
             summary: "Ask before closing a pane, tab or window, or quitting, while a program is running in it."),
         SettingKey(
+            name: "secure-keyboard-entry", kind: .boolean,
+            summary: "Keep other programs from reading the keyboard while a password is typed at a prompt."),
+        SettingKey(
             name: "desktop-notifications", kind: .boolean,
             summary: "Post a notification when a pane you are not looking at needs you, or an agent there finishes."),
         SettingKey(
@@ -276,6 +279,7 @@ public struct Settings: Sendable, Equatable {
     public var windowHeight: Int?
     public var shellIntegration: Bool?
     public var confirmClose: Bool?
+    public var secureKeyboardEntry: Bool?
     public var desktopNotifications: Bool?
     public var fileLinks: String?
     public var recaps: Bool?
@@ -459,6 +463,7 @@ public struct Settings: Sendable, Equatable {
         case "window-height": windowHeight = integer()
         case "shell-integration": shellIntegration = boolean()
         case "confirm-close": confirmClose = boolean()
+        case "secure-keyboard-entry": secureKeyboardEntry = boolean()
         case "desktop-notifications": desktopNotifications = boolean()
         case "file-links": fileLinks = text()
         case "recaps": recaps = boolean()
@@ -521,6 +526,7 @@ public struct Settings: Sendable, Equatable {
         case "window-height": windowHeight.map(String.init)
         case "shell-integration": shellIntegration.map { $0 ? "true" : "false" }
         case "confirm-close": confirmClose.map { $0 ? "true" : "false" }
+        case "secure-keyboard-entry": secureKeyboardEntry.map { $0 ? "true" : "false" }
         case "desktop-notifications": desktopNotifications.map { $0 ? "true" : "false" }
         case "file-links": fileLinks
         case "recaps": recaps.map { $0 ? "true" : "false" }

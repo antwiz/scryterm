@@ -62,3 +62,42 @@ private func items(_ menu: NSMenu, shown: Bool = true) -> [NSMenuItem] {
     #expect(commands.map(\.title) == ["Split Down"])
     #expect(commands.first?.detail == "Panes  ⇧⌘D")
 }
+
+/// Pressed as a keyboard presses them: an arrow arrives as AppKit's name for
+/// the key, and a menu item with the arrow's character never hears it.
+@MainActor
+@Test func theArrowShortcutsAnswerToTheArrowKeys() throws {
+    final class Pressed: NSObject {
+        var title: String?
+        @objc func press(_ item: NSMenuItem) { title = item.title }
+    }
+    let pressed = Pressed()
+    let menu = MainMenu.build(commands: PaneCommands())
+    for submenu in menu.items.compactMap(\.submenu) {
+        submenu.autoenablesItems = false
+        for item in submenu.items where !item.isSeparatorItem {
+            item.target = pressed
+            item.action = #selector(Pressed.press(_:))
+        }
+    }
+    let presses: [(Int, NSEvent.ModifierFlags, String, String)] = [
+        (NSUpArrowFunctionKey, .command, "Previous Prompt", "⌘↑"),
+        (NSDownArrowFunctionKey, .command, "Next Prompt", "⌘↓"),
+        (NSLeftArrowFunctionKey, [.command, .option], "Focus Left", "⌥⌘←"),
+        (NSRightArrowFunctionKey, [.command, .option], "Focus Right", "⌥⌘→"),
+        (NSUpArrowFunctionKey, [.command, .option], "Focus Up", "⌥⌘↑"),
+        (NSDownArrowFunctionKey, [.command, .option], "Focus Down", "⌥⌘↓"),
+    ]
+    for (key, modifiers, title, shortcut) in presses {
+        let characters = String(try #require(Unicode.Scalar(key)))
+        let event = try #require(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: modifiers.union([.numericPad, .function]),
+                timestamp: 0, windowNumber: 0, context: nil, characters: characters,
+                charactersIgnoringModifiers: characters, isARepeat: false, keyCode: 0))
+        pressed.title = nil
+        #expect(menu.performKeyEquivalent(with: event), "\(title)")
+        #expect(pressed.title == title)
+        #expect(items(menu).first { $0.title == title }.map(PaletteCatalog.shortcut(of:)) == shortcut)
+    }
+}

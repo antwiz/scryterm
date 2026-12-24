@@ -7,6 +7,7 @@ code is, and what bit us. Read one before changing what it covers.
 | --- | --- |
 | The first launch: a few choices beside a live preview | [onboarding.md](onboarding.md) |
 | Typing Japanese, Chinese, Korean, accents, emoji, dictation | [input-methods.md](input-methods.md) |
+| Keeping other programs off the keyboard at a password prompt | [secure-input.md](secure-input.md) |
 | Cmd-F through the screen and scrollback | [scrollback-search.md](scrollback-search.md) |
 | How much history a pane keeps, and compressing it at rest | [scrollback.md](scrollback.md) |
 | Synchronized output: not drawing a half-finished screen | [render-holds.md](render-holds.md) |

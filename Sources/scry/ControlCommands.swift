@@ -16,9 +16,11 @@ extension AppDelegate {
         ControlSocket.removeStale()
         let path = ControlSocket.path()
         let server = ControlServer(path: path) { request, peer in
-            await MainActor.run {
-                guard let delegate = NSApp.delegate as? AppDelegate else { return .failure("shutting down") }
-                return delegate.answer(request, from: peer)
+            await request.answered {
+                await MainActor.run {
+                    guard let delegate = NSApp.delegate as? AppDelegate else { return .failure("shutting down") }
+                    return delegate.answer(request, from: peer)
+                }
             }
         }
         do {
@@ -85,6 +87,7 @@ extension AppDelegate {
         case .send:
             guard let text = request.text, !text.isEmpty else { return .failure("nothing to send") }
             do { try view.session.send(text) } catch { return .failure("could not write to the pane: \(error)") }
+            view.noteTyped(text)
             return ControlResponse(pane: view.controlID)
 
         case .read:
@@ -93,6 +96,13 @@ extension AppDelegate {
             view.session.noteHistoryRead()
             return ControlResponse(
                 pane: view.controlID, text: request.selection(of: text, visibleRows: view.session.size.rows))
+
+        case .wait:
+            let mood = view.restingMood() ?? .working
+            // How a companion's commands end is told only by `companion`,
+            // which decides what of them is shared.
+            let ended = mood == .working || view.isCompanion ? nil : view.attention.lastExitCode
+            return ControlResponse(pane: view.controlID, mood: mood.rawValue, exitCode: ended)
 
         case .ci, .ports, .containers:
             guard let report = window.report(request.command.rawValue, for: view) else {

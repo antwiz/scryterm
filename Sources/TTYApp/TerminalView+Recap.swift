@@ -10,6 +10,7 @@ extension TerminalView {
     /// Every attention change goes through here, so the journal sees each
     /// one the window does.
     func attentionMoved(from before: PaneAttention, raised: Bool) {
+        if attention.agent?.phase == .working { expectedWork.started() }
         guard attention != before else { return }
         journal.observe(attention, now: ProcessInfo.processInfo.systemUptime)
         updateWriteWatch()

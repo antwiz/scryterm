@@ -48,6 +48,8 @@ struct Effective: Equatable {
     /// Whether scheduled jobs exist at all. Off unless asked for: while it
     /// is off nothing shows them and nothing runs.
     var scheduledJobs: Bool
+    /// Whether a password prompt keeps other programs off the keyboard.
+    var secureKeyboardEntry: Bool
     var desktopNotifications: Bool
     /// Whether a Cmd-clicked file opens in the editor beside its pane.
     var opensFilesInEditor: Bool
@@ -112,6 +114,7 @@ struct Effective: Equatable {
         ports = settings.ports != "off"
         containers = settings.containers != "off"
         scheduledJobs = settings.scheduledJobs ?? false
+        secureKeyboardEntry = settings.secureKeyboardEntry ?? true
         desktopNotifications = settings.desktopNotifications ?? true
         opensFilesInEditor = settings.fileLinks != "system"
         recaps = settings.recaps ?? true

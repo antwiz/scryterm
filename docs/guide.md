@@ -26,6 +26,7 @@ to the config file as you make them.
 | ⌘W | close the focused pane |
 | ⌥⌘W | close the window |
 | ⌘+ / ⌘- / ⌘0 | bigger, smaller, actual size |
+| ⌘↑ / ⌘↓ | previous / next prompt |
 | ⇧⌘P | the command palette: every menu command, by name |
 
 Each tab is its own tree of panes, kept alive while hidden, so switching
@@ -80,6 +81,11 @@ from any app, and hides when you click away. Set the key with
   not, text with a newline in it is confirmed first, because it would run.
 - **⌘F** searches the screen and the scrollback; ⌘G and ⇧⌘G step through
   the matches.
+- **⌘↑ and ⌘↓** go from prompt to prompt, each command's output below it.
+  This needs shell integration. Typing brings the pane back to the bottom.
+- **Password prompts** keep other programs from reading the keyboard while
+  you type (`secure-keyboard-entry = false` turns it off). A password asked
+  for on another machine, over ssh, is not recognised.
 - **⌘-click a link** to open it. Only web, mail and file links open, and a
   file that would run when opened -- an app, a script -- is shown in the
   Finder instead.
@@ -228,6 +234,7 @@ The full rules are in [scheduled-jobs.md](explainers/scheduled-jobs.md).
 `scry-ctl` lets a program in a pane open splits and tabs, run commands in
 them, type into them and read what they show -- so an agent can start a dev
 server beside itself and read its output without blocking its own shell.
+`scry-ctl wait` returns when a pane's command ends or its agent stops.
 `scry-ctl ci`, `ports` and `containers` give it the side panel's answers as
 JSON. By default only programs running in Scry's panes may use it
 (`control`). [agents.md](agents.md) has the commands.
@@ -314,6 +321,7 @@ decides.
 | `window-width`, `window-height` | Columns and rows in a new window. |
 | `shell-integration` | Load Scry's zsh or bash integration without editing your own startup files. On by default. |
 | `scrollback-limit-bytes` | History per pane, in bytes before compression. Default 50000000, about 48,000 lines at 120 columns. |
+| `secure-keyboard-entry` | Keep other programs from reading the keyboard while a password is typed at a prompt. |
 | `confirm-close` | Ask before closing a pane, tab or window, or quitting, while a program is running in it. |
 | `restore-session`, `restore-scrollback` | Reopen the windows, tabs and splits you quit with; keep each pane's scrollback too. |
 | `resume-agents` | The agent that was running in a reopened pane: `type` its resume command at the prompt (the default), `run` it, or `off`. |

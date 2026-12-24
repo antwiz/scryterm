@@ -61,7 +61,10 @@ enum PaletteCatalog {
         // An uppercase letter is drawn shifted, as the menu draws it.
         if flags.contains(.shift) || (key.count == 1 && key != key.lowercased()) { text += "⇧" }
         if flags.contains(.command) { text += "⌘" }
-        let names: [String: String] = [" ": "Space", "\r": "↩", "\u{1b}": "⎋", "\t": "⇥"]
+        let names: [String: String] = [
+            " ": "Space", "\r": "↩", "\u{1b}": "⎋", "\t": "⇥",
+            "\u{F700}": "↑", "\u{F701}": "↓", "\u{F702}": "←", "\u{F703}": "→",
+        ]
         return text + (names[key] ?? key.uppercased())
     }
 }

@@ -25,7 +25,9 @@ extension TerminalView {
         let start = clock.now
         let first = session.outputGeneration
         let typed = userInputCount
+        expectedWork.waitingForPrompt += 1
         Task { @MainActor [weak self] in
+            defer { self?.expectedWork.waitingForPrompt -= 1 }
             var generation = first
             var changed = start
             while true {
@@ -43,7 +45,9 @@ extension TerminalView {
                 try? await Task.sleep(for: .milliseconds(30))
             }
             guard let self, !unlessTyped || self.userInputCount == typed else { return }
-            try? self.session.send(submitting ? command + "\r" : command)
+            let text = submitting ? command + "\r" : command
+            try? self.session.send(text)
+            self.noteTyped(text)
         }
     }
 

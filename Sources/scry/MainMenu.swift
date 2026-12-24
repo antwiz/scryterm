@@ -25,6 +25,9 @@ enum MainMenu {
         return item
     }
 
+    /// An arrow's key is AppKit's name for it (U+F700 up, F701 down, F702
+    /// left, F703 right). The arrow characters look right in the menu and
+    /// answer to no key.
     private static func item(
         _ title: String,
         _ action: Selector,
@@ -111,6 +114,11 @@ enum MainMenu {
         menu.addItem(item("Smaller", #selector(AppDelegate.makeTextSmaller(_:)), "-"))
         menu.addItem(item("Actual Size", #selector(AppDelegate.makeTextStandardSize(_:)), "0"))
         menu.addItem(.separator())
+        // Nil targets: over an editor nothing takes them, and the arrows
+        // go on moving its insertion point to the start and the end.
+        menu.addItem(item("Previous Prompt", #selector(TerminalView.scrollToPreviousPrompt(_:)), "\u{F700}"))
+        menu.addItem(item("Next Prompt", #selector(TerminalView.scrollToNextPrompt(_:)), "\u{F701}"))
+        menu.addItem(.separator())
         menu.addItem(item("Show Changes", #selector(AppDelegate.toggleChanges(_:)), "e", [.command, .shift]))
         // ⌘B, the key people already reach for to toggle a sidebar.
         menu.addItem(item("Show Files", #selector(AppDelegate.toggleFiles(_:)), "b"))
@@ -172,10 +180,10 @@ enum MainMenu {
         // Cmd-Option-arrow: the same shape as moving between panes in every
         // tiling window manager, and it does not collide with a program's own
         // Cmd-arrow.
-        add("Focus Left", #selector(PaneCommands.focusLeft(_:)), "\u{2190}", [.command, .option])
-        add("Focus Right", #selector(PaneCommands.focusRight(_:)), "\u{2192}", [.command, .option])
-        add("Focus Up", #selector(PaneCommands.focusUp(_:)), "\u{2191}", [.command, .option])
-        add("Focus Down", #selector(PaneCommands.focusDown(_:)), "\u{2193}", [.command, .option])
+        add("Focus Left", #selector(PaneCommands.focusLeft(_:)), "\u{F702}", [.command, .option])
+        add("Focus Right", #selector(PaneCommands.focusRight(_:)), "\u{F703}", [.command, .option])
+        add("Focus Up", #selector(PaneCommands.focusUp(_:)), "\u{F700}", [.command, .option])
+        add("Focus Down", #selector(PaneCommands.focusDown(_:)), "\u{F701}", [.command, .option])
         menu.addItem(.separator())
         add("Next Pane", #selector(PaneCommands.cycleForward(_:)), "]")
         add("Previous Pane", #selector(PaneCommands.cycleBack(_:)), "[")

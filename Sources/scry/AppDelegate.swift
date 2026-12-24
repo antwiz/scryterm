@@ -115,6 +115,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             )
             factory?.opensFilesInEditor = effective.opensFilesInEditor
             factory?.showsRecaps = effective.recaps
+            SecureInput.shared.isAllowed = effective.secureKeyboardEntry
             factory?.companionRules = effective.companionRules
             // Before the first pane, which is told where the socket is.
             startControl()
@@ -762,6 +763,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         factory?.scrollbackLimit = effective.scrollbackLimit
         factory?.opensFilesInEditor = effective.opensFilesInEditor
         factory?.showsRecaps = effective.recaps
+        SecureInput.shared.isAllowed = effective.secureKeyboardEntry
         factory?.companionRules = effective.companionRules
         for window in allWindows {
             for view in window.host.allPanes.flatMap(\.terminalViews) {

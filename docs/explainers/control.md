@@ -57,6 +57,25 @@ It names no pane: the pane is the one the socket's peer runs in, so a
 program can speak only for itself. `list --json` gives each pane's
 checkout, worktree and branch, and the files another agent has changed too.
 
+**`wait`** answers when a pane comes to rest: its command ended, or its
+agent finished a turn or needs someone. It prints how (`done`, `idle`,
+`failed`, `waiting`) with the command's exit status, and exits 0, 1 or 3 to
+match, 4 if `--timeout` ran out, or 2 if it could not wait. The app holds each request for eight
+seconds at most and the client asks again, since nothing tells the app that a
+client has given up. Three things keep it from answering too soon or wrongly:
+
+- Text sent with a Return, or a command waiting for its new shell's prompt,
+  counts as work until it starts something, for three seconds at most
+  (`ExpectedWork`). Otherwise `split -- make` followed by `wait` would find
+  the shell still at rest.
+- An agent that has only just appeared may have a prompt from its command
+  line, so its first quiet moments do not count.
+- It goes by `PaneAttention.latestMood`, not `mood`: `mood` shows a failure
+  nobody has seen until somebody does, even over a later success.
+
+A shell without integration reports no commands, so there the pane is at rest
+once nothing but the shell is in the foreground, with no exit status.
+
 **Reading** uses libghostty-vt's formatter in plain-text mode: the active
 screen and its scrollback, wrapped lines joined -- the words an agent
 wants, without the colours.
