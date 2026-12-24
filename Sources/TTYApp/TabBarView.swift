@@ -238,6 +238,12 @@ public final class TabBarView: NSView {
     /// drawing can never disagree about which tab is where.
     private var tabFrames: [CGRect] = []
 
+    /// A tab has begun to be dragged, from a point in the window. The host
+    /// hears the rest.
+    var onDrag: ((_ index: Int, _ from: CGPoint) -> Void)?
+    private var press = DragPress()
+    private var pressedTab: Int?
+
     // MARK: - Geometry
 
     /// How thick the bar is: height when horizontal, width when vertical.
@@ -1719,9 +1725,19 @@ public final class TabBarView: NSView {
             onClose?(index)
             hover(at: nil)
         } else {
+            press.down(event)
+            pressedTab = index
             onSelect?(index)
         }
     }
+
+    public override func mouseDragged(with event: NSEvent) {
+        guard let pressedTab, let start = press.begins(event) else { return }
+        self.pressedTab = nil
+        onDrag?(pressedTab, start)
+    }
+
+    public override func mouseUp(with event: NSEvent) { pressedTab = nil }
 
     /// Where a tab is drawn, in the bar's coordinates.
     func frame(ofTab index: Int) -> CGRect? {

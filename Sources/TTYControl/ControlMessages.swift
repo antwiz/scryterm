@@ -28,6 +28,9 @@ public struct ControlRequest: Codable, Sendable, Equatable {
         /// Files the asking pane's agent has just written, so its writes are
         /// told from another agent's in the same checkout.
         case wrote
+        /// How `pane` came to rest, once it has: a command's end, an agent's
+        /// turn over or its question asked.
+        case wait
     }
 
     public var command: Command
@@ -48,6 +51,8 @@ public struct ControlRequest: Codable, Sendable, Equatable {
     public var failed: Bool?
     /// `wrote`: the files, as absolute paths.
     public var paths: [String]?
+    /// `wait`: how many seconds to hold the answer while the pane works.
+    public var timeout: Double?
 
     public init(_ command: Command, pane: String? = nil) {
         self.command = command
@@ -74,10 +79,16 @@ public struct ControlResponse: Codable, Sendable, Equatable {
     public var panes: [PaneInfo]?
     public var text: String?
     public var commands: [CompanionCommand]?
+    /// `wait`: the pane's mood, as in ``PaneInfo/mood``.
+    public var mood: String?
+    /// `wait`: the exit status of the pane's last command, when its shell
+    /// reported one.
+    public var exitCode: Int32?
 
     public init(
         ok: Bool = true, error: String? = nil, pane: String? = nil,
-        panes: [PaneInfo]? = nil, text: String? = nil, commands: [CompanionCommand]? = nil
+        panes: [PaneInfo]? = nil, text: String? = nil, commands: [CompanionCommand]? = nil,
+        mood: String? = nil, exitCode: Int32? = nil
     ) {
         self.ok = ok
         self.error = error
@@ -85,6 +96,8 @@ public struct ControlResponse: Codable, Sendable, Equatable {
         self.panes = panes
         self.text = text
         self.commands = commands
+        self.mood = mood
+        self.exitCode = exitCode
     }
 
     public static func failure(_ message: String) -> ControlResponse { ControlResponse(ok: false, error: message) }

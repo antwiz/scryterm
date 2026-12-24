@@ -94,25 +94,44 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
 
     /// A window whose first tab is panes already running, in an arrangement:
     /// a restored session's.
-    public init(
+    public convenience init(
         title: String,
         tree: SplitTree<TerminalView>,
         focusing index: Int,
         kind: Kind = .standard,
         makePane: @escaping @MainActor (_ directory: String?) throws -> TerminalView
     ) {
-        self.kind = kind
         // Tabs and splits share one notion of what a terminal is.
         let panes = PaneContainerView(tree: tree, focusing: index, makePane: makePane)
-        let first = panes.focusedView ?? tree.leaves[0]
+        self.init(
+            title: title, panes: panes, first: panes.focusedView ?? tree.leaves[0], kind: kind, makePane: makePane)
+    }
+
+    /// A window for a tab that has left another, its programs still running
+    /// and the size they were.
+    public convenience init?(
+        title: String, tab panes: PaneContainerView, size: NSSize,
+        makePane: @escaping @MainActor (_ directory: String?) throws -> TerminalView
+    ) {
+        guard let first = panes.focusedView else { return nil }
+        self.init(title: title, panes: panes, first: first, size: size, kind: .standard, makePane: makePane)
+    }
+
+    private init(
+        title: String, panes: PaneContainerView, first: TerminalView, size wanted: NSSize? = nil, kind: Kind,
+        makePane: @escaping @MainActor (_ directory: String?) throws -> TerminalView
+    ) {
+        self.kind = kind
         self.firstView = first
         self.firstPanes = panes
         self.themeName = title
         self.host = TabbedPaneHost(first: panes, makePane: makePane)
 
-        let size = first.fittingSize(
-            columns: first.session.size.columns, rows: first.session.size.rows
-        )
+        let size =
+            wanted
+            ?? first.fittingSize(
+                columns: first.session.size.columns, rows: first.session.size.rows
+            )
         switch kind {
         case .standard:
             window = NSWindow(
@@ -140,6 +159,7 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
         window.makeFirstResponder(first)
 
         host.onEmpty = { [weak self] in self?.window.close() }
+        host.onSplit = { [weak self] in self?.updateResizeIncrements() }
         host.tabBar.onNewTab = { [weak self] in self?.newTab() }
         host.onActiveChanged = { [weak self] title in
             guard let self else { return }
@@ -172,6 +192,7 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
             self.togglePanel(.tree)
         }
         if kind == .standard { addFilesButton() }
+        host.onSectionsMoved = { [weak self] in self?.sectionsMoved() }
         host.onAttentionChanged = { [weak self] pane, raised in
             self?.attentionChanged(raised: raised)
             self?.notifier?.attentionChanged(in: pane, raised: raised)
@@ -291,14 +312,13 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
 
     private func split(axis: SplitTree<PaneContainerView.PaneID>.Axis) {
         panes.splitFocused(axis: axis)
-        updateResizeIncrements()
     }
 
     /// Cell snapping only makes sense for a single pane in a single tab: a
     /// whole cell in one pane is not a whole cell in another, and a tab bar
     /// takes a non-cell slice of the window besides.
     private func updateResizeIncrements() {
-        let single = host.tabCount == 1 && panes.paneCount == 1 && !host.showsChanges
+        let single = host.tabCount == 1 && panes.tree.count == 1 && !host.showsChanges
         window.contentResizeIncrements =
             single
             ? view.cellSizeInPoints
@@ -308,9 +328,13 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
     // MARK: - Changes
 
     /// The panel is open with its Changes section showing.
-    public var showsChanges: Bool { host.showsChanges && host.changesPanel.expanded.contains(.changes) }
+    public var showsChanges: Bool { shows(.changes) }
     /// The panel is open with its Files section showing.
-    public var showsFiles: Bool { host.showsChanges && host.changesPanel.expanded.contains(.files) }
+    public var showsFiles: Bool { shows(.files) }
+
+    private func shows(_ section: ChangesView.Section) -> Bool {
+        host.showsChanges && host.changesPanel.expanded.contains(section) && !hasPane(of: section)
+    }
 
     /// Whether the panel opens by itself while an agent runs in the
     /// window's tab, and closes when it leaves: the `changes-panel`
@@ -330,10 +354,61 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
     private var closedDuringAgent = false
 
     /// Opens the panel on its map, switches it there, or closes it.
-    public func toggleChanges() { togglePanel(.map) }
+    public func toggleChanges() {
+        if hasPane(of: .changes) { return host.changesPanel.expand(.changes) }
+        togglePanel(.map)
+    }
 
     /// Opens the panel on its tree, switches it there, or closes it.
-    public func toggleFiles() { togglePanel(.tree) }
+    public func toggleFiles() {
+        if hasPane(of: .files) { return host.changesPanel.expand(.files) }
+        togglePanel(.tree)
+    }
+
+    // MARK: - Moving things
+
+    /// Whether a section of the side panel is a pane beside the terminals.
+    public func hasPane(of section: ChangesView.Section) -> Bool { host.changesPanel.separated[section] != nil }
+    public var hasSectionPanes: Bool { !host.changesPanel.separated.isEmpty }
+
+    /// Moves a section of the side panel beside the terminals, or back.
+    public func togglePane(of section: ChangesView.Section) { host.changesPanel.togglePane(of: section) }
+
+    /// Every section with something to show, each as a pane.
+    public func separateSections() {
+        host.changesPanel.shownSections.forEach(host.changesPanel.separate)
+    }
+
+    public func putSectionsBack() { host.changesPanel.putAllBack() }
+
+    /// A panel whose every section is a pane has nothing left to show, so it
+    /// gives its room to them. The window keeps the size it has.
+    private func sectionsMoved() {
+        if host.showsChanges, hasSectionPanes, host.changesPanel.shownSections.isEmpty {
+            host.showsChanges = false
+            openedForAgent = false
+            grownForChanges = 0
+            panelButton?.state = .off
+        }
+        updateResizeIncrements()
+    }
+
+    public var canMoveTab: Bool { host.activePanes != nil && host.allPanes.count > 1 }
+    public var canMovePane: Bool { (host.activePanes?.paneCount ?? 0) > 1 && host.activePanes?.focusedEditor == nil }
+
+    /// Lets the tab in front go, for a window of its own.
+    public func releaseTab() -> PaneContainerView? {
+        guard let id = host.tabID(at: host.activeTabIndex), let panes = host.release(id) else { return nil }
+        updateResizeIncrements()
+        return panes
+    }
+
+    /// Gives the focused pane a tab of its own.
+    @discardableResult
+    public func movePaneToNewTab() -> Bool {
+        guard canMovePane, let panes = host.activePanes, let id = host.tabID(of: panes) else { return false }
+        return host.moveToNewTab(panes.focused, from: id)
+    }
 
     public var showsDashboard: Bool { host.showsDashboard }
 
@@ -354,7 +429,7 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
     /// Opens the side panel with its Scheduled section open, and a job in
     /// it selected when one is named.
     public func showScheduledJobs(selecting name: String? = nil) {
-        if !showsChanges { toggleFiles() }
+        if !host.showsChanges, !hasPane(of: .jobs) { togglePanel(.tree) }
         host.changesPanel.expand(.jobs)
         if let name { host.jobsPanel.select(name) }
     }
@@ -571,7 +646,7 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
     func followAgents() {
         let running = changesFollowAgents && agentRunning
         if running {
-            guard !host.showsChanges, !closedDuringAgent else { return }
+            guard !host.showsChanges, !closedDuringAgent, !host.changesPanel.shownSections.isEmpty else { return }
             host.showsChanges = true
             openedForAgent = true
             panelButton?.state = .on
@@ -643,7 +718,6 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
             ? "git -C \(quoted(root)) diff --no-index -- /dev/null \(quoted(file.path))"
             : "git -C \(quoted(root)) diff HEAD -- \(quoted(file.path))"
         guard panes.splitFocused(axis: .horizontal, directory: root), let view = panes.focusedView else { return }
-        updateResizeIncrements()
         view.send(afterPrompt: command)
     }
 
@@ -656,7 +730,6 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
             !command.unicodeScalars.contains(where: { $0.value < 0x20 || $0.value == 0x7f })
         else { return }
         guard panes.splitFocused(axis: .horizontal, directory: directory), let view = panes.focusedView else { return }
-        updateResizeIncrements()
         view.send(afterPrompt: command)
     }
 
@@ -728,6 +801,7 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
     private var closeConfirmed = false
 
     public func windowWillClose(_ notification: Notification) {
+        host.changesPanel.putAllBack()
         for panes in host.allPanes {
             for leaf in panes.tree.leaves {
                 panes.view(for: leaf)?.session.terminate()

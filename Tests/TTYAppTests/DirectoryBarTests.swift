@@ -120,3 +120,95 @@ private func teardown(_ container: PaneContainerView) {
     let bars = container.visibleDirectoryBars.compactMap { $0 as? DirectoryBarView }
     #expect(bars.count == 2 && bars.allSatisfy { $0.path != nil })
 }
+
+// MARK: - Split buttons
+
+@MainActor
+private func inWindow(_ container: PaneContainerView) -> NSWindow {
+    let window = NSWindow(
+        contentRect: container.frame, styleMask: [.titled], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = container
+    container.layoutSubtreeIfNeeded()
+    return window
+}
+
+/// Presses and lets go where `button` is on screen, through whatever view
+/// is there to take it.
+@MainActor
+private func click(_ button: SplitButton, in window: NSWindow, releasingAt offset: CGFloat = 0) throws {
+    let content = try #require(window.contentView)
+    let centre = button.convert(CGPoint(x: button.bounds.midX, y: button.bounds.midY), to: nil)
+    let superview = try #require(content.superview)
+    let target = try #require(content.hitTest(superview.convert(centre, from: nil)))
+    #expect(target === button, "nothing lies over the button")
+    for (type, dy) in [(NSEvent.EventType.leftMouseDown, CGFloat(0)), (.leftMouseUp, offset)] {
+        let event = try #require(
+            NSEvent.mouseEvent(
+                with: type, location: CGPoint(x: centre.x, y: centre.y + dy), modifierFlags: [], timestamp: 0,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+        if type == .leftMouseDown { target.mouseDown(with: event) } else { target.mouseUp(with: event) }
+    }
+}
+
+@MainActor
+@Test func aSplitButtonSplitsThePaneItIsOn() throws {
+    let container = try makeContainer()
+    defer { teardown(container) }
+    container.directoryBar = .top
+    let window = inWindow(container)
+    container.splitFocused(axis: .horizontal)
+    let left = try #require(container.tree.leaves.first.flatMap { container.view(for: $0) })
+    let right = try #require(container.focusedView)
+    #expect(left !== right, "the new pane has focus")
+    let whole = left.frame
+
+    var splits = 0
+    container.onSplit = { splits += 1 }
+    let bar = try #require(
+        container.visibleDirectoryBars.compactMap { $0 as? DirectoryBarView }.min { $0.frame.minX < $1.frame.minX })
+    try click(bar.splitButtons[1], in: window)
+
+    #expect(container.paneCount == 3)
+    #expect(splits == 1, "the window hears of it")
+    let made = try #require(container.focusedView)
+    #expect(made !== left && made !== right)
+    #expect(made.frame.minX == left.frame.minX && made.frame.minY > left.frame.maxY, "under the pane clicked")
+    #expect(left.frame.height < whole.height && right.frame.minX > left.frame.maxX)
+
+    try click(bar.splitButtons[0], in: window)
+    #expect(container.paneCount == 4)
+    let beside = try #require(container.focusedView)
+    #expect(beside.frame.minY == left.frame.minY && beside.frame.minX > left.frame.maxX, "beside it")
+}
+
+@MainActor
+@Test func lettingGoOffASplitButtonSplitsNothing() throws {
+    let container = try makeContainer()
+    defer { teardown(container) }
+    container.directoryBar = .top
+    let window = inWindow(container)
+    let bar = try #require(container.visibleDirectoryBars.first as? DirectoryBarView)
+    try click(bar.splitButtons[0], in: window, releasingAt: -60)
+    #expect(container.paneCount == 1)
+}
+
+@MainActor
+@Test func splitButtonsHaveNamesAndAPressForVoiceOver() throws {
+    let container = try makeContainer()
+    defer { teardown(container) }
+    container.directoryBar = .top
+    let bar = try #require(container.visibleDirectoryBars.first as? DirectoryBarView)
+    #expect(bar.splitButtons.map { $0.accessibilityLabel() } == ["Split Right", "Split Down"])
+    #expect(bar.splitButtons.allSatisfy { $0.accessibilityRole() == .button })
+    #expect(bar.splitButtons[0].accessibilityPerformPress())
+    #expect(container.paneCount == 2)
+}
+
+@MainActor
+@Test func aNarrowBarKeepsItsRoomForThePath() throws {
+    let bar = DirectoryBarView(frame: CGRect(x: 0, y: 0, width: 400, height: DirectoryBarView.height))
+    #expect(bar.splitButtons.allSatisfy { !$0.isHidden && bar.bounds.contains($0.frame) })
+    bar.setFrameSize(NSSize(width: DirectoryBarView.leastWidthForButtons - 1, height: DirectoryBarView.height))
+    #expect(bar.splitButtons.allSatisfy { $0.isHidden })
+}

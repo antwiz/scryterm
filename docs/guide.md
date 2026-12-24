@@ -20,12 +20,13 @@ to the config file as you make them.
 | ⌘1 … ⌘9 | jump to a tab |
 | ⇧⌘[ / ⇧⌘] | previous / next tab |
 | ⇧⌘W | close the tab |
-| ⌘D / ⇧⌘D | split right / down |
+| ⌘D / ⇧⌘D | split right / down, as the two buttons on each pane do |
 | ⌥⌘ arrow | move focus to the pane that way |
 | ⌘[ / ⌘] | previous / next pane |
 | ⌘W | close the focused pane |
 | ⌥⌘W | close the window |
 | ⌘+ / ⌘- / ⌘0 | bigger, smaller, actual size |
+| ⌘↑ / ⌘↓ | previous / next prompt |
 | ⇧⌘P | the command palette: every menu command, by name |
 
 Each tab is its own tree of panes, kept alive while hidden, so switching
@@ -55,7 +56,16 @@ edge to go back to the theme's size.
 
 Each pane has a **directory bar** with its folder as a path you can click
 through to the Finder, and its git branch (`directory-bar` moves it below
-the pane or turns it off).
+the pane or turns it off). The two buttons at its right end split that pane,
+to the right or down, whichever pane you are typing in.
+
+**Drag to rearrange.** Drag a pane by its directory bar: to another pane's
+edge to go beside it, to its middle to trade places, onto a tab to join it,
+or past the last tab for a tab of its own. Drag a tab onto another to combine
+the two, or onto a pane to put it there. Wait on a tab to bring it forward
+first, and press Escape to put everything back. Programs keep running.
+**Window › Move Tab to New Window** and **Move Pane to New Tab** do it from
+the menu.
 
 **Sessions survive a restart**, and a crash: windows, tabs, splits,
 directories and scrollback come back. Scrollback is saved to disk, readable
@@ -80,6 +90,11 @@ from any app, and hides when you click away. Set the key with
   not, text with a newline in it is confirmed first, because it would run.
 - **⌘F** searches the screen and the scrollback; ⌘G and ⇧⌘G step through
   the matches.
+- **⌘↑ and ⌘↓** go from prompt to prompt, each command's output below it.
+  This needs shell integration. Typing brings the pane back to the bottom.
+- **Password prompts** keep other programs from reading the keyboard while
+  you type (`secure-keyboard-entry = false` turns it off). A password asked
+  for on another machine, over ssh, is not recognised.
 - **⌘-click a link** to open it. Only web, mail and file links open, and a
   file that would run when opened -- an app, a script -- is shown in the
   Finder instead.
@@ -168,8 +183,14 @@ section with nothing to say is not drawn, and a folded one stops asking.
 - **Scheduled**, once [scheduled jobs](#scheduled-jobs) are turned on: each
   job as an alarm clock counting down to its next run.
 
-The panel reads git only while it is open, and never runs anything a
-repository could use to run code of its own. `ci`, `ports` and
+**Any section can sit beside your terminals as a pane**: drag it out by its
+header, click the button at the right of the header, or choose it in the
+**Window** menu or the command palette. Drag and resize it like any other
+pane; it goes on following the terminal you are in. Close it, or drag it
+back, to return it to the panel.
+
+The panel reads git only while it or one of those panes is on screen, and
+never runs anything a repository could use to run code of its own. `ci`, `ports` and
 `containers` turn each source off; [SECURITY.md](../SECURITY.md) says what
 each one reads and sends.
 
@@ -228,6 +249,7 @@ The full rules are in [scheduled-jobs.md](explainers/scheduled-jobs.md).
 `scry-ctl` lets a program in a pane open splits and tabs, run commands in
 them, type into them and read what they show -- so an agent can start a dev
 server beside itself and read its output without blocking its own shell.
+`scry-ctl wait` returns when a pane's command ends or its agent stops.
 `scry-ctl ci`, `ports` and `containers` give it the side panel's answers as
 JSON. By default only programs running in Scry's panes may use it
 (`control`). [agents.md](agents.md) has the commands.
@@ -314,6 +336,7 @@ decides.
 | `window-width`, `window-height` | Columns and rows in a new window. |
 | `shell-integration` | Load Scry's zsh or bash integration without editing your own startup files. On by default. |
 | `scrollback-limit-bytes` | History per pane, in bytes before compression. Default 50000000, about 48,000 lines at 120 columns. |
+| `secure-keyboard-entry` | Keep other programs from reading the keyboard while a password is typed at a prompt. |
 | `confirm-close` | Ask before closing a pane, tab or window, or quitting, while a program is running in it. |
 | `restore-session`, `restore-scrollback` | Reopen the windows, tabs and splits you quit with; keep each pane's scrollback too. |
 | `resume-agents` | The agent that was running in a reopened pane: `type` its resume command at the prompt (the default), `run` it, or `off`. |

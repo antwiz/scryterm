@@ -9,6 +9,7 @@ code is, and what bit us. Read one before changing what it covers.
 | Scry replacing itself with a newer release | [updates.md](updates.md) |
 | Installing Scry with one `curl` command | [installing.md](installing.md) |
 | Typing Japanese, Chinese, Korean, accents, emoji, dictation | [input-methods.md](input-methods.md) |
+| Keeping other programs off the keyboard at a password prompt | [secure-input.md](secure-input.md) |
 | Cmd-F through the screen and scrollback | [scrollback-search.md](scrollback-search.md) |
 | How much history a pane keeps, and compressing it at rest | [scrollback.md](scrollback.md) |
 | Synchronized output: not drawing a half-finished screen | [render-holds.md](render-holds.md) |
@@ -21,6 +22,7 @@ code is, and what bit us. Read one before changing what it covers.
 | Prompts, commands and exit codes from the shell | [shell-integration.md](shell-integration.md) |
 | More than one window | [windows.md](windows.md) |
 | Tabs, and how they left the experiment | [tabs.md](tabs.md) |
+| Dragging panes and tabs, and windows for the panel's sections | [moving-panes.md](moving-panes.md) |
 | Asking before closing a running program | [close-confirmation.md](close-confirmation.md) |
 | Notifications when a background pane needs you | [notifications.md](notifications.md) |
 | Cmd-plus and Cmd-minus | [font-zoom.md](font-zoom.md) |

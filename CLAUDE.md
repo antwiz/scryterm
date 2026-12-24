@@ -45,11 +45,20 @@ the detail.
   the icon sheets in `themes/icons`.
 - `Sources/ttyshot` — renders a frame to a PNG. Use it to *look* at renderer
   changes; a screenshot catches what a test does not think to assert.
+- `Sources/TTYTheme` — the theme document: parser, cascade, validation,
+  sprites and icons as data, hot reload. Depends on nothing.
+- `Sources/TTYConfig` — the config file, its schema and its watcher.
+- `Sources/TTYAttention` — what a pane needs from the user: moods, agents'
+  turns, recaps, what a companion shares. Value logic over terminal events.
 - `Sources/TTYPanes` — the pane layout tree. Pure value logic, no AppKit, so
   the interesting parts are testable without a window or a process.
 - `Sources/TTYChanges` — what changed in a repository: git's diff parsed,
   compared over time, laid out as a treemap; and the panel tree's
-  folder listings and watcher. Foundation only.
+  folder listings and watcher. No AppKit.
+- `Sources/TTYEditor` — the editor's text logic: a file read and written as
+  it was, highlighting, formatted Markdown. Foundation only.
+- `Sources/TTYControl` — the control socket's messages, client and server;
+  `Sources/scry-ctl` is the command, and links nothing else of ours.
 - `Sources/TTYIntegrations` — what the side panel learns from outside the
   terminal: CI from GitHub and GitLab, container engines over their unix
   socket, the shared HTTP client, poll schedule and borrowed credentials.
@@ -60,6 +69,7 @@ the detail.
 - `Sources/TTYApp` — everything AppKit: the view, the frame loop, key encoding,
   the window. Keeps `TTYRender` a pure drawing library with no UI framework.
 - `Sources/scry` — the app.
+- `Sources/ttybench` — the benchmark `scripts/bench.sh` runs.
 - `scripts/app` — what `scripts/bundle-app.sh` wraps round `scry`: the
   `Info.plist`, the entitlements and the generator of the icon.
 - `scripts/release.sh` — a signed, notarized zip to hand out;
@@ -372,6 +382,12 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   go through the key encoder: a pager in application cursor mode hears
   `ESC O A`, the arrow its terminfo names.
 - Bytes for a program are built under the terminal lock and sent after it.
+- **An arrow in a menu is AppKit's name for the key** (U+F700-F703), never
+  the character `↑`, which draws the same and answers to nothing.
+  `theArrowShortcutsAnswerToTheArrowKeys` presses them.
+- **Secure input is one counted switch for the whole login session.** Only
+  `SecureInput` touches it, for the pane with the keyboard while its tty
+  reads a password; `refreshSecureInput` needs no timer of its own.
 - **Focus reports track the user, not the last report sent.** The state moves
   while mode 1004 is off, or a new program misses the first "lost" it is owed
   because the previous one heard "lost" before quitting.
@@ -447,6 +463,14 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   what is on screen.
 - `contentResizeIncrements` only makes sense with one pane: a whole cell in one
   pane is not a whole cell in another.
+- **A drag moves nothing until the drop** (`TabbedPaneHost+Drag`): every
+  move is a resize and a full redraw by the programs in it. What it shows is
+  `PaneDragOverlay`, Core Animation over live panes, never the frame loop.
+- **A drag is followed by the host's event monitor, not the view pressed**:
+  AppKit sends a hidden view no more of the mouse, and a drag can bring
+  another tab forward.
+- **A pane changes tab through `take` and `add`**, which clear its handlers
+  and its companionship and keep its id. `docs/explainers/moving-panes.md`.
 - **A directory bar takes its height from its pane**, in `layoutPanes`,
   rather than covering a row; rings and sprites follow the terminal's
   frame and sit below it. A click opens the Finder there and never types
@@ -1045,6 +1069,14 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
 - **Compare paths standardized.** A repository found from `/tmp/x` and a
   pane reporting `/private/tmp/x` are the same folder; `CIView.mood` and
   `ContainersView` standardize both sides.
+- **A section as a pane is the section, moved** (`SectionPane`), never a
+  second view over a second source. It is open for as long as its tab is in
+  front, panel or no panel, so ask `syncSections`, not `showsChanges`,
+  whether something runs.
+- **A section's pane is a leaf that is neither a terminal nor a file.** It
+  never has the keyboard or keeps a tab open: count panes with `paneCount`,
+  pick one to focus with `neighbour(of:_:)`, and send sections back to the
+  panel before a tab goes.
 - **The dashboard tab is a tab with no panes** (`Tab.panes == nil`),
   whose content is the window's own side panel laid out wide -- never a
   second set of section views, which would poll everything twice. Code
@@ -1229,6 +1261,10 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   of JSON starts slowly.
 - Requests are answered on the main actor; the server only reads, decodes
   and writes. A split or tab made for a request leaves focus where it was.
+- **`wait` goes by `latestMood`, never `mood`**, which goes on showing an
+  unseen failure over whatever ran next. Text a program types counts as work
+  until it starts something (`ExpectedWork`), and the app holds a request for
+  seconds, not until the pane rests: a client that left is never heard of.
 - Pane ids come from `PaneFactory` and are never reused while the app runs.
   The id has to exist before the session does, since it goes in the
   pane's environment.

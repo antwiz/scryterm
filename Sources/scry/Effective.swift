@@ -48,6 +48,8 @@ struct Effective: Equatable {
     /// Whether scheduled jobs exist at all. Off unless asked for: while it
     /// is off nothing shows them and nothing runs.
     var scheduledJobs: Bool
+    /// Whether a password prompt keeps other programs off the keyboard.
+    var secureKeyboardEntry: Bool
     /// Whether to look for a new version by itself; nil when the file does
     /// not say, and the user is still to be asked.
     var updateChecks: Bool?
@@ -115,6 +117,7 @@ struct Effective: Equatable {
         ports = settings.ports != "off"
         containers = settings.containers != "off"
         scheduledJobs = settings.scheduledJobs ?? false
+        secureKeyboardEntry = settings.secureKeyboardEntry ?? true
         updateChecks = settings.updateChecks
         desktopNotifications = settings.desktopNotifications ?? true
         opensFilesInEditor = settings.fileLinks != "system"

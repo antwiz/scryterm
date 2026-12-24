@@ -28,8 +28,20 @@ The first public release.
   issues on GitHub to report a problem.
 - Pixel-art sprites in the window, each tab and each pane that act out
   commands, failures, bells and agents' turns, and speak when clicked.
-- Splits, tabs and windows; a command palette; search through scrollback;
-  ⌘-click links; a quick terminal on a global hotkey.
+- Splits, tabs and windows, with buttons on each pane to split it; a
+  command palette; search through scrollback; ⌘-click links; a quick
+  terminal on a global hotkey.
+- Drag panes and tabs to rearrange them: a pane beside another, in its
+  place or into another tab, and one tab onto another to combine them.
+- Files, Changes, CI and the side panel's other sections can each be a pane
+  beside the terminals, dragged and resized like one, and a tab can move to
+  a new window as it runs.
+- ⌘↑ and ⌘↓ go to the previous and next prompt. Typing in a pane that is
+  scrolled back returns it to the bottom.
+- Secure keyboard entry at password prompts: no other program can read what
+  you type there (`secure-keyboard-entry`).
+- `scry-ctl wait` returns when a pane's command ends or its agent stops,
+  with how it went.
 - A deep scrollback: 50 MB a pane, about 48,000 lines, compressed while the
   pane is quiet to a few percent of that (`scrollback-limit-bytes`).
 - Output is read while earlier output is still being parsed, so long
@@ -119,6 +131,8 @@ The first public release.
 - In a short side panel, the changes map no longer runs under the
   activity chart at the bottom, whose time labels were drawn over its
   tiles.
+- ⌥⌘ and an arrow moves focus between panes. The shortcuts were in the menu
+  and answered to no key.
 - Arrow keys reach programs that turn on the Kitty keyboard protocol,
   Claude Code among them.
 - A new file an agent writes is followed in the Files tree once its
