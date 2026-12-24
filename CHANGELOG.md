@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.1 -- unreleased
+## 0.1.1 -- 2026-12-24
 
 - Text that just changed glows for far less power, most of all while an
   agent works. "Glow when text changes" in Settings › Appearance turns it

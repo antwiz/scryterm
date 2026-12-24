@@ -14,7 +14,7 @@ set -euo pipefail
 # app's permissions under, so changing it asks for all of them again.
 NAME="Scry"
 IDENTIFIER="com.anantjoshi.scry"
-VERSION="0.1.0"
+VERSION="0.1.1"
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 app="$root/build/$NAME.app"
