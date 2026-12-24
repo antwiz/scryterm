@@ -221,7 +221,12 @@ private let rulerProgram = #"""
 @Test func controlCReachesTheProgramAsASignal() throws {
     // Ctrl-C is encoded as 0x03 and the tty's line discipline turns it into
     // SIGINT, which is why a terminal never sends a signal itself.
-    let view = try makeView(script: "trap 'printf interrupted; exit 0' INT; printf ready; sleep 10")
+    //
+    // Short sleeps, not one long one: a shell runs its trap once the command
+    // it waits for ends, and a key that arrives after `ready` but before the
+    // sleep has started interrupts the shell alone.
+    let view = try makeView(
+        script: "trap 'printf interrupted; exit 0' INT; printf ready; while :; do sleep 0.1; done")
     defer { view.session.terminate() }
 
     #expect(try waitForScreen(view) { $0.contains("ready") })

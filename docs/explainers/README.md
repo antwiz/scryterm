@@ -6,6 +6,8 @@ code is, and what bit us. Read one before changing what it covers.
 | Feature | Explainer |
 | --- | --- |
 | The first launch: a few choices beside a live preview | [onboarding.md](onboarding.md) |
+| Scry replacing itself with a newer release | [updates.md](updates.md) |
+| Installing Scry with one `curl` command | [installing.md](installing.md) |
 | Typing Japanese, Chinese, Korean, accents, emoji, dictation | [input-methods.md](input-methods.md) |
 | Keeping other programs off the keyboard at a password prompt | [secure-input.md](secure-input.md) |
 | Cmd-F through the screen and scrollback | [scrollback-search.md](scrollback-search.md) |

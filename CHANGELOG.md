@@ -15,12 +15,15 @@ The first public release.
   `@media (prefers-color-scheme: …)`. The window opens on the night;
   `appearance = light` keeps to the day, `appearance = system` follows
   macOS between them, and a name like `cozy-night` keeps to one half.
+- An icon for each: the Dock shows the day's while Scry runs on a day page.
 - Setup on first launch: choose a theme, a font, status symbols and a few
   settings, with a live preview. It can be skipped, and opened again from
   the Scry menu.
 - Four sets of pixel status symbols for tabs, besides each theme's own:
   shapes, signs, faces and weather. Use a whole set, or choose the symbol
   for each status.
+- Updates: Scry › Check for Updates…, or once a day if you say so
+  (`update-checks`). Each is signed, and installed only when you choose to.
 - Help, in the menu bar and at the foot of the sidebar, opens Scry's
   issues on GitHub to report a problem.
 - Pixel-art sprites in the window, each tab and each pane that act out

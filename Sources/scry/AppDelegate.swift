@@ -22,7 +22,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private(set) var factory: PaneFactory?
     /// The theme as last loaded, before the zoom, so zooming does not read the
     /// file again.
-    private var loadedTheme: ResolvedTheme?
+    private var loadedTheme: ResolvedTheme? {
+        didSet {
+            guard let page = loadedTheme?.page, page != oldValue?.page else { return }
+            DockIcon.show(page)
+        }
+    }
     /// macOS switching between light and dark, for as long as the app runs.
     private var appearanceObservation: NSKeyValueObservation?
     private var zoom = FontZoom()
@@ -128,6 +133,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 ? nil
                 : restored.first ?? openWindow(program: effective.launchConfiguration, history: setAsideNotice)
             startSaving()
+            startUpdates()
 
             if let path = effective.themePath, effective.watchTheme {
                 startWatching(path)
@@ -511,6 +517,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         activeWindow?.showScheduledJobs()
     }
 
+    // MARK: - Updates
+
+    private var updates: AppUpdates?
+
+    /// Only in the app's own session, like saving one: a capture that asked
+    /// about updates would be a picture of the question.
+    private func startUpdates() {
+        if sessions != nil, savesSession {
+            updates = AppUpdates(bundle: .main, automatic: effective.updateChecks) { [weak self] automatic in
+                // The answer goes in the file, like any change made in a window.
+                guard let self, automatic != (self.settings.settings.updateChecks ?? false) else { return }
+                self.settings.settings.updateChecks = automatic
+                self.settings.saveNow()
+            }
+        }
+        settings.updatesItself = updates != nil
+        MainMenu.showUpdates(updates != nil, in: NSApp.mainMenu)
+    }
+
+    @objc func checkForUpdates(_ sender: Any?) {
+        updates?.check()
+    }
+
     // MARK: - Command palette
 
     @objc func toggleCommandPalette(_ sender: Any?) {
@@ -572,6 +601,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if item.action == #selector(moveTabToNewWindow(_:)) {
             return activeWindow?.kind == .standard && activeWindow?.canMoveTab == true
         }
+        if item.action == #selector(checkForUpdates(_:)) { return updates?.canCheck == true }
         if item.action == #selector(toggleChanges(_:)) {
             item.title = activeWindow?.showsChanges == true ? "Hide Changes" : "Show Changes"
             return activeWindow != nil
@@ -766,6 +796,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if let path = effective.themePath, effective.watchTheme { startWatching(path) }
         }
         if effective.scheduledJobs != previous.scheduledJobs { applyScheduledJobs() }
+        if effective.updateChecks != previous.updateChecks { updates?.apply(automatic: effective.updateChecks) }
         for window in allWindows { configure(window) }
         if effective.themeRules != previous.themeRules {
             chosen.removeAll()
