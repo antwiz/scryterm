@@ -6,6 +6,12 @@
       "runtimeExecutable": "/usr/bin/python3",
       "runtimeArgs": ["site/tools/serve.py"],
       "port": 8765
+    },
+    {
+      "name": "film-studio",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["scripts/demo/film/studio.mjs"],
+      "port": 8766
     }
   ]
 }

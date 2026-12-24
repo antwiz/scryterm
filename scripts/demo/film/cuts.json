@@ -1,0 +1,4 @@
+{
+  "full": { "order": ["letters", "title", "glass", "agent", "tabs", "tiles", "city", "themes", "layers", "flashes", "end"] },
+  "short": { "order": ["title", "glass", "agent", "city", "themes", "end"] }
+}

@@ -13,9 +13,18 @@ notes, drafts and tools out of `public/`.
   and pins are brought in line by hand. Never take one from a real shell: a
   prompt, a directory or a window title shows whoever took it.
 - **The intro video** (`public/videos/intro.mp4`, and `intro.webp`, its
-  poster) is filmed by `scripts/demo/video.sh` from the same demo, through
-  the app's own renderer; its scenes and captions are in
-  `scripts/demo/video.py`. Retake it with the screenshots. It has
+  poster) is made by `scripts/demo/video.sh`: takes of the same demo, filmed
+  through the app's own renderer, with a camera moved over them by
+  `scripts/demo/film`. It is made of pieces, each a shot of whole bars with
+  its captions and sounds, in `pieces.js`; `cuts.json` puts them in order,
+  and `music.js` writes the music to fit whatever the order is. `node
+  scripts/demo/film/studio.mjs` is a page for trying orders and levels. It
+  shows the themes by night only. The choir in `film/voices` is Chimera's
+  (MIT), and nothing in it is a recording. It borrows this page's
+  own `orb.js`, `sound.js` and fonts, so a change to those shows in the next
+  film; its mist has `field.js`'s noise in a shader of its own. Every frame
+  is drawn from its time alone, so nothing there may use a clock or keep
+  state. Retake it with the screenshots. It has
   controls and plays when asked; `main.js` plays it muted only while it is
   on screen, and never under reduced motion.
 - **Sprites** are not on the site for now. `scripts/site-sprites.sh`

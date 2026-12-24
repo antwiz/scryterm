@@ -1,0 +1,13 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Scry's intro film</title>
+<!-- One frame at a time: film.js draws it, render.mjs asks for it. Served by
+     render.mjs, with the website at /site and the takes at /takes.
+     Open it with ?piece=city&t=2 to look at one moment. -->
+<style>
+  @font-face { font-family: Pixel; src: url(/site/fonts/jersey-10-latin.woff2); }
+  body { margin: 0; background: #000; }
+  canvas { display: block; }
+</style>
+<canvas id="screen" width="1920" height="1080"></canvas>
+<script type="module" src="film.js"></script>

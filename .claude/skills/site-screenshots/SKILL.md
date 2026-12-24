@@ -115,19 +115,24 @@ works once an animation has run is wrong.
 
 ## 6. The intro video
 
-The hero's video is filmed from the same demo. Retake it with the shots:
+The page's video is made from takes of the same demo. Retake it with the shots:
 
 ```bash
 NO_BUILD=1 scripts/demo/video.sh
 ```
 
 It writes `site/public/videos/intro.mp4` and its poster, `intro.webp`.
-Its scenes, their captions and the poster's moment are in
-`scripts/demo/video.py`; `SCENES=window KEEP_FILMS=<dir>` films one scene
-without cutting, to look at its frames. Pull frames with ffmpeg and look
-at them as you would a shot: a caption should be on screen when what it
-names happens, and no scene should open on the window still arranging
-itself. Fix the video's `aria-label` in `index.html` if the story changed.
+Its pieces, with their captions and sounds, are in
+`scripts/demo/film/pieces.js`, their order in `cuts.json`, and the moments
+things land in the takes in `times.js`. `PIECES=city` draws one of them
+again and joins them, and `node scripts/demo/film/studio.mjs` is for trying
+another order.
+`TAKES=agent KEEP_FILMS=<dir>` films one take without drawing the film, and
+`USE_FILMS=<dir>` draws it again from takes already kept. Look at the takes
+first: only the invented repositories may show, and nothing typed while it
+filmed. Then pull frames with ffmpeg and look at them as you would a shot: a
+caption should be on screen when what it names happens, a light on the beat
+of its sound, and no shot should open on the window still arranging itself. Fix the video's `aria-label` in `index.html` if the story changed.
 
 ## 7. Report
 

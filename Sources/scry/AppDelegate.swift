@@ -891,16 +891,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let start = Date()
         let tick = 1 / fps
         var frames: [(name: String, at: Double)] = []
+        var writing: [Task<Void, any Error>] = []
         while true {
             let at = Date().timeIntervalSince(start)
             guard at < seconds else { break }
             let name = String(format: "frame-%05d.png", frames.count)
-            try window.capturePNG(to: (folder as NSString).appendingPathComponent(name))
+            writing.append(try window.startCapturingPNG(to: (folder as NSString).appendingPathComponent(name)))
+            // A frame waiting to be written is held whole in memory.
+            if writing.count > 12 { try await writing.removeFirst().value }
             frames.append((name, at))
             let next = Double(frames.count) * tick
             let wait = next - Date().timeIntervalSince(start)
-            if wait > 0 { try await Task.sleep(for: .seconds(wait)) }
+            // Always some, or a film too fast for its window starves the app.
+            try await Task.sleep(for: .seconds(max(wait, 0.008)))
         }
+        for write in writing { try await write.value }
         var list = "ffconcat version 1.0\n"
         for (index, frame) in frames.enumerated() {
             let end = index + 1 < frames.count ? frames[index + 1].at : seconds
