@@ -6,7 +6,7 @@
   "compatibility_date": "2026-09-10",
   "build": {
     "command": "sh tools/build.sh",
-    "watch_dir": ["public", "site.env"]
+    "watch_dir": ["public", "site.env", "vision.md"]
   },
   "assets": {
     "directory": "./dist",

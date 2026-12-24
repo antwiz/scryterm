@@ -31,7 +31,7 @@ DIP = 0.4  # seconds of fade through the page colour between scenes
 # (film, start in the film, seconds used, [(from, to, eyebrow, headline)])
 # Times are within the scene. A film starts at the moment its capture
 # began; the window's at launch, so the agent's first writes are in it.
-TITLE = ("Scry", "A macOS terminal for coding agents", "See what your agents are doing, without reading it all.")
+TITLE = ("Scry", "Keep up with your agents", "A terminal built for coding agents.")
 SCENES = [
     # From once the tabs are open. The agent reads the companion about 6 s
     # into the film, and its mark lights: the second caption is in by then.

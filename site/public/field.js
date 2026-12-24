@@ -290,6 +290,15 @@ export function startField(canvas, { still }) {
 
   const toCell = (x, y) => [(x / innerWidth) * columns, (1 - y / innerHeight) * rows];
 
+  function ring(clientX, clientY) {
+    if (still) return;
+    const [x, y] = toCell(clientX, clientY);
+    stirred = seconds();
+    ripples.set([x, y, stirred], rippleHead * 3);
+    rippleHead = (rippleHead + 1) % RIPPLES;
+    wake();
+  }
+
   addEventListener("resize", resize);
   addEventListener("scroll", redraw, { passive: true });
   // The page's theme, its day or night, and an accent of the reader's own are
@@ -326,16 +335,10 @@ export function startField(canvas, { still }) {
       stirred = now;
       wake();
     }, { passive: true });
-    addEventListener("pointerdown", (e) => {
-      const [x, y] = toCell(e.clientX, e.clientY);
-      const now = seconds();
-      ripples.set([x, y, now], rippleHead * 3);
-      rippleHead = (rippleHead + 1) % RIPPLES;
-      stirred = now;
-      wake();
-    }, { passive: true });
+    addEventListener("pointerdown", (e) => ring(e.clientX, e.clientY), { passive: true });
     wake();
   }
 
   canvas.classList.add("on");
+  return { ring };
 }

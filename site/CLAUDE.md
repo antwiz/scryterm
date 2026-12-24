@@ -36,10 +36,16 @@ notes, drafts and tools out of `public/`.
   fills them in from `site.env`, the one place the app's repository and
   the site's address are written, so a rename is one line. Never write an
   address into the page.
-- **The page reads complete without its script.** `main.js` only reveals
-  sections as they arrive and starts the background field. A section is hidden only under
-  the `.js` class the head sets, and a timer there shows everything if the
-  script never runs. Reduced motion reveals everything at once.
+- **The vision's words are `vision.md`**, the owner's own message, written
+  by hand. `tools/vision.py` puts them into the page at build time, in
+  place of `__VISION__`. Never reword them; the file's markup is in that
+  script's header. The demo prints them from there, in a tab the Vision
+  link and `/vision` open; the page shows them itself only without its
+  script.
+- **The page reads complete without its script.** `main.js` puts the demo
+  over a screenshot and the vision inside it. What it replaces or hides is
+  hidden only under the `.js` class the head sets, and a timer there takes
+  it away if the script never runs. Reduced motion shows everything at once.
 - **Fonts are served from the site** (`public/fonts`), never a font
   service, so no font service learns who reads the page. Each family's license
   (all SIL OFL 1.1) sits beside its files and must travel with them; the
@@ -47,7 +53,37 @@ notes, drafts and tools out of `public/`.
   under a license that allows serving it, with its license file.
 - **The pixel icons in the pages are drawn by `tools/icons.py`.** Edit a
   drawing there and rerun it; a hand edit to the SVG in a page is lost.
-- **The background field** (`field.js`) is plain WebGL, with nothing loaded
+- **The demo (`demo.js`) is a drawing of Scry's window, and says so** under
+  it. It runs no agent and sends nothing. Its steps are the `STEPS` table:
+  each types its words (`ready`) and waits for Enter, the button above, or
+  a click on what it is about. It shows only what the latest release does,
+  in the app's own state marks (`px.js`), so a change to the window's look
+  is brought here with the screenshots.
+- **The side panel is drawn in `tree.js`**, for the demo and the toys alike: a
+  port of the app's `RowLight`, `DirectoryView` and `HistoryView`, with their
+  numbers. When one of those changes, change it there. Its frames run only
+  while a row is lit and on screen.
+- **The feature list's toys are in `features.js`**, one for each `.toy` in
+  the page. Each does what the app does, with the app's words and rules, on
+  made-up files; the status symbols in `px.js` are copied from
+  `Sources/TTYTheme/StatusSymbols.swift`. An empty toy is not shown, so the
+  words stand alone without the script. A feature that can be set says so. In
+  the two-agent toy it is the agent that runs `git worktree`, since Scry
+  shows worktrees and makes none. The history plays as music, which the
+  app does not do, and the page says "here".
+- **A benchmark on the page was measured, on the release it describes**, and
+  the page says on what and how. Show the slow results with the fast. The
+  bars replay the second they measured; they are never decoration.
+- **An agent's look is in `agents.js`**: its welcome, prompt, tool lines and
+  "working" line. Each is an impression in the page's own type and pixels,
+  never a copy of its logo or screen, with no version or model to go stale.
+  The last tab opens one by name, and its answers say they are only drawn.
+- A restart raises `run`, and whatever the last run was waiting on throws
+  `Stopped`. Wait only through `wait()`, or an old run writes into the new.
+- Enter belongs to the demo only while it is on screen and nothing else has
+  the focus. Text typed into its last tab reaches the page as text nodes,
+  never as markup.
+- **The mist behind the page** (`field.js`) is plain WebGL, with nothing loaded
   from anywhere else. It takes its colours from `#field` in `style.css`, and
   again when the root's theme changes. It renders one shader pass per cell,
   `CELL` CSS pixels square, enlarged with nearest sampling. Its mist, trail
@@ -60,18 +96,35 @@ notes, drafts and tools out of `public/`.
   runs it is capped at 30 frames a second and sleeps on a timer between
   them; at two CSS pixels per cell, keep its per-pixel work as small as it
   is now, and skip the pointer's mist where nothing stirred it.
-- Frames, buttons and pins are drawn in whole steps of `--px`, never
-  rounded corners, so they read as pixels at any size.
+- **The toy (`tides.js`) settles**: frames stop once the water is still and
+  start again when the moon moves. Nothing on the page may loop
+  unconditionally but the CSS that shows a state.
+- **Sounds (`sound.js`) are made in the browser, from no files.** One plays
+  only for something the reader did or set going, never before their first
+  click or key, and never in a hidden tab. The header's button mutes them
+  and the choice is kept.
+- **Clicks on the page itself are spells (`spell.js`).** One with no sound of
+  its own swishes, so give a new control its own and it is never doubled.
+  Three quick ones call a fireball out of the crystal ball onto the pointer,
+  and the third fireball in a row is a meteor; three with a pause after each
+  send five darts to the nearest control, which mark it and never press it;
+  holding parts the mist. The canvas exists only while something is in the
+  air. Clicks on controls count towards nothing, three quick ones on words
+  still select them, and under reduced motion there is only the swish.
+- **The page's themes are the app's**, by day and by night: the colours in
+  `style.css` come from `themes/<name>.css`, deepened where small text
+  would fall under 4.5:1. The page opens in the default theme, at night.
+- Headings, buttons and marks are pixel art, drawn in whole steps of
+  `--px`; the demo's window is smooth and rounded, as the app's is.
 - The page states Scry's design and its reasons, and names no other
   terminal or tool as precedent or comparison.
 
 ## Looking at it
 
-`python3 -m http.server 8765 --directory public --bind 127.0.0.1`, or the
-`site` entry in `.claude/launch.json`, shows the page with
-its placeholders. `wrangler dev` builds and serves it as it will be
-deployed, links filled in. A module the browser cached survives a reload:
-fetch it with `cache: "reload"` first.
+`tools/serve.py`, or the `site` entry in `.claude/launch.json`, serves
+the page at http://127.0.0.1:8765 and builds it again on every load, so
+an edit to `public/` or `vision.md` shows on reload. `wrangler dev` builds
+and serves it as it will be deployed.
 
 ## Deploying
 

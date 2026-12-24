@@ -14,14 +14,16 @@ import pathlib
 import re
 
 C = {"a": "var(--accent)", "A": "var(--accent-2)", "g": "var(--good)", "w": "var(--warn)", "b": "var(--bad)",
-     "t": "var(--text)", "d": "var(--dim)", "l": "var(--line-2)", "k": "var(--page)", "s": "var(--sunk)"}
+     "t": "var(--text)", "d": "var(--dim)", "l": "var(--line-2)", "k": "var(--page)", "s": "var(--sunk)",
+     # A glint is light by day as well, when the text is dark.
+     "e": "#f5f3ff"}
 ART = {
 "ball": """
 ....dddd....
 ..ddaaaadd..
 .daaAAaaaad.
-.daAttAaaad.
-daaAtAaaaaad
+.daAeeAaaad.
+daaAeAaaaaad
 daaaAaaaaaad
 daaaaaaaaAad
 daaaaaaaAAad
@@ -29,7 +31,7 @@ daaaaaaaAAad
 .ddaaaaaadd.
 ..lddddddl..
 .llllllllll.
-lllllllllll.
+llllllllllll
 """,
 "dot": """
 .aa.

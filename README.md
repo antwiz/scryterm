@@ -5,8 +5,8 @@
 <h1 align="center">Scry</h1>
 
 <p align="center">
-  <b>A macOS terminal for coding agents.</b><br>
-  See what your agents are doing, without reading it all.
+  <b>Keep up with your agents.</b><br>
+  A terminal built for coding agents.
 </p>
 
 <p align="center">
