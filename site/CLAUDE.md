@@ -91,9 +91,9 @@ notes, drafts and tools out of `public/`.
   never a copy of its logo or screen, with no version or model to go stale.
   The last tab opens one by name, and its answers say they are only drawn.
 - **The last tab gives the install command** with a copy icon, and never
-  pretends to run it. The command is the page's `data-install`, and the script
-  it fetches is written for each release: do not deploy the page before
-  `/install.sh` answers.
+  pretends to run it. The command is the page's `data-install`, and fetches the
+  script from the newest GitHub release, so readers can see where it is from.
+  GitHub's `latest` skips pre-releases: a beta is not what it installs.
 - A restart raises `run`, and whatever the last run was waiting on throws
   `Stopped`. Wait only through `wait()`, or an old run writes into the new.
 - Enter belongs to the demo only while it is on screen and nothing else has
@@ -152,13 +152,14 @@ and serves it as it will be deployed.
 ## The app's download
 
 `RELEASE` in `site.env` names the GitHub release the site offers.
-`tools/release.sh` fetches its zip, SHA-256, `appcast.xml` and `install.sh`
-as the site is built and puts them where installed copies and the `curl`
-command look: `/download/`, `/appcast.xml` and `/install.sh`. It fails the
-build unless they all name one zip. Never commit one of them here, and never
-edit one: the feed is signed. The page's download button (`__DMG__`) leads
-to that release's disk image on GitHub, and the build fails if it has none. Building with `RELEASE` set needs `gh`, signed
-in while the repository is private.
+`tools/release.sh` fetches its zip, SHA-256, `appcast.xml` and
+`install.sh` as the site is built and puts them where installed copies and
+the script look: `/download/` and `/appcast.xml`. `/install.sh` stays for
+the command as it was first given out. It fails the build unless they all
+name one zip. Never commit one of them here, and never edit one: the feed
+is signed. The page's download button (`__DMG__`) leads to that release's
+disk image on GitHub, and the build fails if it has none. Building with
+`RELEASE` set needs `gh`, signed in while the repository is private.
 
 ## Deploying
 
