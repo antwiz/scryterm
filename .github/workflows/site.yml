@@ -28,6 +28,8 @@ env:
   # Pinned, so a Wrangler release cannot change a deploy nobody changed.
   WRANGLER: wrangler@4.172.0
   WRANGLER_SEND_METRICS: "false"
+  # The build downloads the release the site offers (site/tools/release.sh).
+  GH_TOKEN: ${{ github.token }}
 
 defaults:
   run:

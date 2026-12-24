@@ -26,3 +26,4 @@ if grep -l '__[A-Z]*__' dist/*.html >&2; then
   echo "A placeholder above was left unfilled." >&2
   exit 1
 fi
+if [ -n "${RELEASE:-}" ]; then sh tools/release.sh "$RELEASE" dist; fi
