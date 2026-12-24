@@ -121,7 +121,8 @@ The page's video is made from takes of the same demo. Retake it with the shots:
 NO_BUILD=1 scripts/demo/video.sh
 ```
 
-It writes `site/public/videos/intro.mp4` and its poster, `intro.webp`.
+It writes `site/public/videos/intro.mp4`, its poster, `intro.webp`, and the
+README's still of it, `docs/images/film.webp`.
 Its pieces, with their captions and sounds, are in
 `scripts/demo/film/pieces.js`, their order in `cuts.json`, and the moments
 things land in the takes in `times.js`. `PIECES=city` draws one of them

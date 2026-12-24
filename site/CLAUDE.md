@@ -26,7 +26,10 @@ notes, drafts and tools out of `public/`.
   is drawn from its time alone, so nothing there may use a clock or keep
   state. Retake it with the screenshots. It has
   controls and plays when asked; `main.js` plays it muted only while it is
-  on screen, and never under reduced motion.
+  on screen, and never under reduced motion. It stands right under the demo,
+  never above it: a reader should try Scry before watching it. The README
+  links to it there, as `#film`, from a still with a play button
+  (`docs/images/film.webp`), since GitHub plays no video in a README.
 - **Sprites** are not on the site for now. `scripts/site-sprites.sh`
   writes them to `build/site-sprites`, unpublished; a page that shows one
   copies it into `public/sprites`. Each is a

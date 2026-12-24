@@ -2,7 +2,8 @@
 // bars long, drawn from its own time, with its own sounds and a mood for the
 // music under it (music.js). cuts.json puts them in order; studio.mjs is for
 // playing with the order. A new piece needs only an entry here. The window lies
-// back only in the agent's; in every other it faces the camera.
+// back in the agent's, the city's and the themes'; in the others it faces the
+// camera.
 //
 //   bars   its length; a bar is two seconds, and four beats
 //   mood   mist, reveal, rise, drive, full, breath, stabs or home
@@ -258,9 +259,17 @@ async function tiles(t) {
 
 async function city(t) {
   depths(t);
-  const view = pushed(camera([[0, 608, 1062, 430], [2.9, 608, 1064, 376], [3.2, 608, 1064, 372], [4.4, 1464, 870, 3360], [6, 1464, 870, 3260]], t), pulse(t));
-  stage(ctx, await takes.dashboard(t + 0.8), view, { sharp: view.width < 900, sheen: (t - 4) / 1.6 });
-  if (t < 4.4) drawCity(view, (i) => ease(0, 0.42, t - 0.4 - i * 0.085));
+  const view = pushed(camera([
+    [0, 480, 1060, 230, 58, -18, 3], [1.5, 570, 1050, 262, 64, -8, 1], [3, 670, 1046, 290, 62, 9, -2], [4.4, 1430, 800, 2960, 46, 4, -1], [6, 1464, 800, 3100, 40, -6, 1],
+  ], t), pulse(t));
+  stage(ctx, await takes.dashboard(t + 0.8), view, { sharp: view.width < 900, focus: 0.7, sheen: (t - 3.7) / 1.6 });
+  const back = ease(3.5, 4.3, t);
+  drawCity(view, (i) => {
+    const s = t - 0.5 - i * 0.085;
+    if (s <= 0) return 0;
+    // Up past upright and back, and down again as the camera leaves.
+    return Math.max(0, (1 + 0.16 * Math.exp(-s * 5) * Math.sin(s * 14)) * ease(0, 0.28, s) * (1 - back));
+  });
   mist(ctx, t, { bank: 0.17 });
   say("Your commits, as a skyline.", t, 0.3, 3.2);
   say("Everything that changed, on one page.", t, 4, 6);
@@ -303,25 +312,27 @@ const EACH = 1; // seconds a theme is shown
 function list(t, now, gone) {
   ctx.textAlign = "left";
   THEMES.forEach((key, i) => {
-    const on = i === now, y = 344 + i * 104;
+    const on = i === now, y = 330 + i * 108;
     const there = ease(0.05 * i, 0.05 * i + 0.25, t) * (1 - gone);
     ctx.globalAlpha = there * (on ? 1 : 0.42);
-    ctx.font = "72px Pixel";
+    ctx.font = "90px Pixel";
     ctx.fillStyle = on ? looks[key].accent : TEXT;
-    if (on) ctx.fillRect(84, y - 36, 20, 36);
-    ctx.fillText(looks[key].label, on ? 124 : 84, y);
+    if (on) ctx.fillRect(84, y - 45, 25, 45);
+    ctx.fillText(looks[key].label, on ? 129 : 84, y);
   });
   ctx.globalAlpha = 1;
 }
 async function themes(t) {
   const now = Math.min(THEMES.length - 1, Math.floor(t / EACH)), s = t - now * EACH, apart = ease(5, 5.5, t);
+  const view = pushed({ x: 1196, y: 660, at: [mix(900, 830, t / 5), 40, -3350], width: 1, tilt: mix(38, 30, t / 5), yaw: mix(-27, -15, t / 5), roll: 2 }, 1);
+  view.at[2] *= pulse(t, 0.02);
   const show = async (key) => {
     const { dark, mist: colours, slab } = looks[key];
     depths(t, { cover: 0.4, colours, colour: dark });
     const image = await takes[`theme-${key}`](0);
     // Every one the same size on the screen, whatever size its window was.
-    const by = image.width / 2392, away = 3800 * pulse(t, 0.02);
-    stage(ctx, image, { x: image.width / 2, y: image.height / 2, at: [mix(850, 800, t / 5) * by, 60 * by, -away * by] }, slab);
+    const by = image.width / 2392;
+    stage(ctx, image, { ...view, x: image.width / 2, y: image.height / 2, at: view.at.map((v) => v * by) }, { ...slab, focus: 0.5 });
     mist(ctx, t, { bank: 0.16, colours });
   };
   if (t < 5) {
@@ -342,8 +353,8 @@ async function themes(t) {
     depths(t);
     for (const i of [0, 4, 1, 3, 2]) {
       const key = THEMES[i], side = i - 2, image = await takes[`theme-${key}`](0);
-      stage(ctx, image, { x: image.width / 2, y: image.height / 2,
-        at: [side * 1750 * apart, 150, -(6000 + Math.abs(side) * 1100 - (t - 5) * 500)] }, { ...looks[key].slab, focus: 0.2 });
+      stage(ctx, image, { x: image.width / 2, y: image.height / 2, tilt: 24, yaw: -side * 13 * apart, roll: 0,
+        at: [side * 2050 * apart, 150, -(7600 - Math.abs(side) * 350 - (t - 5) * 900)] }, { ...looks[key].slab, focus: 0.2 });
     }
     mist(ctx, t, { bank: 0.22 });
     mist(ctx, t, { cover: 0.9 * (1 - ease(5, 5.3, t)), colours: looks["red-alert"].mist });
@@ -422,7 +433,7 @@ export const PIECES = {
     cues({ cue, sea }) { sea(0, 0.2); cue(1.2, "cast"); cue(2, "waiting"); } },
   tiles: { title: "Panes and tiles", about: "A terminal is dragged under another, then History and Changes leave the side panel to be tiles beside them.", bars: 3, mood: "drive", draw: tiles,
     cues({ cue, sea }) { sea(0, 0.05); cue(GRAB, "tab"); cue(0.9, "cast"); cue(DROP, "enter"); POPS.forEach(({ at }) => { cue(at, "key"); cue(at, "cast"); cue(at + 0.25, "tab"); }); } },
-  city: { title: "Commits stand up", about: "The history's skyline goes up, building by building, then the whole dashboard.", bars: 3, mood: "full", draw: city,
+  city: { title: "Commits stand up", about: "The history's skyline rises out of the window, building by building, then the dashboard.", bars: 3, mood: "full", draw: city,
     cues({ cue, sea }) {
       sea(0, 0.05);
       [2, 3, 1, 4, 2, 5, 3, 1, 4, 2, 3, 5, 4, 6, 3, 5].forEach((storeys, i) => cue(0.5 + i * 0.125, "brick", i % 3 ? 1 : 0, storeys));

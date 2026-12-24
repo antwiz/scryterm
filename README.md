@@ -35,6 +35,12 @@ plugin, no wrapper, nothing to configure. Underneath, it is a real terminal,
 built on **libghostty-vt**, the terminal emulator extracted from
 [Ghostty](https://ghostty.org), and drawn by its own Metal renderer.
 
+<p align="center">
+  <a href="https://scryterm.com/#film"><img src="docs/images/film.webp" width="100%" alt="Watch the film: Scry's window seen inside a crystal ball, with a play button over it."></a>
+  <br>
+  <sub><a href="https://scryterm.com/#film">Watch the film</a>, 56 seconds, with music and a choir.</sub>
+</p>
+
 ## See where the changes are happening
 
 ![The dashboard: the file tree with the agent's new file lit, the history skyline and its commits, and a treemap of the uncommitted changes.](site/public/images/dashboard.webp)

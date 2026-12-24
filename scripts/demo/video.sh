@@ -10,7 +10,8 @@
 # mist, icon, type and sounds round them (film/pieces.js), and joins the ones a
 # cut in film/cuts.json names. By default it writes the website's
 # site/public/videos/intro.mp4, and intro.webp beside it: the poster shown
-# before it plays.
+# before it plays. With it goes docs/images/film.webp, the poster with a play
+# button, for the README.
 #   CUT=short              which cut to join, "full" if not said; or pieces
 #                          themselves, as CUT=tabs,city
 #   PIECES=city,themes     draws only those again, and keeps the rest as they
@@ -76,6 +77,18 @@ cut() {
     # The poster: Scry seen in the crystal ball.
     node "$here/film/render.mjs" "$1" "$joined" glass@1.75 >/dev/null
     cwebp -quiet -q 82 "$joined/glass@1.75.png" -o "${out%.mp4}.webp"
+    # GitHub plays no video in a README, so there the poster has a play button on
+    # it, in the site's square pixels, and is a link to the film on the website.
+    if [ "$out" = "$repo/site/public/videos/intro.mp4" ]; then
+        button="drawbox=828:444:264:192:0x16151c:fill,drawbox=816:456:288:168:0x16151c:fill"
+        button="$button,drawbox=840:456:240:168:0xa78bfa:fill,drawbox=828:468:264:144:0xa78bfa:fill"
+        for step in 0 1 2 3 4; do
+            button="$button,drawbox=$((918 + step * 18)):$((486 + step * 12)):18:$((108 - step * 24)):0x16151c:fill"
+        done
+        ffmpeg -hide_banner -loglevel error -y -i "$joined/glass@1.75.png" -vf "format=rgb24,$button,scale=1280:-1:flags=area" "$joined/readme.png"
+        mkdir -p "$repo/docs/images"
+        cwebp -quiet -q 82 "$joined/readme.png" -o "$repo/docs/images/film.webp"
+    fi
     rm -rf "$joined"
     echo "wrote $out"
 }
@@ -123,7 +136,7 @@ take dashboard --rows 51 --split right --companion --tabs 3 --dashboard --captur
 ROLES=agent,tests,waiting,finished,server COLUMNS_WIDE=143
 take tiles-1 --rows 51 --split right --tabs 3 --changes --capture-after 11 --capture-seconds 0.4 --capture-fps 5
 i=1
-for sections in "" history history,changes history,changes,files; do
+for sections in "" history history,changes; do
     i=$((i + 1))
     take "tiles-$i" --rows 51 --split down --tabs 3 --changes ${sections:+--section-panes $sections} --capture-after 11 --capture-seconds 0.4 --capture-fps 5
 done

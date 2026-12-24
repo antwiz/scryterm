@@ -168,7 +168,7 @@ export function pointer(view, x, y, pressed = 0) {
 
 // The history's skyline as the take drew it, read back building by building:
 // where the first stands, how far apart they are, how wide, and the size of an
-// art pixel. Then each goes up a storey at a time, its top always on it.
+// art pixel. Then each is folded up out of the window on its own beat.
 const CITY = { x: 464, foot: 1080, step: 12, wide: 8, dot: 4, count: 24, tall: 11 };
 let city = null;
 async function readCity() {
@@ -188,17 +188,32 @@ async function readCity() {
     if (cells.length) city.buildings.push({ x: CITY.x + i * CITY.step, cells, tall: 1 + Math.max(...cells.map((c) => c.up)) });
   }
 }
+const shade = (colour, by) => `rgb(${colour.map((v) => Math.min(255, Math.round(v * by)))})`;
+
 export function drawCity(view, risen) {
   const { dot, wide, foot } = CITY, left = CITY.x - 2, right = CITY.x + CITY.count * CITY.step;
   patch(view, [[left, foot - CITY.tall * dot], [right, foot - CITY.tall * dot], [right, foot], [left, foot]], city.ground);
-  city.buildings.forEach(({ x, cells, tall }, i) => {
-    const sunk = tall - Math.round(tall * risen(i)); // storeys still under the ground
-    for (const { up, across, colour } of cells) {
-      if (up < sunk) continue;
-      const l = x + across * dot, b = foot - (up - sunk) * dot;
-      patch(view, [[l, b], [l + dot + 0.1, b], [l + dot + 0.1, b - dot - 0.1], [l, b - dot - 0.1]], `rgb(${colour})`);
+  // From the sides inwards, so the nearer one covers the one behind it.
+  const order = city.buildings.map((b, i) => ({ ...b, up: risen(i) })).sort((a, b) => Math.abs(b.x - view.x) - Math.abs(a.x - view.x));
+  for (const { x, cells, tall, up } of order) {
+    // Flat on the window at 0; upright at 1, a little past it on the way.
+    const turn = up * Math.PI / 2, stretch = 1 + 0.45 * Math.min(1, up);
+    const point = (across, height, back = 0) => [x + across, foot - height * stretch * Math.cos(turn) - back, height * stretch * Math.sin(turn)];
+    const deep = wide * Math.min(1, up);
+    const from = x + wide / 2 > view.x ? 0 : wide; // which side can be seen
+    if (up > 0.02) {
+      for (const { up: row, across, colour } of cells) {
+        if (across !== (from ? wide / dot - 1 : 0)) continue;
+        patch(view, [point(from, row * dot), point(from, (row + 1) * dot + 0.15), point(from, (row + 1) * dot + 0.15, deep), point(from, row * dot, deep)], shade(colour, 0.5));
+      }
+      const roof = cells.find((c) => c.up === tall - 1).colour;
+      patch(view, [point(0, tall * dot), point(wide, tall * dot), point(wide, tall * dot, deep), point(0, tall * dot, deep)], shade(roof, 1.25));
     }
-  });
+    for (const { up: row, across, colour } of cells) {
+      patch(view, [point(across * dot, row * dot), point((across + 1) * dot + 0.12, row * dot), point((across + 1) * dot + 0.12, (row + 1) * dot + 0.15),
+        point(across * dot, (row + 1) * dot + 0.15)], shade(colour, 1));
+    }
+  }
 }
 
 // --- Words -----------------------------------------------------------------------
