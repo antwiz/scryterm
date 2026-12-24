@@ -1,20 +1,27 @@
-**Terminals have a new job.** More and more, a terminal is where coding
-agents live and work: you open one, start an agent, and it writes your code.
-Scry is a terminal built for that job.
+Hi! Thanks for checking out Scryterm.
 
-The vision is a visual language for it. You should be able to see an agent's
-work instead of piecing it together from its output. Scry shows which files
-an agent is writing as it writes them, which parts of the codebase changed
-most recently, and where each agent is working when several run at once.
+I started this project out of a general frustration with reading outputs
+from agents all day. It has become extremely difficult to keep up with the
+mental load of managing several agents and reading walls of text, especially
+if you still want to know what's happening.
 
-The other half is bringing what an IDE gives you into the terminal, so the
-two sit side by side. Today that means a file tree, an editor, the diff, the
-history, CI builds and the containers running beside your code. You can
-read, check and touch up an agent's work without leaving the place it runs.
+I think the solution is **a visual-first design** for the tools we use to
+interact with agents. Scry is a terminal emulator built to help you see what
+your agents are doing, and where. It shows you how your codebase is
+evolving, and which agents are shaping it. Scry lives in the middle ground
+between a terminal and an IDE, and I'm fine with that. I see a future where
+agents are true pair programmers, and you never lose track of what
+you're building.
 
-**We are not all the way there yet.** Some of this is built, and some is
-still a sketch. But this is the direction every change is measured against,
-and it is where Scry is going: a terminal you understand at a glance, with
-your agents at its centre.
+I feel like visual design can help compress and transform our interactions
+with our agents. There are already many ways we've accomplished this, both
+outside the software world and in it: infographics, maps, charts, diagrams,
+commit graphs, even the colors in a diff. Finding novel ways of doing it is
+only possible when our tools are shared and used by all. That's why **Scry
+is and always will be open-source.**
 
-— Anant Joshi ([@antwiz](https://github.com/antwiz))
+If you have some cool ideas about how you'd like to visualize your agentic
+work, please [reach out](https://github.com/__REPO__/issues), or
+[open a PR](https://github.com/__REPO__/pulls)!
+
+— Anant ([@antwiz](https://github.com/antwiz))
