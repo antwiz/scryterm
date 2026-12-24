@@ -185,14 +185,16 @@
       <p class="blood"><b>Windows</b> <span>Coming soon. Being written in blood.</span></p>
       <div class="install">
         <div>
-          <h3>Opening it the first time</h3>
+          <h3>Installing from the terminal</h3>
           <p>
-            Betas are not notarized yet, so macOS blocks the first launch. Move
-            <code>Scry.app</code> to Applications and open it once, then go to
-            <b>System Settings → Privacy &amp; Security</b> and click
-            <b>Open Anyway</b>. The
-            <a href="https://github.com/__REPO__#install">README</a> has the
-            steps, and how to check the download.
+            Puts Scry in Applications, or updates the copy there. It checks the
+            download and its signature first, and never asks for a password.
+          </p>
+          <pre class="term"><code><span class="p">$</span> curl -fsSL __SITE__/install.sh | sh</code><button class="copy-button" type="button" hidden>Copy</button></pre>
+          <p class="how">
+            Releases are signed and notarized by Apple. Read
+            <a href="https://github.com/__REPO__/blob/main/docs/explainers/installing.md">what the script does</a>,
+            or <a href="__SITE__/install.sh">the script itself</a>.
           </p>
         </div>
         <div>
