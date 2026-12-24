@@ -113,34 +113,24 @@ is not drawn, and a folded one stops asking.
 
 Scry needs **macOS 14 or later on Apple Silicon**.
 
-**Download** the latest `Scry-<version>.zip` from
-[Releases](../../releases) and check it before you open it. Each release
-lists its SHA-256; compare it with the hash of your download:
+```bash
+curl -fsSL https://scryterm.com/install.sh | sh
+```
+
+This puts the latest release in Applications, or replaces an older copy. It
+checks the download and its signature first, and never asks for a password.
+[What the script does](docs/explainers/installing.md).
+
+**Or download** `Scry-<version>.zip` from [Releases](../../releases), unzip it
+and move `Scry.app` to Applications. Each release lists its SHA-256, to
+compare with your download's:
 
 ```bash
 shasum -a 256 ~/Downloads/Scry-<version>.zip
 ```
 
-Unzip the file and move `Scry.app` to Applications.
-
-Betas are signed ad hoc and not notarized by Apple, so macOS blocks the
-first launch with a warning that it cannot check the app for malware. To
-open it anyway:
-
-1. Double-click `Scry.app` and dismiss the warning.
-2. Open **System Settings → Privacy & Security**, scroll to the message
-   about Scry, and click **Open Anyway**. Confirm with your password or
-   Touch ID.
-
-Or remove the download quarantine flag in Terminal, which skips the
-warning for this copy:
-
-```bash
-xattr -dr com.apple.quarantine /Applications/Scry.app
-```
-
-Only do either for a zip whose hash matches the release. Scry's source is
-in this repository, so you can also [build it](#install) yourself.
+Releases are signed and notarized by Apple. Scry updates itself from then on:
+**Scry › Check for Updates…**, or once a day if you turn that on.
 
 **Or build it**, with Xcode 26. The pinned Zig toolchain and libghostty-vt
 source are fetched for you, so nothing else needs installing:
