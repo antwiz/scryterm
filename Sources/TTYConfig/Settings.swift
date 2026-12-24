@@ -354,11 +354,23 @@ public struct Settings: Sendable, Equatable {
         self.init(file, diagnostics: &ignored)
     }
 
-    /// Writes every setting into `file`, leaving the rest of it alone.
+    /// Writes every setting that differs from what `file` says, leaving the
+    /// rest of it alone.
+    ///
+    /// The comparison is what keeps a line that could not be read. Such a
+    /// setting is nil here, the same as one never given, so writing it out
+    /// regardless would delete the line, typo and all, on a save that was
+    /// about something else.
     public func write(into file: inout ConfigFile) {
-        for key in SettingsSchema.keys {
+        let current = Settings(file)
+        for key in SettingsSchema.keys where value(for: key.name) != current.value(for: key.name) {
             if key.kind == .themeRule {
-                file.setAll(key.name, themeRules.map(Self.text(of:)))
+                // Each line is a rule of its own, so changing the others
+                // says nothing about one that could not be read.
+                file.setAll(key.name, themeRules.map(Self.text(of:))) { text in
+                    guard !text.isEmpty, case .failure = Self.validate(text, as: key.kind) else { return false }
+                    return true
+                }
             } else if key.kind == .list {
                 file.setAll(key.name, list(for: key.name))
             } else {

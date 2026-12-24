@@ -45,6 +45,81 @@ private let sample = """
     #expect(file.text == text)
 }
 
+@Test(arguments: [
+    "font-size = nope\ntheme = scry\n",
+    "font-size = 14\nfont-size = nope\n",
+    "font-size=14\n  tab-font-size  =  12.50\nsprites = TRUE\n",
+    "font-size = 12\nfont-size = 14\n",
+    "font-size = 14\nfont-size =\n",
+    "font-size = nope\r\ntheme = scry\r\n",
+    "theme = \"scry\"\nappearance = dusk",
+    "theme-rule = host prod-*\ntheme-rule = host  prod-*  ->  red\ntheme-rule = planet mars -> x\n",
+    "companion-withhold = env\ncompanion-withhold =\ncompanion-withhold = psql\n",
+    "", "\n", "# only a comment",
+])
+func savingWithNothingChangedLeavesEveryByte(text: String) {
+    var file = ConfigFile(parsing: text)
+    Settings(file).write(into: &file)
+    #expect(file.text == text)
+}
+
+@Test func aLineThatCouldNotBeReadStaysUntilItsSettingIsChanged() {
+    var file = ConfigFile(parsing: "# size\nfont-size = nope\ntheme = scry\n")
+    var settings = Settings(file)
+    settings.theme = "cozy"
+    settings.write(into: &file)
+    #expect(file.text == "# size\nfont-size = nope\ntheme = cozy\n", "another setting's save is not about it")
+
+    settings.fontSize = 15
+    settings.write(into: &file)
+    #expect(file.text == "# size\nfont-size = 15\ntheme = cozy\n", "setting it replaces the line")
+}
+
+@Test func clearingASettingTakesTheLineThatCouldNotBeReadToo() {
+    var file = ConfigFile(parsing: "font-size = 14\nfont-size = nope\ntheme = scry\n")
+    var settings = Settings(file)
+    settings.fontSize = nil
+    settings.write(into: &file)
+    #expect(file.text == "theme = scry\n")
+}
+
+@Test func aRuleThatCouldNotBeReadStaysWhileTheOthersChange() {
+    let bad = "theme-rule = planet mars -> x"
+    var file = ConfigFile(
+        parsing: "theme-rule = host prod-* -> red\n\(bad)\ntheme-rule = command psql -> cozy\n")
+    var settings = Settings(file)
+    #expect(settings.themeRules.map(\.theme) == ["red", "cozy"])
+
+    settings.themeRules[1] = ThemeRule(subject: .command, pattern: "psql", theme: "fantasy")
+    settings.themeRules.append(ThemeRule(subject: .command, pattern: "top", theme: "scry"))
+    settings.write(into: &file)
+    #expect(
+        file.text == """
+            theme-rule = host prod-* -> red
+            \(bad)
+            theme-rule = command psql -> fantasy
+            theme-rule = command top -> scry
+
+            """)
+
+    settings.themeRules.removeFirst(2)
+    settings.write(into: &file)
+    #expect(Settings(file).themeRules == settings.themeRules)
+    settings.themeRules = []
+    settings.write(into: &file)
+    #expect(file.text == "\(bad)\n", "removing the rules that were read is not removing this one")
+
+    settings.themeRules = [ThemeRule(subject: .host, pattern: "a", theme: "b")]
+    settings.write(into: &file)
+    #expect(file.text == "\(bad)\ntheme-rule = host a -> b\n")
+}
+
+@Test func anEditEndsTheLastLineItsFileDidNot() {
+    var file = ConfigFile(parsing: "theme = scry")
+    file.set("font-size", "14")
+    #expect(file.text == "theme = scry\nfont-size = 14\n")
+}
+
 @Test func problemsAreReportedByLineAndTheRestStillApplies() {
     var diagnostics: [ConfigDiagnostic] = []
     let settings = Settings(
