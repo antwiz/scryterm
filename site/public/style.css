@@ -755,7 +755,9 @@ button.cell:hover { border-color: var(--text); }
 @media (max-width: 760px) { .install { grid-template-columns: minmax(0, 1fr); } }
 .term { position: relative; margin: 0; padding: 14px 16px; background: var(--sunk); border: 1px solid var(--line); border-radius: 7px; font: 0.86rem/1.8 var(--mono); overflow-x: auto; }
 .term code { font: inherit; }
-@media (max-width: 640px) { .term { padding-top: 52px; } }
+/* One long command: it wraps after a slash, clear of the copy button. */
+.term.long { padding-right: 84px; white-space: pre-wrap; }
+@media (max-width: 640px) { .term { padding-top: 52px; } .term.long { padding-right: 16px; } }
 .copy-button { position: absolute; top: 8px; right: 8px; min-height: 30px; padding: 0 10px; border: 1px solid var(--line-2); border-radius: 5px; background: var(--raised); color: var(--dim); font: 0.78rem var(--mono); cursor: pointer; }
 .copy-button:hover { color: var(--text); }
 .foot { margin-top: 128px; padding: 32px var(--gutter) 48px; border-top: 1px solid var(--line); color: var(--dim); font-size: 0.92rem; }

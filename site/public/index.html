@@ -48,7 +48,7 @@
     </section>
 
     <!-- demo.js builds the window in here, over the picture. -->
-    <section class="try" id="try" aria-label="Try Scry" data-install="curl -fsSL __SITE__/install.sh | sh">
+    <section class="try" id="try" aria-label="Try Scry" data-install="curl -fsSL https://github.com/__REPO__/releases/latest/download/install.sh | sh">
       <div class="guide" hidden>
         <p class="hint" role="status"><span class="hint-mark" aria-hidden="true"></span><span class="hint-text"></span></p>
         <div class="choices"></div>
@@ -81,7 +81,6 @@
       <video class="intro" src="videos/intro.mp4" poster="videos/intro.webp" width="1920" height="1080"
              controls muted playsinline preload="none"
              aria-label="A 56-second film of Scry, with music and a choir. Characters of code drift in mist and settle into a crystal ball. Scry can be seen inside it, and the camera goes in. It passes low over an agent at work and across to the side panel, where each file lights up as it's written. Every tab shows what its agent is doing, and one is waiting for the user. A terminal is dragged under another, and the history and the changes become tiles beside them. The commits stand up out of the window as a skyline. Scry is shown in its five themes at night: Scry, Cozy Corner, Neon Sublevel, Candlelit Scriptorium and Red Alert. The window comes apart into its parts, agents, terminal, files, history and changes, and snaps back together. It ends on the crystal ball and scryterm.com, as the choir sings Try Scry."></video>
-      <p class="how">With music and a choir. It starts muted.</p>
     </section>
 
     <section id="features" aria-labelledby="features-title">
@@ -190,11 +189,11 @@
             Puts Scry in Applications, or updates the copy there. It checks the
             download and its signature first, and never asks for a password.
           </p>
-          <pre class="term"><code><span class="p">$</span> curl -fsSL __SITE__/install.sh | sh</code><button class="copy-button" type="button" hidden>Copy</button></pre>
+          <pre class="term long"><code><span class="p">$</span> curl -fsSL https://github.com/<wbr>__REPO__/<wbr>releases/<wbr>latest/<wbr>download/<wbr>install.sh | sh</code><button class="copy-button" type="button" hidden>Copy</button></pre>
           <p class="how">
             Releases are signed and notarized by Apple. Read
             <a href="https://github.com/__REPO__/blob/main/docs/explainers/installing.md">what the script does</a>,
-            or <a href="__SITE__/install.sh">the script itself</a>.
+            or <a href="https://github.com/__REPO__/blob/main/scripts/app/install.sh">the script itself</a>.
           </p>
         </div>
         <div>
