@@ -28,6 +28,7 @@ import os
 import shutil
 import subprocess
 import sys
+import termios
 import time
 import urllib.parse
 
@@ -79,6 +80,16 @@ def write(path, text, append=False):
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     with open(path, "a" if append else "w") as f:
         f.write(text)
+    # Said, as an agent's hooks say it (docs/agents.md). Without it a write is
+    # an agent's only while no other worked in the checkout, and one that has
+    # just finished in the next tab counts: the first file lit in no one's
+    # colour.
+    ctl = shutil.which("scry-ctl")
+    if ctl:
+        try:
+            subprocess.run([ctl, "wrote", "--", path], capture_output=True, timeout=5)
+        except subprocess.TimeoutExpired:
+            pass  # An app busy filming itself answers late.
 
 
 def step(verb, path, stat=""):
@@ -125,18 +136,20 @@ def working_agent():
     title(f"◐ {task}")
     report("working", "claude-code")
     prompt("Add per-key rate limiting to the API, with tests and a note in the README.")
-    out("I'll add a token bucket per API key, apply it in the server before routing,")
-    out("and document the limits.")
+    # Broken by hand to fit the split, which would cut a word in two.
+    out("I'll add a token bucket per key,")
+    out("apply it before routing, then test")
+    out("it and document the limits.")
     out()
     time.sleep(1.5)
     step("Read", "src/server.ts")
     step("Read", "src/auth.ts")
     # Two subagents, as the agent's subagent hooks report them.
     report("working", id="agents/a1", title="Explore")
-    out(f"{MAGENTA}●{RESET} {BOLD}Task{RESET} Explore {DIM}find every caller of the auth middleware{RESET}")
+    out(f"{MAGENTA}●{RESET} {BOLD}Task{RESET} Explore {DIM}find auth callers{RESET}")
     time.sleep(0.5)
     report("working", id="agents/b2", title="Plan")
-    out(f"{MAGENTA}●{RESET} {BOLD}Task{RESET} Plan {DIM}where the bucket should live{RESET}")
+    out(f"{MAGENTA}●{RESET} {BOLD}Task{RESET} Plan {DIM}place the bucket{RESET}")
     time.sleep(1.5)
     write(f"{repo}/src/limiter.ts", "export class TokenBucket {\n" + "  // refill\n" * 60 + "}\n")
     step("Write", "src/limiter.ts", "+62")
@@ -235,7 +248,21 @@ def dev_server():
 ROLES = {"tests": tests, "agent": working_agent, "waiting": waiting_agent, "finished": finished_agent,
          "server": dev_server}
 
+def ignore_keys():
+    """The demo's window has the keyboard while it is up; what someone types
+    then is not part of the show."""
+    try:
+        mode = termios.tcgetattr(0)
+        mode[3] &= ~termios.ECHO
+        termios.tcsetattr(0, termios.TCSANOW, mode)
+        # And what was typed before this could stop it.
+        sys.stdout.write("\r\033[2K")
+    except termios.error:
+        pass
+
+
 if __name__ == "__main__":
+    ignore_keys()
     part = PARTS[PANE - 1] if 0 < PANE <= len(PARTS) else ""
     try:
         ROLES.get(part, rest)()

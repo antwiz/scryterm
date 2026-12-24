@@ -17,7 +17,9 @@ There is a night and a day, the same drawing in two palettes, as a theme is:
 
 `scripts/bundle-app.sh` runs it for both. The app's own icon is the night's,
 as the window's default is, and `DockIcon` shows the day's while the window
-is on a day page.
+is on a day page. `scripts/site-icons.sh` writes the website's from here.
+`site/public/orb.js` is this drawing again, moving; change them together, and
+`scripts/site-icons.sh --check` says whether they still agree.
 
 Only the standard library: a PNG is a header and some deflated rows.
 """

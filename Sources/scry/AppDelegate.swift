@@ -838,7 +838,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func runCaptureHooks(_ window: TerminalWindow) {
         if options.showChanges { window.toggleChanges() }
         if options.showFiles { window.toggleFiles() }
-        if !options.splits.isEmpty || options.firstPaneIsCompanion || options.extraTabs > 0 {
+        if !options.splits.isEmpty || options.firstPaneIsCompanion || options.extraTabs > 0
+            || !options.sectionPanes.isEmpty
+        {
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(600))
                 for split in self.options.splits {
@@ -858,6 +860,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
                 // Last, so the splits and tabs go where they would by hand.
                 if self.options.showDashboard { window.toggleDashboard() }
+                for section in self.options.sectionPanes {
+                    window.togglePane(of: section)
+                    try? await Task.sleep(for: .milliseconds(200))
+                }
             }
         } else if options.showDashboard {
             window.toggleDashboard()
@@ -934,16 +940,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let start = Date()
         let tick = 1 / fps
         var frames: [(name: String, at: Double)] = []
+        var writing: [Task<Void, any Error>] = []
         while true {
             let at = Date().timeIntervalSince(start)
             guard at < seconds else { break }
             let name = String(format: "frame-%05d.png", frames.count)
-            try window.capturePNG(to: (folder as NSString).appendingPathComponent(name))
+            writing.append(try window.startCapturingPNG(to: (folder as NSString).appendingPathComponent(name)))
+            // A frame waiting to be written is held whole in memory.
+            if writing.count > 12 { try await writing.removeFirst().value }
             frames.append((name, at))
             let next = Double(frames.count) * tick
             let wait = next - Date().timeIntervalSince(start)
-            if wait > 0 { try await Task.sleep(for: .seconds(wait)) }
+            // Always some, or a film too fast for its window starves the app.
+            try await Task.sleep(for: .seconds(max(wait, 0.008)))
         }
+        for write in writing { try await write.value }
         var list = "ffconcat version 1.0\n"
         for (index, frame) in frames.enumerated() {
             let end = index + 1 < frames.count ? frames[index + 1].at : seconds

@@ -1,12 +1,14 @@
 <p align="center">
-  <img src="site/public/icon.png" width="112" alt="">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="site/public/icon-day.png">
+    <img src="site/public/icon.png" width="128" alt="">
+  </picture>
 </p>
 
 <h1 align="center">Scry</h1>
 
 <p align="center">
-  <b>A macOS terminal for coding agents.</b><br>
-  See what your agents are doing, without reading it all.
+  <b>A visual terminal for agentic work.</b>
 </p>
 
 <p align="center">
@@ -32,6 +34,12 @@ It runs Claude Code, Codex, pi, OpenCode or anything else as it runs today: no
 plugin, no wrapper, nothing to configure. Underneath, it is a real terminal,
 built on **libghostty-vt**, the terminal emulator extracted from
 [Ghostty](https://ghostty.org), and drawn by its own Metal renderer.
+
+<p align="center">
+  <a href="https://scryterm.com/#film"><img src="docs/images/film.webp" width="100%" alt="Watch the film: Scry's window seen inside a crystal ball, with a play button over it."></a>
+  <br>
+  <sub><a href="https://scryterm.com/#film">Watch the film</a>, 56 seconds, with music and a choir.</sub>
+</p>
 
 ## See where the changes are happening
 
@@ -113,34 +121,24 @@ is not drawn, and a folded one stops asking.
 
 Scry needs **macOS 14 or later on Apple Silicon**.
 
-**Download** the latest `Scry-<version>.zip` from
-[Releases](../../releases) and check it before you open it. Each release
-lists its SHA-256; compare it with the hash of your download:
+```bash
+curl -fsSL https://scryterm.com/install.sh | sh
+```
+
+This puts the latest release in Applications, or replaces an older copy. It
+checks the download and its signature first, and never asks for a password.
+[What the script does](docs/explainers/installing.md).
+
+**Or download** `Scry-<version>.zip` from [Releases](../../releases), unzip it
+and move `Scry.app` to Applications. Each release lists its SHA-256, to
+compare with your download's:
 
 ```bash
 shasum -a 256 ~/Downloads/Scry-<version>.zip
 ```
 
-Unzip the file and move `Scry.app` to Applications.
-
-Betas are signed ad hoc and not notarized by Apple, so macOS blocks the
-first launch with a warning that it cannot check the app for malware. To
-open it anyway:
-
-1. Double-click `Scry.app` and dismiss the warning.
-2. Open **System Settings → Privacy & Security**, scroll to the message
-   about Scry, and click **Open Anyway**. Confirm with your password or
-   Touch ID.
-
-Or remove the download quarantine flag in Terminal, which skips the
-warning for this copy:
-
-```bash
-xattr -dr com.apple.quarantine /Applications/Scry.app
-```
-
-Only do either for a zip whose hash matches the release. Scry's source is
-in this repository, so you can also [build it](#install) yourself.
+Releases are signed and notarized by Apple. Scry updates itself from then on:
+**Scry › Check for Updates…**, or once a day if you turn that on.
 
 **Or build it**, with Xcode 26. The pinned Zig toolchain and libghostty-vt
 source are fetched for you, so nothing else needs installing:

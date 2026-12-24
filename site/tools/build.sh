@@ -18,6 +18,7 @@ NAME=${APP_REPO#*/}
 rm -rf dist
 cp -R public dist
 find dist -name .DS_Store -delete
+python3 tools/vision.py vision.md dist/index.html
 for f in dist/*.html; do
   sed -e "s|__REPO__|$APP_REPO|g" -e "s|__NAME__|$NAME|g" -e "s|__SITE__|$SITE|g" "$f" > "$f.tmp"
   mv "$f.tmp" "$f"
@@ -26,3 +27,4 @@ if grep -l '__[A-Z]*__' dist/*.html >&2; then
   echo "A placeholder above was left unfilled." >&2
   exit 1
 fi
+if [ -n "${RELEASE:-}" ]; then sh tools/release.sh "$RELEASE" dist; fi

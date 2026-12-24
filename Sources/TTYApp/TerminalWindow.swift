@@ -775,6 +775,14 @@ public final class TerminalWindow: NSObject, NSWindowDelegate {
         try host.captureImage(of: panes, scale: window.backingScaleFactor).writePNG(to: path)
     }
 
+    /// The same, drawn now and written off the main actor: compressing a
+    /// large window takes longer than drawing it, and a film that did both
+    /// here would leave the app no time to run what it is filming.
+    public func startCapturingPNG(to path: String) throws -> Task<Void, any Error> {
+        let image = try host.captureImage(of: panes, scale: window.backingScaleFactor)
+        return Task.detached(priority: .userInitiated) { try image.writePNG(to: path) }
+    }
+
     public func apply(_ theme: ResolvedTheme) {
         themeName = theme.name
         host.apply(theme)

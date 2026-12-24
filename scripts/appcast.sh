@@ -5,10 +5,10 @@
 #
 #   scripts/appcast.sh v0.1.0-beta.4 [notes.md]
 #
-# Run it on the zip scripts/release.sh made. The zip belongs at
-# <site>/download/, the feed and the installer at the site's root. None may go
-# up before the zip they name. The feed is signed as a whole: edit it by hand
-# and every copy refuses it.
+# Run it on the zip scripts/release.sh made. Attach the four files to the
+# GitHub release, then name that release in site/site.env: the site fetches
+# them when it is built. The feed is signed as a whole: edit it by hand and
+# every copy refuses it.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"

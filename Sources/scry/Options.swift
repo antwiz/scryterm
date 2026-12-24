@@ -54,6 +54,8 @@ struct Options {
     var showFiles = false
     /// Open the side panel as a dashboard at launch.
     var showDashboard = false
+    /// Sections of the side panel to open as panes, after the splits and tabs.
+    var sectionPanes: [ChangesView.Section] = []
     /// Make the first pane its tab's companion, after the splits and before
     /// the tabs.
     var firstPaneIsCompanion = false
@@ -200,6 +202,13 @@ func parseOptions(_ given: [String]) throws(UsageError) -> Options {
         case "--changes": options.showChanges = true
         case "--files": options.showFiles = true
         case "--dashboard": options.showDashboard = true
+        case "--section-panes":
+            for word in try value().split(separator: ",") {
+                guard let section = ChangesView.Section.allCases.first(where: { $0.name.lowercased() == word }) else {
+                    throw UsageError(message: "--section-panes expects the panel's sections, such as files,history")
+                }
+                options.sectionPanes.append(section)
+            }
         case "--companion": options.firstPaneIsCompanion = true
         default:
             throw UsageError(message: "unknown option \(first)")
