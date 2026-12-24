@@ -13,6 +13,9 @@
   size, where ⌘-clicked files open, and who may use `scry-ctl`. These were
   only in the config file.
 - The quick terminal's shortcut is recorded by pressing it.
+- Settings keeps a line of the config file it could not read, such as
+  `font-size = nope`, until you change that setting. Closing the window
+  deleted it before, and now leaves a file you did not change as it was.
 
 ## 0.1.1 -- 2026-12-24
 

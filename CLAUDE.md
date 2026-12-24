@@ -1294,6 +1294,9 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   straight from the window would let the two disagree.
 - `ConfigFile` keeps every line it does not own byte for byte. A save that
   reformatted someone's file would make hand-editing and the window fight.
+- **A save writes only the keys whose value differs from the file's**
+  (`Settings.write(into:)`). A value that could not be read is nil, like
+  one never given; written regardless, it deletes the line with the typo.
 - **Every key in `SettingsSchema` must reach `Settings`**;
   `everyKeyRoundTripsThroughSettings` fails for one that parses and does
   nothing. A setting with no effect yet does not go in the schema.
