@@ -1,0 +1,27 @@
+name: Idea
+description: Something Scry could do
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Scry's aim is to show what is happening without making you read it, so ideas that make something visible at a glance fit best. If yours is still half-formed, [talk it over](https://github.com/antwiz/scryterm/discussions/categories/ideas) first.
+  - type: textarea
+    id: what
+    attributes:
+      label: What do you want to see or do?
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why?
+      description: What you do today instead, and what it costs you.
+    validations:
+      required: true
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Would you like to build it?
+      options:
+        - label: Yes, once we agree on its shape

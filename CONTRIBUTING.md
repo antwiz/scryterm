@@ -1,49 +1,90 @@
 # Contributing to Scry
 
-Thanks for wanting to help. Bug reports, theme ideas and pull requests are
-all welcome.
+Thanks for wanting to help. You don't need to know Swift, or Metal, to do
+something useful here.
 
-## Reporting a bug
+## Ways to help
 
-Open an issue with what you did, what you expected and what happened, plus
-your macOS version and the theme you were using. A screenshot helps for
-anything drawn: launched with `--capture shot.png`, Scry writes one
-itself, without needing Screen Recording permission. For anything that looks like a security
-problem, follow [SECURITY.md](SECURITY.md) instead.
+- **Report a bug.** [Open an issue](https://github.com/antwiz/scryterm/issues/new/choose);
+  the form asks for what is needed.
+- **Try it with your agent.** Say what works and what doesn't. Claude Code gets
+  the most use; the plugin for OpenCode is untested. [docs/agents.md](docs/agents.md)
+  has what each one should do.
+- **Make a theme.** A theme is one stylesheet, and Scry reloads it as you save:
+  [docs/themes.md](docs/themes.md). Show it in
+  [Show and tell](https://github.com/antwiz/scryterm/discussions/categories/show-and-tell).
+- **Fix the docs**, wherever they left you guessing.
+- **Change the code.** Issues marked
+  [good first issue](https://github.com/antwiz/scryterm/labels/good%20first%20issue)
+  or [help wanted](https://github.com/antwiz/scryterm/labels/help%20wanted)
+  are a place to start.
+
+Questions go in [Q&A](https://github.com/antwiz/scryterm/discussions/categories/q-a).
+Anything that looks like a security problem goes to
+[SECURITY.md](SECURITY.md), never a public issue. Everyone here is expected to
+follow the [code of conduct](CODE_OF_CONDUCT.md).
 
 ## Building
 
+You need a Mac with Apple Silicon and Xcode 26, which itself needs macOS 15.6
+or later. Never install Zig yourself: the pinned one is fetched into
+`.toolchain/`.
+
 ```bash
-./scripts/bootstrap.sh     # pinned Zig, pinned ghostty, libghostty-vt
+./scripts/bootstrap.sh     # once: pinned Zig, pinned ghostty, libghostty-vt
 swift build
 swift test --no-parallel
 swift run scry
 ```
 
-You need macOS 14 or later and Xcode 26. Nothing else: never install Zig
-yourself; the pinned one is fetched into `.toolchain/`.
-[docs/building.md](docs/building.md) has the details.
+[docs/building.md](docs/building.md) has the details, and
+[docs/development.md](docs/development.md) the tools and the source layout.
 
 ## Before you change something
 
-- **Read [CLAUDE.md](CLAUDE.md).** Despite the name it is the project's
-  handbook for people and agents alike: the layout, the conventions, and
-  the macOS, pty and renderer behaviours that each cost a bug to learn.
-- Read the explainer for the feature you are touching in
+- **For a feature, open an issue first.** It is cheaper to agree on the shape
+  of something before it is built. A small fix needs no issue.
+- **Read the parts of [CLAUDE.md](CLAUDE.md) for what you are changing.**
+  Despite the name it is the project's handbook for people and agents alike:
+  the layout, the conventions, and the macOS, pty and renderer behaviours that
+  each cost a bug to learn. It is long; [AGENTS.md](AGENTS.md) says where to
+  start.
+- Read the explainer for the feature in
   [docs/explainers](docs/explainers/README.md), and write one for anything
   that needed a deep dive.
-- For a feature, open an issue first: it is cheaper to agree on the shape
-  of something before it is built.
 - `vendor/ghostty` is upstream, unmodified and read-only. A change that
   seems to need a patch there is a design discussion first.
-- Anything on the frame path, the theme loader or renderer creation needs
-  `scripts/bench.sh --compare` (a release build) before it goes in.
 
-## Pull requests
+## Sending a change
 
-One change per pull request, with tests that assert behaviour through the
-public wrapper. Commit messages say what changed and why, in plain
-sentences, like the existing history.
+1. Fork the repository and make a branch from `main`.
+2. Make one change, with tests that assert behaviour through the public
+   wrapper.
+3. Run what GitHub will run:
+
+   ```bash
+   swift format lint --strict -r Sources Tests Package.swift
+   swift build
+   swift test --no-parallel
+   ```
+
+   `swift format -i <file>` fixes most of what the first one finds.
+4. For anything on the frame path, the theme loader or renderer creation, run
+   `scripts/bench.sh --compare` too. It is a release build, and only means
+   something on your own machine, before and after.
+5. Open a pull request. The template asks how you checked it; for anything
+   drawn, add a picture from `--capture`.
+
+If it is your first pull request here, its checks wait until a maintainer
+starts them. Commit messages say what changed and why, in plain sentences, like
+the existing history.
+
+## Using an agent
+
+Much of Scry is written with coding agents, and changes made with one are
+welcome. You are still the one sending it: read all of it, run it, and be ready
+to answer questions about it. Leave the agent's `Co-Authored-By` line in the
+commit.
 
 ## License of contributions
 
