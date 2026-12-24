@@ -423,6 +423,22 @@ private struct TerminalPane: View {
                 .font(.caption).foregroundStyle(.secondary)
             }
 
+            if model.updatesItself {
+                Section {
+                    Toggle(
+                        "Check for updates automatically",
+                        isOn: Binding(
+                            get: { model.settings.updateChecks ?? false },
+                            set: { model.settings.updateChecks = $0 }
+                        ))
+                } header: {
+                    Text("Updates")
+                } footer: {
+                    Text("Once a day. A new version is installed only when you choose to.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+
             Section {
                 Toggle(
                     "Scheduled jobs",

@@ -77,6 +77,9 @@ the detail.
 - `docs/explainers` — a short note per feature on how it works. Read the one
   for what you are changing, and write one for anything that needed a deep
   dive.
+- `vendor/sparkle` — the pinned Sparkle release, fetched by
+  `scripts/fetch-sparkle.sh`: the framework only `scry` links, and the tools
+  that sign an update.
 - `vendor/ghostty` — pinned upstream checkout, gitignored, **read-only**. We
   track upstream unmodified; do not patch it. If a patch seems necessary,
   that is a design discussion, not an edit.
@@ -1348,7 +1351,15 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   `Scry.entitlements`. Under the hardened runtime a notarized app is
   refused anything it does not claim, and macOS charges a terminal's
   programs to the terminal: drop one and no command in Scry can use it.
-- Sign inside out -- `scry-ctl`, then the app -- and zip with `ditto`,
+- **Only a release has an updater** (`AppUpdates`): `release.sh` adds the
+  feed and key to its Info.plist. Never give them to a checkout's build,
+  which would offer to replace itself. An update installs only on a click,
+  since quitting a terminal stops what runs in it.
+- **The feed is signed whole** (`scripts/appcast.sh`), and Sparkle compares
+  build numbers, the commit count: never edit the feed by hand, and never
+  release twice from one commit. `docs/explainers/updates.md`.
+- Sign inside out -- Sparkle's helpers and framework, `scry-ctl`, then the
+  app -- and zip with `ditto`,
   which keeps what a bundle needs. A signature covers what it contains.
 - The build is arm64 only, because libghostty-vt is built for the host.
 - Screenshots come from a scripted demo set as the `command` setting,

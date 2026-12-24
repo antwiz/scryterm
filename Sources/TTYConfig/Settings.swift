@@ -195,6 +195,11 @@ public enum SettingsSchema {
                 "Experimental: run a coding agent on a schedule, each run in a tab of its own. While off, no job is shown and none runs. Off by default."
         ),
         SettingKey(
+            name: "update-checks", kind: .boolean,
+            summary:
+                "Look for a new version of Scry once a day. Unset, Scry asks the second time it opens. Installing one always waits for you."
+        ),
+        SettingKey(
             name: "companion-withhold", kind: .list,
             summary:
                 "A command a companion pane never shares, as words with globs: `terraform output`. One per line, added to the built-in list; `-env` shares a built-in again."
@@ -294,6 +299,7 @@ public struct Settings: Sendable, Equatable {
     public var ports: String?
     public var containers: String?
     public var scheduledJobs: Bool?
+    public var updateChecks: Bool?
     /// Lines of `companion-withhold` and `companion-secret-file`, in order:
     /// each adds a rule, or with a leading `-` takes a built-in away.
     public var companionWithhold: [String] = []
@@ -483,6 +489,7 @@ public struct Settings: Sendable, Equatable {
         case "ports": ports = text()
         case "containers": containers = text()
         case "scheduled-jobs": scheduledJobs = boolean()
+        case "update-checks": updateChecks = boolean()
         default: break
         }
     }
@@ -541,6 +548,7 @@ public struct Settings: Sendable, Equatable {
         case "ports": ports
         case "containers": containers
         case "scheduled-jobs": scheduledJobs.map { $0 ? "true" : "false" }
+        case "update-checks": updateChecks.map { $0 ? "true" : "false" }
         default: nil
         }
     }

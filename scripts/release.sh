@@ -31,13 +31,27 @@ if [[ -n "$(git status --porcelain --untracked-files=no)" ]]; then
     echo "warning: the working tree has uncommitted changes; this release will not match a commit" >&2
 fi
 
+# A signed release updates itself; an ad hoc one is for this Mac.
+if [[ -n "$identity" ]]; then
+    # shellcheck source=app/updates.sh
+    source scripts/app/updates.sh
+    if [[ -z "$UPDATE_PUBLIC_KEY" ]]; then
+        echo "no update key: scripts/app/updates.sh says how to make one" >&2
+        exit 2
+    fi
+    export SCRY_FEED_URL="$UPDATE_FEED_URL" SCRY_FEED_KEY="$UPDATE_PUBLIC_KEY"
+fi
 scripts/bundle-app.sh
 
 if [[ -n "$identity" ]]; then
-    # Inside out: a signature covers what it contains, so the helper is
-    # signed before the app that holds it. The hardened runtime and a secure
+    # Inside out: a signature covers what it contains, so Sparkle's helpers,
+    # then its framework and ours are signed before the app that holds them. The hardened runtime and a secure
     # timestamp are what notarization requires.
     sign=(codesign --force --timestamp --options runtime --sign "$identity")
+    sparkle="$app/Contents/Frameworks/Sparkle.framework"
+    "${sign[@]}" "$sparkle/Versions/B/Autoupdate"
+    "${sign[@]}" "$sparkle/Versions/B/Updater.app"
+    "${sign[@]}" "$sparkle"
     "${sign[@]}" "$app/Contents/MacOS/scry-ctl"
     "${sign[@]}" --entitlements scripts/app/Scry.entitlements "$app"
     codesign --verify --strict --deep "$app"

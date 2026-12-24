@@ -5,6 +5,7 @@
 # Both are reproducible from scripts/versions.sh; see docs/building.md.
 /vendor/ghostty/
 /vendor/artifacts/
+/vendor/sparkle/
 
 # Swift Package Manager
 /.build/

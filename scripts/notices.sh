@@ -2,8 +2,9 @@
 # Writes THIRD_PARTY_NOTICES.txt: the licenses of everything linked into the
 # app, which their terms say must travel with it. libghostty-vt is static, so
 # what it links -- simdutf, Highway, Wuffs, zlib, uucode's tables -- is in
-# our binary too. Rerun after a ghostty pin bump, once bootstrap has fetched
-# the new sources, and check the list against `nm` of a build.
+# our binary too, and Sparkle is beside it. Rerun after a pin bump, once
+# bootstrap has fetched the new sources, and check the list against `nm` of a
+# build.
 #
 #   scripts/notices.sh
 set -euo pipefail
@@ -77,5 +78,9 @@ MIT
     zlib="$(source_of "$ghostty/pkg/zlib/build.zig.zon")"
     section "zlib" "https://zlib.net -- zlib License"
     cat "$zlib/LICENSE"
+    # Its license file ends with those of what it includes: bsdiff, sais-lite
+    # and an Ed25519 implementation.
+    section "Sparkle" "https://github.com/sparkle-project/Sparkle -- MIT"
+    cat "$root/vendor/sparkle/LICENSE"
 } > "$out"
 echo "wrote $out"

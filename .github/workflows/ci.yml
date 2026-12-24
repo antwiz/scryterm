@@ -35,6 +35,7 @@ jobs:
             .toolchain
             vendor/ghostty
             vendor/artifacts
+            vendor/sparkle
           key: ghostty-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/versions.sh', 'scripts/build-ghostty-vt.sh', 'scripts/fetch-zig-deps.sh') }}
 
       - name: Bootstrap
