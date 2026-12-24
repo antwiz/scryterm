@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# Writes the update feed for a release: build/update/appcast.xml, signed, and
-# beside it the zip under its release's name. Installed copies of Scry read
-# the feed to learn there is something newer.
+# Writes what a release puts on the website, in build/update: the zip under its
+# release's name and its SHA-256, the signed feed installed copies of Scry read
+# to learn there is something newer, and install.sh, which installs that zip.
 #
 #   scripts/appcast.sh v0.1.0-beta.4 [notes.md]
 #
-# Run it on the zip scripts/release.sh made. Then, in this order, so nobody is
-# offered a download that is not there yet: upload the zip to that GitHub
-# release, and put the feed at site/public/appcast.xml and deploy the site.
-# The feed is signed as a whole: edit it by hand and every copy refuses it.
+# Run it on the zip scripts/release.sh made. The zip belongs at
+# <site>/download/, the feed and the installer at the site's root. None may go
+# up before the zip they name. The feed is signed as a whole: edit it by hand
+# and every copy refuses it.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -26,7 +26,7 @@ name="$(sed -n 's/^NAME="\(.*\)"$/\1/p' scripts/bundle-app.sh)"
 version="$(sed -n 's/^VERSION="\(.*\)"$/\1/p' scripts/bundle-app.sh)"
 zip="build/$name-$version.zip"
 [[ -f "$zip" ]] || { echo "no $zip: run scripts/release.sh first" >&2; exit 1; }
-prefix="${SCRY_UPDATE_DOWNLOAD_URL:-https://github.com/$APP_REPO/releases/download/$tag}"
+prefix="${SCRY_UPDATE_DOWNLOAD_URL:-$SITE/download}"
 
 out="build/update"
 rm -rf "$out"
@@ -44,4 +44,27 @@ vendor/sparkle/bin/generate_appcast "${key[@]}" --maximum-versions 1 --maximum-d
     --embed-release-notes --download-url-prefix "$prefix/" --link "$SITE" -o "$out/appcast.xml" "$out"
 rm -f "$out/$name-${tag#v}.md"
 grep -q 'sparkle:edSignature' "$out/appcast.xml" || { echo "the update was not signed" >&2; exit 1; }
-echo "wrote $out/appcast.xml for $prefix/$name-${tag#v}.zip"
+
+# The installer names one zip by its hash and the signature it must carry, all
+# read from the zip itself, so neither can be left at the last release's.
+(cd "$out" && shasum -a 256 "$name-${tag#v}.zip" > "$name-${tag#v}.sha256")
+unpacked="$(mktemp -d)"
+trap 'rm -rf "$unpacked"' EXIT
+ditto -x -k "$out/$name-${tag#v}.zip" "$unpacked"
+app="$unpacked/$name.app"
+team="$(codesign -dv "$app" 2>&1 | sed -n 's/^TeamIdentifier=//p')"
+if ! codesign --verify --deep --strict -R "=anchor apple generic and notarized" "$app" 2>/dev/null; then
+    echo "$zip is not notarized, so install.sh would refuse it: no installer written" >&2
+    exit 1
+fi
+sed -e "s|__NAME__|$name|g" \
+    -e "s|__SITE__|$SITE|g" \
+    -e "s|__VERSION__|${tag#v}|g" \
+    -e "s|__URL__|$prefix/$name-${tag#v}.zip|g" \
+    -e "s|__SHA256__|$(cut -d ' ' -f 1 "$out/$name-${tag#v}.sha256")|g" \
+    -e "s|__IDENTIFIER__|$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")|g" \
+    -e "s|__MACOS__|$(plutil -extract LSMinimumSystemVersion raw "$app/Contents/Info.plist")|g" \
+    -e "s|__TEAM__|$team|g" scripts/app/install.sh > "$out/install.sh"
+if grep -n '__[A-Z0-9]*__' "$out/install.sh"; then echo "install.sh has a blank left in it" >&2; exit 1; fi
+sh -n "$out/install.sh"
+echo "wrote $out: the feed and the installer for $prefix/$name-${tag#v}.zip"

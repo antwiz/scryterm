@@ -47,11 +47,13 @@ Settings, so it never offers to replace what was just built.
 ## Making a release others can update to
 
 1. `scripts/release.sh`, as in [building.md](../building.md#releasing).
-2. `scripts/appcast.sh v0.1.0 notes.md` writes the zip under its release's
-   name and a signed `appcast.xml` to `build/update`.
-3. Upload the zip to the GitHub release.
-4. Put the feed at `site/public/appcast.xml` and deploy the site. Last, or the
-   app offers a download that is not there.
+2. `scripts/appcast.sh v0.1.0 notes.md` writes four files to `build/update`:
+   the zip under its release's name, its SHA-256, a signed `appcast.xml` and
+   [`install.sh`](installing.md).
+3. Put the zip at `https://scryterm.com/download/`, where the feed and the
+   installer look for it, and on the GitHub release with its SHA-256.
+4. Put the feed and the installer at the site's root. Never before the zip,
+   or they offer a download that is not there.
 
 **The build number must go up.** Sparkle compares `CFBundleVersion`, the
 commit count, and never the version people read. Two releases of one commit
