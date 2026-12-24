@@ -1069,11 +1069,14 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
 - **Compare paths standardized.** A repository found from `/tmp/x` and a
   pane reporting `/private/tmp/x` are the same folder; `CIView.mood` and
   `ContainersView` standardize both sides.
-- **A section in a window of its own is the section, moved**
-  (`SectionWindow`), never a second view over a second source. It is open
-  for as long as its window can be seen, panel or no panel, so ask
-  `syncSections`, not `showsChanges`, whether something runs. Its window is
-  never main: `activeWindow` and the menus stay with the terminal.
+- **A section as a pane is the section, moved** (`SectionPane`), never a
+  second view over a second source. It is open for as long as its tab is in
+  front, panel or no panel, so ask `syncSections`, not `showsChanges`,
+  whether something runs.
+- **A section's pane is a leaf that is neither a terminal nor a file.** It
+  never has the keyboard or keeps a tab open: count panes with `paneCount`,
+  pick one to focus with `neighbour(of:_:)`, and send sections back to the
+  panel before a tab goes.
 - **The dashboard tab is a tab with no panes** (`Tab.panes == nil`),
   whose content is the window's own side panel laid out wide -- never a
   second set of section views, which would poll everything twice. Code

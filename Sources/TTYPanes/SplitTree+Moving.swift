@@ -63,10 +63,13 @@ extension SplitTree {
         }
     }
 
-    /// Puts a whole arrangement on one side of all of this one.
-    public func joining(_ other: SplitTree, toward side: Direction) -> SplitTree {
+    /// Puts a whole arrangement on one side of all of this one, with `share`
+    /// of the room.
+    public func joining(_ other: SplitTree, toward side: Direction, share: Double = 0.5) -> SplitTree {
         .split(
-            Split(axis: side.axis, first: side.isBefore ? other : self, second: side.isBefore ? self : other))
+            Split(
+                axis: side.axis, ratio: side.isBefore ? share : 1 - share, first: side.isBefore ? other : self,
+                second: side.isBefore ? self : other))
     }
 
     /// Moves a pane to one side of another. The same tree, ratios and all,

@@ -123,10 +123,13 @@ public final class TabbedPaneHost: NSView {
 
     /// Asked to open the side panel, as its button does.
     var onOpenPanel: (() -> Void)?
+    /// Called when a section of the side panel becomes a pane, or stops
+    /// being one.
+    var onSectionsMoved: (() -> Void)?
 
     /// Shows a file in the panel's tree, opening the panel if it is shut.
     func showFile(_ path: String) {
-        if !showsChanges, !showsDashboard, changesPanel.windows[.files] == nil { onOpenPanel?() }
+        if !showsChanges, !showsDashboard, changesPanel.separated[.files] == nil { onOpenPanel?() }
         followFocusedPane()
         changesPanel.expand(.files)
         changesPanel.files.show(path)
@@ -138,7 +141,7 @@ public final class TabbedPaneHost: NSView {
         // opened from.
         let directory = homePanes?.focusedView?.currentDirectory
         followIntegrations(directory: directory)
-        guard showsChanges || showsDashboard || !changesPanel.windows.isEmpty else { return }
+        guard showsChanges || showsDashboard || !changesPanel.separated.isEmpty else { return }
         changesPanel.follow(directory: directory)
     }
     /// Called when a drag of the bar's edge ends, or a double click resets it:
@@ -193,7 +196,12 @@ public final class TabbedPaneHost: NSView {
             AgentWork.shared.record(paths, in: self.realRoot(root), at: at)
         }
         changesPanel.onChanges = { [weak self] in self?.refreshFilesLight() }
-        changesPanel.onSeparated = { [weak self] in self?.followFocusedPane() }
+        changesPanel.onSeparate = { [weak self] pane, start, picture in
+            self?.place(pane, from: start, picture: picture)
+        }
+        changesPanel.onReveal = { [weak self] pane in self?.reveal(pane) }
+        changesPanel.onPutBack = { [weak self] in self?.sectionsMoved() }
+        changesPanel.onDragSection = { [weak self] section, point in self?.dragSection(section, from: point) }
         changesPanel.install(ciPanel, as: .ci)
         changesPanel.install(runningPanel, as: .running)
         changesPanel.install(containersPanel, as: .containers)
@@ -473,6 +481,7 @@ public final class TabbedPaneHost: NSView {
             // Detach first: the container reports emptiness as it tears
             // down, and that callback would otherwise close this tab twice.
             panes.onEmpty = nil
+            panes.putSectionsBack()
             for leaf in panes.tree.leaves {
                 panes.view(for: leaf)?.session.terminate()
             }
@@ -482,10 +491,12 @@ public final class TabbedPaneHost: NSView {
     }
 
     /// Lets a tab go as it is, splits, open files and running programs, for
-    /// a window of its own. Nil for the only one: it has its window already.
+    /// a window of its own. The panel's sections stay: they are this
+    /// window's. Nil for the only one: it has its window already.
     func release(_ id: TabID) -> PaneContainerView? {
         guard allPanes.count > 1, let index = index(of: id), let panes = tabs[index].panes, panes.focusedView != nil
         else { return nil }
+        panes.putSectionsBack()
         let wasInFront = index == activeIndex
         let tab = remove(at: index)
         panes.onEmpty = nil

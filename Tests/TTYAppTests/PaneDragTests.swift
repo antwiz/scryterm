@@ -336,3 +336,96 @@ private final class Hand {
     try hand.drag(other, to: CGPoint(x: other.x + 12, y: other.y))
     #expect(hand.host.activeTabIndex == 1 && hand.host.tabCount == 2)
 }
+
+// MARK: - The panel's sections
+
+extension Hand {
+    fileprivate func openPanel() throws -> CGPoint {
+        host.showsChanges = true
+        host.layoutSubtreeIfNeeded()
+        host.changesPanel.layoutSubtreeIfNeeded()
+        let header = try #require(host.changesPanel.headerRects.first { $0.section == .files }).rect
+        return host.convert(CGPoint(x: header.midX, y: header.midY), from: host.changesPanel)
+    }
+
+    fileprivate func header(of pane: SectionPane) -> CGPoint {
+        host.convert(CGPoint(x: pane.header.midX, y: pane.header.midY), from: pane)
+    }
+}
+
+@MainActor
+@Test func aSectionIsDraggedOutOfThePanelAndAboutLikeATerminal() throws {
+    let hand = try Hand()
+    defer { hand.finish() }
+    let header = try hand.openPanel()
+    let terminal = try #require(hand.terminals.first)
+
+    try hand.pick(up: header, to: try hand.pane(0, 0.05, 0.5))
+    #expect(hand.host.changesPanel.separated.isEmpty, "nothing moves until the drop")
+    try hand.send(.leftMouseUp, try hand.pane(0, 0.05, 0.5))
+    let pane = try #require(hand.host.changesPanel.separated[.files])
+    #expect(pane.frame.maxX <= terminal.frame.minX, "on the side it was dropped")
+    #expect(hand.host.drag == nil)
+
+    // Then by its own header: under the terminal, and in its place.
+    try hand.drag(hand.header(of: pane), to: try hand.pane(1, 0.5, 0.95))
+    #expect(pane.frame.minY >= terminal.frame.maxY)
+    try hand.drag(hand.header(of: pane), to: try hand.pane(0, 0.5, 0.5))
+    #expect(pane.frame.maxY <= terminal.frame.minY)
+    #expect(kill(terminal.session.process.pid, 0) == 0)
+
+    // And home again.
+    let panel = hand.host.changesPanel
+    try hand.drag(hand.header(of: pane), to: hand.host.convert(CGPoint(x: 100, y: 300), from: panel))
+    #expect(panel.separated.isEmpty && panel.files.superview === panel)
+    #expect(hand.host.activePanes?.tree.count == 1)
+}
+
+@MainActor
+@Test func aTerminalTradesPlacesWithASection() throws {
+    let hand = try Hand()
+    defer { hand.finish() }
+    hand.host.changesPanel.separate(.files)
+    let pane = try #require(hand.host.changesPanel.separated[.files])
+    let terminal = try #require(hand.terminals.first)
+    #expect(terminal.frame.maxX <= pane.frame.minX)
+    try hand.drag(try hand.bar(0), to: try hand.pane(1, 0.5, 0.5))
+    #expect(pane.frame.maxX <= terminal.frame.minX)
+}
+
+@MainActor
+@Test func aSectionGoesToAnotherTabButNeverHasOneAlone() throws {
+    let hand = try Hand(tabs: 2)
+    defer { hand.finish() }
+    let panel = hand.host.changesPanel
+    panel.separate(.files)
+    let pane = try #require(panel.separated[.files])
+    let from = hand.host.activeTabIndex
+
+    let bar = hand.host.tabBar.frame
+    try hand.drag(hand.header(of: pane), to: CGPoint(x: bar.midX, y: bar.maxY - 60))
+    #expect(hand.host.tabCount == 2 && hand.host.activePanes?.id(of: pane) != nil)
+
+    try hand.drag(hand.header(of: pane), to: try hand.tab(1 - from))
+    #expect(hand.host.activeTabIndex == 1 - from)
+    #expect(hand.host.activePanes?.id(of: pane) != nil && pane.isShowing)
+
+    // One tab onto the other takes the section with it.
+    try hand.drag(try hand.tab(1 - from), to: try hand.tab(from))
+    #expect(hand.host.tabCount == 1)
+    #expect(hand.host.activePanes?.paneCount == 2 && hand.host.activePanes?.id(of: pane) != nil)
+}
+
+@MainActor
+@Test func escapePutsASectionBackInThePanel() throws {
+    let hand = try Hand()
+    defer { hand.finish() }
+    try hand.pick(up: try hand.openPanel(), to: try hand.pane(0, 0.5, 0.05))
+    let escape = try #require(
+        NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: hand.window.windowNumber,
+            context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53))
+    NSApplication.shared.sendEvent(escape)
+    #expect(hand.host.drag == nil && hand.host.changesPanel.separated.isEmpty)
+    #expect(hand.host.activePanes?.tree.count == 1)
+}

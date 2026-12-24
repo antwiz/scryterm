@@ -33,8 +33,9 @@ The first public release.
   terminal on a global hotkey.
 - Drag panes and tabs to rearrange them: a pane beside another, in its
   place or into another tab, and one tab onto another to combine them.
-- Files, Changes, CI and the side panel's other sections can each have a
-  window of their own, and a tab can move to a new window as it runs.
+- Files, Changes, CI and the side panel's other sections can each be a pane
+  beside the terminals, dragged and resized like one, and a tab can move to
+  a new window as it runs.
 - ⌘↑ and ⌘↓ go to the previous and next prompt. Typing in a pane that is
   scrolled back returns it to the bottom.
 - Secure keyboard entry at password prompts: no other program can read what

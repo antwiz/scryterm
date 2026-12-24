@@ -21,16 +21,22 @@ public final class ChangesView: NSView {
 
     let controller: ChangesController
     /// Set on a view that draws one section and nothing else: Changes, in
-    /// a window of its own over the panel's snapshot.
+    /// a pane of its own over the panel's snapshot.
     private let only: Section?
-    /// The sections in windows of their own.
-    var windows: [Section: SectionWindow] = [:]
-    /// Whether sections may leave the panel. Not the quick terminal's, which
-    /// goes away as soon as another window is used.
-    var canSeparate = true
-    /// Called when a section leaves the panel, which may be shut and so
-    /// following nothing.
-    var onSeparated: (() -> Void)?
+    /// The sections that are panes of their own.
+    var separated: [Section: SectionPane] = [:]
+    /// Asked to place a section that has left the panel, with where it was
+    /// in it and how it looked there, if it could be seen.
+    var onSeparate: ((_ pane: SectionPane, _ from: CGRect?, _ picture: CGImage?) -> Void)?
+    /// Asked to bring forward the tab a section's pane is in.
+    var onReveal: ((SectionPane) -> Void)?
+    /// Called when a section's pane has closed.
+    var onPutBack: (() -> Void)?
+    /// A section has begun to be dragged out by its header, from a point in
+    /// the window.
+    var onDragSection: ((Section, _ from: CGPoint) -> Void)?
+    private var press = DragPress()
+    private var pressedSection: Section?
     /// Asked to show a file's diff.
     public var onOpen: ((_ root: String, _ file: FileChange) -> Void)?
 
@@ -131,7 +137,7 @@ public final class ChangesView: NSView {
     public override var isFlipped: Bool { true }
 
     /// Whether the panel is on screen. Then, or while a section that needs
-    /// it is in a window of its own, git runs and the tree watches the disk.
+    /// it is in a pane of its own, git runs and the tree watches the disk.
     var isActive = false {
         didSet {
             syncSections()
@@ -147,9 +153,9 @@ public final class ChangesView: NSView {
         self.theme = theme
         files.apply(theme)
         for body in bodies.values { body.apply(theme) }
-        for window in windows.values {
-            window.apply(theme)
-            if let changes = window.view as? ChangesView { changes.apply(theme) }
+        for pane in separated.values {
+            if let changes = pane.content as? ChangesView { changes.apply(theme) }
+            pane.needsDisplay = true
         }
         needsDisplay = true
     }
@@ -165,7 +171,7 @@ public final class ChangesView: NSView {
             self.branch = branch
             needsDisplay = true
         }
-        refreshWindows()
+        refreshPanes()
     }
 
     private func changed() {
@@ -174,8 +180,8 @@ public final class ChangesView: NSView {
         needsDisplay = true
         needsLayout = true
         if isActive || only != nil { startGlowIfNeeded() }
-        if let alone = windows[.changes]?.view as? ChangesView { alone.changed() }
-        refreshWindows()
+        if let alone = separated[.changes]?.content as? ChangesView { alone.changed() }
+        refreshPanes()
         // History reads the same snapshot for what is not committed yet,
         // and hears from it that HEAD may have moved.
         if let history = bodies[.history] as? HistoryView {
@@ -190,7 +196,7 @@ public final class ChangesView: NSView {
     /// A file changed just now glows and fades over a few seconds. The
     /// timer exists only while something is fading.
     private func startGlowIfNeeded() {
-        guard glowTimer == nil, window != nil, !isHiddenOrHasHiddenAncestor, windows[.changes] == nil,
+        guard glowTimer == nil, window != nil, !isHiddenOrHasHiddenAncestor, separated[.changes] == nil,
             isDashboard || expanded.contains(.changes),
             let ends = controller.history.glowEnds(), ends > now()
         else { return }
@@ -874,7 +880,7 @@ public final class ChangesView: NSView {
         super.updateTrackingAreas()
         if let tracking { removeTrackingArea(tracking) }
         let area = NSTrackingArea(
-            rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, hoversWhile],
+            rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow],
             owner: self, userInfo: nil)
         addTrackingArea(area)
         tracking = area
@@ -885,7 +891,7 @@ public final class ChangesView: NSView {
         case folder(String)
         case unchanged(String)
         case section(Section)
-        /// The button at a section's header that gives it its own window.
+        /// The button at a section's header that makes it a pane.
         case separate(Section)
 
         var key: String {
@@ -900,7 +906,7 @@ public final class ChangesView: NSView {
 
     private func hit(at point: CGPoint) -> Hit? {
         if let header = headerRects.first(where: { $0.rect.contains(point) }) {
-            let onButton = canSeparate && separateButton(in: header.rect).contains(point)
+            let onButton = separateButton(in: header.rect).contains(point)
             return onButton ? .separate(header.section) : .section(header.section)
         }
         guard isDashboard || expanded.contains(.changes), changesBody.contains(point) else { return nil }
@@ -925,7 +931,7 @@ public final class ChangesView: NSView {
         case .file(let file): toolTip = describe(file)
         case .folder(let path), .unchanged(let path): toolTip = Untrusted.text(path, limit: 200)
         case .section: toolTip = nil
-        case .separate(let section): toolTip = "Open \(section.name) in its own window"
+        case .separate(let section): toolTip = "Move \(section.name) beside the terminals"
         case nil:
             toolTip = groups.first(where: { $0.rect.contains(point) })
                 .map { Untrusted.text($0.directory.isEmpty ? "/" : $0.directory, limit: 200) }
@@ -944,7 +950,19 @@ public final class ChangesView: NSView {
         NSCursor.arrow.set()
     }
 
+    public override func mouseDown(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        pressedSection = headerRects.first { $0.rect.contains(point) }?.section
+        press.down(event)
+    }
+
+    public override func mouseDragged(with event: NSEvent) {
+        guard let start = press.begins(event), let section = pressedSection else { return }
+        onDragSection?(section, start)
+    }
+
     public override func mouseUp(with event: NSEvent) {
+        guard press.up() else { return }
         switch hit(at: convert(event.locationInWindow, from: nil)) {
         case .section(let section):
             toggle(section)

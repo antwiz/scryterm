@@ -32,7 +32,7 @@ extension PaneContainerView {
         for view in terminalViews where area.intersects(view.frame) {
             draw(try? view.captureImage(), at: view.frame)
         }
-        for view in (editorViews as [NSView]) + visibleDirectoryBars + visibleDividers
+        for view in (editorViews as [NSView]) + sectionPanes + visibleDirectoryBars + visibleDividers
         where area.intersects(view.frame) {
             guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { continue }
             view.cacheDisplay(in: view.bounds, to: rep)

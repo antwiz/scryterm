@@ -183,13 +183,14 @@ section with nothing to say is not drawn, and a folded one stops asking.
 - **Scheduled**, once [scheduled jobs](#scheduled-jobs) are turned on: each
   job as an alarm clock counting down to its next run.
 
-**Any section can have a window of its own**: click the button at the right
-of its header, or choose it in the **Window** menu or the command palette.
-Move and resize it as you like; it goes on following the pane you are in.
-Close it to put the section back in the panel.
+**Any section can sit beside your terminals as a pane**: drag it out by its
+header, click the button at the right of the header, or choose it in the
+**Window** menu or the command palette. Drag and resize it like any other
+pane; it goes on following the terminal you are in. Close it, or drag it
+back, to return it to the panel.
 
-The panel reads git only while it or one of those windows is open, and never runs anything a
-repository could use to run code of its own. `ci`, `ports` and
+The panel reads git only while it or one of those panes is on screen, and
+never runs anything a repository could use to run code of its own. `ci`, `ports` and
 `containers` turn each source off; [SECURITY.md](../SECURITY.md) says what
 each one reads and sends.
 

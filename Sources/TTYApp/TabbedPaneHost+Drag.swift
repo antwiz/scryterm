@@ -26,12 +26,19 @@ extension TabbedPaneHost {
         guard let tab = tabID(of: panes), let frame = panes.paneFrames.first(where: { $0.id == pane })?.frame
         else { return }
         // A tab's only pane is the tab.
-        let source: PaneDrag.Source = panes.paneCount == 1 ? .tab(tab) : .pane(pane, in: tab)
+        let source: PaneDrag.Source = panes.tree.count == 1 ? .tab(tab) : .pane(pane, in: tab)
         beginDrag(source, from: convert(frame, from: panes), at: convert(point, from: nil))
     }
 
+    /// A section was pressed by its header in the side panel, and has begun
+    /// to move.
+    func dragSection(_ section: ChangesView.Section, from point: CGPoint) {
+        guard let frame = changesPanel.rect(of: section) else { return }
+        beginDrag(.section(section), from: convert(frame, from: changesPanel), at: convert(point, from: nil))
+    }
+
     private func beginDrag(_ source: PaneDrag.Source, from origin: CGRect, at point: CGPoint) {
-        guard drag == nil, let panes = panes(of: source.tab) else { return }
+        guard drag == nil else { return }
         // One tab of one pane has nowhere to go.
         if case .tab = source, allPanes.count < 2 { return }
         dismissHoveredActivity()
@@ -44,7 +51,13 @@ extension TabbedPaneHost {
         var dragged: PaneContainerView.PaneID?
         if case .pane(let id, _) = source { dragged = id }
         let backing = window?.backingScaleFactor ?? 2
-        if let image = panes.snapshot(of: dragged, fitting: PaneDragOverlay.cardLimit, scale: backing) {
+        if case .section(let section) = source {
+            if let frame = changesPanel.rect(of: section), let image = changesPanel.picture(of: frame) {
+                overlay.lift(image, size: Self.cardSize(for: frame.size), from: origin, at: point)
+            }
+        } else if let image = source.tab.flatMap(panes(of:))?
+            .snapshot(of: dragged, fitting: PaneDragOverlay.cardLimit, scale: backing)
+        {
             overlay.lift(image.image, size: image.size, from: origin, at: point)
         }
         let drag = PaneDrag(
@@ -60,7 +73,8 @@ extension TabbedPaneHost {
 
     /// Whether the event was the drag's, and nobody else's.
     private func continueDrag(_ event: NSEvent) -> Bool {
-        guard let drag else { return false }
+        // The monitor hears every window's events.
+        guard let drag, event.window === window else { return false }
         let point = convert(event.locationInWindow, from: nil)
         switch event.type {
         case .leftMouseDragged:
@@ -73,9 +87,9 @@ extension TabbedPaneHost {
                 break
             }
             // Let go over its own tab: a click with an unsteady hand.
-            let overOwn = tab(at: point) == drag.source.tab
+            let over = tab(at: point)
             cancelDrag()
-            if overOwn, let index = index(of: drag.source.tab) { select(index) }
+            if let over, over == drag.source.tab, let index = index(of: over) { select(index) }
         case .keyDown:
             // Escape puts it back, and is not typed into the pane with focus.
             guard event.keyCode == 53 else { return false }
@@ -107,8 +121,18 @@ extension TabbedPaneHost {
         guard let drag else { return nil }
         if let tab { return tab == drag.source.tab || panes(of: tab) == nil ? nil : .tab(tab) }
         if !tabBar.isHidden, tabBar.frame.contains(point) {
-            if case .pane = drag.source { return .newTab }
+            // The panel's sections are beside terminals, never a tab alone.
+            if case .pane(let id, let tab) = drag.source, let panes = panes(of: tab), panes.paneCount > 1,
+                panes.sections[id] == nil
+            {
+                return .newTab
+            }
             return nil
+        }
+        if case .pane(let id, let tab) = drag.source, panes(of: tab)?.sections[id] != nil, !changesPanel.isHidden,
+            changesPanel.superview === self, changesPanel.frame.contains(point)
+        {
+            return .panel
         }
         guard let panes = activePanes, panes.frame.contains(point) else { return nil }
         let inPanes = convert(point, to: panes)
@@ -174,6 +198,7 @@ extension TabbedPaneHost {
         case .newTab:
             let frames = tabIDs.indices.compactMap { tabBar.frame(ofTab: $0) }
             slot = convert(tabBar.layoutNewTab(after: frames) ?? tabBar.bounds.insetBy(dx: 3, dy: 3), from: tabBar)
+        case .panel: slot = changesPanel.frame.insetBy(dx: gap, dy: gap)
         default: break
         }
         drag.overlay.show(area: panes?.frame ?? .zero, holes: holes, held: held, slot: slot, animated: animated)
@@ -183,15 +208,18 @@ extension TabbedPaneHost {
     /// resized, or a program ended and took its pane.
     func refreshDrag() {
         guard let drag else { return }
-        let panes = panes(of: drag.source.tab)
-        var stands = panes != nil
-        if case .pane(let id, _) = drag.source { stands = panes?.tree.contains(id) == true }
+        let stands =
+            switch drag.source {
+            case .tab(let tab): panes(of: tab) != nil
+            case .pane(let id, let tab): panes(of: tab)?.tree.contains(id) == true
+            case .section(let section): changesPanel.separated[section] == nil
+            }
         guard stands else { return cancelDrag() }
         switch drag.target {
         case .beside(let id, _), .swap(let id):
             if activePanes?.tree.contains(id) != true { drag.target = nil }
         case .tab(let tab): if index(of: tab) == nil { drag.target = nil }
-        case .newTab, nil: break
+        case .newTab, .panel, nil: break
         }
         drag.overlay.frame = bounds
         if subviews.last !== drag.overlay { addSubview(drag.overlay, positioned: .above, relativeTo: nil) }
@@ -211,8 +239,9 @@ extension TabbedPaneHost {
         guard let drag, let here = tabID(at: activeTabIndex) else { return }
         self.drag = nil
         drag.stop()
-        let moved: [PaneContainerView.PaneID]
+        var moved: [PaneContainerView.PaneID] = []
         switch drag.source {
+        case .section: break
         case .tab(let source): moved = panes(of: source)?.tree.leaves ?? []
         case .pane(let id, _): moved = [id]
         }
@@ -224,14 +253,33 @@ extension TabbedPaneHost {
         case (.pane(let id, let source), .swap(let other)): panes(of: source)?.swap(id, with: other)
         case (.pane(let id, let source), .tab(let tab)): move(id, from: source, to: tab)
         case (.pane(let id, let source), .newTab): moveToNewTab(id, from: source)
-        case (.tab, .swap), (.tab, .newTab): break
+        case (.pane(let id, let source), .panel): panes(of: source)?.sections[id]?.putBack()
+        case (.section(let section), .beside(let id, let side)):
+            if let pane = changesPanel.lift(section), let panes = activePanes {
+                panes.add(pane, beside: id, toward: side)
+                moved = panes.id(of: pane).map { [$0] } ?? []
+                sectionsMoved()
+            }
+        case (.section(let section), .tab(let tab)):
+            if let pane = changesPanel.lift(section), let panes = panes(of: tab), let index = index(of: tab) {
+                panes.add(pane)
+                moved = panes.id(of: pane).map { [$0] } ?? []
+                select(index)
+                sectionsMoved()
+            }
+        case (.tab, .swap), (.tab, .newTab), (.tab, .panel), (.section, .swap), (.section, .newTab),
+            (.section, .panel):
+            break
         }
         // The bar may have a tab more or less, and so the panes other room.
         needsLayout = true
         layoutSubtreeIfNeeded()
         let landed = (activePanes?.paneFrames ?? []).filter { moved.contains($0.id) }.map(\.frame)
         let place = landed.dropFirst().reduce(landed.first ?? .zero) { $0.union($1) }
-        settle(drag.overlay, onto: activePanes.map { convert(place, from: $0) } ?? drag.origin)
+        let isInPanel = target == .panel && !changesPanel.isHidden
+        settle(
+            drag.overlay,
+            onto: isInPanel ? changesPanel.frame : activePanes.map { convert(place, from: $0) } ?? drag.origin)
     }
 
     private func settle(_ overlay: PaneDragOverlay, onto place: CGRect) {
@@ -241,5 +289,51 @@ extension TabbedPaneHost {
             area: activePanes?.frame ?? .zero,
             panes: activePanes.map { panes in panes.paneFrames.map { convert($0.frame, from: panes) } } ?? [],
             card: place)
+    }
+}
+
+/// Sections of the side panel as panes.
+extension TabbedPaneHost {
+    static func cardSize(for size: CGSize) -> CGSize {
+        let limit = PaneDragOverlay.cardLimit
+        let shrink = min(1, limit.width / max(1, size.width), limit.height / max(1, size.height))
+        return CGSize(width: (size.width * shrink).rounded(), height: (size.height * shrink).rounded())
+    }
+
+    /// Finds a place for a section that has left the panel, in the tab in
+    /// front or the one the dashboard was opened from, and shows it going
+    /// there.
+    func place(_ pane: SectionPane, from start: CGRect?, picture: CGImage?) {
+        guard let panes = homePanes, let index = tabID(of: panes).flatMap(index(of:)) else { return pane.putBack() }
+        let origin = start.map { convert($0, from: changesPanel) }
+        if index != activeTabIndex { select(index) }
+        panes.add(pane)
+        sectionsMoved()
+        needsLayout = true
+        layoutSubtreeIfNeeded()
+        guard let origin, let picture, let id = panes.id(of: pane),
+            let frame = panes.paneFrames.first(where: { $0.id == id })?.frame
+        else { return }
+        let overlay = PaneDragOverlay(theme: theme ?? .defaults)
+        overlay.frame = bounds
+        addSubview(overlay, positioned: .above, relativeTo: nil)
+        overlay.lift(picture, size: origin.size, from: origin, at: CGPoint(x: origin.midX, y: origin.midY))
+        overlay.settle(area: .zero, panes: [], card: convert(frame, from: panes))
+    }
+
+    /// Brings forward the tab a section's pane is in.
+    func reveal(_ pane: SectionPane) {
+        guard let index = tabIndex(of: pane), index != activeTabIndex else { return }
+        select(index)
+    }
+
+    private func tabIndex(of pane: SectionPane) -> Int? {
+        tabIDs.indices.first { panes(atTab: $0)?.id(of: pane) != nil }
+    }
+
+    /// A section left the panel or came back to it.
+    func sectionsMoved() {
+        followFocusedPane()
+        onSectionsMoved?()
     }
 }

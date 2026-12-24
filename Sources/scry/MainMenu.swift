@@ -225,7 +225,7 @@ enum MainMenu {
         return menu
     }
 
-    /// What can have a window of its own. One flat menu rather than a
+    /// What can be moved about the window, or out of it. One flat menu rather than a
     /// submenu of sections, because the palette lists only what is in a menu
     /// itself. The titles say which way each goes as the menu opens.
     private static func windowMenu(_ commands: PaneCommands) -> NSMenu {
@@ -233,14 +233,15 @@ enum MainMenu {
         for (tag, section) in ChangesView.Section.allCases.enumerated() {
             menu.addItem(
                 item(
-                    "Open \(section.name) in Window", #selector(PaneCommands.toggleSectionWindow(_:)), "",
+                    "Show \(section.name) as Pane", #selector(PaneCommands.toggleSectionPane(_:)), "",
                     target: commands, tag: section == .jobs ? jobsTag : tag))
         }
         menu.addItem(.separator())
         menu.addItem(
-            item("Open All Sections in Windows", #selector(PaneCommands.separateSections(_:)), "", target: commands))
+            item("Show All Sections as Panes", #selector(PaneCommands.separateSections(_:)), "", target: commands))
         menu.addItem(
-            item("Return All Sections to Panel", #selector(PaneCommands.putSectionsBack(_:)), "", target: commands))
+            item("Return All Sections to Side Panel", #selector(PaneCommands.putSectionsBack(_:)), "", target: commands)
+        )
         menu.addItem(.separator())
         menu.addItem(item("Move Tab to New Window", #selector(AppDelegate.moveTabToNewWindow(_:)), ""))
         menu.addItem(item("Move Pane to New Tab", #selector(PaneCommands.movePaneToNewTab(_:)), "", target: commands))

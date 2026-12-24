@@ -23,7 +23,7 @@ private func items(_ menu: NSMenu, shown: Bool = true) -> [NSMenuItem] {
     #expect(zip(visible, visible.dropFirst()).allSatisfy { !($0.isSeparatorItem && $1.isSeparatorItem) })
 
     MainMenu.showJobs(true, in: menu)
-    #expect(jobs() == ["New Scheduled Job…", "Show Scheduled Jobs", "Open Scheduled in Window"])
+    #expect(jobs() == ["New Scheduled Job…", "Show Scheduled Jobs", "Show Scheduled as Pane"])
 }
 
 @MainActor
@@ -64,10 +64,10 @@ private func items(_ menu: NSMenu, shown: Bool = true) -> [NSMenuItem] {
 }
 
 @MainActor
-@Test func everySectionHasAWindowCommand() throws {
+@Test func everySectionHasAPaneCommand() throws {
     let menu = MainMenu.build(commands: PaneCommands())
     let window = try #require(menu.items.compactMap(\.submenu).first { $0.title == "Window" })
-    let sections = window.items.filter { $0.action == #selector(PaneCommands.toggleSectionWindow(_:)) }
+    let sections = window.items.filter { $0.action == #selector(PaneCommands.toggleSectionPane(_:)) }
         .compactMap { MainMenu.section(of: $0) }
     #expect(sections == ChangesView.Section.allCases)
 }

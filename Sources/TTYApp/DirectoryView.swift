@@ -729,7 +729,7 @@ public final class DirectoryView: NSView, NSDraggingSource {
         super.updateTrackingAreas()
         if let tracking { removeTrackingArea(tracking) }
         let area = NSTrackingArea(
-            rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, hoversWhile],
+            rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow],
             owner: self, userInfo: nil)
         addTrackingArea(area)
         tracking = area

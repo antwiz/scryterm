@@ -39,10 +39,13 @@ final class PaneDrag {
     enum Source: Equatable {
         case tab(TabbedPaneHost.TabID)
         case pane(PaneID, in: TabbedPaneHost.TabID)
+        /// A section still in the side panel, which is in no tab.
+        case section(ChangesView.Section)
 
-        var tab: TabbedPaneHost.TabID {
+        var tab: TabbedPaneHost.TabID? {
             switch self {
             case .tab(let tab), .pane(_, let tab): tab
+            case .section: nil
             }
         }
     }
@@ -54,6 +57,8 @@ final class PaneDrag {
         case swap(PaneID)
         case tab(TabbedPaneHost.TabID)
         case newTab
+        /// The side panel, for a section that came out of it.
+        case panel
     }
 
     let source: Source

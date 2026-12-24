@@ -30,10 +30,10 @@ final class PaneCommands: NSObject, NSMenuItemValidation {
         panes.makeCompanion(view.isCompanion ? nil : view)
     }
 
-    /// Moves a section of the side panel to a window of its own, or back.
-    @objc func toggleSectionWindow(_ sender: Any?) {
+    /// Moves a section of the side panel beside the terminals, or back.
+    @objc func toggleSectionPane(_ sender: Any?) {
         guard let item = sender as? NSMenuItem, let section = MainMenu.section(of: item) else { return }
-        window?.toggleWindow(of: section)
+        window?.togglePane(of: section)
     }
     @objc func separateSections(_ sender: Any?) { window?.separateSections() }
     @objc func putSectionsBack(_ sender: Any?) { window?.putSectionsBack() }
@@ -41,14 +41,13 @@ final class PaneCommands: NSObject, NSMenuItemValidation {
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         switch item.action {
-        case #selector(toggleSectionWindow(_:)):
+        case #selector(toggleSectionPane(_:)):
             guard let section = MainMenu.section(of: item) else { return false }
             item.title =
-                window?.hasWindow(of: section) == true
-                ? "Return \(section.name) to Panel" : "Open \(section.name) in Window"
-            return window?.canSeparateSections == true
-        case #selector(separateSections(_:)): return window?.canSeparateSections == true
-        case #selector(putSectionsBack(_:)): return window?.hasSectionWindows == true
+                window?.hasPane(of: section) == true
+                ? "Return \(section.name) to Side Panel" : "Show \(section.name) as Pane"
+            return window != nil
+        case #selector(putSectionsBack(_:)): return window?.hasSectionPanes == true
         case #selector(movePaneToNewTab(_:)): return window?.canMovePane == true
         case #selector(toggleCompanion(_:)): break
         default: return true

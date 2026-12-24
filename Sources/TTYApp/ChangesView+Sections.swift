@@ -19,7 +19,7 @@ extension ChangesView {
             self?.needsLayout = true
             self?.needsDisplay = true
             self?.updateSpinner()
-            self?.refreshWindows()
+            self?.refreshPanes()
         }
         if let theme = themeStorage { body.apply(theme) }
         syncSections()
@@ -34,7 +34,7 @@ extension ChangesView {
     }
 
     func expand(_ section: Section) {
-        if let window = windows[section] { return window.bringForward() }
+        if let pane = separated[section] { return onReveal?(pane) ?? () }
         guard !expanded.contains(section) else { return }
         expandedStorage.insert(section)
         sectionsChanged()
@@ -48,27 +48,27 @@ extension ChangesView {
     }
 
     /// The sections drawn, in order. Files always; Changes in a repository;
-    /// a body's only when it has something to say; none that has a window
-    /// of its own.
+    /// a body's only when it has something to say; none that is a pane.
     var shownSections: [Section] {
-        Section.allCases.filter { windows[$0] == nil && hasContent($0) }
+        Section.allCases.filter { separated[$0] == nil && hasContent($0) }
     }
 
     /// Tells each body whether it is on screen and its section is open,
-    /// which is all that decides what runs. In a window of its own a section
-    /// is open for as long as the window can be seen.
+    /// which is all that decides what runs. As a pane a section is open for
+    /// as long as its tab is in front.
     func syncSections() {
         func open(_ section: Section) -> Bool {
-            windows[section]?.isShowing ?? (isActive && (isDashboard || expanded.contains(section)))
+            separated[section]?.isShowing ?? (isActive && (isDashboard || expanded.contains(section)))
         }
         // The tree's marks, the map and History all read the snapshot.
         controller.isActive =
-            isActive || [Section.files, .changes, .history].contains { windows[$0]?.isShowing == true }
+            isActive || [Section.files, .changes, .history].contains { separated[$0]?.isShowing == true }
         files.isActive = open(.files)
         for (section, body) in bodies {
-            body.isActive = windows[section]?.isShowing ?? isActive
+            body.isActive = separated[section]?.isShowing ?? isActive
             body.isExpanded = open(section)
         }
+        updateSpinner()
     }
 
     /// Headers stacked down the column. An open body gets the height it
@@ -95,8 +95,8 @@ extension ChangesView {
             let frame = CGRect(x: 0, y: top, width: bounds.width, height: max(0, bounds.height - top))
             layoutColumn(shown, in: frame, open: expanded, rects: &rects, changes: &changes)
         }
-        if !shown.contains(.files), windows[.files] == nil { files.isHidden = true }
-        for (section, body) in bodies where !shown.contains(section) && windows[section] == nil {
+        if !shown.contains(.files), separated[.files] == nil { files.isHidden = true }
+        for (section, body) in bodies where !shown.contains(section) && separated[section] == nil {
             body.view.isHidden = true
         }
         headerRectsStorage = rects.map { ($0.0, $0.1) }
@@ -175,10 +175,68 @@ extension ChangesView {
         }
     }
 
-    func drawSectionHeader(_ section: Section, in rect: CGRect, _ p: Palette) {
-        let open = isDashboard || expanded.contains(section)
+    /// Where a header is drawn. A pane's has nothing to fold, and a button
+    /// that closes it.
+    enum HeaderPlace {
+        case panel
+        case pane(isOverClose: Bool)
+    }
+
+    func drawSectionHeader(_ section: Section, in rect: CGRect, _ p: Palette, as place: HeaderPlace = .panel) {
+        let button = separateButton(in: rect)
+        let mid = rect.midY
+        var x = rect.minX + 14
         p.ink(0.08).setFill()
-        CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: 1).fill()
+        switch place {
+        case .panel:
+            CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: 1).fill()
+            drawChevron(of: section, in: rect, p)
+            drawSeparateButton(in: button, lit: hoveredKey == "separate:\(section)", p)
+            x += 14
+        case .pane(let isOverClose):
+            CGRect(x: rect.minX, y: rect.maxY - 1, width: rect.width, height: 1).fill()
+            drawCloseButton(in: button, lit: isOverClose, p)
+        }
+
+        let label = NSAttributedString(
+            string: title(of: section).uppercased(),
+            attributes: [
+                .font: NSFont.systemFont(ofSize: 10.5, weight: .semibold), .foregroundColor: p.ink(0.62), .kern: 0.7,
+            ])
+        let size = label.size()
+        label.draw(at: CGPoint(x: x, y: mid - size.height / 2))
+        x += ceil(size.width) + 8
+
+        if case .pane = place, let folder = folderName(for: section) {
+            let text = NSAttributedString(
+                string: folder,
+                attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: p.ink(0.5)])
+            let width = min(ceil(text.size().width) + 1, max(0, rect.width * 0.5 - x))
+            let height = ceil(text.size().height)
+            text.draw(
+                with: CGRect(x: x, y: mid - height / 2, width: width, height: height),
+                options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+            x += width + 8
+        }
+        if let badge = bodies[section]?.badge, !badge.isEmpty {
+            let text = NSAttributedString(
+                string: badge,
+                attributes: [.font: NSFont.systemFont(ofSize: 9.5, weight: .medium), .foregroundColor: p.ink(0.5)])
+            let width = min(ceil(text.size().width), rect.width * 0.4)
+            let pill = CGRect(x: x, y: mid - 8, width: width + 10, height: 16)
+            p.ink(0.16).setStroke()
+            let outline = NSBezierPath(roundedRect: pill.insetBy(dx: 0.5, dy: 0.5), xRadius: 4, yRadius: 4)
+            outline.lineWidth = 1
+            outline.stroke()
+            text.draw(with: pill.insetBy(dx: 5, dy: 2), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+            x = pill.maxX + 8
+        }
+        drawMark(mark(of: section), right: button.minX - 2, left: x, mid: mid, p)
+    }
+
+    /// The part of a panel's header that says whether it is open.
+    private func drawChevron(of section: Section, in rect: CGRect, _ p: Palette) {
+        let open = isDashboard || expanded.contains(section)
         if hoveredKey == "section:\(section)" {
             p.ink(0.04).setFill()
             rect.fill()
@@ -200,40 +258,30 @@ extension ChangesView {
         }
         p.ink(0.45).setStroke()
         chevron.stroke()
-
-        let label = NSAttributedString(
-            string: title(of: section).uppercased(),
-            attributes: [
-                .font: NSFont.systemFont(ofSize: 10.5, weight: .semibold), .foregroundColor: p.ink(0.62), .kern: 0.7,
-            ])
-        let size = label.size()
-        label.draw(at: CGPoint(x: x0 + 14, y: mid - size.height / 2))
-        var x = x0 + 14 + ceil(size.width) + 8
-
-        if let badge = bodies[section]?.badge, !badge.isEmpty {
-            let text = NSAttributedString(
-                string: badge,
-                attributes: [.font: NSFont.systemFont(ofSize: 9.5, weight: .medium), .foregroundColor: p.ink(0.5)])
-            let width = min(ceil(text.size().width), rect.width * 0.4)
-            let pill = CGRect(x: x, y: mid - 8, width: width + 10, height: 16)
-            p.ink(0.16).setStroke()
-            let outline = NSBezierPath(roundedRect: pill.insetBy(dx: 0.5, dy: 0.5), xRadius: 4, yRadius: 4)
-            outline.lineWidth = 1
-            outline.stroke()
-            text.draw(with: pill.insetBy(dx: 5, dy: 2), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
-            x = pill.maxX + 8
-        }
-        let button = separateButton(in: rect)
-        if canSeparate { drawSeparateButton(in: button, lit: hoveredKey == "separate:\(section)", p) }
-        drawMark(mark(of: section), right: canSeparate ? button.minX - 2 : rect.maxX - 14, left: x, mid: mid, p)
     }
 
-    /// The button at a header's right end that gives its section a window.
+    /// The button at a header's right end: out of the panel, or back.
     func separateButton(in header: CGRect) -> CGRect {
         CGRect(x: header.maxX - 28, y: header.minY + 3, width: 22, height: header.height - 6)
     }
 
-    /// One window lifted off another. There at rest, faint, or nobody would
+    private func drawCloseButton(in rect: CGRect, lit: Bool, _ p: Palette) {
+        if lit {
+            p.ink(0.10).setFill()
+            NSBezierPath(roundedRect: rect, xRadius: 4, yRadius: 4).fill()
+        }
+        p.ink(lit ? 0.9 : 0.38).setStroke()
+        let cross = NSBezierPath()
+        cross.lineWidth = 1.2
+        cross.lineCapStyle = .round
+        for side in [CGFloat(-1), 1] {
+            cross.move(to: CGPoint(x: rect.midX - 3.5, y: rect.midY - 3.5 * side))
+            cross.line(to: CGPoint(x: rect.midX + 3.5, y: rect.midY + 3.5 * side))
+        }
+        cross.stroke()
+    }
+
+    /// One pane lifted off another. There at rest, faint, or nobody would
     /// know a section can leave.
     private func drawSeparateButton(in rect: CGRect, lit: Bool, _ p: Palette) {
         if lit {
@@ -329,8 +377,9 @@ extension ChangesView {
     /// headers are redrawn: a quiet panel runs no timer.
     func updateSpinner() {
         let working =
-            window != nil && !isHiddenOrHasHiddenAncestor
-            && shownSections.contains { mark(of: $0).state == .working }
+            (window != nil && !isHiddenOrHasHiddenAncestor
+                && shownSections.contains { mark(of: $0).state == .working })
+            || separated.values.contains { $0.isShowing && mark(of: $0.section).state == .working }
         if working, spinnerTimerStorage == nil {
             let timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
                 MainActor.assumeIsolated {
@@ -338,6 +387,9 @@ extension ChangesView {
                     self.spinnerPhaseStorage = (self.spinnerPhaseStorage + 1) % 8
                     for (rect, section) in self.headerRects where self.mark(of: section).state == .working {
                         self.setNeedsDisplay(rect)
+                    }
+                    for pane in self.separated.values where self.mark(of: pane.section).state == .working {
+                        pane.setNeedsDisplay(pane.header)
                     }
                 }
             }
