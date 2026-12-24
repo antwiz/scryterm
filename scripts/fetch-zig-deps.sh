@@ -55,8 +55,16 @@ fetch() {
   fi
 
   echo "==> fetching ${url##*/}" >&2
-  local got
-  got="$("$ZIG" fetch "$url" 2>&1 | grep -v '^warning' | tail -n 1)"
+  # Several hosts serve these, and one that is down for a moment should not
+  # end the build. What Zig says is kept, or the script stops with no reason.
+  local got out try
+  for try in 1 2 3; do
+    if out="$("$ZIG" fetch "$url" 2>&1)"; then break; fi
+    printf 'could not fetch %s (try %s of 3)\n%s\n' "$url" "$try" "$out" >&2
+    if (( try == 3 )); then return 1; fi
+    sleep $(( try * ${FETCH_RETRY_DELAY:-10} ))
+  done
+  got="$(printf '%s\n' "$out" | grep -v '^warning' | tail -n 1)"
   if [[ "$got" != "$hash" ]]; then
     echo "hash mismatch for $url" >&2
     echo "  manifest: $hash" >&2
