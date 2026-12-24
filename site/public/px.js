@@ -17,6 +17,10 @@ const ART = {
   hollow: ["cccc", "c..c", "c..c", "cccc"],
   copy: ["cccccc..", "c....c..", "c.cccccc", "c.c....c", "c.c....c", "ccc....c", "..c....c", "..cccccc"],
   tick: [".......c", "......cc", "c....cc.", "cc..cc..", ".cccc...", "..cc...."],
+  // The foot of the sidebar: What's new, Help and Settings.
+  present: [".cc...cc.", ".c.c.c.c.", "..ccccc..", "ccccccccc", "c...c...c", "ccccccccc", ".c..c..c.", ".c..c..c.", ".ccccccc."],
+  question: [".cccc.", "cc..cc", "....cc", "...cc.", "..cc..", "......", "..cc.."],
+  gear: ["..c..c..", ".cccccc.", "ccc..ccc", ".c....c.", ".c....c.", "ccc..ccc", ".cccccc.", "..c..c.."],
   sound: ["...c......", "..cc...c..", "cccc.c..c.", "cccc..c.c.", "cccc..c.c.", "cccc.c..c.", "..cc...c..", "...c......"],
   muted: ["...c......", "..cc......", "cccc.c...c", "cccc..c.c.", "cccc...c..", "cccc..c.c.", "..cc.c...c", "...c......"],
 };
