@@ -240,18 +240,6 @@ public struct PaneAttention: Equatable, Sendable {
         if !isBlocked { lastAlert = nil }
     }
 
-    /// The program running in the pane exited, which ends any work it was
-    /// reporting.
-    public mutating func programExited() {
-        records = records.filter { $0.value.state != .working && $0.value.state != .blocked }
-        runningCommand = nil
-        commandRunning = false
-        commandStarted = nil
-        terminalProgress = nil
-        agent = nil
-        agentUnseen = false
-    }
-
     // MARK: - Agents
 
     /// Reads the pane's title for an agent's turn. Polled on the title

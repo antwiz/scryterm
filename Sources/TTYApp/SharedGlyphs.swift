@@ -94,10 +94,4 @@ public final class SharedGlyphs {
     ) throws -> SharedGlyphs {
         try lookUp(Typography(theme), displayScale: displayScale)
     }
-
-    /// Typographies some pane still uses. For tests: a count that only grows
-    /// is an atlas leak.
-    static var liveCount: Int {
-        live.values.filter { $0.value != nil }.count
-    }
 }

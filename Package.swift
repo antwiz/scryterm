@@ -49,8 +49,9 @@ let package = Package(
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),
 
-        // ioctl(2) is variadic and therefore unreachable from Swift. This
-        // exists only to give the window-size calls a fixed arity.
+        // What Swift cannot reach: ioctl(2) is variadic, openpty(3) is in a
+        // header the Darwin module leaves out, and fork(2), which a child
+        // with a controlling terminal needs, is unavailable.
         .target(name: "CTTYPty"),
 
         // Pseudoterminal allocation, process spawning, and the read loop.
@@ -91,7 +92,7 @@ let package = Package(
         // produces. The corpus for renderer work: vim, htop, anything.
         .executableTarget(
             name: "ttyrun",
-            dependencies: ["TTYSession"],
+            dependencies: ["TTYPty", "TTYSession", "TTYVT"],
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),
 
@@ -131,16 +132,16 @@ let package = Package(
 
         // What an agent -- or anyone -- has changed in a repository: git's
         // diff parsed into files and hunks, compared over time, laid out as
-        // a treemap. Foundation only, so the parsing and layout are tested
-        // without a window.
+        // a treemap; and the folder watchers. No AppKit, so the parsing and
+        // layout are tested without a window.
         .target(
             name: "TTYChanges",
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),
 
         // What the side panel learns from outside the terminal: CI, the
-        // panes' sockets, container engines. Foundation and Network only,
-        // so every source is tested against stubs without a window.
+        // panes' sockets, container engines. Foundation only, so
+        // every source is tested against stubs without a window.
         .target(
             name: "TTYIntegrations",
             swiftSettings: [.swiftLanguageMode(.v6)]
@@ -155,7 +156,8 @@ let package = Package(
         ),
 
         // The file editor's text logic: which language a file is, its
-        // highlighting, Markdown rendered to HTML, and reading and writing
+        // highlighting, Markdown formatted and traced to its source, and
+        // reading and writing
         // a file without changing its encoding or line endings. Foundation
         // only, so every rule is tested without a text view.
         .target(
@@ -169,8 +171,8 @@ let package = Package(
         .target(
             name: "TTYApp",
             dependencies: [
-                "TTYRender", "TTYSession", "TTYTheme", "TTYPanes", "TTYAttention", "TTYConfig", "TTYChanges",
-                "TTYIntegrations", "TTYSchedule", "TTYEditor",
+                "TTYVT", "TTYPty", "TTYRender", "TTYSession", "TTYTheme", "TTYPanes", "TTYAttention", "TTYConfig",
+                "TTYChanges", "TTYIntegrations", "TTYSchedule", "TTYEditor",
             ],
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),
@@ -179,7 +181,7 @@ let package = Package(
         // output gets inspected and regression-compared.
         .executableTarget(
             name: "ttyshot",
-            dependencies: ["TTYApp", "TTYRender", "TTYSession", "TTYTheme"],
+            dependencies: ["TTYApp", "TTYPty", "TTYRender", "TTYSession", "TTYTheme", "TTYVT"],
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),
 
@@ -217,7 +219,9 @@ let package = Package(
         // The terminal, in a window.
         .executableTarget(
             name: "scry",
-            dependencies: ["TTYApp", "TTYAttention", "TTYConfig", "TTYControl", "TTYPanes"],
+            dependencies: [
+                "TTYApp", "TTYAttention", "TTYConfig", "TTYControl", "TTYPanes", "TTYPty", "TTYSession", "TTYTheme",
+            ],
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),
 
@@ -235,13 +239,13 @@ let package = Package(
 
         .testTarget(
             name: "TTYSessionTests",
-            dependencies: ["TTYSession"],
+            dependencies: ["TTYPty", "TTYSession", "TTYVT"],
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),
 
         .testTarget(
             name: "TTYRenderTests",
-            dependencies: ["TTYRender", "TTYSession"],
+            dependencies: ["TTYRender", "TTYVT"],
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),
 
@@ -253,13 +257,13 @@ let package = Package(
 
         .testTarget(
             name: "TTYAttentionTests",
-            dependencies: ["TTYAttention"],
+            dependencies: ["TTYAttention", "TTYVT"],
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),
 
         .testTarget(
             name: "TTYConfigTests",
-            dependencies: ["TTYConfig"],
+            dependencies: ["TTYConfig", "TTYTheme"],
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),
 
@@ -302,7 +306,10 @@ let package = Package(
 
         .testTarget(
             name: "TTYAppTests",
-            dependencies: ["TTYApp"],
+            dependencies: [
+                "TTYApp", "TTYAttention", "TTYChanges", "TTYConfig", "TTYEditor", "TTYIntegrations", "TTYPanes",
+                "TTYPty", "TTYRender", "TTYSchedule", "TTYSession", "TTYTheme", "TTYVT",
+            ],
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),
 
@@ -310,7 +317,9 @@ let package = Package(
         // defaults, its menus, and who `scry-ctl` may be.
         .testTarget(
             name: "ScryTests",
-            dependencies: ["scry"],
+            dependencies: [
+                "scry", "TTYApp", "TTYConfig", "TTYControl", "TTYPty", "TTYRender", "TTYSession", "TTYTheme",
+            ],
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),
     ]

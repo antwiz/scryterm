@@ -45,11 +45,20 @@ the detail.
   the icon sheets in `themes/icons`.
 - `Sources/ttyshot` — renders a frame to a PNG. Use it to *look* at renderer
   changes; a screenshot catches what a test does not think to assert.
+- `Sources/TTYTheme` — the theme document: parser, cascade, validation,
+  sprites and icons as data, hot reload. Depends on nothing.
+- `Sources/TTYConfig` — the config file, its schema and its watcher.
+- `Sources/TTYAttention` — what a pane needs from the user: moods, agents'
+  turns, recaps, what a companion shares. Value logic over terminal events.
 - `Sources/TTYPanes` — the pane layout tree. Pure value logic, no AppKit, so
   the interesting parts are testable without a window or a process.
 - `Sources/TTYChanges` — what changed in a repository: git's diff parsed,
   compared over time, laid out as a treemap; and the panel tree's
-  folder listings and watcher. Foundation only.
+  folder listings and watcher. No AppKit.
+- `Sources/TTYEditor` — the editor's text logic: a file read and written as
+  it was, highlighting, formatted Markdown. Foundation only.
+- `Sources/TTYControl` — the control socket's messages, client and server;
+  `Sources/scry-ctl` is the command, and links nothing else of ours.
 - `Sources/TTYIntegrations` — what the side panel learns from outside the
   terminal: CI from GitHub and GitLab, container engines over their unix
   socket, the shared HTTP client, poll schedule and borrowed credentials.
@@ -60,6 +69,7 @@ the detail.
 - `Sources/TTYApp` — everything AppKit: the view, the frame loop, key encoding,
   the window. Keeps `TTYRender` a pure drawing library with no UI framework.
 - `Sources/scry` — the app.
+- `Sources/ttybench` — the benchmark `scripts/bench.sh` runs.
 - `scripts/app` — what `scripts/bundle-app.sh` wraps round `scry`: the
   `Info.plist`, the entitlements and the generator of the icon.
 - `scripts/release.sh` — a signed, notarized zip to hand out;
