@@ -1,7 +1,7 @@
 // The page's motion, and nothing it needs to read: the markup is complete
 // without this file. It reveals sections as they arrive, plays the intro
 // video while it is on screen, offers to copy the build commands, and starts
-// the background field (field.js, on Three.js) when WebGL is there.
+// the background field (field.js) when WebGL is there.
 
 const root = document.documentElement;
 const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -60,20 +60,9 @@ if (intro && !reduce && "IntersectionObserver" in window) {
 
 // --- Background field ------------------------------------------------------------
 
-let field = null;
-const accent = () => getComputedStyle(root).getPropertyValue("--accent").trim() || "#a690ff";
-
 import("./field.js")
-  .then(({ startField }) => {
-    field = startField(document.getElementById("field"), { accent: accent(), still: reduce });
-  })
+  .then(({ startField }) => startField(document.getElementById("field"), { still: reduce }))
   .catch(() => {});
-
-addEventListener(
-  "scroll",
-  () => field?.setCalm(Math.min(1, scrollY / innerHeight)),
-  { passive: true },
-);
 
 // --- Copy ---------------------------------------------------------------------------
 

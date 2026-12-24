@@ -256,12 +256,15 @@ svg.px { display: inline-block; flex: none; vertical-align: middle; }
 
 /* --- Background field and the bar ------------------------------------------ */
 
+/* field.js reads its two colours from here, so it follows the theme. */
 #field {
   position: fixed;
   inset: 0;
   width: 100vw;
   height: 100vh;
   z-index: -1;
+  color: var(--accent);
+  outline-color: var(--text);
   image-rendering: pixelated;
   opacity: 0;
   transition: opacity 1.2s;

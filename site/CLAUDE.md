@@ -37,8 +37,7 @@ notes, drafts and tools out of `public/`.
   the site's address are written, so a rename is one line. Never write an
   address into the page.
 - **The page reads complete without its script.** `main.js` only reveals
-  sections as they arrive and starts the background field; Three.js comes
-  from a CDN, pinned with an integrity hash. A section is hidden only under
+  sections as they arrive and starts the background field. A section is hidden only under
   the `.js` class the head sets, and a timer there shows everything if the
   script never runs. Reduced motion reveals everything at once.
 - **Fonts are served from the site** (`public/fonts`), never a font
@@ -48,10 +47,13 @@ notes, drafts and tools out of `public/`.
   under a license that allows serving it, with its license file.
 - **The pixel icons in the pages are drawn by `tools/icons.py`.** Edit a
   drawing there and rerun it; a hand edit to the SVG in a page is lost.
-- **The background field** (`field.js`) renders one shader pass per cell,
+- **The background field** (`field.js`) is plain WebGL, with nothing loaded
+  from anywhere else. It takes its colours from `#field` in `style.css`, and
+  again when the root's theme changes. It renders one shader pass per cell,
   `CELL` CSS pixels square, enlarged with nearest sampling. Its mist, trail
   and rings are measured in `SHAPE` pixels, so the pixel size changes
-  without the shapes changing. It settles: the drift slows for about forty
+  without the shapes changing. Under reduced motion it is one still frame.
+  It settles: the drift slows for about forty
   seconds, the mist sinks to the bottom of the window, and then no frame is
   drawn until the pointer stirs it, a click, a scroll or a resize, and none
   again once that has faded. Never make the loop unconditional. While it
