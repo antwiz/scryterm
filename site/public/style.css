@@ -742,6 +742,9 @@ button.cell:hover { border-color: var(--text); }
 
 /* --- Download and the foot ---------------------------------------------------------------- */
 
+/* A tag beside the heading, with the pixel corners the buttons have. */
+.beta { --edge: var(--warn); display: inline-block; margin: 0 var(--px) 0 0.5rem; padding: 0 0.45rem; vertical-align: 0.12em; background: var(--warn); color: light-dark(#fff, #16151d); font-size: 0.6em; line-height: 1.15; box-shadow: 0 calc(-1 * var(--px)) 0 0 var(--edge), 0 var(--px) 0 0 var(--edge), calc(-1 * var(--px)) 0 0 0 var(--edge), var(--px) 0 0 0 var(--edge); }
+#download .lede strong { color: var(--text); font-weight: 550; }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 1.4rem; margin: 1.8rem 0 2rem; }
 .soon { color: var(--dim); font-size: 0.95rem; }
 /* blood.js draws the mist and the drips, and reads its three reds from here. */
