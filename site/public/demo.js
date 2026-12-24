@@ -840,7 +840,13 @@ export function startDemo(root, { onMood = () => {}, onTheme = () => {}, themes 
     if (again) yes.focus({ preventScroll: true });
   }
 
-  yes.addEventListener("click", () => advance());
+  yes.addEventListener("click", () => {
+    advance();
+    // On a phone the panel, where the files light, is under the fold until the
+    // buttons are at the top of the screen.
+    const above = guide.getBoundingClientRect().top - 76;
+    if (matchMedia("(max-width: 640px)").matches && above > 8) scrollBy({ top: above, behavior: still ? "auto" : "smooth" });
+  });
   no.addEventListener("click", () => advance(true));
 
   // Enter goes on wherever the reader's focus is not on something of its own.

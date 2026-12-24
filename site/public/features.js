@@ -7,6 +7,8 @@ import { play } from "./sound.js";
 import { fileTree, lightTile, panelHead, storeys, tower } from "./tree.js";
 
 const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const coarse = matchMedia("(hover: none) and (pointer: coarse)").matches;
+const [Click, click] = coarse ? ["Tap", "tap"] : ["Click", "click"];
 const el = (tag, cls, ...children) => {
   const node = document.createElement(tag);
   if (cls) node.className = cls;
@@ -98,7 +100,7 @@ function files(toy) {
     map.replaceChildren(...(a ? [left] : [el("p", "none", "Changes are mapped here by size.")]), ...(b ? [right] : []));
 
     const shared = [...changed].filter(([, file]) => file.by.size > 1).map(([path]) => path.split("/").pop());
-    note.replaceChildren(...(shared.length ? [px("waiting"), ` Both agents changed ${shared.join(" and ")}. Amber until you commit.`] : ["Click a file to have the agent write to it."]));
+    note.replaceChildren(...(shared.length ? [px("waiting"), ` Both agents changed ${shared.join(" and ")}. Amber until you commit.`] : [`${Click} a file to have the agent write to it.`]));
   }
   toy.append(
     el("div", "toy-bar", pick, el("div", "acts", together, commit)),
@@ -270,7 +272,7 @@ function together(toy) {
       play("done");
       if (!(await pause(800))) return;
     }
-    tell("Each has its own server.ts, so nothing is amber. Click a worktree to see its files.");
+    tell(`Each has its own server.ts, so nothing is amber. ${Click} a worktree to see its files.`);
     next = { words: "Merge them", does: () => merge(mine) };
     draw();
   }
@@ -350,7 +352,7 @@ function status(toy, changed) {
       }, el("i", "mark", px(state, 4)), el("b", "", name), el("span", "dim", WORDS[state]))));
     if (focus !== undefined) list.children[focus].focus({ preventScroll: true });
   }
-  toy.append(el("div", "toy-bar", sets), list, el("p", "said", "Pick a set, or click a tab to change only its symbol."));
+  toy.append(el("div", "toy-bar", sets), list, el("p", "said", `Pick a set, or ${click} a tab to change only its symbol.`));
   draw();
 }
 
@@ -575,7 +577,7 @@ function editor(toy) {
     }, path);
     return el("div", "line", el("span", "dot agent-0", "● "), links[path]);
   }));
-  toy.append(el("div", "scry pair", el("div", "pane", el("div", "crumbs", el("i", "agent agent-0"), el("b", "", "claude")), said), view), el("p", "said", "Click a path. In the app it's ⌘-click."));
+  toy.append(el("div", "scry pair", el("div", "pane", el("div", "crumbs", el("i", "agent agent-0"), el("b", "", "claude")), said), view), el("p", "said", `${Click} a path. In the app it's ⌘-click.`));
   open("src/limiter.ts");
 }
 

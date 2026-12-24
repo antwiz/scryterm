@@ -5,8 +5,7 @@
 <h1 align="center">Scry</h1>
 
 <p align="center">
-  <b>Keep up with your agents.</b><br>
-  A terminal built for coding agents.
+  <b>A visual terminal for agentic work.</b>
 </p>
 
 <p align="center">
