@@ -316,7 +316,7 @@ decides.
 | `theme-watch` | Reapply the theme when it, or anything it imports, is saved. |
 | `font-family`, `font-size` | Override the theme's font and size, in points. |
 | `minimum-contrast` | Override the theme's minimum contrast ratio between text and background, 1-21. |
-| `recency-glow`, `recency-decay` | How brightly just-changed cells glow (0 turns it off), and how fast the glow settles. |
+| `recency-glow`, `recency-decay` | How brightly just-changed cells glow, and how fast the glow settles. `recency-glow = 0` turns it off in every theme, as *Glow when text changes* does in Settings. |
 | `pixel-mode`, `pixel-scale` | Pixel-art rendering of the grid (`off` or `threshold`), and how many screen pixels make one art pixel. |
 | `bitmap-font` | A BDF font to draw the grid with, as pixel art. |
 | `tab-font-family`, `tab-font-size`, `tab-detail-font-size` | The font of tab labels and the lines under them, and their sizes. |

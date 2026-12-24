@@ -30,9 +30,9 @@ colour one step in 255 away from what building the row would give.
 A frame that had to leave glyphs blank, because the atlas is as large as it
 gets, is not kept: its blanks are not what the rows hold.
 
-Under a glow this matters most. The frame loop draws every tick until the
-glow has faded, so one keystroke is some seventy frames, and all but the
-glowing rows are kept in each.
+Under a glow this matters most. The frame loop draws thirty times a second
+until the glow has faded, so one keystroke is some twenty frames, and all but
+the glowing rows are kept in each.
 
 ## Whose dirty flags
 

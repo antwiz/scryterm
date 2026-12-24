@@ -18,10 +18,27 @@ the loop sleeps at once rather than lingering in case something follows.
 | Anything the user or the app does: a scroll, a selection, a resize, a theme, Find | setting `needsRedraw` |
 | A particle burst | `needsRedraw`, where it is thrown |
 | A render hold running out | a timer, set as the loop goes to sleep |
+| The next frame of a fading glow | a timer, set as the loop goes to sleep |
 | Being put in a window | a new link, which starts running |
 
-A fading glow and particles in the air do not wake the loop, they keep it
-from sleeping: `tick()` counts them as something to draw until they end.
+Particles in the air do not wake the loop, they keep it from sleeping:
+`tick()` counts them as something to draw until the last one ends.
+
+## The glow's pace
+
+What just changed glows and fades over about half a second. An agent's
+screen changes some twenty times a second, so its glow never finishes, and
+drawn on every beat the fade was most of what the pane cost: five frames of
+six showed nothing but a slightly dimmer glow.
+
+So a frame wanted only by the glow comes thirty times a second
+(`glowFrameInterval`), and the loop sleeps in between. The pace is the
+fade's alone. Output, a key, a scroll or a particle is drawn on the next
+beat as ever, and each frame drawn for one of them counts as the glow's too.
+
+One frame is always owed at the end. `isGlowFading` says the last frame
+drawn still showed a glow, and stays set until one is drawn after it has
+gone, or a trace of it would stay on screen.
 
 **A new reason to draw has to be in that table.** Before, anything `tick()`
 checked was noticed within a frame; now a condition nobody announces is a

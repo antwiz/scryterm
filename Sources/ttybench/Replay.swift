@@ -10,9 +10,10 @@ import TTYVT
 /// and once building every row, and says what each cost.
 ///
 /// The recording's own times decide what a frame is: output that arrived
-/// within one 120 Hz tick is one frame, and a theme with a glow is drawn on
-/// every tick until the glow has faded, as `TerminalView`'s loop does. The
-/// ticks are stepped through without waiting, under the recording's clock.
+/// within one 120 Hz tick is one frame, and a theme with a glow is drawn
+/// thirty times a second until the glow has faded, as `TerminalView`'s loop
+/// does. The ticks are stepped through without waiting, under the
+/// recording's clock.
 @MainActor
 struct Replay {
     let columns: Int
@@ -24,6 +25,8 @@ struct Replay {
     let resources: RenderResources
 
     static let hz = 120.0
+    /// Ticks from any frame to the next the glow asks for by itself.
+    static let glowTicks = 4
 
     init(path: String, theme: ResolvedTheme, device: MTLDevice, fonts: FontStack) throws {
         struct Recording: Decodable {
@@ -47,6 +50,8 @@ struct Replay {
         var ticks: [(time: Double, bytes: [UInt8]?)] = []
         var next = 0
         var lastOutput = -Double.infinity
+        var lastFrame = 0
+        var isFading = false
         let last = Int(((recording.times.last ?? 0) + tail) * Self.hz) + 1
         for tick in 0...last {
             let time = Double(tick) / Self.hz
@@ -58,9 +63,13 @@ struct Replay {
             if !bytes.isEmpty {
                 lastOutput = time
                 ticks.append((time, bytes))
-            } else if time - lastOutput < tail {
+            } else if isFading, tick - lastFrame >= Self.glowTicks || time - lastOutput >= tail {
                 ticks.append((time, nil))
+            } else {
+                continue
             }
+            lastFrame = tick
+            isFading = time - lastOutput < tail
         }
         self.ticks = ticks
     }
