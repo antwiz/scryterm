@@ -30,8 +30,23 @@ scry-ctl read --pane "$pane" --lines 40    # the last 40 lines
 scry-ctl read --pane "$pane" --all         # all of its scrollback
 ```
 
-Plain text, wrapped lines joined. Poll it to wait for something, rather
-than sleeping a fixed time:
+Plain text, wrapped lines joined.
+
+## Wait for a pane
+
+```bash
+scry-ctl wait --pane "$pane" --timeout 100
+```
+
+Returns when the pane's command ends, or its agent finishes a turn or needs
+someone, and prints how with the exit status if known: `done 0`, `failed 2`,
+`waiting`, `idle`. It exits 0 for done and idle, 1 for failed, 3 for waiting
+and 4 if the time ran out, so ask again then. A 2 means it could not wait:
+the pane is gone, say. Keep `--timeout` under your own
+shell's limit. After `split`, `tab` or `send --enter` it waits for what you
+just asked for, not what ran before.
+
+A server never ends. For one, look for the line that says it is ready:
 
 ```bash
 until scry-ctl read --pane "$pane" --lines 20 | grep -q "ready on"; do sleep 1; done
@@ -88,6 +103,9 @@ scry-ctl list --json
 scry-ctl focus --pane 4    # bring a pane forward, when the user should look
 scry-ctl close --pane 4    # close it, and whatever runs in it, without asking
 scry-ctl id                # your own pane
+scry-ctl ci                # the branch's CI, as JSON: pipelines and jobs
+scry-ctl ports             # what your pane's programs serve, as JSON
+scry-ctl containers        # the container engine's containers, as JSON
 ```
 
 ## Manners
@@ -98,4 +116,5 @@ scry-ctl id                # your own pane
 - Close the panes you opened when you are done with them, unless the user
   wants to keep watching.
 - A pane's `mood` in `list` says what it is doing: `working`, `waiting` for
-  someone, `done`, `failed`.
+  someone, `done`, `failed`. A `failed` nobody has looked at stays while the
+  next command runs; `wait` answers for the latest one.

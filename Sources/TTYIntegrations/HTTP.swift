@@ -92,38 +92,3 @@ public final class URLSessionTransport: NSObject, HTTPTransport, URLSessionTaskD
         request.url?.host == task.originalRequest?.url?.host ? request : nil
     }
 }
-
-/// Answers from a list, for tests: each request takes the next response,
-/// and every request is kept so a test can see what was sent.
-public final class StubTransport: HTTPTransport, @unchecked Sendable {
-    public typealias Responder = @Sendable (HTTPRequest) throws -> HTTPResponse
-    private let lock = NSLock()
-    private var responders: [Responder]
-    private var _requests: [HTTPRequest] = []
-
-    public init(_ responders: [Responder]) { self.responders = responders }
-
-    public convenience init(responses: [HTTPResponse]) {
-        self.init(responses.map { response in { _ in response } })
-    }
-
-    public var requests: [HTTPRequest] { lock.withLock { _requests } }
-
-    public func send(_ request: HTTPRequest) async throws -> HTTPResponse {
-        let responder: Responder? = lock.withLock {
-            _requests.append(request)
-            return responders.isEmpty ? nil : responders.removeFirst()
-        }
-        guard let responder else { throw TransportError.unreachable("stub has no more responses") }
-        return try responder(request)
-    }
-}
-
-extension HTTPResponse {
-    /// A JSON body as a stub response.
-    public static func json(_ text: String, status: Int = 200, headers: [String: String] = [:]) -> HTTPResponse {
-        HTTPResponse(
-            status: status, headers: headers.merging(["Content-Type": "application/json"]) { a, _ in a },
-            body: Data(text.utf8))
-    }
-}

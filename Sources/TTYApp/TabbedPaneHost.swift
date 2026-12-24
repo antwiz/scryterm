@@ -48,6 +48,8 @@ public final class TabbedPaneHost: NSView {
 
     /// Called when the last tab closes.
     public var onEmpty: (() -> Void)?
+    /// A pane in some tab was split, by a menu, a button or a program.
+    var onSplit: (() -> Void)?
     /// Called when the active tab or its title changes, so a window can
     /// retitle itself.
     public var onActiveChanged: ((String?) -> Void)?
@@ -121,10 +123,13 @@ public final class TabbedPaneHost: NSView {
 
     /// Asked to open the side panel, as its button does.
     var onOpenPanel: (() -> Void)?
+    /// Called when a section of the side panel becomes a pane, or stops
+    /// being one.
+    var onSectionsMoved: (() -> Void)?
 
     /// Shows a file in the panel's tree, opening the panel if it is shut.
     func showFile(_ path: String) {
-        if !showsChanges, !showsDashboard { onOpenPanel?() }
+        if !showsChanges, !showsDashboard, changesPanel.separated[.files] == nil { onOpenPanel?() }
         followFocusedPane()
         changesPanel.expand(.files)
         changesPanel.files.show(path)
@@ -136,7 +141,7 @@ public final class TabbedPaneHost: NSView {
         // opened from.
         let directory = homePanes?.focusedView?.currentDirectory
         followIntegrations(directory: directory)
-        guard showsChanges || showsDashboard else { return }
+        guard showsChanges || showsDashboard || !changesPanel.separated.isEmpty else { return }
         changesPanel.follow(directory: directory)
     }
     /// Called when a drag of the bar's edge ends, or a double click resets it:
@@ -166,8 +171,10 @@ public final class TabbedPaneHost: NSView {
 
         tabBar.onSelect = { [weak self] index in
             self?.dismissHoveredActivity()
+            self?.frontBeforePress = self?.tabID(at: self?.activeIndex ?? 0)
             self?.select(index)
         }
+        tabBar.onDrag = { [weak self] index, point in self?.dragTab(index, from: point) }
         tabBar.onHover = { [weak self] index in self?.hoverTab(index) }
         activityCard.onHover = { [weak self] inside in self?.hoverActivityCard(inside) }
         activityCard.onPick = { [weak self] index in self?.pickActivityPane(index) }
@@ -189,6 +196,12 @@ public final class TabbedPaneHost: NSView {
             AgentWork.shared.record(paths, in: self.realRoot(root), at: at)
         }
         changesPanel.onChanges = { [weak self] in self?.refreshFilesLight() }
+        changesPanel.onSeparate = { [weak self] pane, start, picture in
+            self?.place(pane, from: start, picture: picture)
+        }
+        changesPanel.onReveal = { [weak self] pane in self?.reveal(pane) }
+        changesPanel.onPutBack = { [weak self] in self?.sectionsMoved() }
+        changesPanel.onDragSection = { [weak self] section, point in self?.dragSection(section, from: point) }
         changesPanel.install(ciPanel, as: .ci)
         changesPanel.install(runningPanel, as: .running)
         changesPanel.install(containersPanel, as: .containers)
@@ -288,8 +301,14 @@ public final class TabbedPaneHost: NSView {
             self?.homeWindowSprite()
             self?.refreshActivity()
         }
+        panes.onSplit = { [weak self] in self?.onSplit?() }
+        panes.onDragPane = { [weak self, weak panes] pane, point in
+            guard let self, let panes else { return }
+            self.dragPane(pane, in: panes, from: point)
+        }
         panes.onLayout = { [weak self] in
             self?.homeWindowSprite()
+            self?.refreshDrag()
             // A split or a closed pane changes the card's list.
             self?.refreshActivity()
         }
@@ -350,6 +369,80 @@ public final class TabbedPaneHost: NSView {
         updateBar()
     }
 
+    // MARK: - Combining tabs
+
+    /// The drag in progress, and the tab that was in front before the press
+    /// that may become one.
+    var drag: PaneDrag?
+    var frontBeforePress: TabID?
+
+    func tabID(of panes: PaneContainerView) -> TabID? { tabs.first { $0.panes === panes }?.id }
+    func index(of tab: TabID) -> Int? { tabs.firstIndex { $0.id == tab } }
+    func panes(of tab: TabID) -> PaneContainerView? { tabs.first { $0.id == tab }?.panes }
+
+    /// Moves every pane of one tab into another, on one side of `pane` or of
+    /// everything in it, and brings that tab forward. The first tab goes.
+    @discardableResult
+    func combine(
+        _ source: TabID, into target: TabID, beside pane: PaneContainerView.PaneID? = nil,
+        toward side: SplitTree<PaneContainerView.PaneID>.Direction = .right
+    ) -> Bool {
+        guard source != target, let from = panes(of: source), let into = panes(of: target),
+            let index = index(of: source)
+        else { return false }
+        let contents = from.takeAll()
+        // What the tab opened goes on under the one it is now part of.
+        for index in tabs.indices where tabs[index].opener === from {
+            tabs[index].opener = tabs[index].id == target ? nil : into
+        }
+        _ = remove(at: index)
+        from.removeFromSuperview()
+        return receive(contents, in: target, beside: pane, toward: side)
+    }
+
+    /// Moves one pane to another tab, or elsewhere in its own.
+    @discardableResult
+    func move(
+        _ pane: PaneContainerView.PaneID, from source: TabID, to target: TabID,
+        beside other: PaneContainerView.PaneID? = nil,
+        toward side: SplitTree<PaneContainerView.PaneID>.Direction = .right
+    ) -> Bool {
+        guard let from = panes(of: source) else { return false }
+        if source == target {
+            guard let other else { return false }
+            from.move(pane, beside: other, toward: side)
+            return true
+        }
+        guard panes(of: target) != nil else { return false }
+        // The last pane takes its tab with it.
+        guard let contents = from.take(pane) else {
+            return combine(source, into: target, beside: other, toward: side)
+        }
+        return receive(contents, in: target, beside: other, toward: side)
+    }
+
+    private func receive(
+        _ contents: PaneContainerView.Contents, in target: TabID, beside pane: PaneContainerView.PaneID?,
+        toward side: SplitTree<PaneContainerView.PaneID>.Direction
+    ) -> Bool {
+        guard let index = index(of: target), let into = tabs[index].panes else { return false }
+        into.add(contents, beside: pane, toward: side)
+        select(index)
+        onSplit?()
+        return true
+    }
+
+    /// Gives a pane a tab of its own, in front, at the end of the bar.
+    @discardableResult
+    func moveToNewTab(_ pane: PaneContainerView.PaneID, from source: TabID) -> Bool {
+        guard let from = panes(of: source), let view = from.view(for: pane), from.detach(view) != nil else {
+            return false
+        }
+        addTab(PaneContainerView(tree: .leaf(view), focusing: 0, makePane: makePane))
+        onSplit?()
+        return true
+    }
+
     public func addTab(tree: SplitTree<TerminalView>, focusing index: Int, select selecting: Bool = true) {
         addTab(PaneContainerView(tree: tree, focusing: index, makePane: makePane), select: selecting)
     }
@@ -383,19 +476,44 @@ public final class TabbedPaneHost: NSView {
         guard tabs.indices.contains(index) else { return }
 
         let wasInFront = index == activeIndex
-        let tab = tabs.remove(at: index)
-        // Before anything else is told: the tab in front stays in front.
-        if index < activeIndex { activeIndex -= 1 }
+        let tab = remove(at: index)
         if let panes = tab.panes {
             // Detach first: the container reports emptiness as it tears
             // down, and that callback would otherwise close this tab twice.
             panes.onEmpty = nil
+            panes.putSectionsBack()
             for leaf in panes.tree.leaves {
                 panes.view(for: leaf)?.session.terminate()
             }
             panes.removeFromSuperview()
         }
+        carryOn(without: tab, at: index, wasInFront: wasInFront)
+    }
 
+    /// Lets a tab go as it is, splits, open files and running programs, for
+    /// a window of its own. The panel's sections stay: they are this
+    /// window's. Nil for the only one: it has its window already.
+    func release(_ id: TabID) -> PaneContainerView? {
+        guard allPanes.count > 1, let index = index(of: id), let panes = tabs[index].panes, panes.focusedView != nil
+        else { return nil }
+        panes.putSectionsBack()
+        let wasInFront = index == activeIndex
+        let tab = remove(at: index)
+        panes.onEmpty = nil
+        panes.removeFromSuperview()
+        panes.isHidden = false
+        carryOn(without: tab, at: index, wasInFront: wasInFront)
+        return panes
+    }
+
+    private func remove(at index: Int) -> Tab {
+        let tab = tabs.remove(at: index)
+        // Before anything else is told: the tab in front stays in front.
+        if index < activeIndex { activeIndex -= 1 }
+        return tab
+    }
+
+    private func carryOn(without tab: Tab, at index: Int, wasInFront: Bool) {
         // A window of only a dashboard has nothing left to show.
         guard tabs.contains(where: { !$0.isDashboard }) else {
             tabs.removeAll()
@@ -808,6 +926,7 @@ public final class TabbedPaneHost: NSView {
         placeActivityCard()
         placeChangelogCard()
         placePalette()
+        refreshDrag()
     }
 
     // MARK: - Command palette

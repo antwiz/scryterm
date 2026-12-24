@@ -27,6 +27,13 @@ let usage = """
       read [--pane ID] [--lines N | --all]
                                           what pane ID shows: its last N lines (default: a
                                           screenful), or all of its scrollback
+      wait --pane ID [--timeout SECONDS] [--json]
+                                          wait until pane ID is at rest -- its command ended, or
+                                          its agent finished a turn or needs someone -- and print
+                                          done, idle, failed or waiting, with the command's exit
+                                          status if known. Exits 0 for done and idle, 1 for
+                                          failed, 3 for waiting, 4 if SECONDS ran out first, and 2
+                                          if it could not wait, as when the pane is gone.
       ci [--pane ID]                      the branch's CI for ID's repository, as JSON:
                                           state, commit, each pipeline and job
       ports [--pane ID]                   what ID's programs serve, as JSON: each port,
@@ -76,6 +83,7 @@ var enter = false
 var paneGiven = false
 var rest: [String] = []
 var trailing: [String]?
+var timeout: TimeInterval?
 
 while let argument = arguments.first {
     arguments.removeFirst()
@@ -99,6 +107,11 @@ while let argument = arguments.first {
     case "--count":
         guard let count = Int(value()), count > 0 else { fail("--count needs a positive number", code: 2) }
         request.count = count
+    case "--timeout":
+        guard let seconds = TimeInterval(value()), seconds >= 0, seconds.isFinite else {
+            fail("--timeout needs a number of seconds", code: 2)
+        }
+        timeout = seconds
     case "--last": request.count = 1
     case "--failed": request.failed = true
     case "--json": json = true
@@ -134,6 +147,9 @@ case .send:
     guard paneGiven else { fail("send needs --pane", code: 2) }
     let text = (rest + (trailing ?? [])).joined(separator: " ")
     request.text = enter ? text + "\r" : text
+case .wait:
+    // The pane you are in is working for as long as you wait.
+    guard paneGiven, request.pane != here else { fail("wait needs --pane, and a pane other than this one", code: 2) }
 case .focus, .close:
     guard paneGiven else { fail("\(word) needs --pane", code: 2) }
 case .wrote:
@@ -145,14 +161,19 @@ case .list, .read, .ci, .ports, .containers, .companion:
     break
 }
 
-guard let socket = ControlSocket.find() else { fail("no running Scry found") }
+// `wait` exits 1 for a command that failed, which a pane that is gone is not.
+let errorCode: Int32 = command == .wait ? 2 : 1
+guard let socket = ControlSocket.find() else { fail("no running Scry found", code: errorCode) }
 let response: ControlResponse
 do {
-    response = try ControlSocket.send(request, to: socket)
+    response =
+        command == .wait
+        ? try ControlSocket.wait(request, to: socket, timeout: timeout)
+        : try ControlSocket.send(request, to: socket)
 } catch {
-    fail("\(error)")
+    fail("\(error)", code: errorCode)
 }
-guard response.ok else { fail(response.error ?? "failed") }
+guard response.ok else { fail(response.error ?? "failed", code: errorCode) }
 
 switch command {
 case .list:
@@ -176,6 +197,21 @@ case .read, .ci, .ports, .containers:
     print(response.text ?? "", terminator: (response.text ?? "").hasSuffix("\n") ? "" : "\n")
 case .send, .focus, .close, .wrote:
     break
+case .wait:
+    let mood = response.mood ?? "idle"
+    if json {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        print(String(decoding: (try? encoder.encode(response)) ?? Data(), as: UTF8.self))
+    } else {
+        print(mood + (response.exitCode.map { " \($0)" } ?? ""))
+    }
+    switch mood {
+    case "failed": exit(1)
+    case "waiting": exit(3)
+    case "working": exit(4)
+    default: break
+    }
 case .companion:
     let commands = response.commands ?? []
     if json {

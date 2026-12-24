@@ -356,6 +356,7 @@ private struct TerminalPane: View {
             Section {
                 Toggle("Load shell integration into zsh and bash", isOn: onByDefault(\.shellIntegration))
                 Toggle("Ask before closing a running program", isOn: onByDefault(\.confirmClose))
+                Toggle("Secure keyboard entry at password prompts", isOn: onByDefault(\.secureKeyboardEntry))
                 Toggle("Notify when a pane in the background needs you", isOn: onByDefault(\.desktopNotifications))
                 Toggle("Reopen windows, tabs and splits after quitting", isOn: onByDefault(\.restoreSession))
                 Toggle("Keep each pane's scrollback too", isOn: onByDefault(\.restoreScrollback))
@@ -421,6 +422,22 @@ private struct TerminalPane: View {
                         + "and the focused pane's folder as a title-bar icon you can drag or Command-click."
                 )
                 .font(.caption).foregroundStyle(.secondary)
+            }
+
+            if model.updatesItself {
+                Section {
+                    Toggle(
+                        "Check for updates automatically",
+                        isOn: Binding(
+                            get: { model.settings.updateChecks ?? false },
+                            set: { model.settings.updateChecks = $0 }
+                        ))
+                } header: {
+                    Text("Updates")
+                } footer: {
+                    Text("Once a day. A new version is installed only when you choose to.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
             }
 
             Section {

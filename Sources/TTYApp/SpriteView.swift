@@ -264,9 +264,6 @@ public final class SpriteView: NSView {
         schedule()
     }
 
-    /// The frame showing now, for tests and capture.
-    var currentFrame: Int? { player?.frame(at: clock()) }
-
     // MARK: - Particles
 
     /// Particles move every frame of their short lives; a tick this coarse

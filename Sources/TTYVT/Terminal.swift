@@ -405,6 +405,9 @@ public final class Terminal {
         /// same row space as `GHOSTTY_TERMINAL_DATA_SCROLLBAR`'s offset, so a
         /// scrollbar position round-trips through here.
         case row(Int)
+        /// By prompts the shell marked (OSC 133;A), from the top of the
+        /// viewport. Negative goes back. Nothing moves when none is marked.
+        case prompt(Int)
 
         fileprivate var cValue: GhosttyTerminalScrollViewport {
             var behavior = GhosttyTerminalScrollViewport()
@@ -419,6 +422,9 @@ public final class Terminal {
             case .row(let offset):
                 behavior.tag = GHOSTTY_TERMINAL_SCROLL_VIEWPORT_ROW
                 behavior.value.row = offset
+            case .prompt(let count):
+                behavior.tag = GHOSTTY_TERMINAL_SCROLL_VIEWPORT_DELTA_PROMPT
+                behavior.value.delta_prompt = count
             }
             return behavior
         }

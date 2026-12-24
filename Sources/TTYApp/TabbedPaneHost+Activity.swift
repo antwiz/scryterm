@@ -170,7 +170,8 @@ extension TabbedPaneHost {
     /// which has done its job.
     func pickActivityPane(_ position: Int) {
         guard let index = activityTabIndex, let panes = panes(atTab: index),
-            let view = panes.tree.leaves[safe: position].flatMap(panes.view(for:))
+            // The card has a row for each terminal, not for each pane.
+            let view = panes.terminalViews[safe: position]
         else { return }
         activityState.hovered = nil
         if activityState.pinned { toggleTabActivity() }

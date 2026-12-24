@@ -25,6 +25,8 @@ program do more than it should, for example:
   `control = panes`, the default
   ([docs/explainers/control.md](docs/explainers/control.md));
 - scrollback saved for session restore being readable by other users;
+- an update being accepted without a valid signature from Scry's key
+  ([docs/explainers/updates.md](docs/explainers/updates.md));
 - a forge token borrowed from `gh` or `glab` reaching any host but the
   one it belongs to, being written to disk, or appearing in a log or a URL
   ([docs/explainers/side-panel.md](docs/explainers/side-panel.md));
@@ -40,6 +42,12 @@ program do more than it should, for example:
 
 ## What Scry reads, and sends
 
+- **Updates**: a downloaded release asks `scryterm.com` for the list of
+  versions, once a day if you said it may (`update-checks`), or when you
+  choose Check for Updates…. The request names Scry's version and nothing
+  else about you or your Mac. The list and the download must both be signed
+  with Scry's key, and nothing is installed until you choose to. A build
+  from source never asks.
 - **CI** asks GitHub's or GitLab's API about the current branch's commit,
   and only that forge's API, with the token `gh auth token` or `glab`
   gives for that exact host. It never stores the token. It sends nothing

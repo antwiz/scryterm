@@ -31,6 +31,16 @@
 	<key>NSHighResolutionCapable</key>
 	<true/>
 
+	<!-- Updates. The feed and its key are added by a release. Everything a
+	     server says is signed, the list of versions as well as the zip, and
+	     checked before it is unpacked. Nothing is downloaded unasked. -->
+	<key>SUVerifyUpdateBeforeExtraction</key>
+	<true/>
+	<key>SURequireSignedFeed</key>
+	<true/>
+	<key>SUAllowsAutomaticUpdates</key>
+	<false/>
+
 	<!-- macOS holds a terminal responsible for what its programs reach for, and
 	     a program asking for a protected thing with no purpose string here can
 	     be refused or killed. So each is declared, in the terminal's words. -->
