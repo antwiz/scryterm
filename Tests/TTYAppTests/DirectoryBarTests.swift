@@ -212,3 +212,44 @@ private func click(_ button: SplitButton, in window: NSWindow, releasingAt offse
     bar.setFrameSize(NSSize(width: DirectoryBarView.leastWidthForButtons - 1, height: DirectoryBarView.height))
     #expect(bar.splitButtons.allSatisfy { $0.isHidden })
 }
+
+/// Buttons, a branch, a worktree and other agents' squares all want the
+/// bar's right end; in a narrow pane they used to be drawn over the folder.
+@MainActor
+@Test(arguments: [false, true]) func nothingInABarIsDrawnOverTheFolder(crowded: Bool) throws {
+    let bar = DirectoryBarView(frame: CGRect(x: 0, y: 0, width: 600, height: DirectoryBarView.height))
+    let overlap = DirectoryBarView.OverlapMark(colours: [.systemOrange], files: 2, warn: .systemOrange, words: "")
+    bar.show(
+        path: "/srv/projects/ferry", branch: "main", theme: nil, focused: true, ci: .done,
+        worktree: crowded ? "rate-limits" : nil, overlap: crowded ? overlap : nil)
+
+    var widthsWithoutBranch: [CGFloat] = []
+    for width in stride(from: CGFloat(100), through: 600, by: 1) {
+        bar.setFrameSize(NSSize(width: width, height: DirectoryBarView.height))
+        let image = try #require(bar.bitmapImageRepForCachingDisplay(in: bar.bounds))
+        bar.cacheDisplay(in: bar.bounds, to: image)
+
+        // In a sliver of a pane the warning about a shared file is all
+        // that fits; anywhere else the folder is there.
+        guard let folder = bar.hitAreas.last else {
+            #expect(crowded && width < 180, "no folder at \(width)")
+            continue
+        }
+        #expect(folder.segment.title == "ferry")
+        // A hit area reaches 5 points past the text on each side.
+        let end = folder.rect.maxX - 5
+        #expect(end <= bar.bounds.maxX)
+        #expect(folder.rect.width - 10 >= 8, "no width is no limit, and the name runs on at \(width)")
+        if let branch = bar.branchRect {
+            #expect(end < branch.minX, "the folder runs into the branch at \(width)")
+        } else {
+            widthsWithoutBranch.append(width)
+        }
+        for button in bar.splitButtons where !button.isHidden {
+            #expect(end < button.frame.minX, "the folder runs into a button at \(width)")
+            #expect((bar.branchRect?.maxX ?? 0) < button.frame.minX)
+        }
+    }
+    #expect(!widthsWithoutBranch.isEmpty, "the branch is what goes")
+    #expect(bar.branchRect != nil, "and is there when there is room")
+}

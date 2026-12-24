@@ -58,6 +58,12 @@ theme rule's red. An unfocused pane's bar is dimmed, as the pane is.
   and a press for VoiceOver. A bar under 140 points wide leaves them out,
   since the path needs the room, and with `directory-bar = off` there are
   none.
+- **In a narrow pane the branch goes and the folder stays**, since the end
+  of the path is what tells two panes apart, and the branch is on the tab's
+  card too. The folder's room is set aside first; other agents' squares, a
+  worktree, the dev server, the branch and its build then take what is left,
+  in that order. Never draw text into a width of zero: to AppKit that is no
+  limit, and it runs over its neighbour.
 - **The window hears of every split from `PaneContainerView.onSplit`**,
   whoever asked: a menu, a button, `scry-ctl`. It stops snapping to whole
   cells once there are two panes.

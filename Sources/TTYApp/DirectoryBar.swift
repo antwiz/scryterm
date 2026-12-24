@@ -124,7 +124,9 @@ final class DirectoryBarView: NSView {
     private var theme: ResolvedTheme?
     private var isFocused = false
     /// Where each shown segment was drawn, for clicks and hover.
-    private var hitAreas: [(rect: CGRect, segment: DirectoryPath.Segment)] = []
+    private(set) var hitAreas: [(rect: CGRect, segment: DirectoryPath.Segment)] = []
+    /// Where the branch was drawn, or nil when the bar had no room for it.
+    private(set) var branchRect: CGRect?
     private var hovered: Int?
     private var tracking: NSTrackingArea?
 
@@ -235,6 +237,7 @@ final class DirectoryBarView: NSView {
         linkRect = nil
         companionRect = nil
         overlapRect = nil
+        branchRect = nil
         let alpha: CGFloat = isFocused ? 1 : 0.7
         let inset: CGFloat = 10
         var x = inset
@@ -244,50 +247,6 @@ final class DirectoryBarView: NSView {
         guard let path else { return }
         var right = bounds.maxX - inset
         if let first = splitButtons.first, !first.isHidden { right = first.frame.minX - 8 }
-
-        // A worktree's name in an outline of its own, so two panes in two
-        // trees of one repository are told apart at a glance.
-        let label = worktree.map { Self.label(worktree: $0, branch: branch) }
-        let chip = label.map { Untrusted.text($0.name, limit: 60) }.flatMap { $0.isEmpty ? nil : $0 }
-        // The branch, right-aligned, with a glyph rather than a word.
-        if let branch = label == nil ? self.branch : label?.branch, !branch.isEmpty {
-            let text = NSAttributedString(
-                string: Untrusted.text(branch, limit: 60),
-                attributes: [
-                    .font: font(), .foregroundColor: ink.withAlphaComponent(0.6 * alpha),
-                ])
-            let width = min(ceil(text.size().width), bounds.width * 0.4)
-            let textRect = CGRect(x: right - width, y: textY(text), width: width, height: ceil(text.size().height))
-            text.draw(with: textRect, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
-            right = textRect.minX - 5
-            drawBranchGlyph(at: CGPoint(x: right - 8, y: bounds.midY), color: ink.withAlphaComponent(0.5 * alpha))
-            right -= 8 + (chip == nil ? 16 : 8)
-        }
-        if let chip {
-            right = drawWorktree(chip, right: right, alpha: alpha) - 12
-        }
-        // Is the branch green? The cheapest place to say, and it needs no
-        // panel open.
-        if branch?.isEmpty == false, drawCIMark(right: right + 2) { right -= 14 }
-        if let overlap { right = drawOverlap(overlap, right: right, alpha: alpha) - 12 }
-
-        // The dev server, as a link left of the branch: one click to the
-        // browser, no URL to read off the screen.
-        if let link {
-            let text = NSAttributedString(
-                string: ":\(link.port)",
-                attributes: [.font: font(), .foregroundColor: accent.withAlphaComponent(0.95 * alpha)])
-            let width = ceil(text.size().width)
-            let rect = CGRect(x: right - width, y: textY(text), width: width, height: ceil(text.size().height))
-            text.draw(with: rect, options: [.usesLineFragmentOrigin])
-            drawGlobe(at: CGPoint(x: rect.minX - 8, y: bounds.midY), color: accent.withAlphaComponent(0.8 * alpha))
-            linkRect = CGRect(x: rect.minX - 15, y: 0, width: width + 17, height: bounds.height)
-            right = rect.minX - 22
-        }
-
-        // A folder glyph, then the path.
-        drawFolderGlyph(at: CGPoint(x: x, y: bounds.midY), color: accent.withAlphaComponent(0.85 * alpha))
-        x += 12 + 7
 
         let segments = DirectoryPath.segments(of: path)
         let texts = segments.enumerated().map { index, segment in
@@ -299,6 +258,78 @@ final class DirectoryBarView: NSView {
                     .foregroundColor: ink.withAlphaComponent((last ? 0.95 : 0.6) * alpha),
                 ])
         }
+        // What is left once the folder the pane is in has its place. A pane
+        // may be too narrow for the rest, which then goes, least telling
+        // first: the branch is on the tab's card and in the side panel too.
+        let gap: CGFloat = 5
+        let folderGlyph: CGFloat = 19
+        let folder = ceil(texts.last?.size().width ?? 0)
+        var room = right - x - folderGlyph - min(folder, bounds.width * 0.4)
+        if let overlap { room -= Self.width(of: overlap) + 12 }
+
+        // A worktree's name in an outline of its own, so two panes in two
+        // trees of one repository are told apart at a glance.
+        let label = worktree.map { Self.label(worktree: $0, branch: branch) }
+        var chip = label.map { Untrusted.text($0.name, limit: 60) }.flatMap { $0.isEmpty ? nil : $0 }
+        if let name = chip {
+            let width = Self.worktreeGlyph + 17 + min(ceil(worktreeText(name).size().width), bounds.width * 0.3) + 12
+            if width <= room { room -= width } else { chip = nil }
+        }
+        var port = link.map {
+            NSAttributedString(
+                string: ":\($0.port)",
+                attributes: [.font: font(), .foregroundColor: accent.withAlphaComponent(0.95 * alpha)])
+        }
+        if let text = port {
+            let width = ceil(text.size().width) + 22
+            if width <= room { room -= width } else { port = nil }
+        }
+        // The branch, right-aligned, with a glyph rather than a word.
+        if let branch = label == nil ? self.branch : label?.branch, !branch.isEmpty {
+            let text = NSAttributedString(
+                string: Untrusted.text(branch, limit: 60),
+                attributes: [
+                    .font: font(), .foregroundColor: ink.withAlphaComponent(0.6 * alpha),
+                ])
+            let natural = ceil(text.size().width)
+            let beside: CGFloat = 5 + 8 + (chip == nil ? 16 : 8)
+            let width = min(natural, bounds.width * 0.4, room - beside)
+            // Cut to a letter or two it says nothing.
+            if width >= min(natural, 40) {
+                let textRect = CGRect(x: right - width, y: textY(text), width: width, height: ceil(text.size().height))
+                text.draw(with: textRect, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+                right = textRect.minX - 5
+                drawBranchGlyph(at: CGPoint(x: right - 8, y: bounds.midY), color: ink.withAlphaComponent(0.5 * alpha))
+                right -= 8 + (chip == nil ? 16 : 8)
+                room -= width + beside
+                branchRect = textRect
+            }
+        }
+        if let chip {
+            right = drawWorktree(chip, right: right, alpha: alpha) - 12
+        }
+        // Is the branch green? The cheapest place to say, and it needs no
+        // panel open.
+        if branchRect != nil || chip != nil, branch?.isEmpty == false, room >= 14, drawCIMark(right: right + 2) {
+            right -= 14
+        }
+        if let overlap { right = drawOverlap(overlap, right: right, alpha: alpha) - 12 }
+
+        // The dev server, as a link left of the branch: one click to the
+        // browser, no URL to read off the screen.
+        if let text = port {
+            let width = ceil(text.size().width)
+            let rect = CGRect(x: right - width, y: textY(text), width: width, height: ceil(text.size().height))
+            text.draw(with: rect, options: [.usesLineFragmentOrigin])
+            drawGlobe(at: CGPoint(x: rect.minX - 8, y: bounds.midY), color: accent.withAlphaComponent(0.8 * alpha))
+            linkRect = CGRect(x: rect.minX - 15, y: 0, width: width + 17, height: bounds.height)
+            right = rect.minX - 22
+        }
+
+        // A folder glyph, then the path.
+        drawFolderGlyph(at: CGPoint(x: x, y: bounds.midY), color: accent.withAlphaComponent(0.85 * alpha))
+        x += folderGlyph
+
         let separator = NSAttributedString(
             string: "›",
             attributes: [
@@ -309,7 +340,6 @@ final class DirectoryBarView: NSView {
             attributes: [
                 .font: font(), .foregroundColor: ink.withAlphaComponent(0.5 * alpha),
             ])
-        let gap: CGFloat = 5
         let separatorWidth = ceil(separator.size().width) + 2 * gap
         let start = DirectoryPath.folded(
             widths: texts.map { ceil($0.size().width) },
@@ -317,7 +347,8 @@ final class DirectoryBarView: NSView {
             ellipsis: ceil(ellipsis.size().width),
             fitting: right - x
         )
-        if start > 0 {
+        // No ellipsis where it would take the folder's own room.
+        if start > 0, x + ceil(ellipsis.size().width) + separatorWidth + folder <= right {
             ellipsis.draw(at: CGPoint(x: x, y: textY(ellipsis)))
             x += ceil(ellipsis.size().width)
             separator.draw(at: CGPoint(x: x + gap, y: textY(separator)))
@@ -325,7 +356,11 @@ final class DirectoryBarView: NSView {
         }
         for index in start..<segments.count {
             let text = texts[index]
-            let width = min(ceil(text.size().width), max(0, right - x))
+            let natural = ceil(text.size().width)
+            let width = min(natural, right - x)
+            // To AppKit a width of zero is no limit, and the text runs on
+            // over whatever is beside it.
+            guard width >= min(natural, 8) else { break }
             let rect = CGRect(x: x, y: textY(text), width: width, height: ceil(text.size().height))
             if hovered == hitAreas.count {
                 ink.withAlphaComponent(0.1).setFill()
@@ -357,14 +392,20 @@ final class DirectoryBarView: NSView {
         return branch.split(separator: "/").last.map(String.init) == worktree ? (branch, nil) : (worktree, branch)
     }
 
-    /// The worktree's outline, ending at `right`; returns where it starts.
-    private func drawWorktree(_ name: String, right: CGFloat, alpha: CGFloat) -> CGFloat {
-        let text = NSAttributedString(
+    private static let worktreeGlyph: CGFloat = 9
+
+    private func worktreeText(_ name: String, alpha: CGFloat = 1) -> NSAttributedString {
+        NSAttributedString(
             string: name,
             attributes: [.font: font(bold: true), .foregroundColor: ink.withAlphaComponent(0.85 * alpha)])
+    }
+
+    /// The worktree's outline, ending at `right`; returns where it starts.
+    private func drawWorktree(_ name: String, right: CGFloat, alpha: CGFloat) -> CGFloat {
+        let text = worktreeText(name, alpha: alpha)
         let size = text.size()
         let width = min(ceil(size.width), bounds.width * 0.3)
-        let glyph: CGFloat = 9
+        let glyph = Self.worktreeGlyph
         // A theme's focus colour is often deliberately quiet, and this has
         // to be seen, so it is lifted toward the text.
         let accent = accent.blended(withFraction: 0.35, of: ink) ?? accent
@@ -406,24 +447,33 @@ final class DirectoryBarView: NSView {
         front.stroke()
     }
 
+    private static let countFont = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .semibold)
+
+    private static func squaresWidth(of mark: OverlapMark) -> CGFloat {
+        CGFloat(min(mark.colours.count, 4)) * 11 - 3
+    }
+
+    /// The room `drawOverlap` takes from the bar.
+    private static func width(of mark: OverlapMark) -> CGFloat {
+        guard mark.files > 0 else { return squaresWidth(of: mark) + 5 }
+        let count = NSAttributedString(string: "\(mark.files)", attributes: [.font: countFont])
+        return squaresWidth(of: mark) + ceil(count.size().width) + 28
+    }
+
     /// The other agents' squares, ending at `right`; returns where the mark
     /// starts. Quiet while they only share the checkout; once they share a
     /// file, the waiting dot and a count, on amber: it is the user's move.
     private func drawOverlap(_ mark: OverlapMark, right: CGFloat, alpha: CGFloat) -> CGFloat {
         let size: CGFloat = 8
         let colours = mark.colours.prefix(4)
-        let squares = CGFloat(colours.count) * (size + 3) - 3
+        let squares = Self.squaresWidth(of: mark)
         var left = right - squares
         if mark.files > 0 {
             let count = NSAttributedString(
                 string: "\(mark.files)",
-                attributes: [
-                    .font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .semibold),
-                    .foregroundColor: ink.withAlphaComponent(0.95),
-                ])
-            let width = ceil(count.size().width)
-            let pill = CGRect(
-                x: right - squares - width - 28, y: bounds.midY - 8, width: squares + width + 28, height: 16)
+                attributes: [.font: Self.countFont, .foregroundColor: ink.withAlphaComponent(0.95)])
+            let width = Self.width(of: mark)
+            let pill = CGRect(x: right - width, y: bounds.midY - 8, width: width, height: 16)
             let shape = NSBezierPath(roundedRect: pill.insetBy(dx: 0.5, dy: 0.5), xRadius: 5, yRadius: 5)
             mark.warn.withAlphaComponent(0.24).setFill()
             shape.fill()
