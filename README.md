@@ -129,12 +129,12 @@ This puts the latest release in Applications, or replaces an older copy. It
 checks the download and its signature first, and never asks for a password.
 [What the script does](docs/explainers/installing.md).
 
-**Or download** `Scry-<version>.zip` from [Releases](../../releases), unzip it
-and move `Scry.app` to Applications. Each release lists its SHA-256, to
-compare with your download's:
+**Or download** `Scry-<version>.dmg` from [Releases](../../releases), open it
+and drag Scry to Applications. Each release has a `.sha256` file to compare
+with your download's:
 
 ```bash
-shasum -a 256 ~/Downloads/Scry-<version>.zip
+shasum -a 256 ~/Downloads/Scry-<version>.dmg
 ```
 
 Releases are signed and notarized by Apple. Scry updates itself from then on:

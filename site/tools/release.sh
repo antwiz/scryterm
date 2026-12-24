@@ -7,6 +7,7 @@
 # them), so no zip is ever committed here. The feed and the installer each
 # name the zip they are for, and nothing goes up unless all three agree: an
 # app offered a download that is missing or another release's refuses it.
+# The disk image stays on GitHub, where the download button leads.
 set -eu
 cd "$(dirname "$0")/.."
 . ./site.env
@@ -33,6 +34,9 @@ grep -qx "SHA256=\"$sum\"" "$files/install.sh" || fail "install.sh is for anothe
 grep -qx "URL=\"$SITE/download/$zip\"" "$files/install.sh" || fail "install.sh downloads from somewhere else."
 grep -q "url=\"$SITE/download/$zip\"" "$files/appcast.xml" || fail "appcast.xml offers something else."
 grep -q "sparkle:edSignature=" "$files/appcast.xml" || fail "appcast.xml is not signed."
+grep -q "  ${zip%.zip}.dmg\$" "$files/${zip%.zip}.sha256" || fail "its .sha256 names no disk image to download."
+gh release view "$tag" --repo "$APP_REPO" --json assets --jq '.assets[].name' | grep -qx "${zip%.zip}.dmg" ||
+  fail "${zip%.zip}.dmg is not attached to it, and the download button leads there."
 touch "$files/complete"
 
 mkdir -p "$dist/download"

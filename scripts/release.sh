@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Builds a release of Scry to hand to other people: build/Scry-<version>.zip.
+# Builds a release of Scry to hand to other people: build/Scry-<version>.zip,
+# which updates and the install script use, and the .dmg people download.
 #
 #   scripts/release.sh
 #   SCRY_SIGN_IDENTITY="Developer ID Application: Name (TEAMID)" \
@@ -10,7 +11,7 @@
 # keychain (`security find-identity -v -p codesigning` lists them), and
 # SCRY_NOTARY_PROFILE a notarytool profile saved once with
 #   xcrun notarytool store-credentials scry --apple-id … --team-id …
-# Without them the zip is signed ad hoc and runs only where it was built.
+# Without them both are signed ad hoc and run only where they were built.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -20,6 +21,7 @@ name="$(sed -n 's/^NAME="\(.*\)"$/\1/p' scripts/bundle-app.sh)"
 version="$(sed -n 's/^VERSION="\(.*\)"$/\1/p' scripts/bundle-app.sh)"
 app="build/$name.app"
 zip="build/$name-$version.zip"
+dmg="build/$name-$version.dmg"
 identity="${SCRY_SIGN_IDENTITY:-}"
 profile="${SCRY_NOTARY_PROFILE:-}"
 
@@ -59,7 +61,7 @@ else
     echo "warning: no SCRY_SIGN_IDENTITY; signed ad hoc, so other Macs will refuse to open it" >&2
 fi
 
-rm -f "$zip"
+rm -f "$zip" "$dmg"
 # ditto, not zip: it keeps the extended attributes and symlinks a bundle needs.
 ditto -c -k --keepParent "$app" "$zip"
 
@@ -73,5 +75,7 @@ if [[ -n "$profile" ]]; then
     spctl --assess --type execute --verbose "$app"
 fi
 
-shasum -a 256 "$zip"
-echo "released $zip"
+scripts/dmg.sh "$app" "$dmg"
+
+shasum -a 256 "$zip" "$dmg"
+echo "released $zip and $dmg"

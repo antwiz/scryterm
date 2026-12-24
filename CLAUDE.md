@@ -72,7 +72,8 @@ the detail.
 - `Sources/ttybench` — the benchmark `scripts/bench.sh` runs.
 - `scripts/app` — what `scripts/bundle-app.sh` wraps round `scry`: the
   `Info.plist`, the entitlements and the generator of the icon.
-- `scripts/release.sh` — a signed, notarized zip to hand out;
+- `scripts/release.sh` — a signed, notarized zip and disk image
+  (`scripts/dmg.sh`) to hand out;
   `scripts/notices.sh` writes `THIRD_PARTY_NOTICES.txt`.
 - `site` — the website, with its own `CLAUDE.md`: `site/public` is the
   page, deployed to a Cloudflare Worker by `.github/workflows/site.yml`.

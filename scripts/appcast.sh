@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # Writes what a release puts on the website, in build/update: the zip under its
 # release's name and its SHA-256, the signed feed installed copies of Scry read
-# to learn there is something newer, and install.sh, which installs that zip.
+# to learn there is something newer, install.sh, which installs that zip, and
+# the disk image people download.
 #
 #   scripts/appcast.sh v0.1.0-beta.4 [notes.md]
 #
-# Run it on the zip scripts/release.sh made. Attach the four files to the
+# Run it on what scripts/release.sh made. Attach the five files to the
 # GitHub release, then name that release in site/site.env: the site fetches
 # them when it is built. The feed is signed as a whole: edit it by hand and
 # every copy refuses it.
@@ -25,7 +26,10 @@ notes="${2:-}"
 name="$(sed -n 's/^NAME="\(.*\)"$/\1/p' scripts/bundle-app.sh)"
 version="$(sed -n 's/^VERSION="\(.*\)"$/\1/p' scripts/bundle-app.sh)"
 zip="build/$name-$version.zip"
-[[ -f "$zip" ]] || { echo "no $zip: run scripts/release.sh first" >&2; exit 1; }
+dmg="build/$name-$version.dmg"
+for made in "$zip" "$dmg"; do
+    [[ -f "$made" ]] || { echo "no $made: run scripts/release.sh first" >&2; exit 1; }
+done
 prefix="${SCRY_UPDATE_DOWNLOAD_URL:-$SITE/download}"
 
 out="build/update"
@@ -45,9 +49,12 @@ vendor/sparkle/bin/generate_appcast "${key[@]}" --maximum-versions 1 --maximum-d
 rm -f "$out/$name-${tag#v}.md"
 grep -q 'sparkle:edSignature' "$out/appcast.xml" || { echo "the update was not signed" >&2; exit 1; }
 
+# Only now: generate_appcast takes every archive it finds for an update.
+cp "$dmg" "$out/$name-${tag#v}.dmg"
+(cd "$out" && shasum -a 256 "$name-${tag#v}.zip" "$name-${tag#v}.dmg" > "$name-${tag#v}.sha256")
+
 # The installer names one zip by its hash and the signature it must carry, all
 # read from the zip itself, so neither can be left at the last release's.
-(cd "$out" && shasum -a 256 "$name-${tag#v}.zip" > "$name-${tag#v}.sha256")
 unpacked="$(mktemp -d)"
 trap 'rm -rf "$unpacked"' EXIT
 ditto -x -k "$out/$name-${tag#v}.zip" "$unpacked"
@@ -61,7 +68,7 @@ sed -e "s|__NAME__|$name|g" \
     -e "s|__SITE__|$SITE|g" \
     -e "s|__VERSION__|${tag#v}|g" \
     -e "s|__URL__|$prefix/$name-${tag#v}.zip|g" \
-    -e "s|__SHA256__|$(cut -d ' ' -f 1 "$out/$name-${tag#v}.sha256")|g" \
+    -e "s|__SHA256__|$(shasum -a 256 "$out/$name-${tag#v}.zip" | cut -d ' ' -f 1)|g" \
     -e "s|__IDENTIFIER__|$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")|g" \
     -e "s|__MACOS__|$(plutil -extract LSMinimumSystemVersion raw "$app/Contents/Info.plist")|g" \
     -e "s|__TEAM__|$team|g" scripts/app/install.sh > "$out/install.sh"

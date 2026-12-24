@@ -138,7 +138,8 @@ SCRY_NOTARY_PROFILE=scry scripts/release.sh
 
 `scripts/release.sh` builds the app, signs it with the Developer ID under the
 hardened runtime, notarizes and staples it, and writes
-`build/Scry-<version>.zip` with its SHA-256. The version is `VERSION` in
+`build/Scry-<version>.zip` and `.dmg` with their SHA-256s. The
+[disk image](explainers/installing.md#the-disk-image) is notarized as well. The version is `VERSION` in
 `scripts/bundle-app.sh`; the build number is the commit count. The notary
 profile is saved once, with `xcrun notarytool store-credentials scry`.
 Without the two variables the zip is signed ad hoc and runs only on the Mac
