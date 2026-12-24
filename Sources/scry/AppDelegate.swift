@@ -838,7 +838,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func runCaptureHooks(_ window: TerminalWindow) {
         if options.showChanges { window.toggleChanges() }
         if options.showFiles { window.toggleFiles() }
-        if !options.splits.isEmpty || options.firstPaneIsCompanion || options.extraTabs > 0 {
+        if !options.splits.isEmpty || options.firstPaneIsCompanion || options.extraTabs > 0
+            || !options.sectionPanes.isEmpty
+        {
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(600))
                 for split in self.options.splits {
@@ -858,6 +860,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
                 // Last, so the splits and tabs go where they would by hand.
                 if self.options.showDashboard { window.toggleDashboard() }
+                for section in self.options.sectionPanes {
+                    window.togglePane(of: section)
+                    try? await Task.sleep(for: .milliseconds(200))
+                }
             }
         } else if options.showDashboard {
             window.toggleDashboard()
