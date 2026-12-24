@@ -35,6 +35,16 @@ section() {
     cat "$ghostty/LICENSE"
     section "uucode" "https://github.com/jacobsandlund/uucode -- MIT"
     cat "$deps/$uucode_hash/LICENSE.md"
+    # It names the licenses of what it includes -- Unicode's data, a UTF-8
+    # decoder -- but its package leaves their texts out, so they are kept in
+    # scripts/licenses. One it names and we lack stops the script.
+    grep -o '(\./licenses/[^)]*)' "$deps/$uucode_hash/LICENSE.md" | sed 's/.*\/\(.*\))/\1/' |
+        while read -r name; do
+            text="$root/scripts/licenses/uucode/$name"
+            [[ -f "$text" ]] || { echo "uucode names $name; add it from its repository as $text" >&2; exit 1; }
+            section "uucode: $name" "https://github.com/jacobsandlund/uucode/blob/main/licenses/$name"
+            cat "$text"
+        done
     # Vendored as one amalgamated file, without its license file; simdutf is
     # dual-licensed MIT or Apache-2.0, and this is its MIT notice.
     section "simdutf" "https://github.com/simdutf/simdutf -- MIT or Apache-2.0"
