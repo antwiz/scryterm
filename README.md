@@ -1,5 +1,8 @@
 <p align="center">
-  <img src="site/public/icon.png" width="112" alt="">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="site/public/icon-day.png">
+    <img src="site/public/icon.png" width="128" alt="">
+  </picture>
 </p>
 
 <h1 align="center">Scry</h1>

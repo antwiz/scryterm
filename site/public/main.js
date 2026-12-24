@@ -4,6 +4,8 @@
 import { startDemo } from "./demo.js";
 import { startFeatures } from "./features.js";
 import { startField } from "./field.js";
+import { startOrb } from "./orb.js";
+import { startBlood } from "./blood.js";
 import { px } from "./px.js";
 import { isMuted, play, setMuted } from "./sound.js";
 import { startSpells } from "./spell.js";
@@ -47,6 +49,7 @@ function wear(change) {
   root.style.removeProperty("--accent"); // A theme brings its own.
   root.dataset.theme = look.theme;
   root.dataset.page = look.page;
+  document.querySelector(".brand img").src = look.page === "day" ? "icon-day.png" : "icon.png";
   for (const button of themeButtons.children) {
     button.setAttribute("aria-pressed", String([look.theme, look.page].includes(button.dataset.value)));
   }
@@ -91,14 +94,21 @@ for (const link of document.querySelectorAll('a[href="#vision"]')) {
 if (location.hash === "#vision") openVision("auto");
 addEventListener("hashchange", () => location.hash === "#vision" && openVision("auto"));
 
-// The ball shows the demo's state in its glass, and rings when it is tapped.
-ball.removeAttribute("tabindex");
-let taps = 0;
-ball.addEventListener("click", () => {
-  play("write", taps % 2, taps++ % 9);
-  ball.classList.remove("rung");
-  void ball.offsetWidth;
-  ball.classList.add("rung");
+// The icon is the way to the demo: its mist blows open, the page goes down to
+// the terminal, and the next key is the terminal's.
+const orb = startOrb(ball, { still: reduce });
+startBlood(document.querySelector(".blood"), { still: reduce });
+ball.addEventListener("click", (event) => {
+  if (event.metaKey || event.ctrlKey || event.shiftKey) return;
+  event.preventDefault();
+  play("part", 0.12);
+  orb?.open();
+  setTimeout(() => {
+    document.getElementById("try").scrollIntoView({ behavior: reduce ? "auto" : "smooth" });
+    const next = document.querySelector("#try .yes");
+    if (next.checkVisibility?.() ?? next.offsetParent) next.focus({ preventScroll: true });
+    else ball.blur();
+  }, reduce ? 0 : 260);
 });
 
 // --- The features ----------------------------------------------------------------------

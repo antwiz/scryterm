@@ -31,8 +31,8 @@ const DARTS = 5;
 const FIRE = ["#7a2338", "#d9421f", "#ff8a2b", "#ffd24a", "#fff6d6"];
 let magic = FIRE;
 
-// A control's clicks are its own, but for the crystal ball's.
-const CONTROLS = "a, button:not(.ball), input, video, canvas, label";
+// A control's clicks are its own.
+const CONTROLS = "a, button, input, video, canvas, label";
 const TARGETS = "a, button, input, video, summary";
 // Three quick clicks here select a paragraph, which the reader may be after.
 const WORDS = "p, h1, h2, h3, li, code, pre, figcaption";

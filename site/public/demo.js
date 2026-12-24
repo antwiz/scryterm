@@ -656,7 +656,7 @@ export function startDemo(root, { onMood = () => {}, onTheme = () => {}, themes 
     step = null;
     busy = true;
     root.dataset.step = "end";
-    setHint("That's Scry. Get it for your Mac, or keep playing.");
+    setHint("That's Scry. Copy the command to install it, or keep playing.");
     guide.querySelector(".go").hidden = true;
     const download = el("a", "button primary", "Download for Mac");
     download.href = releases;
@@ -673,8 +673,48 @@ export function startDemo(root, { onMood = () => {}, onTheme = () => {}, themes 
     const tab = addTab("zsh");
     tab.project = "tides";
     show(tab, { quiet: true });
+    installLine(tab);
     line(tab, ["dim", "This tab is yours. Try "], ["link", "help"], ["dim", ", or open an agent: "], ["link", AGENTS.join(", ")], ["dim", "."]);
     freePrompt(tab);
+  }
+
+  // The real command, to copy into a real terminal: nothing is installed from
+  // here. The address is the page's own (data-install), filled in at build.
+  function installLine(tab) {
+    line(tab, ["dim", "To install Scry on your Mac, run this in your own terminal:"]);
+    const words = span("", "");
+    // On a narrow screen it breaks after the address, not inside a name.
+    words.append(...root.dataset.install.split(/(?<=\w\/)(?=\w)/).flatMap((part, i) => (i ? [el("wbr"), part] : [part])));
+    const button = el("button", "copy-icon", px("copy", 2));
+    button.type = "button";
+    const label = (text) => {
+      button.title = text;
+      button.setAttribute("aria-label", text);
+    };
+    label("Copy the install command");
+    const said = span("copied", "");
+    said.setAttribute("role", "status");
+    let back = 0;
+    button.addEventListener("click", async () => {
+      clearTimeout(back);
+      try {
+        await navigator.clipboard.writeText(root.dataset.install);
+        play("tab");
+        button.replaceChildren(px("tick", 2));
+        button.classList.add("done");
+        said.textContent = "Copied";
+      } catch {
+        // No clipboard to write to, so the words are selected for the reader.
+        getSelection().selectAllChildren(words);
+        said.textContent = "Selected, now copy it";
+      }
+      back = setTimeout(() => {
+        button.replaceChildren(px("copy", 2));
+        button.classList.remove("done");
+        said.textContent = "";
+      }, 2400);
+    });
+    line(tab, el("span", "command", span("p", "$"), " ", words), button, said).classList.add("get-scry");
   }
 
   function freePrompt(tab) {
@@ -730,7 +770,9 @@ export function startDemo(root, { onMood = () => {}, onTheme = () => {}, themes 
     });
     tab.screen.append(form);
     dress();
-    tab.screen.addEventListener("click", () => getSelection().isCollapsed && input.focus({ preventScroll: true }));
+    tab.screen.addEventListener("click", (event) => {
+      if (!event.target.closest("button") && getSelection().isCollapsed) input.focus({ preventScroll: true });
+    });
   }
 
   // What an agent does with a request here: the look of a turn, and an honest
@@ -760,7 +802,7 @@ export function startDemo(root, { onMood = () => {}, onTheme = () => {}, themes 
     const say = (...parts) => line(tab, ...parts);
     const COMMANDS = {
       help() {
-        for (const [what, does] of [["ls", "list the files"], ["cat <file>", "open one"], [AGENTS.slice(0, 2).join(", ") + ",", "open a coding agent"], [AGENTS.slice(2).join(", "), ""], ["moon", "play with the page again"], [`theme <name>`, themes.join(", ")], ["day, night", "change the light"], ["cat vision.md", "why Scry exists"], ["download", "get the app"], ["again", "start over"]]) {
+        for (const [what, does] of [["ls", "list the files"], ["cat <file>", "open one"], [AGENTS.slice(0, 2).join(", ") + ",", "open a coding agent"], [AGENTS.slice(2).join(", "), ""], ["moon", "play with the page again"], [`theme <name>`, themes.join(", ")], ["day, night", "change the light"], ["cat vision.md", "why Scry exists"], ["install", "put Scry on your Mac"], ["again", "start over"]]) {
           say(["strong", what.padEnd(15)], ["dim", does]);
         }
       },
@@ -783,6 +825,10 @@ export function startDemo(root, { onMood = () => {}, onTheme = () => {}, themes 
       night: () => onTheme({ page: "night" }),
       vision: () => behind(() => cat(tab)),
       download: () => document.getElementById("download").scrollIntoView({ behavior: still ? "auto" : "smooth" }),
+      install: () => installLine(tab),
+      curl() {
+        say(["dim", "That one is for your own terminal. Nothing is installed from this page."]);
+      },
       clear: () => tab.screen.querySelectorAll(".line:not(.prompt)").forEach((row) => row.remove()),
       again: () => begin(true),
       git: () => say("a1c0de5 Let the moon pull the sea"),

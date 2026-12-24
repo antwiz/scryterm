@@ -15,6 +15,8 @@ const ART = {
   idle: ["....", ".dd.", ".dd.", "...."],
   sheets: ["..cccc", "..c..c", "aaaa.c", "a..acc", "a..a..", "aaaa.."],
   hollow: ["cccc", "c..c", "c..c", "cccc"],
+  copy: ["cccccc..", "c....c..", "c.cccccc", "c.c....c", "c.c....c", "ccc....c", "..c....c", "..cccccc"],
+  tick: [".......c", "......cc", "c....cc.", "cc..cc..", ".cccc...", "..cc...."],
   sound: ["...c......", "..cc...c..", "cccc.c..c.", "cccc..c.c.", "cccc..c.c.", "cccc.c..c.", "..cc...c..", "...c......"],
   muted: ["...c......", "..cc......", "cccc.c...c", "cccc..c.c.", "cccc...c..", "cccc..c.c.", "..cc.c...c", "...c......"],
 };

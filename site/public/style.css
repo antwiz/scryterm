@@ -337,19 +337,23 @@ code { font: 0.88em var(--mono); }
 
 main > section { padding: 128px var(--gutter) 0; }
 main > section[id] { scroll-margin-top: -56px; }
-main > .try[id] { scroll-margin-top: 0; }
+main > .try[id] { scroll-margin-top: -16px; }
 main > .hero { padding-top: clamp(20px, 5vh, 52px); display: flex; align-items: center; justify-content: space-between; gap: 2rem; }
 .hero h1 { max-width: 9.5em; margin-bottom: 0; }
-.ball { flex: none; padding: 12px; background: none; border: 0; cursor: pointer; --glass: var(--accent); }
-.ball[data-mood="waiting"] { --glass: var(--warn); }
-.ball svg { display: block; width: clamp(96px, 15vw, 168px); height: auto; }
-.ball svg [fill="var(--accent)"], .ball svg [style*="--accent)"] { fill: var(--glass); }
-.ball svg [fill="var(--accent-2)"] { fill: color-mix(in srgb, var(--glass) 55%, white); }
-.ball.rung { animation: ring 0.32s steps(4); }
-@keyframes ring { 25% { transform: translate(-4px, 0); } 50% { transform: translate(4px, -4px); } 75% { transform: translate(-4px, 0); } }
-.ball[data-mood="working"] svg { animation: hover 1.6s steps(2) infinite; }
-@keyframes hover { 50% { transform: translateY(-8px); } }
-@media (max-width: 760px) { .ball { display: none; } }
+/* The app's icon, live (orb.js), at whole CSS pixels per art pixel. The
+   picture stands in without the script; its margins are the icon's own.
+   orb.js reads the theme from these colours, and paints them itself. */
+.ball { flex: none; display: block; width: 240px; height: 240px; transition: transform 0.12s steps(3); -webkit-tap-highlight-color: transparent; }
+.ball canvas, .ball img { display: block; image-rendering: pixelated; }
+.ball canvas { width: 100%; height: 100%; color: var(--accent); border: 0 solid var(--page); outline: 0 solid var(--warn); }
+.ball img { width: 128%; height: 128%; margin: -14%; }
+.ball:hover { transform: translateY(-6px); }
+.ball:active { transform: translateY(6px); }
+@media (max-width: 1000px) { .ball { width: 200px; height: 200px; } }
+@media (max-width: 760px) {
+  main > .hero { flex-direction: column; align-items: flex-start; gap: 1.4rem; }
+  .ball { order: -1; width: 160px; height: 160px; }
+}
 
 /* --- The demo ---------------------------------------------------------------------- */
 
@@ -424,6 +428,17 @@ button.tab { cursor: pointer; }
 .window .screen { position: absolute; inset: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
 .screen .line { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .screen .prompt:not(:first-child) { margin-top: 0.8em; }
+.screen .get-scry { display: flex; align-items: center; gap: 12px; margin: 0.6em 0 1.2em; }
+.screen .get-scry .command { padding: 8px 12px; border-radius: 6px; background: var(--sunk); box-shadow: inset 0 0 0 1px var(--line); user-select: text; }
+.copy-icon { flex: none; display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 6px; background: var(--raised); color: var(--dim); cursor: pointer; }
+.copy-icon:hover { color: var(--text); }
+.copy-icon.done { color: var(--good); }
+.copied { color: var(--good); font-size: 0.92em; }
+@media (max-width: 640px) {
+  .screen .get-scry { gap: 8px; }
+  .screen .get-scry .command { flex: 1 1 0; padding: 8px 10px; font-size: 12px; }
+  .copied { position: absolute; clip-path: inset(50%); } /* The tick says it. */
+}
 .window .line.new { animation: glow 1.4s ease-out; }
 @keyframes glow { from { background: color-mix(in srgb, var(--accent) 24%, transparent); } }
 .p { color: var(--accent); font-weight: 500; }
@@ -728,8 +743,13 @@ button.cell:hover { border-color: var(--text); }
 
 /* --- Download and the foot ---------------------------------------------------------------- */
 
-.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 1.4rem; margin: 1.8rem 0 3.5rem; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 1.4rem; margin: 1.8rem 0 2rem; }
 .soon { color: var(--dim); font-size: 0.95rem; }
+/* blood.js draws the mist and the drips, and reads its three reds from here. */
+.blood { position: relative; display: grid; justify-items: center; gap: 2.6rem; margin: 0 0 3.5rem; padding: 88px 16px 88px; text-align: center; color: light-dark(#8f1220, #f0808a); }
+.blood b, .blood span { position: relative; }
+.blood b { font: 400 clamp(3.4rem, 9vw, 5.4rem)/0.8 var(--pixel); color: light-dark(#a51a2a, #cc2f40); }
+.blood canvas { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; border: 0 solid light-dark(#f3c3c6, #3a0a12); color: light-dark(#e08a92, #6e0f1c); outline: 0 solid light-dark(#c2404d, #a81c2c); }
 .install { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2.4rem 4rem; padding-top: 2rem; border-top: 1px solid var(--line); }
 .install p { color: var(--dim); }
 .install b, .install code { color: var(--text); font-weight: 550; }

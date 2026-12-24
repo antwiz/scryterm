@@ -25,10 +25,10 @@ notes, drafts and tools out of `public/`.
   and a still `.png` for reduced motion. A GIF with transparency is whole
   frames and ten times the size. Show a sprite at a whole multiple of its
   art (`--n` is its width in art pixels), or the browser resamples it.
-- **The icon** (`public/icon.png`, 256 pixels, and `public/favicon.png`,
-  64) is the app's `scripts/app/icon.py` output shrunk with `sips -z`.
-  Rewrite both when the app's icon changes. Both, and the page, use the
-  colours of the app's default theme.
+- **The icons** (`public/icon.png`, 256 pixels, `public/favicon.png`, 64,
+  and the `-day` of each) are the app's `scripts/app/icon.py` output shrunk
+  by `scripts/site-icons.sh`. Rerun it when the app's icon changes. They, and
+  the page, use the colours of the app's default theme.
 
 ## Working on the page
 
@@ -78,6 +78,10 @@ notes, drafts and tools out of `public/`.
   "working" line. Each is an impression in the page's own type and pixels,
   never a copy of its logo or screen, with no version or model to go stale.
   The last tab opens one by name, and its answers say they are only drawn.
+- **The last tab gives the install command** with a copy icon, and never
+  pretends to run it. The command is the page's `data-install`, and the script
+  it fetches is written for each release: do not deploy the page before
+  `/install.sh` answers.
 - A restart raises `run`, and whatever the last run was waiting on throws
   `Stopped`. Wait only through `wait()`, or an old run writes into the new.
 - Enter belongs to the demo only while it is on screen and nothing else has
@@ -96,6 +100,13 @@ notes, drafts and tools out of `public/`.
   runs it is capped at 30 frames a second and sleeps on a timer between
   them; at two CSS pixels per cell, keep its per-pixel work as small as it
   is now, and skip the pointer's mist where nothing stirred it.
+- **The icon at the top (`orb.js`) is the app's, live**, and a link to the
+  demo. At rest it is `scripts/app/icon.py`'s drawing pixel for pixel, which
+  `scripts/site-icons.sh --check` proves, so change the two together. It moves
+  only while it is on screen and for a few seconds after the pointer does. In
+  another theme it takes that theme's colours.
+- **The Windows teaser (`blood.js`)** is text in the page, with the mist and
+  drips drawn round it. It names no date, and comes out when there is a build.
 - **The toy (`tides.js`) settles**: frames stop once the water is still and
   start again when the moon moves. Nothing on the page may loop
   unconditionally but the CSS that shows a state.
@@ -105,7 +116,7 @@ notes, drafts and tools out of `public/`.
   and the choice is kept.
 - **Clicks on the page itself are spells (`spell.js`).** One with no sound of
   its own swishes, so give a new control its own and it is never doubled.
-  Three quick ones call a fireball out of the crystal ball onto the pointer,
+  Three quick ones call a fireball out of the crystal ball in the icon onto the pointer,
   and the third fireball in a row is a meteor; three with a pause after each
   send five darts to the nearest control, which mark it and never press it;
   holding parts the mist. The canvas exists only while something is in the

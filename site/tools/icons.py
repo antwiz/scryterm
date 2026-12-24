@@ -18,21 +18,6 @@ C = {"a": "var(--accent)", "A": "var(--accent-2)", "g": "var(--good)", "w": "var
      # A glint is light by day as well, when the text is dark.
      "e": "#f5f3ff"}
 ART = {
-"ball": """
-....dddd....
-..ddaaaadd..
-.daaAAaaaad.
-.daAeeAaaad.
-daaAeAaaaaad
-daaaAaaaaaad
-daaaaaaaaAad
-daaaaaaaAAad
-.daaaaaAAad.
-.ddaaaaaadd.
-..lddddddl..
-.llllllllll.
-llllllllllll
-""",
 "dot": """
 .aa.
 aaaa
