@@ -12,7 +12,9 @@ window-directory = true
 - **`directory-bar`** puts a strip along every pane: a folder glyph, the
   path as folders (`~ › Projects › scry`), and the git branch on the
   right. Clicking a folder opens a Finder window there; right-clicking
-  offers *Open in Finder* and *Copy Path*.
+  offers *Open in Finder* and *Copy Path*. Dragging the bar moves the pane
+  ([moving-panes.md](moving-panes.md)). At its right end, two buttons
+  split the pane to the right or down.
 - **`window-directory`** sets the window's `representedURL` to the focused
   pane's folder, which is what macOS gives a document window: a proxy icon
   in the title bar to drag into another app, and Command-click on the title
@@ -50,6 +52,21 @@ theme rule's red. An unfocused pane's bar is dimmed, as the pane is.
 
 ## Things to know
 
+- **A split button splits the pane it is on**, not the one with focus: it
+  gives its pane focus first, then splits as ⌘D does. They are views in a
+  bar that is otherwise drawn (`SplitButton`), for a tooltip each and a name
+  and a press for VoiceOver. A bar under 140 points wide leaves them out,
+  since the path needs the room, and with `directory-bar = off` there are
+  none.
+- **In a narrow pane the branch goes and the folder stays**, since the end
+  of the path is what tells two panes apart, and the branch is on the tab's
+  card too. The folder's room is set aside first; other agents' squares, a
+  worktree, the dev server, the branch and its build then take what is left,
+  in that order. Never draw text into a width of zero: to AppKit that is no
+  limit, and it runs over its neighbour.
+- **The window hears of every split from `PaneContainerView.onSplit`**,
+  whoever asked: a menu, a button, `scry-ctl`. It stops snapping to whole
+  cells once there are two panes.
 - **Folder names are program text.** OSC 7 lets whatever runs in the pane
   say where it is, so each name goes through `Untrusted.text` before it is
   drawn: a direction override would make `gnp.exe` read as `exe.png`.

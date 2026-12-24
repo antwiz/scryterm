@@ -19,7 +19,24 @@ import TTYTheme
 public final class ChangesView: NSView {
     public static let width: CGFloat = 300
 
-    let controller = ChangesController()
+    let controller: ChangesController
+    /// Set on a view that draws one section and nothing else: Changes, in
+    /// a pane of its own over the panel's snapshot.
+    private let only: Section?
+    /// The sections that are panes of their own.
+    var separated: [Section: SectionPane] = [:]
+    /// Asked to place a section that has left the panel, with where it was
+    /// in it and how it looked there, if it could be seen.
+    var onSeparate: ((_ pane: SectionPane, _ from: CGRect?, _ picture: CGImage?) -> Void)?
+    /// Asked to bring forward the tab a section's pane is in.
+    var onReveal: ((SectionPane) -> Void)?
+    /// Called when a section's pane has closed.
+    var onPutBack: (() -> Void)?
+    /// A section has begun to be dragged out by its header, from a point in
+    /// the window.
+    var onDragSection: ((Section, _ from: CGPoint) -> Void)?
+    private var press = DragPress()
+    private var pressedSection: Section?
     /// Asked to show a file's diff.
     public var onOpen: ((_ root: String, _ file: FileChange) -> Void)?
 
@@ -86,8 +103,12 @@ public final class ChangesView: NSView {
     }
 
     public override init(frame: NSRect) {
+        controller = ChangesController()
+        only = nil
         super.init(frame: frame)
         controller.onUpdate = { [weak self] in self?.changed() }
+        // Squeezed to nothing by the sections under it, it must not draw on.
+        files.clipsToBounds = true
         addSubview(files)
         files.onOpenDiff = { [weak self] file in
             guard let self, let root = self.controller.root else { return }
@@ -95,15 +116,30 @@ public final class ChangesView: NSView {
         }
     }
 
+    private init(only section: Section, of controller: ChangesController) {
+        self.controller = controller
+        only = section
+        super.init(frame: .zero)
+        expandedStorage = [section]
+    }
+
+    /// The Changes section by itself, kept current by this view.
+    func changesAlone() -> ChangesView {
+        let alone = ChangesView(only: .changes, of: controller)
+        alone.theme = theme
+        alone.now = now
+        alone.onOpen = { [weak self] root, file in self?.onOpen?(root, file) }
+        return alone
+    }
+
     required init?(coder: NSCoder) { fatalError("not used") }
 
     public override var isFlipped: Bool { true }
 
-    /// Whether the panel is on screen, which is the only time git runs or
-    /// its tree watches the disk.
+    /// Whether the panel is on screen. Then, or while a section that needs
+    /// it is in a pane of its own, git runs and the tree watches the disk.
     var isActive = false {
         didSet {
-            controller.isActive = isActive
             syncSections()
             if !isActive { stopGlow() }
         }
@@ -117,6 +153,10 @@ public final class ChangesView: NSView {
         self.theme = theme
         files.apply(theme)
         for body in bodies.values { body.apply(theme) }
+        for pane in separated.values {
+            if let changes = pane.content as? ChangesView { changes.apply(theme) }
+            pane.needsDisplay = true
+        }
         needsDisplay = true
     }
 
@@ -131,6 +171,7 @@ public final class ChangesView: NSView {
             self.branch = branch
             needsDisplay = true
         }
+        refreshPanes()
     }
 
     private func changed() {
@@ -138,7 +179,9 @@ public final class ChangesView: NSView {
         if let hovered, !paths.contains(hovered) { self.hovered = nil }
         needsDisplay = true
         needsLayout = true
-        if isActive { startGlowIfNeeded() }
+        if isActive || only != nil { startGlowIfNeeded() }
+        if let alone = separated[.changes]?.content as? ChangesView { alone.changed() }
+        refreshPanes()
         // History reads the same snapshot for what is not committed yet,
         // and hears from it that HEAD may have moved.
         if let history = bodies[.history] as? HistoryView {
@@ -153,7 +196,8 @@ public final class ChangesView: NSView {
     /// A file changed just now glows and fades over a few seconds. The
     /// timer exists only while something is fading.
     private func startGlowIfNeeded() {
-        guard glowTimer == nil, window != nil, !isHiddenOrHasHiddenAncestor, isDashboard || expanded.contains(.changes),
+        guard glowTimer == nil, window != nil, !isHiddenOrHasHiddenAncestor, separated[.changes] == nil,
+            isDashboard || expanded.contains(.changes),
             let ends = controller.history.glowEnds(), ends > now()
         else { return }
         let timer = Timer(timeInterval: 1.0 / 24, repeats: true) { [weak self] _ in
@@ -228,6 +272,9 @@ public final class ChangesView: NSView {
         }
 
         func ink(_ alpha: CGFloat) -> NSColor { ink.withAlphaComponent(alpha) }
+
+        /// The side panel's page: the theme's, lifted a touch toward the text.
+        var panel: NSColor { paper.blended(withFraction: 0.035, of: ink) ?? paper }
     }
 
     private var palette: Palette { Palette(theme ?? .defaults) }
@@ -244,7 +291,7 @@ public final class ChangesView: NSView {
     private var activityHeight: CGFloat { inRepository ? 46 : 0 }
     public override func layout() {
         super.layout()
-        layoutSections()
+        if only == nil { layoutSections() } else { changesBodyStorage = bounds }
     }
 
     public override func setFrameSize(_ newSize: NSSize) {
@@ -337,14 +384,15 @@ public final class ChangesView: NSView {
         let p = palette
         // The page, lifted a touch toward the text, and a hairline where it
         // meets the panes.
-        (p.paper.blended(withFraction: 0.035, of: p.ink) ?? p.paper).setFill()
+        p.panel.setFill()
         bounds.fill()
-        p.ink(0.10).setFill()
-        CGRect(x: 0, y: 0, width: 1, height: bounds.height).fill()
-
         let history = controller.history
         let files = history.ordered
-        drawHeader(files, p)
+        if only == nil {
+            p.ink(0.10).setFill()
+            CGRect(x: 0, y: 0, width: 1, height: bounds.height).fill()
+            drawHeader(files, p)
+        }
 
         tiles = []
         groups = []
@@ -843,18 +891,24 @@ public final class ChangesView: NSView {
         case folder(String)
         case unchanged(String)
         case section(Section)
+        /// The button at a section's header that makes it a pane.
+        case separate(Section)
 
         var key: String {
             switch self {
             case .file(let file): file.path
             case .folder(let path), .unchanged(let path): path
             case .section(let section): "section:\(section)"
+            case .separate(let section): "separate:\(section)"
             }
         }
     }
 
     private func hit(at point: CGPoint) -> Hit? {
-        if let header = headerRects.first(where: { $0.rect.contains(point) }) { return .section(header.section) }
+        if let header = headerRects.first(where: { $0.rect.contains(point) }) {
+            let onButton = separateButton(in: header.rect).contains(point)
+            return onButton ? .separate(header.section) : .section(header.section)
+        }
         guard isDashboard || expanded.contains(.changes), changesBody.contains(point) else { return nil }
         return file(at: point).map(Hit.file)
     }
@@ -877,12 +931,13 @@ public final class ChangesView: NSView {
         case .file(let file): toolTip = describe(file)
         case .folder(let path), .unchanged(let path): toolTip = Untrusted.text(path, limit: 200)
         case .section: toolTip = nil
+        case .separate(let section): toolTip = "Move \(section.name) beside the terminals"
         case nil:
             toolTip = groups.first(where: { $0.rect.contains(point) })
                 .map { Untrusted.text($0.directory.isEmpty ? "/" : $0.directory, limit: 200) }
         }
         switch hit {
-        case .file, .folder, .section: NSCursor.pointingHand.set()
+        case .file, .folder, .section, .separate: NSCursor.pointingHand.set()
         case .unchanged, nil: NSCursor.arrow.set()
         }
     }
@@ -895,10 +950,25 @@ public final class ChangesView: NSView {
         NSCursor.arrow.set()
     }
 
+    public override func mouseDown(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        pressedSection = headerRects.first { $0.rect.contains(point) }?.section
+        press.down(event)
+    }
+
+    public override func mouseDragged(with event: NSEvent) {
+        guard let start = press.begins(event), let section = pressedSection else { return }
+        onDragSection?(section, start)
+    }
+
     public override func mouseUp(with event: NSEvent) {
+        guard press.up() else { return }
         switch hit(at: convert(event.locationInWindow, from: nil)) {
         case .section(let section):
             toggle(section)
+        case .separate(let section):
+            hovered = nil
+            separate(section)
         case .folder:
             break
         case .file(let file):

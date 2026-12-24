@@ -26,7 +26,7 @@ import UniformTypeIdentifiers
 public final class TerminalView: NSView {
     public let session: TerminalSession
     public private(set) var renderer: TerminalRenderer
-    private let frameState: FrameState
+    let frameState: FrameState
     private let keyEncoder: KeyEncoder
     private let mouseEncoder: MouseEncoder
     private let selectionGesture: SelectionGesture
@@ -221,6 +221,14 @@ public final class TerminalView: NSView {
     /// close.
     public internal(set) var userInputCount = 0
 
+    /// Whether the user has moved the viewport since they last typed. It may
+    /// be back at the bottom by itself; what matters is only that typing with
+    /// this false need not visit the terminal to look.
+    var isScrolledBack = false
+
+    /// What a program typed here that has yet to start anything.
+    var expectedWork = ExpectedWork()
+
     /// The conversation put at this pane's prompt when it was restored.
     var offeredConversation: OfferedConversation?
 
@@ -277,6 +285,7 @@ public final class TerminalView: NSView {
         for event in events {
             if attention.apply(event, visible: looking, now: now) { raised = true }
             if case .command(.inputStarted) = event { inputMarks += 1 }
+            if case .command(.outputStarted) = event { expectedWork.started() }
             // Bursts fire seen or not: the user may be looking right at it.
             let trigger: TerminalRenderer.Options.ParticleTrigger? =
                 switch event {
@@ -297,6 +306,7 @@ public final class TerminalView: NSView {
     /// Notes background output since the last poll. Polled by the tab host,
     /// on the same beat as titles.
     func pollActivity(visible: Bool? = nil) {
+        if isFocusedForReporting { refreshSecureInput() }
         guard session.takeOutputActivity() else { return }
         let before = attention
         attention.noteOutput(visible: visible ?? isVisibleToUser)
@@ -318,6 +328,7 @@ public final class TerminalView: NSView {
     /// A key went to the program, which may have answered an agent's question.
     private func noteInput() {
         userInputCount += 1
+        returnToBottom()
         dismissRecap()
         let before = attention
         attention.noteInput(now: ProcessInfo.processInfo.systemUptime)
@@ -364,7 +375,10 @@ public final class TerminalView: NSView {
     /// not the mode is set. Comparing with the last report would swallow the
     /// first "lost" a new program is owed when the one before it heard "lost"
     /// too and quit while the user was away.
-    private var isFocusedForReporting = false
+    private(set) var isFocusedForReporting = false
+
+    /// The app's one switch for keeping the keyboard to itself.
+    var secureInput = SecureInput.shared
 
     /// The request (``TerminalSession/focusReportingRequest``) the last
     /// report went out under. The request's own answer arrives by a main-actor
@@ -383,6 +397,7 @@ public final class TerminalView: NSView {
         guard focused != isFocusedForReporting else { return }
         if !focused { noteUserLeft() }
         isFocusedForReporting = focused
+        refreshSecureInput()
         sendFocusReport()
     }
 
@@ -644,6 +659,7 @@ public final class TerminalView: NSView {
         guard demand.sleep() else { return }
         isFrameLoopAsleep = true
         displayLink?.isPaused = true
+        if isFocusedForReporting { refreshSecureInput() }
 
         // One timer at a time. A later hold ends later, so the timer in
         // force comes early for it, and the tick it wakes sets the next.
@@ -662,7 +678,10 @@ public final class TerminalView: NSView {
     /// display.
     @objc func tick() {
         let hadOutput = demand.takeOutput()
-        if hadOutput { lastChange = Date() }
+        if hadOutput {
+            lastChange = Date()
+            if isFocusedForReporting { refreshSecureInput() }
+        }
 
         // Particles keep the loop drawing only while one is alive; with none
         // this is a comparison, and the loop rests as before.
@@ -1007,6 +1026,7 @@ public final class TerminalView: NSView {
         // Counted as the user's input whether or not it is confirmed: either
         // way they have acted in this pane.
         userInputCount += 1
+        returnToBottom()
         do {
             if try session.paste(text) { return }
         } catch {
@@ -1137,16 +1157,7 @@ public final class TerminalView: NSView {
         case .scrolled:
             handled = false
         }
-        if !handled {
-            // Scrolling is asking to see what is there, whatever the program
-            // is in the middle of.
-            frameState.ignoreHold()
-            session.noteHistoryRead()
-        }
-
-        // Scrolling the viewport changes what is visible without any output
-        // arriving, so the frame loop has to be told.
-        if !handled { needsRedraw = true }
+        if !handled { viewportMoved() }
     }
 
     /// An event's location in raw surface pixels.

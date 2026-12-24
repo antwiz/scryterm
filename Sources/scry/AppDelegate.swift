@@ -120,6 +120,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             )
             factory?.opensFilesInEditor = effective.opensFilesInEditor
             factory?.showsRecaps = effective.recaps
+            SecureInput.shared.isAllowed = effective.secureKeyboardEntry
             factory?.companionRules = effective.companionRules
             // Before the first pane, which is told where the socket is.
             startControl()
@@ -132,6 +133,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 ? nil
                 : restored.first ?? openWindow(program: effective.launchConfiguration, history: setAsideNotice)
             startSaving()
+            startUpdates()
 
             if let path = effective.themePath, effective.watchTheme {
                 startWatching(path)
@@ -204,6 +206,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         adopt(window)
         return window
+    }
+
+    /// The tab in front, in a window of its own, its programs undisturbed.
+    @objc func moveTabToNewWindow(_ sender: Any?) {
+        guard let factory, let previous = activeWindow, previous.kind == .standard, let tab = previous.releaseTab(),
+            let window = TerminalWindow(
+                title: factory.theme.name, tab: tab, size: previous.host.frame.size,
+                makePane: { try factory.makePane(directory: $0) })
+        else { return NSSound.beep() }
+        let corner = NSPoint(x: previous.window.frame.minX, y: previous.window.frame.maxY)
+        window.window.setFrameTopLeftPoint(window.window.cascadeTopLeft(from: corner))
+        adopt(window)
     }
 
     /// Themes, configures and shows a window, and keeps it in the list.
@@ -503,6 +517,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         activeWindow?.showScheduledJobs()
     }
 
+    // MARK: - Updates
+
+    private var updates: AppUpdates?
+
+    /// Only in the app's own session, like saving one: a capture that asked
+    /// about updates would be a picture of the question.
+    private func startUpdates() {
+        if sessions != nil, savesSession {
+            updates = AppUpdates(bundle: .main, automatic: effective.updateChecks) { [weak self] automatic in
+                // The answer goes in the file, like any change made in a window.
+                guard let self, automatic != (self.settings.settings.updateChecks ?? false) else { return }
+                self.settings.settings.updateChecks = automatic
+                self.settings.saveNow()
+            }
+        }
+        settings.updatesItself = updates != nil
+        MainMenu.showUpdates(updates != nil, in: NSApp.mainMenu)
+    }
+
+    @objc func checkForUpdates(_ sender: Any?) {
+        updates?.check()
+    }
+
     // MARK: - Command palette
 
     @objc func toggleCommandPalette(_ sender: Any?) {
@@ -561,6 +598,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if item.action == #selector(newScheduledJob(_:)) || item.action == #selector(showScheduledJobs(_:)) {
             return scheduler.isRunning && activeWindow != nil
         }
+        if item.action == #selector(moveTabToNewWindow(_:)) {
+            return activeWindow?.kind == .standard && activeWindow?.canMoveTab == true
+        }
+        if item.action == #selector(checkForUpdates(_:)) { return updates?.canCheck == true }
         if item.action == #selector(toggleChanges(_:)) {
             item.title = activeWindow?.showsChanges == true ? "Hide Changes" : "Show Changes"
             return activeWindow != nil
@@ -755,6 +796,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if let path = effective.themePath, effective.watchTheme { startWatching(path) }
         }
         if effective.scheduledJobs != previous.scheduledJobs { applyScheduledJobs() }
+        if effective.updateChecks != previous.updateChecks { updates?.apply(automatic: effective.updateChecks) }
         for window in allWindows { configure(window) }
         if effective.themeRules != previous.themeRules {
             chosen.removeAll()
@@ -767,6 +809,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         factory?.scrollbackLimit = effective.scrollbackLimit
         factory?.opensFilesInEditor = effective.opensFilesInEditor
         factory?.showsRecaps = effective.recaps
+        SecureInput.shared.isAllowed = effective.secureKeyboardEntry
         factory?.companionRules = effective.companionRules
         for window in allWindows {
             for view in window.host.allPanes.flatMap(\.terminalViews) {

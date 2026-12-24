@@ -15,6 +15,7 @@ enum MainMenu {
         menu.addItem(submenu(viewMenu()))
         menu.addItem(submenu(paneMenu(commands)))
         menu.addItem(submenu(tabMenu(commands)))
+        menu.addItem(submenu(windowMenu(commands)))
         menu.addItem(submenu(helpMenu()))
         return menu
     }
@@ -25,6 +26,9 @@ enum MainMenu {
         return item
     }
 
+    /// An arrow's key is AppKit's name for it (U+F700 up, F701 down, F702
+    /// left, F703 right). The arrow characters look right in the menu and
+    /// answer to no key.
     private static func item(
         _ title: String,
         _ action: Selector,
@@ -48,6 +52,8 @@ enum MainMenu {
         let menu = NSMenu()
         // The standard panel reads the version and copyright from Info.plist.
         menu.addItem(item("About Scry", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), ""))
+        menu.addItem(item("Check for Updates…", #selector(AppDelegate.checkForUpdates(_:)), ""))
+        menu.items.last?.tag = updatesTag
         menu.addItem(.separator())
         menu.addItem(item("Settings…", #selector(AppDelegate.showSettings(_:)), ","))
         menu.addItem(item("Open Config File", #selector(AppDelegate.openConfigFile(_:)), ""))
@@ -62,7 +68,16 @@ enum MainMenu {
         return menu
     }
 
-    /// Marks the Shell menu's scheduled-jobs items, separator included.
+    /// Marks Check for Updates, which a build with no feed leaves out.
+    private static let updatesTag = 7302
+
+    static func showUpdates(_ shown: Bool, in menu: NSMenu?) {
+        for item in menu?.items.compactMap(\.submenu).flatMap(\.items) ?? [] where item.tag == updatesTag {
+            item.isHidden = !shown
+        }
+    }
+
+    /// Marks the scheduled-jobs items, the Shell menu's separator included.
     private static let jobsTag = 7301
 
     /// Shows or hides the scheduled-jobs commands. A hidden item's shortcut
@@ -110,6 +125,11 @@ enum MainMenu {
         menu.addItem(unshifted)
         menu.addItem(item("Smaller", #selector(AppDelegate.makeTextSmaller(_:)), "-"))
         menu.addItem(item("Actual Size", #selector(AppDelegate.makeTextStandardSize(_:)), "0"))
+        menu.addItem(.separator())
+        // Nil targets: over an editor nothing takes them, and the arrows
+        // go on moving its insertion point to the start and the end.
+        menu.addItem(item("Previous Prompt", #selector(TerminalView.scrollToPreviousPrompt(_:)), "\u{F700}"))
+        menu.addItem(item("Next Prompt", #selector(TerminalView.scrollToNextPrompt(_:)), "\u{F701}"))
         menu.addItem(.separator())
         menu.addItem(item("Show Changes", #selector(AppDelegate.toggleChanges(_:)), "e", [.command, .shift]))
         // ⌘B, the key people already reach for to toggle a sidebar.
@@ -172,10 +192,10 @@ enum MainMenu {
         // Cmd-Option-arrow: the same shape as moving between panes in every
         // tiling window manager, and it does not collide with a program's own
         // Cmd-arrow.
-        add("Focus Left", #selector(PaneCommands.focusLeft(_:)), "\u{2190}", [.command, .option])
-        add("Focus Right", #selector(PaneCommands.focusRight(_:)), "\u{2192}", [.command, .option])
-        add("Focus Up", #selector(PaneCommands.focusUp(_:)), "\u{2191}", [.command, .option])
-        add("Focus Down", #selector(PaneCommands.focusDown(_:)), "\u{2193}", [.command, .option])
+        add("Focus Left", #selector(PaneCommands.focusLeft(_:)), "\u{F702}", [.command, .option])
+        add("Focus Right", #selector(PaneCommands.focusRight(_:)), "\u{F703}", [.command, .option])
+        add("Focus Up", #selector(PaneCommands.focusUp(_:)), "\u{F700}", [.command, .option])
+        add("Focus Down", #selector(PaneCommands.focusDown(_:)), "\u{F701}", [.command, .option])
         menu.addItem(.separator())
         add("Next Pane", #selector(PaneCommands.cycleForward(_:)), "]")
         add("Previous Pane", #selector(PaneCommands.cycleBack(_:)), "[")
@@ -203,6 +223,37 @@ enum MainMenu {
             add("Tab \(ordinal)", #selector(PaneCommands.selectTab(_:)), String(ordinal), tag: ordinal)
         }
         return menu
+    }
+
+    /// What can be moved about the window, or out of it. One flat menu rather than a
+    /// submenu of sections, because the palette lists only what is in a menu
+    /// itself. The titles say which way each goes as the menu opens.
+    private static func windowMenu(_ commands: PaneCommands) -> NSMenu {
+        let menu = NSMenu(title: "Window")
+        for (tag, section) in ChangesView.Section.allCases.enumerated() {
+            menu.addItem(
+                item(
+                    "Show \(section.name) as Pane", #selector(PaneCommands.toggleSectionPane(_:)), "",
+                    target: commands, tag: section == .jobs ? jobsTag : tag))
+        }
+        menu.addItem(.separator())
+        menu.addItem(
+            item("Show All Sections as Panes", #selector(PaneCommands.separateSections(_:)), "", target: commands))
+        menu.addItem(
+            item("Return All Sections to Side Panel", #selector(PaneCommands.putSectionsBack(_:)), "", target: commands)
+        )
+        menu.addItem(.separator())
+        menu.addItem(item("Move Tab to New Window", #selector(AppDelegate.moveTabToNewWindow(_:)), ""))
+        menu.addItem(item("Move Pane to New Tab", #selector(PaneCommands.movePaneToNewTab(_:)), "", target: commands))
+        return menu
+    }
+
+    /// The section a Window menu item is about. Scheduled's tag is the one
+    /// that hides it with the other scheduled-jobs commands.
+    static func section(of item: NSMenuItem) -> ChangesView.Section? {
+        if item.tag == jobsTag { return .jobs }
+        let all = ChangesView.Section.allCases
+        return all.indices.contains(item.tag) ? all[item.tag] : nil
     }
 
     /// Last, and named Help: that is how AppKit knows to put its search of

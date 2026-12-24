@@ -149,6 +149,7 @@ own shell:
 ```sh
 pane=$(scry-ctl split right -- npm run dev)
 scry-ctl read --pane "$pane" --lines 20
+scry-ctl wait --pane "$pane"     # until its command ends or its agent stops
 ```
 
 And it reads what you ran yourself, in the tab's companion pane

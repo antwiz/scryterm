@@ -53,6 +53,7 @@ extension TerminalView: @preconcurrency NSTextInputClient {
         // keyboard would send it, never as a paste.
         try? session.send(text)
         userInputCount += 1
+        returnToBottom()
         needsRedraw = true
     }
 

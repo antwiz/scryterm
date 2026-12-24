@@ -28,6 +28,9 @@ public final class SettingsModel: ObservableObject {
     @Published public var themeAdapts = false
     /// Why the quick terminal's hotkey is not working, from the app.
     @Published public var hotKeyProblem: String?
+    /// Whether this build can update itself. One that cannot is not offered
+    /// a setting that would do nothing.
+    @Published public var updatesItself = false
 
     public let file: URL
     public let catalog: ThemeCatalog
