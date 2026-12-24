@@ -13,12 +13,12 @@ struct ChangelogState {
     @MainActor static let shipped: Changelog? = Changelog.bundled()
 }
 
-/// The foot of the sidebar: "What's new", which opens the changelog's
-/// card while the pointer rests on it, a question mark for Help and a gear
+/// The foot of the sidebar: a present, which opens the changelog's card
+/// while the pointer rests on it, a question mark for Help and a gear
 /// for Settings.
 extension TabbedPaneHost {
     func wireFooter() {
-        tabBar.version = ChangelogState.shipped?.version
+        tabBar.hasChangelog = ChangelogState.shipped != nil
         tabBar.onHoverChangelog = { [weak self] inside in self?.hoverChangelog(inside) }
         tabBar.onShowChangelog = { [weak self] in self?.showChangelog() }
         // Help and Settings belong to the app, which answers the menu's
@@ -69,7 +69,7 @@ extension TabbedPaneHost {
 
     // MARK: - Hover
 
-    /// The pointer rested on "What's new", or left it. It opens after the
+    /// The pointer rested on the present, or left it. It opens after the
     /// same pause as a tab's card, so crossing the button opens nothing.
     func hoverChangelog(_ inside: Bool) {
         if inside {

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.1 -- unreleased
+
+- Text that just changed glows for far less power, most of all while an
+  agent works. "Glow when text changes" in Settings › Appearance turns it
+  off in every theme (`recency-glow = 0`).
+- What's new opens from a small present at the foot of the sidebar, beside
+  Help and Settings, so a narrow bar no longer cuts its words short.
+
 ## 0.1.0 -- 2026-12-24
 
 The first public release.

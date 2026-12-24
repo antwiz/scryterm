@@ -42,8 +42,8 @@ the panes an agent opened hang beneath their tab while they run, and a tab
 an agent opened sits indented under its own. Hover a tab, or press ⌘I, for
 its activity card: what every pane in it is doing, and for how long.
 
-At the foot of a sidebar, **What's new** opens this version's changelog
-on a card while the pointer rests on it, the question mark opens Scry's
+At the foot of a sidebar, the present opens **What's new**, this version's
+changelog, on a card while the pointer rests on it, the question mark opens Scry's
 issues on GitHub, where you can report a problem (also **Help › Report an
 Issue on GitHub**), and the gear opens Settings (⌘,). The card is the
 newest section of `CHANGELOG.md`, which the app carries with it.

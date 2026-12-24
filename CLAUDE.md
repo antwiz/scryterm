@@ -529,7 +529,9 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   `refreshActivity` runs on every beat and attention change and must stay
   a no-op while the card is shut; anything it reads is program text and
   goes through `Untrusted.text`.
-- **A sidebar's foot is "What's new", Help and Settings**, there at rest too.
+- **A sidebar's foot is "What's new", Help and Settings**, there at rest
+  too: a present, a question mark and a gear, with no words to run out of
+  room. The version is on the card, which names itself as it opens.
   Help opens the GitHub issues page and sends nothing with it: Scry has no
   telemetry. The "What's new" card is the newest section of
   `CHANGELOG.md`, which `bundle-app.sh` copies into Resources and
