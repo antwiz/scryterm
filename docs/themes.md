@@ -379,7 +379,7 @@ moment the last one dies.
 ## Sprites
 
 Sprites are experimental and off unless `sprites = true` is in the config
-(Settings › Pixel Art): themes keep them, and none is drawn otherwise.
+(Settings › Appearance): themes keep them, and none is drawn otherwise.
 
 A theme can keep small pixel-art sprites that act out what the terminal is
 doing, the way a pet would. One can live in three places:

@@ -12,7 +12,10 @@ done on macOS. It needs no Accessibility permission, unlike a global
 app that was frontmost never sees it. Keys are registered by key code, so
 `grave` means the key left of 1 on any layout. A bare letter is refused --
 it would be taken from every app -- and a key another app holds is
-reported in the settings window and on stderr.
+reported in the settings window and on stderr. The settings window records
+the key as it is pressed (`ShortcutField`), and the app lets go of the one
+in force meanwhile: a registered key never reaches a window, this app's
+included.
 
 ```
 hotkey ─▶ Carbon event ─▶ GlobalHotKey.actions[id] ─▶ toggleQuickTerminal

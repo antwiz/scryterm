@@ -21,7 +21,7 @@ window-directory = true
   for the folder's parents. The path goes under the title too, unless an
   alert has something to say there or the title already is the path.
 
-Both are in Settings › Terminal under *Where a Pane Is*. They began as
+Both are in Settings › Window under *Folder*. They began as
 experiments, off by default; the bar became the default once it had been
 lived with, and the title bar's folder stays a choice because it changes
 what the title bar says.

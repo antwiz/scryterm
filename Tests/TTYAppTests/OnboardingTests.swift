@@ -221,6 +221,20 @@ private func waitUntil(_ limit: Duration = .seconds(10), _ condition: () -> Bool
     return true
 }
 
+/// Sends an event to a screen that may still be arriving, again until it
+/// answers: a control not there yet drops the event, and one that is there
+/// acts before `event` returns, so it never acts twice.
+@MainActor
+private func send(_ event: () throws -> Void, until answered: () -> Bool) async throws -> Bool {
+    let end = ContinuousClock.now + .seconds(10)
+    while true {
+        try event()
+        if answered() { return true }
+        guard ContinuousClock.now < end else { return false }
+        try await Task.sleep(for: .milliseconds(20))
+    }
+}
+
 @Test @MainActor func thePreviewsTabsShowTheFourStatesTheTableNames() async throws {
     let controller = try newWindow(newSettings(), step: .status)
     defer { controller.close() }
@@ -236,7 +250,10 @@ private func waitUntil(_ limit: Duration = .seconds(10), _ condition: () -> Bool
     let controller = try newWindow(newSettings())
     defer { controller.close() }
     controller.present()
+    // AppKit sends a key to the window last made key, whatever window the
+    // event names, and a test running beside this one makes its own key.
     func press(_ characters: String, _ code: UInt16) throws {
+        controller.window.makeKey()
         let event = try #require(
             NSEvent.keyEvent(
                 with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
@@ -244,13 +261,8 @@ private func waitUntil(_ limit: Duration = .seconds(10), _ condition: () -> Bool
                 charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code))
         NSApp.sendEvent(event)
     }
-    // A screen's buttons take a turn of the run loop to arrive.
-    try await Task.sleep(for: .milliseconds(300))
-    try press("\r", 36)
-    #expect(await waitUntil(.seconds(2)) { controller.model.step == .theme })
-    try await Task.sleep(for: .milliseconds(300))
-    try press("\u{1b}", 53)
-    #expect(await waitUntil(.seconds(2)) { controller.model.step == .welcome })
+    #expect(try await send({ try press("\r", 36) }, until: { controller.model.step == .theme }))
+    #expect(try await send({ try press("\u{1b}", 53) }, until: { controller.model.step == .welcome }))
 }
 
 /// A symbol is a button on top of its row's, so a click has two places to go.
@@ -260,8 +272,8 @@ private func waitUntil(_ limit: Duration = .seconds(10), _ condition: () -> Bool
     defer { controller.close() }
     controller.present()
     controller.model.go(to: .status)
-    try await Task.sleep(for: .milliseconds(900))
-    // Points from the window's top left, in the Faces row.
+    // Points from the window's top left, in the Faces row. The row rises
+    // into place, and these are on it from when it first takes a click.
     func click(_ x: CGFloat, _ y: CGFloat) throws {
         for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
             let event = try #require(
@@ -274,10 +286,9 @@ private func waitUntil(_ limit: Duration = .seconds(10), _ condition: () -> Bool
     }
     var mixed = StatusSymbolChoice(.theme)
     mixed.pick(.faces, for: .waiting)
-    try click(279, 261)
-    #expect(await waitUntil(.seconds(2)) { controller.model.symbols == mixed })
-    try click(90, 261)
-    #expect(await waitUntil(.seconds(2)) { controller.model.symbols == StatusSymbolChoice(.faces) })
+    #expect(try await send({ try click(279, 261) }, until: { controller.model.symbols == mixed }))
+    #expect(
+        try await send({ try click(90, 261) }, until: { controller.model.symbols == StatusSymbolChoice(.faces) }))
 }
 
 @Test @MainActor func theCloseButtonLeavesAsSkipDoes() async throws {
