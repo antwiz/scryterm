@@ -1358,6 +1358,10 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
 - **The feed is signed whole** (`scripts/appcast.sh`), and Sparkle compares
   build numbers, the commit count: never edit the feed by hand, and never
   release twice from one commit. `docs/explainers/updates.md`.
+- **`scripts/app/install.sh` checks the app's signature itself**, because
+  macOS does not check what `curl` fetched. `appcast.sh` fills it in from
+  the zip; never type a version or hash into it, and always set
+  `SCRY_INSTALL_DIR` when trying it. `docs/explainers/installing.md`.
 - Sign inside out -- Sparkle's helpers and framework, `scry-ctl`, then the
   app -- and zip with `ditto`,
   which keeps what a bundle needs. A signature covers what it contains.
