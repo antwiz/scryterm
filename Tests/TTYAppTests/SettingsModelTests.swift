@@ -19,7 +19,7 @@ private func temporaryConfig(_ text: String) throws -> URL {
     let file = try temporaryConfig("# mine\ntheme = fantasy\n")
     defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
     let model = SettingsModel(
-        file: file, text: try String(contentsOf: file, encoding: .utf8),
+        file: file, contents: .read(file),
         catalog: ThemeCatalog(directories: []))
     var saved: [Settings] = []
     model.onSave = { settings, _ in saved.append(settings) }
@@ -35,7 +35,7 @@ private func temporaryConfig(_ text: String) throws -> URL {
     let text = "# mine\nfont-size = nope\ntheme=fantasy\ntheme-rule = planet mars -> x"
     let file = try temporaryConfig(text)
     defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
-    let model = SettingsModel(file: file, text: text, catalog: ThemeCatalog(directories: []))
+    let model = SettingsModel(file: file, contents: .text(text), catalog: ThemeCatalog(directories: []))
     var saves = 0
     model.onSave = { _, _ in saves += 1 }
 
@@ -50,11 +50,11 @@ private func temporaryConfig(_ text: String) throws -> URL {
 @Test func anOutsideEditReloadsWithoutBeingWrittenBack() throws {
     let file = try temporaryConfig("theme = fantasy\n")
     defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
-    let model = SettingsModel(file: file, text: "theme = fantasy\n", catalog: ThemeCatalog(directories: []))
+    let model = SettingsModel(file: file, contents: .text("theme = fantasy\n"), catalog: ThemeCatalog(directories: []))
     var saves = 0
     model.onSave = { _, _ in saves += 1 }
 
-    model.reload(from: "theme = cyberpunk\nfont-size = nope\n")
+    model.reload(from: .text("theme = cyberpunk\nfont-size = nope\n"))
     #expect(model.settings.theme == "cyberpunk")
     #expect(model.diagnostics.map(\.line) == [2])
     #expect(saves == 0)
@@ -71,7 +71,7 @@ private func temporaryConfig(_ text: String) throws -> URL {
     let theme = folder.appendingPathComponent("both.css")
     try "terminal { background: light-dark(#ffffff, #000000); }".write(to: theme, atomically: true, encoding: .utf8)
     let model = SettingsModel(
-        file: file, text: "theme = both-night\n", catalog: ThemeCatalog(directories: [folder]))
+        file: file, contents: .text("theme = both-night\n"), catalog: ThemeCatalog(directories: [folder]))
 
     #expect(model.appearance == .dark, "what the name says is what is on screen")
     #expect(model.selectedTheme == theme.path)
@@ -90,7 +90,7 @@ private func temporaryConfig(_ text: String) throws -> URL {
 @Test func aFileThatNeverChoseAnAppearanceIsShownAsDark() throws {
     let file = try temporaryConfig("# mine\n")
     defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
-    let model = SettingsModel(file: file, text: "# mine\n", catalog: ThemeCatalog(directories: []))
+    let model = SettingsModel(file: file, contents: .text("# mine\n"), catalog: ThemeCatalog(directories: []))
     #expect(model.appearance == .dark, "the window says what is on screen")
 }
 
@@ -98,7 +98,7 @@ private func temporaryConfig(_ text: String) throws -> URL {
 @Test func companionListsAreEditedAsLinesInTheFile() throws {
     let file = try temporaryConfig("# mine\n")
     defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
-    let model = SettingsModel(file: file, text: "# mine\n", catalog: ThemeCatalog(directories: []))
+    let model = SettingsModel(file: file, contents: .text("# mine\n"), catalog: ThemeCatalog(directories: []))
 
     #expect(model.isWithheld("env", in: .commands))
     model.setBuiltIn("env", withheld: false, in: .commands)
@@ -125,7 +125,7 @@ private func temporaryConfig(_ text: String) throws -> URL {
 @Test func turningTheGlowOffIsWrittenAsNoGlowAndOnLeavesItToTheTheme() throws {
     let file = try temporaryConfig("# mine\n")
     defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
-    let model = SettingsModel(file: file, text: "# mine\n", catalog: ThemeCatalog(directories: []))
+    let model = SettingsModel(file: file, contents: .text("# mine\n"), catalog: ThemeCatalog(directories: []))
     #expect(model.settings.allowsGlow)
 
     model.settings.allowsGlow = false
@@ -147,4 +147,34 @@ private func temporaryConfig(_ text: String) throws -> URL {
     model.settings.recencyGlow = 0.8
     model.settings.allowsGlow = true
     #expect(model.settings.recencyGlow == 0.8, "a strength of the user's own is kept")
+}
+
+/// A comment with an accent, saved as Latin-1: one byte that is not UTF-8.
+private let latin1 = Data("theme = fantasy\n# caf".utf8) + [0xE9, 0x0A]
+
+@MainActor
+@Test func aSaveChecksTheFileAsItIsNow() throws {
+    let file = try temporaryConfig("theme = cozy\n")
+    defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+    let model = SettingsModel(file: file, contents: .read(file), catalog: ThemeCatalog(directories: []))
+    var saves = 0
+    model.onSave = { _, _ in saves += 1 }
+
+    // Nothing has told the model of this yet.
+    try latin1.write(to: file)
+    model.settings.fontSize = 15
+    model.saveNow()
+    #expect(try Data(contentsOf: file) == latin1)
+    #expect(saves == 0)
+    #expect(model.diagnostics.map(\.line) == [2])
+    #expect(model.settings.fontSize == nil, "a change that was not saved is not shown as made")
+    #expect(model.settings.theme == "cozy")
+
+    // Nor of its repair, which must not be written over with what was read before.
+    try "theme = fantasy\n".write(to: file, atomically: true, encoding: .utf8)
+    model.saveNow()
+    #expect(try String(contentsOf: file, encoding: .utf8) == "theme = fantasy\n")
+    #expect(model.settings.theme == "fantasy")
+    #expect(model.diagnostics.isEmpty)
+    #expect(saves == 1)
 }

@@ -295,9 +295,9 @@ func savingWithNothingChangedLeavesEveryByte(text: String) {
     defer { try? FileManager.default.removeItem(at: root) }
     try "theme = a\n".write(to: file, atomically: false, encoding: .utf8)
 
-    let seen = Locked<[String]>([])
-    let watcher = ConfigWatcher(file: file) { text in seen.mutate { $0.append(text) } }
-    watcher.start(current: "theme = a\n")
+    let seen = Locked<[ConfigContents]>([])
+    let watcher = ConfigWatcher(file: file) { contents in seen.mutate { $0.append(contents) } }
+    watcher.start(current: .text("theme = a\n"))
     try await Task.sleep(for: .milliseconds(100))
 
     watcher.noteWritten("theme = b\n")
@@ -307,7 +307,7 @@ func savingWithNothingChangedLeavesEveryByte(text: String) {
 
     try "theme = c\n".write(to: file, atomically: true, encoding: .utf8)  // rename over
     for _ in 0..<40 where seen.value.isEmpty { try await Task.sleep(for: .milliseconds(50)) }
-    #expect(seen.value == ["theme = c\n"])
+    #expect(seen.value == [.text("theme = c\n")])
     watcher.stop()
 }
 
@@ -474,9 +474,9 @@ private final class Locked<Value>: @unchecked Sendable {
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: root) }
     try "a = 1\n".write(to: file, atomically: true, encoding: .utf8)
-    let seen = Locked<[String]>([])
-    let watcher = ConfigWatcher(file: file) { text in seen.mutate { $0.append(text) } }
-    watcher.start(current: "a = 1\n")
+    let seen = Locked<[ConfigContents]>([])
+    let watcher = ConfigWatcher(file: file) { contents in seen.mutate { $0.append(contents) } }
+    watcher.start(current: .text("a = 1\n"))
     defer { watcher.stop() }
     try await Task.sleep(for: .milliseconds(100))
 
@@ -491,11 +491,38 @@ private final class Locked<Value>: @unchecked Sendable {
     }
     try append("b = 2\n")
     try await waitFor(1)
-    #expect(seen.value.last == "a = 1\nb = 2\n")
+    #expect(seen.value.last == .text("a = 1\nb = 2\n"))
     // Replaced by a rename, then the new file edited in place.
     try "c = 3\n".write(to: file, atomically: true, encoding: .utf8)
     try await waitFor(2)
     try append("d = 4\n")
     try await waitFor(3)
-    #expect(seen.value.last == "c = 3\nd = 4\n")
+    #expect(seen.value.last == .text("c = 3\nd = 4\n"))
+}
+
+@Test func aFileThatCannotBeReadIsNeitherMissingNorEmpty() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let file = root.appendingPathComponent("config")
+    #expect(ConfigContents.read(file) == .missing)
+
+    try Data().write(to: file)
+    #expect(ConfigContents.read(file) == .text(""))
+    try Data("# café\n".utf8).write(to: file)
+    #expect(ConfigContents.read(file) == .text("# café\n"))
+
+    func problem(_ url: URL) throws -> ConfigDiagnostic {
+        guard case .unreadable(let problem) = ConfigContents.read(url) else {
+            throw CocoaError(.fileReadUnknown)
+        }
+        return problem
+    }
+    try (Data("theme = scry\n# caf".utf8) + [0xE9, 0x0A]).write(to: file)
+    #expect(try problem(file).description.hasPrefix("line 2: not UTF-8 text."))
+
+    try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: file.path)
+    #expect(try problem(file).line == nil)
+    #expect(try !problem(file).description.hasPrefix("line"))
+    #expect(try problem(root).line == nil, "a folder in its place")
 }

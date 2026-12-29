@@ -20,7 +20,7 @@ private let themes = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
 private func newSettings() -> SettingsModel {
     let file = FileManager.default.temporaryDirectory
         .appendingPathComponent("onboarding-\(UUID().uuidString)/config")
-    return SettingsModel(file: file, text: "", catalog: ThemeCatalog(directories: [themes]))
+    return SettingsModel(file: file, contents: .missing, catalog: ThemeCatalog(directories: [themes]))
 }
 
 private func theme(_ name: String, _ appearance: ThemeAppearance = .dark) throws -> ResolvedTheme {
@@ -72,6 +72,21 @@ private func newModel(
     #expect(model.themes.map(\.name) == OnboardingModel.offeredThemes)
     for theme in model.themes { #expect(theme.day != nil, "\(theme.name) has only one page") }
     #expect(model.selectedTheme == model.themes.first?.path, "the default is the one already chosen")
+}
+
+@Test @MainActor func aChoiceNeverReplacesAFileThatCannotBeRead() throws {
+    let file = newSettings().file
+    try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+    let latin1 = Data("# caf".utf8) + [0xE9, 0x0A]
+    try latin1.write(to: file)
+    let settings = SettingsModel(file: file, contents: .read(file), catalog: ThemeCatalog(directories: [themes]))
+    let model = try newModel(settings, step: .theme)
+
+    model.choose(try #require(model.themes.last))
+    #expect(try Data(contentsOf: file) == latin1)
+    #expect(model.selectedTheme == model.themes.first?.path, "the choice was not made")
+    #expect(settings.fileProblem != nil, "which the screen explains")
 }
 
 @Test @MainActor func aChoiceIsInTheFileAtOnce() throws {

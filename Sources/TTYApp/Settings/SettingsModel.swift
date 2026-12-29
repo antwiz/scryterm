@@ -20,6 +20,9 @@ public final class SettingsModel: ObservableObject {
         }
     }
     @Published public private(set) var diagnostics: [ConfigDiagnostic] = []
+    /// Why the file cannot be read, while it cannot. Nothing is saved then,
+    /// and `settings` stay at what was last read.
+    @Published public private(set) var fileProblem: ConfigDiagnostic?
     @Published public private(set) var themes: [ThemeCatalog.Entry] = []
     /// Problems with the theme the settings point at, from the app.
     @Published public var themeProblems: [String] = []
@@ -59,27 +62,30 @@ public final class SettingsModel: ObservableObject {
     private var isLoading = false
     private var pendingSave: Task<Void, Never>?
 
-    public init(file: URL, text: String?, catalog: ThemeCatalog, pinned: Set<String> = []) {
+    public init(file: URL, contents: ConfigContents, catalog: ThemeCatalog, pinned: Set<String> = []) {
         self.file = file
         self.catalog = catalog
         self.pinned = pinned
-        let document = ConfigFile(parsing: text ?? "")
-        self.document = document
-        var diagnostics: [ConfigDiagnostic] = []
-        self.settings = Settings(document, diagnostics: &diagnostics)
-        self.diagnostics = diagnostics
+        document = ConfigFile()
+        settings = Settings()
+        reload(from: contents)
         refreshThemes()
     }
 
     /// Takes in an edit made outside the window.
-    public func reload(from text: String) {
+    public func reload(from contents: ConfigContents) {
         pendingSave?.cancel()
-        document = ConfigFile(parsing: text)
+        fileProblem = nil
+        switch contents {
+        case .text(let text): document = ConfigFile(parsing: text)
+        case .missing: document = ConfigFile()
+        case .unreadable(let problem): fileProblem = problem
+        }
         var diagnostics: [ConfigDiagnostic] = []
         isLoading = true
         settings = Settings(document, diagnostics: &diagnostics)
         isLoading = false
-        self.diagnostics = diagnostics
+        self.diagnostics = fileProblem.map { [$0] } ?? diagnostics
     }
 
     public func refreshThemes() {
@@ -118,6 +124,17 @@ public final class SettingsModel: ObservableObject {
     }
 
     private func save() {
+        // Asked of the file now, not of the last reload: it may have changed
+        // since, and what cannot be read must not be written over.
+        let onDisk = ConfigContents.read(file)
+        if case .unreadable(let problem) = onDisk {
+            reload(from: onDisk)
+            NSLog("%@", "settings not saved: \(file.path): \(problem)")
+            return
+        }
+        // Readable again, before the watcher said so. What is in it comes
+        // first: `document` is not this file.
+        if fileProblem != nil { reload(from: onDisk) }
         settings.write(into: &document)
         let text = document.text
         do {

@@ -53,14 +53,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         configFile =
             options.config.map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath) }
             ?? ConfigLocation.file()
-        let text = try? String(contentsOf: configFile, encoding: .utf8)
-        settings = SettingsModel(file: configFile, text: text, catalog: catalog, pinned: options.pinned)
-        for diagnostic in settings.diagnostics {
-            FileHandle.standardError.write(Data("config: \(configFile.path): \(diagnostic)\n".utf8))
-        }
+        let contents = ConfigContents.read(configFile)
+        settings = SettingsModel(file: configFile, contents: contents, catalog: catalog, pinned: options.pinned)
         effective = Effective(
             options: options, settings: settings.settings, catalog: catalog, system: Self.systemAppearance)
         super.init()
+        reportConfigProblems()
 
         notifier?.onReveal = { [weak self] pane in
             NSApp.activate(ignoringOtherApps: true)
@@ -84,14 +82,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self.applyQuickTerminalHotKey(previous: self.effective.quickTerminalHotKey)
             }
         }
-        let watcher = ConfigWatcher(file: configFile) { text in
-            Task { @MainActor in
-                guard let delegate = NSApp.delegate as? AppDelegate else { return }
-                delegate.settings.reload(from: text)
-                delegate.apply(delegate.settings.settings)
-            }
+        let watcher = ConfigWatcher(file: configFile) { [weak self] contents in
+            Task { @MainActor in self?.takeConfig(contents) }
         }
-        watcher.start(current: text)
+        watcher.start(current: contents)
         configWatcher = watcher
     }
 
@@ -776,9 +770,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc func reloadConfig(_ sender: Any?) {
-        let text = (try? String(contentsOf: configFile, encoding: .utf8)) ?? ""
-        settings.reload(from: text)
+        takeConfig(.read(configFile))
+    }
+
+    private func takeConfig(_ contents: ConfigContents) {
+        settings.reload(from: contents)
+        reportConfigProblems()
         apply(settings.settings)
+    }
+
+    private func reportConfigProblems() {
+        for diagnostic in settings.diagnostics {
+            FileHandle.standardError.write(Data("config: \(configFile.path): \(diagnostic)\n".utf8))
+        }
     }
 
     /// Applies what the settings now say, changing only what moved: a

@@ -17,7 +17,7 @@ private func withSettings(_ text: String = "", _ body: (SettingsModel) throws ->
     defer { try? FileManager.default.removeItem(at: folder) }
     let file = folder.appendingPathComponent("config")
     try text.write(to: file, atomically: true, encoding: .utf8)
-    try body(SettingsModel(file: file, text: text, catalog: ThemeCatalog(directories: [themes])))
+    try body(SettingsModel(file: file, contents: .text(text), catalog: ThemeCatalog(directories: [themes])))
 }
 
 @MainActor
