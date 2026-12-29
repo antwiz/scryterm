@@ -21,18 +21,26 @@ compared, and `BuiltFrame` and `BuiltRow` in `TerminalRenderer` are that list:
 **Anything new that a cell is drawn from goes in that list**, or a row keeps
 its old look until it is next written to.
 
-Two kinds of row are always built: the cursor's, because a block cursor
-redraws the glyph under it, and one that is still glowing, because a cell's
-age is written into its instance. A row counts as settled once its newest
-change is too old to show. Its age then stands still, which can round a
-colour one step in 255 away from what building the row would give.
+When the cursor stays put on a kept row, the renderer remembers the glyph,
+background and width under it. It still draws the cursor afresh using the
+current shape and colour. A move to a new cell rebuilds its row.
+
+An unchanged row still glowing keeps its instances. Each tick,
+`advanceGlow` reads the original change times from `RecencyTracker` and
+updates the ages on backgrounds, glyphs and decoration rules. Computing
+each age from its timestamp avoids drift. At one second a cell with the
+default background goes back to a blank background, just as in a full build.
+
+A row counts as settled once its newest change is too old to show. Its
+ages then stand still, which can round a colour one step in 255 away from
+what building the row would give. The cursor row keeps aging even then
+so its colours round exactly as they did when it was built every frame.
 
 A frame that had to leave glyphs blank, because the atlas is as large as it
 gets, is not kept: its blanks are not what the rows hold.
 
-Under a glow this matters most. The frame loop draws thirty times a second
-until the glow has faded, so one keystroke is some twenty frames, and all but
-the glowing rows are kept in each.
+The frame loop asks for a fading glow thirty times a second. Between
+writes those frames can keep every row, including the one being typed on.
 
 ## Whose dirty flags
 
