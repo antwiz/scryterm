@@ -31,6 +31,22 @@ private func temporaryConfig(_ text: String) throws -> URL {
 }
 
 @MainActor
+@Test func closingTheWindowWithNothingChangedLeavesTheFileAsItWas() throws {
+    let text = "# mine\nfont-size = nope\ntheme=fantasy\ntheme-rule = planet mars -> x"
+    let file = try temporaryConfig(text)
+    defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+    let model = SettingsModel(file: file, text: text, catalog: ThemeCatalog(directories: []))
+    var saves = 0
+    model.onSave = { _, _ in saves += 1 }
+
+    let controller = SettingsWindowController(model: model)
+    try #require(controller.window).close()
+    #expect(saves == 1, "closing saves")
+    #expect(try Data(contentsOf: file) == Data(text.utf8))
+    #expect(model.diagnostics.map(\.line) == [2, 4], "and still says what it could not read")
+}
+
+@MainActor
 @Test func anOutsideEditReloadsWithoutBeingWrittenBack() throws {
     let file = try temporaryConfig("theme = fantasy\n")
     defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }

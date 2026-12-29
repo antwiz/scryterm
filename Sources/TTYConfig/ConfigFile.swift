@@ -27,7 +27,12 @@ public struct ConfigFile: Sendable, Equatable {
 
     /// A line keeps the `\r` of a Windows line ending, so a file with them
     /// is written back with them.
-    private var lines: [Line]
+    private var lines: [Line] {
+        // Only an edit gives the last line the newline it came without.
+        didSet { endsMidLine = false }
+    }
+    /// Whether the file's last line has no newline after it.
+    private var endsMidLine = false
     /// Whether a line written new ends the Windows way, as most here do.
     private var windowsLineEndings = false
 
@@ -51,7 +56,7 @@ public struct ConfigFile: Sendable, Equatable {
         }
         // A file ending in a newline splits into a final empty line; keep
         // it out of the model so writing back does not add another.
-        if case .other("") = lines.last { lines.removeLast() }
+        if case .other("") = lines.last { lines.removeLast() } else { endsMidLine = true }
     }
 
     public init() { lines = [] }
@@ -77,16 +82,21 @@ public struct ConfigFile: Sendable, Equatable {
         entries.last { $0.key == key }?.value
     }
 
-    /// Sets `key`, editing the line that counted in place and dropping any
-    /// earlier ones it overrode, or appending when the key is new. Nil
-    /// removes every line for the key, so the default applies.
     /// Sets a key given on several lines, one value per line: existing lines
     /// are rewritten in place and in order, extras dropped, new ones added
-    /// after the last. Unchanged values leave their lines untouched.
-    public mutating func setAll(_ key: String, _ values: [String]) {
-        let matching = lines.indices.filter {
+    /// after the last. Unchanged values leave their lines untouched, and so
+    /// does any line whose value `isKept` answers for: it is none of
+    /// `values`, and is not theirs to replace.
+    public mutating func setAll(
+        _ key: String, _ values: [String], keeping isKept: (String) -> Bool = { _ in false }
+    ) {
+        let all = lines.indices.filter {
             if case .entry(key, _, _) = lines[$0] { return true }
             return false
+        }
+        let matching = all.filter {
+            guard case .entry(_, let value, _) = lines[$0] else { return false }
+            return !isKept(value)
         }
         for (index, value) in zip(matching, values) {
             if case .entry(_, let current, _) = lines[index], current == value { continue }
@@ -96,11 +106,14 @@ public struct ConfigFile: Sendable, Equatable {
             for index in matching.dropFirst(values.count).reversed() { lines.remove(at: index) }
         } else if values.count > matching.count {
             let new = values.dropFirst(matching.count).map { Line.entry(key: key, value: $0) }
-            let at = matching.last.map { $0 + 1 } ?? lines.endIndex
+            let at = all.last.map { $0 + 1 } ?? lines.endIndex
             lines.insert(contentsOf: new, at: at)
         }
     }
 
+    /// Sets `key`, editing the line that counted in place and dropping any
+    /// earlier ones it overrode, or appending when the key is new. Nil
+    /// removes every line for the key, so the default applies.
     public mutating func set(_ key: String, _ value: String?) {
         let matching = lines.indices.filter {
             if case .entry(key, _, _) = lines[$0] { return true }
@@ -125,7 +138,7 @@ public struct ConfigFile: Sendable, Equatable {
                 written ?? "\(key) = \(Self.quote(value))" + (windowsLineEndings ? "\r" : "")
             case .other(let text), .malformed(let text): text
             }
-        }.joined(separator: "\n") + (lines.isEmpty ? "" : "\n")
+        }.joined(separator: "\n") + (lines.isEmpty || endsMidLine ? "" : "\n")
     }
 
     private static func unquote(_ value: String) -> String {

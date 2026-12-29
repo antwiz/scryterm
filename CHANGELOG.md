@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+- Settings has a sidebar and six panes: General, Appearance, Window, Agents,
+  Privacy and Config File. Every setting keeps its key in the config file.
+  "Glow when text changes" is still in Settings › Appearance; Companion is
+  now in Settings › Privacy, and Terminal is split between General, Window
+  and Agents.
+- A setting the theme decides shows the theme's value until you change it,
+  and "Use Theme's" gives it back.
+- Settings now has recaps, tab folders, CI, Running, Containers, scrollback
+  size, where ⌘-clicked files open, and who may use `scry-ctl`. These were
+  only in the config file.
+- The quick terminal's shortcut is recorded by pressing it.
+- Settings keeps a line of the config file it could not read, such as
+  `font-size = nope`, until you change that setting. Closing the window
+  deleted it before, and now leaves a file you did not change as it was.
+
 ## 0.1.1 -- 2026-12-24
 
 - Text that just changed glows for far less power, most of all while an

@@ -75,6 +75,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.configWatcher?.noteWritten(text)
             self?.apply(saved)
         }
+        settings.onRecordingShortcut = { [weak self] isRecording in
+            guard let self else { return }
+            if isRecording {
+                self.quickTerminalHotKey?.unregister()
+                self.quickTerminalHotKey = nil
+            } else {
+                self.applyQuickTerminalHotKey(previous: self.effective.quickTerminalHotKey)
+            }
+        }
         let watcher = ConfigWatcher(file: configFile) { text in
             Task { @MainActor in
                 guard let delegate = NSApp.delegate as? AppDelegate else { return }
@@ -109,7 +118,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 path: effective.themePath, overrides: effective.overrides, appearance: effective.appearance)
             report(loaded.diagnostics)
             loadedTheme = loaded.theme
-            settings.themeAdapts = loaded.cascade.adapts
+            settings.themeLoaded(
+                path: effective.themePath, appearance: effective.appearance, adapts: loaded.cascade.adapts)
 
             factory = try PaneFactory(
                 configuration: effective.configuration,
@@ -825,7 +835,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let loaded = try ThemeLoading.load(
                 path: effective.themePath, overrides: effective.overrides, appearance: effective.appearance)
             report(loaded.diagnostics)
-            settings.themeAdapts = loaded.cascade.adapts
+            settings.themeLoaded(
+                path: effective.themePath, appearance: effective.appearance, adapts: loaded.cascade.adapts)
             settings.themeProblems = effective.problems + loaded.diagnostics.prefix(5).map(\.description)
             present(loaded.theme)
         } catch {
@@ -985,7 +996,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     // Read before macOS switched: the switch loaded the file
                     // again, and this would put the other half back.
                     guard cascade.appearance == delegate.effective.appearance else { return }
-                    delegate.settings.themeAdapts = cascade.adapts
+                    delegate.settings.themeLoaded(
+                        path: delegate.effective.themePath, appearance: cascade.appearance, adapts: cascade.adapts)
                     delegate.present(theme)
                 }
             case .failure(let error):

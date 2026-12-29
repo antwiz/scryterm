@@ -1,5 +1,5 @@
 import AppKit
-import Combine
+import SwiftUI
 import TTYAttention
 import TTYConfig
 import TTYTheme
@@ -25,7 +25,11 @@ public final class SettingsModel: ObservableObject {
     @Published public var themeProblems: [String] = []
     /// Whether the theme on screen has a day and a night in its file, from
     /// the app: only then is there a choice of appearance to offer.
-    @Published public var themeAdapts = false
+    @Published public private(set) var themeAdapts = false
+    /// The theme on screen without the user's settings laid over it, for the
+    /// window to say what each setting is when the theme decides. Read only
+    /// while the window is open: nothing else needs a second load.
+    @Published public private(set) var themeDefaults: ResolvedTheme?
     /// Why the quick terminal's hotkey is not working, from the app.
     @Published public var hotKeyProblem: String?
     /// Whether this build can update itself. One that cannot is not offered
@@ -41,6 +45,16 @@ public final class SettingsModel: ObservableObject {
     /// Called after each save, with what was saved.
     public var onSave: ((TTYConfig.Settings, String) -> Void)?
 
+    /// Told when the window starts and stops listening for a new shortcut:
+    /// the one in force is taken from every app, this one included, so it
+    /// has to be let go to be heard.
+    public var onRecordingShortcut: ((Bool) -> Void)?
+    /// Whether the settings window is open.
+    var isShown = false {
+        didSet { if isShown { refreshThemeDefaults() } }
+    }
+
+    private var themeOnScreen: (path: String?, appearance: ThemeAppearance)?
     private var document: ConfigFile
     private var isLoading = false
     private var pendingSave: Task<Void, Never>?
@@ -70,6 +84,20 @@ public final class SettingsModel: ObservableObject {
 
     public func refreshThemes() {
         themes = catalog.entries()
+    }
+
+    /// Told of each theme the app loads, and on which page.
+    public func themeLoaded(path: String?, appearance: ThemeAppearance, adapts: Bool) {
+        themeAdapts = adapts
+        themeOnScreen = (path, appearance)
+        if isShown { refreshThemeDefaults() }
+    }
+
+    private func refreshThemeDefaults() {
+        guard let themeOnScreen else { return }
+        themeDefaults = try? ThemeLoading.load(
+            path: themeOnScreen.path, overrides: ThemeOverrides(), appearance: themeOnScreen.appearance
+        ).theme
     }
 
     /// Writes now rather than after the debounce, for a window closing.
@@ -183,6 +211,56 @@ public final class SettingsModel: ObservableObject {
     /// The theme entry the settings name, if the catalog has it.
     var selectedTheme: String? {
         settings.theme.flatMap(catalog.choice)?.path
+    }
+
+    /// The theme on screen: the one the settings name, or the default with
+    /// none named.
+    var themeInUse: String? { settings.theme == nil ? catalog.resolve(Self.defaultTheme) : selectedTheme }
+
+    private static let defaultTheme = "scry"
+
+    /// The themes as the gallery lists them: the default, then by title, so
+    /// a variant follows the theme it varies.
+    var galleryThemes: [ThemeCatalog.Entry] {
+        themes.sorted { a, b in
+            if (a.name == Self.defaultTheme) != (b.name == Self.defaultTheme) { return a.name == Self.defaultTheme }
+            return a.title.localizedStandardCompare(b.title) == .orderedAscending
+        }
+    }
+
+    // A control bound with these writes its setting only when it is not the
+    // default, so a default the app later changes reaches a file that never
+    // chose.
+
+    func onByDefault(_ path: WritableKeyPath<TTYConfig.Settings, Bool?>) -> Binding<Bool> {
+        Binding(
+            get: { self.settings[keyPath: path] ?? true },
+            set: { self.settings[keyPath: path] = $0 ? nil : false })
+    }
+
+    func offByDefault(_ path: WritableKeyPath<TTYConfig.Settings, Bool?>) -> Binding<Bool> {
+        Binding(
+            get: { self.settings[keyPath: path] ?? false },
+            set: { self.settings[keyPath: path] = $0 ? true : nil })
+    }
+
+    /// A switch over a keyword that is on unless the file says `off`.
+    func onUnless(_ off: String, _ path: WritableKeyPath<TTYConfig.Settings, String?>) -> Binding<Bool> {
+        Binding(
+            get: { self.settings[keyPath: path] != off },
+            set: { self.settings[keyPath: path] = $0 ? nil : off })
+    }
+
+    func keyword(_ path: WritableKeyPath<TTYConfig.Settings, String?>, default standard: String) -> Binding<String> {
+        Binding(
+            get: { self.settings[keyPath: path] ?? standard },
+            set: { self.settings[keyPath: path] = $0 == standard ? nil : $0 })
+    }
+
+    func integer(_ path: WritableKeyPath<TTYConfig.Settings, Int?>, default standard: Int) -> Binding<Int> {
+        Binding(
+            get: { self.settings[keyPath: path] ?? standard },
+            set: { self.settings[keyPath: path] = $0 == standard ? nil : $0 })
     }
 
     /// The half of the theme to keep to, or macOS's. The setting, unless the
