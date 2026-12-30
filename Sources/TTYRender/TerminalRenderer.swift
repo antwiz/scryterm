@@ -405,7 +405,7 @@ public final class TerminalRenderer {
         pass.colorAttachments[0].texture = cellTarget
         pass.colorAttachments[0].loadAction = .clear
         pass.colorAttachments[0].storeAction = .store
-        let background = defaultBackground(state)
+        let background = built?.defaultBackground ?? defaultBackground(state)
         pass.colorAttachments[0].clearColor = MTLClearColor(
             red: Double(background.x) / 255.0,
             green: Double(background.y) / 255.0,
@@ -683,6 +683,8 @@ public final class TerminalRenderer {
         var defaultBackground: SIMD4<UInt8>
         var defaultForeground: SIMD4<UInt8>
         var palette: [SIMD4<UInt8>]
+        /// What the cursor covered, valid only at this position on a kept row.
+        var cursor: (column: Int, row: Int, cell: CursorCell)?
         /// By viewport row.
         var rows: [BuiltRow?]
 
@@ -702,9 +704,43 @@ public final class TerminalRenderer {
         var searchMatches: [TerminalSearch.Highlight]?
         /// Its instances in `textCells`.
         var text: Range<Int>
-        /// No cell in it changed recently enough to be glowing. Ages are
-        /// written into the instances, so one that is must be built again.
+        /// No cell in it changed recently enough to be glowing.
         var isSettled: Bool
+
+        /// Only age changes between writes. Use the original timestamps, since
+        /// adding frame intervals to a Float drifts from a freshly built row.
+        mutating func advanceGlow(
+            from recency: RecencyTracker, now: Double, settledAge: Float,
+            row: Int, columns: Int, blank: CellBackground,
+            backgrounds: inout [CellBackground], glyphs: inout [CellVertex]
+        ) -> Bool {
+            // A glyph's column must fit in its grid position to find its age.
+            guard columns <= Int(Int16.max) + 1,
+                let times = recency.changeTimes(for: id), times.count >= columns
+            else { return false }
+
+            var youngest = Float.greatestFiniteMagnitude
+            let start = row * columns
+            for column in 0..<columns {
+                let age = RecencyTracker.age(since: times[column], now: now)
+                youngest = min(youngest, age)
+                let index = start + column
+                // The default background loses its role as well as its age
+                // at one second, just as it does when building the cell.
+                if age >= 1 && backgrounds[index].color == blank.color {
+                    backgrounds[index] = blank
+                } else {
+                    backgrounds[index].age = age
+                }
+            }
+            // A column can have both a glyph and several decoration rules.
+            for index in text {
+                let column = Int(glyphs[index].gridPosition.x)
+                glyphs[index].age = RecencyTracker.age(since: times[column], now: now)
+            }
+            isSettled = youngest >= settledAge
+            return true
+        }
     }
 
     /// The age at which a change no longer shows. The glow falls off as
@@ -863,6 +899,9 @@ public final class TerminalRenderer {
             cursorRow = -1
         }
         var under = CursorCell(background: defaultBackground)
+        let covered = last?.cursor.flatMap {
+            $0.column == cursorColumn && $0.row == cursorRow ? $0.cell : nil
+        }
 
         try state.forEachRow { row in
             let viewportY = row.viewportY
@@ -872,13 +911,20 @@ public final class TerminalRenderer {
             // dictionary, rather than one per cell.
             let rowMatches = searchHighlights.isEmpty ? nil : searchHighlights[viewportY]
 
-            // Overscan rows have no slot, so they are always built. So is the
-            // cursor's: what it covers is read from the cells.
+            // Overscan rows have no slot. A cursor that moved needs a fresh
+            // look at what it covers, even if the row itself is clean.
             let slot = viewportY >= 0 && viewportY < rows && rowKey.isValid ? viewportY : nil
-            if let slot, let lastRows, slot != cursorRow, !row.isDirty,
-                var kept = lastRows[slot], kept.isSettled, kept.id == rowKey,
-                kept.selection == selection, kept.searchMatches == rowMatches
+            if let slot, let lastRows, !row.isDirty, slot != cursorRow || covered != nil,
+                var kept = lastRows[slot], kept.id == rowKey,
+                kept.selection == selection, kept.searchMatches == rowMatches,
+                // Cursor rows used to be built every tick, so their ages
+                // keep advancing even past the usual rounding threshold.
+                !effectsEnabled || (kept.isSettled && slot != cursorRow)
+                    || kept.advanceGlow(
+                        from: recency, now: now, settledAge: settledAge, row: slot, columns: columns,
+                        blank: blank, backgrounds: &backgrounds, glyphs: &lastTextCells)
             {
+                if slot == cursorRow, let covered { under = covered }
                 let start = textCells.count
                 textCells.append(contentsOf: lastTextCells[kept.text])
                 kept.text = start..<textCells.count
@@ -1106,6 +1152,9 @@ public final class TerminalRenderer {
             }
         }
         recency.endFrame()
+        if cursorRow >= 0 {
+            frame.cursor = (cursorColumn, cursorRow, under)
+        }
         built = frame
         self.rowsBuilt = rowsBuilt
 

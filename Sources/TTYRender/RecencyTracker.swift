@@ -71,7 +71,15 @@ struct RecencyTracker {
             current!.row.hashes[column] = hash
         }
 
-        let changedAt = current!.row.changedAt[column]
+        return Self.age(since: current!.row.changedAt[column], now: now)
+    }
+
+    /// A clean row can advance the fade without fingerprinting its cells again.
+    func changeTimes(for key: RowKey) -> [Double]? {
+        rows[key]?.changedAt
+    }
+
+    static func age(since changedAt: Double, now: Double) -> Float {
         guard changedAt > -Double.greatestFiniteMagnitude else {
             return .greatestFiniteMagnitude
         }
