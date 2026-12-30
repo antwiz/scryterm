@@ -148,6 +148,23 @@ private struct PaneView: View {
     @ObservedObject var navigation: SettingsNavigation
 
     var body: some View {
+        // Config File lists it with its other problems.
+        let problem = navigation.pane == .configFile ? nil : model.fileProblem
+        pane
+            .formStyle(.grouped)
+            .disabled(problem != nil)
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if let problem {
+                    Problem("Config file: \(problem)")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 10)
+                        .background(.bar)
+                }
+            }
+    }
+
+    private var pane: some View {
         Group {
             switch navigation.pane {
             case .general: GeneralPane(model: model)
@@ -158,6 +175,5 @@ private struct PaneView: View {
             case .configFile: ConfigFilePane(model: model)
             }
         }
-        .formStyle(.grouped)
     }
 }

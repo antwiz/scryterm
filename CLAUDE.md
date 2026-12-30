@@ -1300,6 +1300,10 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
 - **Every key in `SettingsSchema` must reach `Settings`**;
   `everyKeyRoundTripsThroughSettings` fails for one that parses and does
   nothing. A setting with no effect yet does not go in the schema.
+- **The config file is read through `ConfigContents.read` only**, never
+  `try? String(contentsOf:)`: a file that cannot be read or is not UTF-8 is
+  neither missing nor empty, and taken for either, the next save erased it.
+  `SettingsModel.save` asks again before it writes; every save goes there.
 - What wins is worked out once, in `Effective` (`scry/Effective.swift`): flags,
   then the file, then defaults. `apply` compares the new `Effective` with
   the last and changes only what moved; reloading the theme for a toggled

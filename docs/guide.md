@@ -301,8 +301,10 @@ running in the pane. Details: [theme-rules.md](explainers/theme-rules.md).
 source of truth: the window writes changes back into it, editing lines in
 place so your comments and order survive, and an edit saved in an editor
 applies the moment it lands. Problems are reported by line rather than
-refusing the file. **Reload Configuration** (⇧⌘,) rereads it, and
-`scry --config <file>` uses another file.
+refusing the file. Only a file that cannot be opened, or is not UTF-8 text,
+is not read at all: Settings says why, and saves nothing to it until it is
+fixed. **Reload Configuration** (⇧⌘,) rereads it, and `scry --config <file>`
+uses another file.
 
 Its panes are General, Appearance, Window, Agents, Privacy and Config File.
 A setting the theme decides says *From theme*, with the theme's value;

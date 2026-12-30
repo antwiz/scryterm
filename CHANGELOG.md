@@ -16,6 +16,10 @@
 - Settings keeps a line of the config file it could not read, such as
   `font-size = nope`, until you change that setting. Closing the window
   deleted it before, and now leaves a file you did not change as it was.
+- Scry no longer overwrites a config file it cannot read, such as one with an
+  accented letter saved in an encoding other than UTF-8. It took the file for
+  an empty one, and closing Settings erased it. Now Settings says what is
+  wrong with the file, and nothing is saved to it until that is fixed.
 
 ## 0.1.1 -- 2026-12-24
 

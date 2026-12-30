@@ -228,9 +228,10 @@ public enum SettingsSchema {
 
 /// A problem in a config file, by line.
 public struct ConfigDiagnostic: Sendable, Equatable, CustomStringConvertible {
-    public let line: Int
+    /// Nil for a problem with the whole file.
+    public let line: Int?
     public let message: String
-    public var description: String { "line \(line): \(message)" }
+    public var description: String { line.map { "line \($0): \(message)" } ?? message }
 }
 
 /// The `appearance` setting: one half of a theme that has a day and a night,
