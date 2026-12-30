@@ -61,8 +61,9 @@ extension TabbedPaneHost {
             let frame = view.frame.offsetBy(dx: panes.frame.minX, dy: panes.frame.minY)
             context.draw(image, in: flipped(frame))
         }
-        // An editor is AppKit through and through; it draws itself.
-        for editor in panes.editorViews {
+        // An editor is AppKit through and through; it draws itself, as a
+        // section of the panel does.
+        for editor in (panes.editorViews as [NSView]) + panes.sectionPanes {
             guard let rep = editor.bitmapImageRepForCachingDisplay(in: editor.bounds) else { continue }
             editor.cacheDisplay(in: editor.bounds, to: rep)
             guard let image = rep.cgImage else { continue }

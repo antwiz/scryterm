@@ -22,7 +22,7 @@ extension TabbedPaneHost {
     /// changed: the viewer compares before redrawing.
     func refreshFilesLight() {
         let tree = changesPanel.files
-        guard changesPanel.isActive, let root = changesPanel.controller.root else {
+        guard changesPanel.isActive || tree.isActive, let root = changesPanel.controller.root else {
             if tree.light != nil { tree.light = nil }
             return
         }

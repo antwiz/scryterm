@@ -31,3 +31,19 @@ Measured in release mode, for 120-column coloured build output:
 Reading history back uncompresses it, so a scroll, closing Find and a resize
 each wake the compressor (`noteHistoryRead`). With 48,000 lines, a change of
 width reflows in about 10 ms, and a whole Find takes 30 ms, spread over frames.
+
+## Moving through it
+
+**⌘↑ and ⌘↓** go to the previous and next prompt, which lands at the top of
+the pane with its command's output below. The shell integration marks the
+prompts (OSC 133;A) and libghostty-vt finds them (`Terminal.Scroll.prompt`);
+with none marked, nothing moves. Past the last prompt is the bottom.
+
+Typing, pasting or dictating brings a scrolled pane back to the bottom, where
+the text is going. Output does not: reading back through a build that is
+still printing would be impossible. `TerminalView+Scrollback.swift` has both.
+
+The commands have no target, so over an editor nothing takes them and the
+arrows go on moving its insertion point. A menu's arrow key is AppKit's name
+for it (`U+F700`): given the character `↑`, the item looks right and never
+fires, which is how the pane-focus arrows were broken.

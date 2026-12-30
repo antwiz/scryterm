@@ -45,11 +45,20 @@ the detail.
   the icon sheets in `themes/icons`.
 - `Sources/ttyshot` — renders a frame to a PNG. Use it to *look* at renderer
   changes; a screenshot catches what a test does not think to assert.
+- `Sources/TTYTheme` — the theme document: parser, cascade, validation,
+  sprites and icons as data, hot reload. Depends on nothing.
+- `Sources/TTYConfig` — the config file, its schema and its watcher.
+- `Sources/TTYAttention` — what a pane needs from the user: moods, agents'
+  turns, recaps, what a companion shares. Value logic over terminal events.
 - `Sources/TTYPanes` — the pane layout tree. Pure value logic, no AppKit, so
   the interesting parts are testable without a window or a process.
 - `Sources/TTYChanges` — what changed in a repository: git's diff parsed,
   compared over time, laid out as a treemap; and the panel tree's
-  folder listings and watcher. Foundation only.
+  folder listings and watcher. No AppKit.
+- `Sources/TTYEditor` — the editor's text logic: a file read and written as
+  it was, highlighting, formatted Markdown. Foundation only.
+- `Sources/TTYControl` — the control socket's messages, client and server;
+  `Sources/scry-ctl` is the command, and links nothing else of ours.
 - `Sources/TTYIntegrations` — what the side panel learns from outside the
   terminal: CI from GitHub and GitLab, container engines over their unix
   socket, the shared HTTP client, poll schedule and borrowed credentials.
@@ -60,9 +69,11 @@ the detail.
 - `Sources/TTYApp` — everything AppKit: the view, the frame loop, key encoding,
   the window. Keeps `TTYRender` a pure drawing library with no UI framework.
 - `Sources/scry` — the app.
+- `Sources/ttybench` — the benchmark `scripts/bench.sh` runs.
 - `scripts/app` — what `scripts/bundle-app.sh` wraps round `scry`: the
   `Info.plist`, the entitlements and the generator of the icon.
-- `scripts/release.sh` — a signed, notarized zip to hand out;
+- `scripts/release.sh` — a signed, notarized zip and disk image
+  (`scripts/dmg.sh`) to hand out;
   `scripts/notices.sh` writes `THIRD_PARTY_NOTICES.txt`.
 - `site` — the website, with its own `CLAUDE.md`: `site/public` is the
   page, deployed to a Cloudflare Worker by `.github/workflows/site.yml`.
@@ -323,6 +334,10 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   would merely notice is a frozen pane. Something due at a time (a render
   hold running out) needs a timer. A test ticks the view itself and asserts
   `isFrameLoopAsleep` (`FrameLoopTests`). `docs/explainers/frame-loop.md`.
+- **A fading glow draws thirty times a second, by a timer, and nothing else
+  waits for that pace.** An agent's output never lets a glow finish, so a
+  frame every beat for the fade alone was most of what its pane cost. One
+  last frame is owed once it is over (`isGlowFading`).
 - **Glyphs are rasterized at device pixels**, so a window moving between
   displays with different scale factors needs the font stack and renderer
   rebuilt, not a scaled bitmap.
@@ -372,6 +387,12 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   go through the key encoder: a pager in application cursor mode hears
   `ESC O A`, the arrow its terminfo names.
 - Bytes for a program are built under the terminal lock and sent after it.
+- **An arrow in a menu is AppKit's name for the key** (U+F700-F703), never
+  the character `↑`, which draws the same and answers to nothing.
+  `theArrowShortcutsAnswerToTheArrowKeys` presses them.
+- **Secure input is one counted switch for the whole login session.** Only
+  `SecureInput` touches it, for the pane with the keyboard while its tty
+  reads a password; `refreshSecureInput` needs no timer of its own.
 - **Focus reports track the user, not the last report sent.** The state moves
   while mode 1004 is off, or a new program misses the first "lost" it is owed
   because the previous one heard "lost" before quitting.
@@ -447,6 +468,14 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   what is on screen.
 - `contentResizeIncrements` only makes sense with one pane: a whole cell in one
   pane is not a whole cell in another.
+- **A drag moves nothing until the drop** (`TabbedPaneHost+Drag`): every
+  move is a resize and a full redraw by the programs in it. What it shows is
+  `PaneDragOverlay`, Core Animation over live panes, never the frame loop.
+- **A drag is followed by the host's event monitor, not the view pressed**:
+  AppKit sends a hidden view no more of the mouse, and a drag can bring
+  another tab forward.
+- **A pane changes tab through `take` and `add`**, which clear its handlers
+  and its companionship and keep its id. `docs/explainers/moving-panes.md`.
 - **A directory bar takes its height from its pane**, in `layoutPanes`,
   rather than covering a row; rings and sprites follow the terminal's
   frame and sit below it. A click opens the Finder there and never types
@@ -479,8 +508,11 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
 - **A lit tab (`tab-light`) is lit by its most pressing agent**, never by a
   command: a dev server would never go out. Working is the moving edge of
   the panel's lit rows (`RowWave`), at rest a short still light that stops
-  before the name, a reply not seen yet the whole tab in the agent's
-  colour, and waiting the whole tab breathing in the waiting colour.
+  before the name, and across the top before the creature. A reply not
+  seen yet, a wait and a failure light the whole tab in that state's own
+  colour, never the agent's; the wait breathes.
+- **Each expanded tab keeps a line of a full sidebar** (`shownDetails`):
+  the tab in front fills first, and one with no room says how much it has.
 - **What is drawn on a tab stands off that tab** (`standing(_:on:by:)`):
   3:1 for a mark, 4.5:1 for a name on a light. A theme can keep a dark bar
   by day, when an agent's colour was chosen for the pale page.
@@ -512,7 +544,9 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   `refreshActivity` runs on every beat and attention change and must stay
   a no-op while the card is shut; anything it reads is program text and
   goes through `Untrusted.text`.
-- **A sidebar's foot is "What's new", Help and Settings**, there at rest too.
+- **A sidebar's foot is "What's new", Help and Settings**, there at rest
+  too: a present, a question mark and a gear, with no words to run out of
+  room. The version is on the card, which names itself as it opens.
   Help opens the GitHub issues page and sends nothing with it: Scry has no
   telemetry. The "What's new" card is the newest section of
   `CHANGELOG.md`, which `bundle-app.sh` copies into Resources and
@@ -1073,6 +1107,14 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
 - **Compare paths standardized.** A repository found from `/tmp/x` and a
   pane reporting `/private/tmp/x` are the same folder; `CIView.mood` and
   `ContainersView` standardize both sides.
+- **A section as a pane is the section, moved** (`SectionPane`), never a
+  second view over a second source. It is open for as long as its tab is in
+  front, panel or no panel, so ask `syncSections`, not `showsChanges`,
+  whether something runs.
+- **A section's pane is a leaf that is neither a terminal nor a file.** It
+  never has the keyboard or keeps a tab open: count panes with `paneCount`,
+  pick one to focus with `neighbour(of:_:)`, and send sections back to the
+  panel before a tab goes.
 - **The dashboard tab is a tab with no panes** (`Tab.panes == nil`),
   whose content is the window's own side panel laid out wide -- never a
   second set of section views, which would poll everything twice. Code
@@ -1257,6 +1299,10 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   of JSON starts slowly.
 - Requests are answered on the main actor; the server only reads, decodes
   and writes. A split or tab made for a request leaves focus where it was.
+- **`wait` goes by `latestMood`, never `mood`**, which goes on showing an
+  unseen failure over whatever ran next. Text a program types counts as work
+  until it starts something (`ExpectedWork`), and the app holds a request for
+  seconds, not until the pane rests: a client that left is never heard of.
 - Pane ids come from `PaneFactory` and are never reused while the app runs.
   The id has to exist before the session does, since it goes in the
   pane's environment.
@@ -1279,9 +1325,16 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   straight from the window would let the two disagree.
 - `ConfigFile` keeps every line it does not own byte for byte. A save that
   reformatted someone's file would make hand-editing and the window fight.
+- **A save writes only the keys whose value differs from the file's**
+  (`Settings.write(into:)`). A value that could not be read is nil, like
+  one never given; written regardless, it deletes the line with the typo.
 - **Every key in `SettingsSchema` must reach `Settings`**;
   `everyKeyRoundTripsThroughSettings` fails for one that parses and does
   nothing. A setting with no effect yet does not go in the schema.
+- **The config file is read through `ConfigContents.read` only**, never
+  `try? String(contentsOf:)`: a file that cannot be read or is not UTF-8 is
+  neither missing nor empty, and taken for either, the next save erased it.
+  `SettingsModel.save` asks again before it writes; every save goes there.
 - What wins is worked out once, in `Effective` (`scry/Effective.swift`): flags,
   then the file, then defaults. `apply` compares the new `Effective` with
   the last and changes only what moved; reloading the theme for a toggled
@@ -1294,6 +1347,13 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   place. File watches are armed again after every change. The config's compares
   content, and the window tells it what it wrote, so a save is not reported
   back as an edit.
+- **A setting goes in the pane for what it changes**: General (startup,
+  shell, closing), Appearance (theme and text), Window (tabs, folder, side
+  panel), Agents, Privacy. No pane for leftovers, and an experiment sits
+  with its subject, marked in its section's title.
+- **A switch means on or off, never "override the theme"**: that is
+  `ThemeRow`, which shows the theme's own value (`themeDefaults`) until it
+  is changed. What a setting does goes under its label (`Described`).
 - SwiftUI's `Settings` scene type shadows ours in any file importing both;
   write `TTYConfig.Settings`.
 
@@ -1386,6 +1446,10 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
 - **The feed is signed whole** (`scripts/appcast.sh`), and Sparkle compares
   build numbers, the commit count: never edit the feed by hand, and never
   release twice from one commit. `docs/explainers/updates.md`.
+- **`scripts/app/install.sh` checks the app's signature itself**, because
+  macOS does not check what `curl` fetched. `appcast.sh` fills it in from
+  the zip; never type a version or hash into it, and always set
+  `SCRY_INSTALL_DIR` when trying it. `docs/explainers/installing.md`.
 - Sign inside out -- Sparkle's helpers and framework, `scry-ctl`, then the
   app -- and zip with `ditto`,
   which keeps what a bundle needs. A signature covers what it contains.

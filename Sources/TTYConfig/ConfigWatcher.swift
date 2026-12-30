@@ -1,7 +1,7 @@
 import Dispatch
 import Foundation
 
-/// Reports the config file's text whenever it changes.
+/// Reports what the config file holds whenever that changes.
 ///
 /// Watches the folder and the file. An editor's atomic save renames a new
 /// file over the old, which strands a watch on the file's descriptor (see
@@ -15,14 +15,14 @@ import Foundation
 public final class ConfigWatcher: @unchecked Sendable {
     public let file: URL
     private let queue = DispatchQueue(label: "dev.scry.config-watch")
-    private let onChange: @Sendable (String) -> Void
+    private let onChange: @Sendable (ConfigContents) -> Void
     // Touched only on `queue`.
     private var source: DispatchSourceFileSystemObject?
     private var fileSource: DispatchSourceFileSystemObject?
     private var pending: DispatchWorkItem?
-    private var last: String?
+    private var last: ConfigContents?
 
-    public init(file: URL, onChange: @escaping @Sendable (String) -> Void) {
+    public init(file: URL, onChange: @escaping @Sendable (ConfigContents) -> Void) {
         self.file = file
         self.onChange = onChange
     }
@@ -32,9 +32,9 @@ public final class ConfigWatcher: @unchecked Sendable {
         fileSource?.cancel()
     }
 
-    /// Starts watching. `current` is the text already applied, so it is not
+    /// Starts watching. `current` is what was already applied, so it is not
     /// reported again.
-    public func start(current: String?) {
+    public func start(current: ConfigContents) {
         queue.async { [self] in
             last = current
             let directory = file.deletingLastPathComponent()
@@ -79,7 +79,7 @@ public final class ConfigWatcher: @unchecked Sendable {
     /// Records text written by the app itself, so its own save is not
     /// reported back as an edit.
     public func noteWritten(_ text: String) {
-        queue.async { [self] in last = text }
+        queue.async { [self] in last = .text(text) }
     }
 
     private func schedule() {
@@ -94,9 +94,9 @@ public final class ConfigWatcher: @unchecked Sendable {
         guard source != nil else { return }
         // Before reading, so a write during it is heard.
         armFile()
-        let text = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
-        guard text != last else { return }
-        last = text
-        onChange(text)
+        let contents = ConfigContents.read(file)
+        guard contents != last else { return }
+        last = contents
+        onChange(contents)
     }
 }

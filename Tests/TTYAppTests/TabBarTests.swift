@@ -666,7 +666,7 @@ private func bannerBar(
     style.position = .left
     style.size = 200
     let view = bar(style: style, size: CGSize(width: 200, height: 500))
-    view.version = "0.1.0"
+    view.hasChangelog = true
     var hovers: [Bool] = []
     var help = 0
     var settings = 0
@@ -689,7 +689,7 @@ private func bannerBar(
     #expect(footer.help.minX > changelog.maxX)
     #expect(footer.settings.minX >= footer.help.maxX, "the gear at the trailing end")
 
-    // Resting on "What's new" says so, and leaving it says so once.
+    // Resting on the present says so, and leaving it says so once.
     view.hover(at: CGPoint(x: changelog.midX, y: changelog.midY))
     view.hover(at: CGPoint(x: changelog.midX + 1, y: changelog.midY))
     view.hover(at: CGPoint(x: footer.settings.midX, y: footer.settings.midY))
@@ -718,7 +718,7 @@ private func bannerBar(
     #expect(shown == 1)
 
     // With no changelog only the buttons are there; across the top, nothing.
-    view.version = nil
+    view.hasChangelog = false
     #expect(view.layoutFooter()?.changelog == nil)
     style.position = .top
     style.size = 30
@@ -726,38 +726,27 @@ private func bannerBar(
     #expect(view.layoutFooter() == nil)
 }
 
-/// Squares push the tabs' names right. The foot's words follow while there
-/// is room, and two agents in a tab used to cut "What's new" to "What's".
+/// The foot's buttons are symbols, so neither a narrow bar nor the squares
+/// beside the tabs' names leave one without room.
 @MainActor
-@Test func whatsNewIsNeverCutByTheTabsSquares() throws {
+@Test(arguments: [100, 160, 220])
+func theFootsButtonsNeverOverlap(width: Int) throws {
     var style = TabBarStyle()
     style.position = .left
-    style.size = 220
-    let view = bar(style: style, size: CGSize(width: 220, height: 500))
-    view.version = "0.1.0"
-    let plain = try #require(view.layoutFooterText())
-    let whole = plain.label.width
-    var last = plain.label.minX
-    for count in 1...4 {
-        view.tabs = [
-            TabBarView.Tab(
-                title: "one", isActive: true,
-                agents: Array(repeating: .init(mark: AgentMark(colour: .systemTeal)), count: count))
-        ]
-        let text = try #require(view.layoutFooterText())
-        #expect(text.label.width == whole, "\(count) squares")
-        #expect(text.label.maxX < (try #require(text.version)).minX, "\(count) squares")
-        #expect(text.label.minX >= last, "\(count) squares")
-        last = text.label.minX
-    }
-    #expect(last > plain.label.minX, "it follows the names while it can")
-
-    // With no room for both, the version goes and the words stay whole.
-    view.setFrameSize(CGSize(width: 160, height: 500))
-    let narrow = try #require(view.layoutFooterText())
-    #expect(narrow.version == nil)
-    #expect(narrow.label.width == whole)
-    #expect(narrow.label.maxX <= (try #require(view.layoutFooter()?.changelog)).maxX)
+    style.size = width
+    let view = bar(style: style, size: CGSize(width: width, height: 500))
+    view.hasChangelog = true
+    view.tabs = [
+        TabBarView.Tab(
+            title: "one", isActive: true,
+            agents: Array(repeating: .init(mark: AgentMark(colour: .systemTeal)), count: 4))
+    ]
+    let footer = try #require(view.layoutFooter())
+    let present = try #require(footer.changelog)
+    #expect(view.bounds.contains(present))
+    #expect(present.size == footer.help.size)
+    #expect(present.maxX <= footer.help.minX)
+    #expect(footer.help.maxX <= footer.settings.minX)
 }
 
 @MainActor
@@ -769,7 +758,7 @@ func thePlusOpensATabAndSelectsNone(_ position: TabBarStyle.Position) throws {
     let view = bar(
         style: style, size: position == .left ? CGSize(width: 200, height: 500) : CGSize(width: 600, height: 30))
     view.jobs = [.init(name: "triage", label: "in 1h")]
-    view.version = "0.1.0"
+    view.hasChangelog = true
     var opened = 0
     var selected: [Int] = []
     view.onNewTab = { opened += 1 }
@@ -908,6 +897,20 @@ private func click(_ view: TabBarView, _ point: CGPoint) throws {
 }
 
 @MainActor
+@Test func everyExpandedTabSaysWhatItHadNoRoomFor() throws {
+    let view = sidebar(
+        (0..<5).map { .init(title: "tab \($0)", isActive: $0 == 0, canExpand: true, expansion: details(8)) },
+        height: 460)
+    let shown = view.shownDetails(in: view.bounds.insetBy(dx: 0, dy: 20))
+    #expect(shown[0].count == 8, "the tab in front has room for all of its own")
+    for (index, lines) in shown.enumerated().dropFirst() {
+        let last = try #require(lines.last, "tab \(index) says nothing")
+        #expect(lines.count == 8 || last.kind == .note && last.text.hasSuffix("more"), "tab \(index)")
+    }
+    #expect(shown.last?.last?.kind == .note, "there is not room for every tab's")
+}
+
+@MainActor
 @Test func aBarOfNamesCentresEachNameWithItsMark() throws {
     // At the tab's edge, a mark reads as belonging to the tab before it.
     var style = TabBarStyle()
@@ -1036,4 +1039,66 @@ private func litBar(
     view.style = style.placed(at: .top)
     view.frame = CGRect(x: 0, y: 0, width: 600, height: 30)
     #expect(try #require(view.frame(ofTab: 0)).height <= 30, "a bar along the top is one line")
+}
+
+/// The colour of a lit tab near its leading edge, under its top edge.
+@MainActor
+private func light(_ mood: PaneAttention.Mood) throws -> NSColor {
+    let view = litBar(mood, still: true)
+    let image = try #require(render(view))
+    let frame = try #require(view.frame(ofTab: 0))
+    let scale = CGFloat(image.pixelsWide) / view.bounds.width
+    return try #require(
+        image.colorAt(x: Int((frame.minX + 60) * scale), y: Int((frame.minY + 5) * scale))?.usingColorSpace(.sRGB))
+}
+
+@MainActor
+@Test func aLitTabsColourIsItsStatesOnceATurnIsOver() throws {
+    // The agent is teal, which has more blue than red; these are the states'.
+    let done = try light(.done)
+    #expect(done.greenComponent > done.blueComponent * 1.3, "green for a reply: \(done)")
+    let waiting = try light(.waiting)
+    #expect(waiting.redComponent > waiting.blueComponent * 1.5, "\(waiting)")
+    let failed = try light(.failed)
+    #expect(failed.redComponent > failed.greenComponent * 1.5, "\(failed)")
+}
+
+@MainActor
+@Test func acrossTheTopARestingLightStopsBeforeTheCreature() throws {
+    var style = TabBarStyle()
+    style.position = .left
+    style = style.placed(at: .top)
+    let view = TabBarView()
+    view.style = style
+    view.frame = CGRect(x: 0, y: 0, width: 600, height: 30)
+    view.fallbackBackground = .black
+    view.fallbackForeground = .white
+    view.reducesMotion = { true }
+    func brightest(_ agents: [TabBarView.Agent], lit: Bool) throws -> [CGFloat] {
+        view.tabs = [.init(title: "ferry", isActive: false, agents: agents, isLit: lit)]
+        let image = try #require(render(view))
+        let frame = try #require(view.frame(ofTab: 0))
+        let scale = CGFloat(image.pixelsWide) / view.bounds.width
+        // Under the top edge, clear of the creature and the name.
+        return (0..<image.pixelsWide).map { x in
+            let c = image.colorAt(x: x, y: Int((frame.minY + 2) * scale))?.usingColorSpace(.sRGB)
+            return max(c?.redComponent ?? 0, c?.greenComponent ?? 0, c?.blueComponent ?? 0)
+        }
+    }
+    let agent = TabBarView.Agent(mark: AgentMark(colour: .systemTeal, emblem: 0), mood: .idle)
+    let row = try brightest([agent], lit: true)
+    let scale = CGFloat(row.count) / view.bounds.width
+    let end = CGFloat(try #require(row.lastIndex { $0 > 0.04 })) / scale
+    #expect(end > 100, "the light is there: \(end)")
+    // Where the creature starts, from the same bar unlit.
+    let image = try {
+        view.tabs = [.init(title: "ferry", isActive: false, agents: [agent])]
+        return try #require(render(view))
+    }()
+    let creature = (0..<image.pixelsWide).first { x in
+        (0..<image.pixelsHigh).contains { y in
+            (image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB)?.blueComponent ?? 0) > 0.3
+        }
+    }
+    #expect(end < CGFloat(try #require(creature)) / scale, "\(end)")
 }

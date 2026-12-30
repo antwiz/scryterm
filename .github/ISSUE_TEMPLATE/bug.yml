@@ -1,0 +1,56 @@
+name: Bug report
+description: Something Scry does wrong
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        If it looks like a security problem, please [report it privately](https://github.com/antwiz/scryterm/security/advisories/new) instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to make it happen again
+      placeholder: |
+        1.
+        2.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Scry version
+      description: In Scry ▸ About Scry. For a build of your own, the commit.
+      placeholder: 0.1.0 (187)
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version, and which Mac
+      placeholder: 15.7, M1 Pro
+    validations:
+      required: true
+  - type: input
+    id: running
+    attributes:
+      label: What was running
+      description: The agent or program, and your shell with any prompt theme.
+      placeholder: Claude Code, in zsh with Starship
+  - type: input
+    id: theme
+    attributes:
+      label: Theme
+      description: If you chose one, or changed any settings that might matter.
+  - type: textarea
+    id: picture
+    attributes:
+      label: Screenshot
+      description: |
+        It helps for anything drawn. `open -n -a Scry --args --capture ~/Desktop/shot.png` makes Scry photograph itself, with no Screen Recording permission.
+        Please check that it shows nothing private, such as paths, hosts or tokens.

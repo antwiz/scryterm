@@ -240,18 +240,6 @@ public struct PaneAttention: Equatable, Sendable {
         if !isBlocked { lastAlert = nil }
     }
 
-    /// The program running in the pane exited, which ends any work it was
-    /// reporting.
-    public mutating func programExited() {
-        records = records.filter { $0.value.state != .working && $0.value.state != .blocked }
-        runningCommand = nil
-        commandRunning = false
-        commandStarted = nil
-        terminalProgress = nil
-        agent = nil
-        agentUnseen = false
-    }
-
     // MARK: - Agents
 
     /// Reads the pane's title for an agent's turn. Polled on the title
@@ -527,6 +515,22 @@ public struct PaneAttention: Equatable, Sendable {
         {
             return .done
         }
+        return .idle
+    }
+
+    /// How the pane stands now, whatever has gone unseen in it: `mood` goes
+    /// on showing a failure nobody has looked at after the next command has
+    /// started, and even after it succeeds. For a program waiting on the
+    /// pane, which asked about the last thing it ran.
+    public var latestMood: Mood {
+        if isBlocked { return .waiting }
+        if agent != nil { return mood }
+        if commandRunning || progress != nil || records.values.contains(where: { $0.state == .working }) {
+            return .working
+        }
+        if let lastExitCode { return lastExitCode == 0 ? .done : .failed }
+        if records.values.contains(where: { $0.state == .error }) { return .failed }
+        if finishedCommand != nil || records.values.contains(where: { $0.state == .done }) { return .done }
         return .idle
     }
 

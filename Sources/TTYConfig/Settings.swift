@@ -141,6 +141,9 @@ public enum SettingsSchema {
             name: "confirm-close", kind: .boolean,
             summary: "Ask before closing a pane, tab or window, or quitting, while a program is running in it."),
         SettingKey(
+            name: "secure-keyboard-entry", kind: .boolean,
+            summary: "Keep other programs from reading the keyboard while a password is typed at a prompt."),
+        SettingKey(
             name: "desktop-notifications", kind: .boolean,
             summary: "Post a notification when a pane you are not looking at needs you, or an agent there finishes."),
         SettingKey(
@@ -244,9 +247,10 @@ public enum SettingsSchema {
 
 /// A problem in a config file, by line.
 public struct ConfigDiagnostic: Sendable, Equatable, CustomStringConvertible {
-    public let line: Int
+    /// Nil for a problem with the whole file.
+    public let line: Int?
     public let message: String
-    public var description: String { "line \(line): \(message)" }
+    public var description: String { line.map { "line \($0): \(message)" } ?? message }
 }
 
 /// The `appearance` setting: one half of a theme that has a day and a night,
@@ -280,6 +284,16 @@ public struct Settings: Sendable, Equatable {
     public var minimumContrast: Double?
     public var recencyGlow: Double?
     public var recencyDecay: Double?
+    /// Whether text that just changed may glow, as far as the settings go: on
+    /// leaves it to the theme. One key says both this and how strongly, so
+    /// the two cannot disagree.
+    public var allowsGlow: Bool {
+        get { recencyGlow != 0 }
+        set {
+            guard newValue != allowsGlow else { return }
+            recencyGlow = newValue ? nil : 0
+        }
+    }
     public var pixelMode: String?
     public var pixelScale: Int?
     public var sprites: Bool?
@@ -304,6 +318,7 @@ public struct Settings: Sendable, Equatable {
     public var windowHeight: Int?
     public var shellIntegration: Bool?
     public var confirmClose: Bool?
+    public var secureKeyboardEntry: Bool?
     public var desktopNotifications: Bool?
     public var fileLinks: String?
     public var recaps: Bool?
@@ -363,11 +378,23 @@ public struct Settings: Sendable, Equatable {
         self.init(file, diagnostics: &ignored)
     }
 
-    /// Writes every setting into `file`, leaving the rest of it alone.
+    /// Writes every setting that differs from what `file` says, leaving the
+    /// rest of it alone.
+    ///
+    /// The comparison is what keeps a line that could not be read. Such a
+    /// setting is nil here, the same as one never given, so writing it out
+    /// regardless would delete the line, typo and all, on a save that was
+    /// about something else.
     public func write(into file: inout ConfigFile) {
-        for key in SettingsSchema.keys {
+        let current = Settings(file)
+        for key in SettingsSchema.keys where value(for: key.name) != current.value(for: key.name) {
             if key.kind == .themeRule {
-                file.setAll(key.name, themeRules.map(Self.text(of:)))
+                // Each line is a rule of its own, so changing the others
+                // says nothing about one that could not be read.
+                file.setAll(key.name, themeRules.map(Self.text(of:))) { text in
+                    guard !text.isEmpty, case .failure = Self.validate(text, as: key.kind) else { return false }
+                    return true
+                }
             } else if key.kind == .list {
                 file.setAll(key.name, list(for: key.name))
             } else {
@@ -492,6 +519,7 @@ public struct Settings: Sendable, Equatable {
         case "window-height": windowHeight = integer()
         case "shell-integration": shellIntegration = boolean()
         case "confirm-close": confirmClose = boolean()
+        case "secure-keyboard-entry": secureKeyboardEntry = boolean()
         case "desktop-notifications": desktopNotifications = boolean()
         case "file-links": fileLinks = text()
         case "recaps": recaps = boolean()
@@ -559,6 +587,7 @@ public struct Settings: Sendable, Equatable {
         case "window-height": windowHeight.map(String.init)
         case "shell-integration": shellIntegration.map { $0 ? "true" : "false" }
         case "confirm-close": confirmClose.map { $0 ? "true" : "false" }
+        case "secure-keyboard-entry": secureKeyboardEntry.map { $0 ? "true" : "false" }
         case "desktop-notifications": desktopNotifications.map { $0 ? "true" : "false" }
         case "file-links": fileLinks
         case "recaps": recaps.map { $0 ? "true" : "false" }

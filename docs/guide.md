@@ -20,12 +20,13 @@ to the config file as you make them.
 | ⌘1 … ⌘9 | jump to a tab |
 | ⇧⌘[ / ⇧⌘] | previous / next tab |
 | ⇧⌘W | close the tab |
-| ⌘D / ⇧⌘D | split right / down |
+| ⌘D / ⇧⌘D | split right / down, as the two buttons on each pane do |
 | ⌥⌘ arrow | move focus to the pane that way |
 | ⌘[ / ⌘] | previous / next pane |
 | ⌘W | close the focused pane |
 | ⌥⌘W | close the window |
 | ⌘+ / ⌘- / ⌘0 | bigger, smaller, actual size |
+| ⌘↑ / ⌘↓ | previous / next prompt |
 | ⇧⌘P | the command palette: every menu command, by name |
 
 Each tab is its own tree of panes, kept alive while hidden, so switching
@@ -47,12 +48,12 @@ its activity card: what every pane in it is doing, and for how long.
 | --- | --- |
 | Lit part way, with a moving edge | is working |
 | Lit whole in amber, its creature hopping | needs you |
-| Lit whole in the agent's colour, still | has replied, and you have not looked |
+| Lit whole in green, still | has replied, and you have not looked |
 | Lit whole in red | failed |
 | A short, faint light, still | is at rest |
 
-`tab-light = false` turns the lights off. The amber and the red are the
-theme's own colours for them. With **Reduce motion** on in macOS, nothing
+`tab-light = false` turns the lights off. The amber, the green and the
+red are the theme's own colours for them. With **Reduce motion** on in macOS, nothing
 moves, and the shapes and colours still say it.
 
 **Each agent has a pixel creature and a colour of its own**, the same on
@@ -75,8 +76,8 @@ Tabs can go down the left side, or along the top or bottom, where each is
 one line of marks and a name: **Settings › Appearance › Tabs › Position**,
 or `tab-bar-position`.
 
-At the foot of a sidebar, **What's new** opens this version's changelog
-on a card while the pointer rests on it, the question mark opens Scry's
+At the foot of a sidebar, the present opens **What's new**, this version's
+changelog, on a card while the pointer rests on it, the question mark opens Scry's
 issues on GitHub, where you can report a problem (also **Help › Report an
 Issue on GitHub**), and the gear opens Settings (⌘,). The card is the
 newest section of `CHANGELOG.md`, which the app carries with it.
@@ -89,7 +90,16 @@ edge to go back to the theme's size.
 
 Each pane has a **directory bar** with its folder as a path you can click
 through to the Finder, and its git branch (`directory-bar` moves it below
-the pane or turns it off).
+the pane or turns it off). The two buttons at its right end split that pane,
+to the right or down, whichever pane you are typing in.
+
+**Drag to rearrange.** Drag a pane by its directory bar: to another pane's
+edge to go beside it, to its middle to trade places, onto a tab to join it,
+or past the last tab for a tab of its own. Drag a tab onto another to combine
+the two, or onto a pane to put it there. Wait on a tab to bring it forward
+first, and press Escape to put everything back. Programs keep running.
+**Window › Move Tab to New Window** and **Move Pane to New Tab** do it from
+the menu.
 
 **Sessions survive a restart**, and a crash: windows, tabs, splits,
 directories and scrollback come back. Scrollback is saved to disk, readable
@@ -114,6 +124,11 @@ from any app, and hides when you click away. Set the key with
   not, text with a newline in it is confirmed first, because it would run.
 - **⌘F** searches the screen and the scrollback; ⌘G and ⇧⌘G step through
   the matches.
+- **⌘↑ and ⌘↓** go from prompt to prompt, each command's output below it.
+  This needs shell integration. Typing brings the pane back to the bottom.
+- **Password prompts** keep other programs from reading the keyboard while
+  you type (`secure-keyboard-entry = false` turns it off). A password asked
+  for on another machine, over ssh, is not recognised.
 - **⌘-click a link** to open it. Only web, mail and file links open, and a
   file that would run when opened -- an app, a script -- is shown in the
   Finder instead.
@@ -202,8 +217,14 @@ section with nothing to say is not drawn, and a folded one stops asking.
 - **Scheduled**, once [scheduled jobs](#scheduled-jobs) are turned on: each
   job as an alarm clock counting down to its next run.
 
-The panel reads git only while it is open, and never runs anything a
-repository could use to run code of its own. `ci`, `ports` and
+**Any section can sit beside your terminals as a pane**: drag it out by its
+header, click the button at the right of the header, or choose it in the
+**Window** menu or the command palette. Drag and resize it like any other
+pane; it goes on following the terminal you are in. Close it, or drag it
+back, to return it to the panel.
+
+The panel reads git only while it or one of those panes is on screen, and
+never runs anything a repository could use to run code of its own. `ci`, `ports` and
 `containers` turn each source off; [SECURITY.md](../SECURITY.md) says what
 each one reads and sends.
 
@@ -262,6 +283,7 @@ The full rules are in [scheduled-jobs.md](explainers/scheduled-jobs.md).
 `scry-ctl` lets a program in a pane open splits and tabs, run commands in
 them, type into them and read what they show -- so an agent can start a dev
 server beside itself and read its output without blocking its own shell.
+`scry-ctl wait` returns when a pane's command ends or its agent stops.
 `scry-ctl ci`, `ports` and `containers` give it the side panel's answers as
 JSON. By default only programs running in Scry's panes may use it
 (`control`). [agents.md](agents.md) has the commands.
@@ -287,7 +309,7 @@ filtered:
 - Tokens, private keys, passwords in URLs and arguments, and values a
   withheld command revealed are blanked in everything else.
 
-The lists are in **Settings › Companion**, where each built-in can be
+The lists are in **Settings › Privacy**, where each built-in can be
 turned off and your own added. A companion needs shell integration, and an
 agent started in one pauses it until it leaves. Details:
 [companion.md](explainers/companion.md).
@@ -313,11 +335,30 @@ running in the pane. Details: [theme-rules.md](explainers/theme-rules.md).
 source of truth: the window writes changes back into it, editing lines in
 place so your comments and order survive, and an edit saved in an editor
 applies the moment it lands. Problems are reported by line rather than
-refusing the file. **Reload Configuration** (⇧⌘,) rereads it, and
-`scry --config <file>` uses another file.
+refusing the file. Only a file that cannot be opened, or is not UTF-8 text,
+is not read at all: Settings says why, and saves nothing to it until it is
+fixed. **Reload Configuration** (⇧⌘,) rereads it, and `scry --config <file>`
+uses another file.
 
-Settings that override the theme are off until set: unset, the theme
-decides.
+Its panes are General, Appearance, Window, Agents, Privacy and Config File.
+A setting the theme decides says *From theme*, with the theme's value;
+change it and it is yours, and *Use Theme's* gives it back. Theme rules, the
+tab bar's size and the glow's fade speed are set in the file; dragging the
+tab bar's edge writes its size for you.
+
+**General**
+
+| Key | |
+| --- | --- |
+| `restore-session`, `restore-scrollback` | Reopen the windows, tabs and splits you quit with; keep each pane's scrollback too. |
+| `window-width`, `window-height` | Columns and rows in a new window. |
+| `command` | What a new pane runs, through `/bin/sh`; empty runs your login shell. |
+| `shell-integration` | Load Scry's zsh or bash integration without editing your own startup files. On by default. |
+| `scrollback-limit-bytes` | History per pane, in bytes before compression. Default 50000000, about 48,000 lines at 120 columns. |
+| `quick-terminal-hotkey` | A key that drops a terminal from the top of the screen from any app, like `ctrl+grave`. Settings records it as you press it. |
+| `file-links` | Where a ⌘-clicked file goes: `editor` (beside the pane) or `system` (its own app). |
+| `confirm-close` | Ask before closing a pane, tab or window, or quitting, while a program is running in it. |
+| `update-checks` | Look for a new version of Scry once a day. Unset, Scry asks the second time it opens. Installing one always waits for you. Only in a downloaded release. |
 
 **Appearance**
 
@@ -326,11 +367,18 @@ decides.
 | `theme` | A theme by name, from the themes folders, or a path to a `.css` file. |
 | `appearance` | Which half of a theme that has [a day and a night](themes.md#day-and-night): `dark` (the default), `light`, or `system` to follow macOS. |
 | `theme-watch` | Reapply the theme when it, or anything it imports, is saved. |
+| `theme-rule` | A theme for panes by host, directory or program. One per line. |
 | `font-family`, `font-size` | Override the theme's font and size, in points. |
 | `minimum-contrast` | Override the theme's minimum contrast ratio between text and background, 1-21. |
-| `recency-glow`, `recency-decay` | How brightly just-changed cells glow (0 turns it off), and how fast the glow settles. |
+| `recency-glow`, `recency-decay` | How brightly just-changed cells glow, and how fast the glow settles. `recency-glow = 0` turns it off in every theme, as *Glow when text changes* does in Settings. |
 | `pixel-mode`, `pixel-scale` | Pixel-art rendering of the grid (`off` or `threshold`), and how many screen pixels make one art pixel. |
 | `bitmap-font` | A BDF font to draw the grid with, as pixel art. |
+| `sprites`, `sprite-scale` | Experimental: draw the theme's pixel-art sprites, and scale them. Off by default. |
+
+**Window**
+
+| Key | |
+| --- | --- |
 | `tab-font-family`, `tab-font-size`, `tab-detail-font-size` | The font of tab labels and the lines under them, and their sizes. |
 | `tab-bar-position` | Where the tabs go: `left`, `top` or `bottom`. Unset, the theme decides. |
 | `tab-light` | Whether a tab is lit by how its agent stands. On by default. |
@@ -342,38 +390,28 @@ decides.
 | `status-symbol-working`, `status-symbol-waiting`, `status-symbol-finished`, `status-symbol-failed` | Take one status's symbol from another set, by the same names. |
 | `directory-bar` | Each pane's directory bar: `top` (the default), `bottom` or `off`. |
 | `window-directory` | Put the focused pane's folder in the title bar. |
-| `sprites`, `sprite-scale` | Experimental: draw the theme's pixel-art sprites, and scale them. Off by default. |
+| `ci` | Show the branch's CI, read with your `gh` or `glab` login (`auto`), or never ask (`off`). |
+| `ports` | Show what each pane's programs serve (`auto`), or never read them (`off`). |
+| `containers` | Show the container engine's containers (`auto`), or never ask (`off`). |
 
-**Terminal**
-
-| Key | |
-| --- | --- |
-| `command` | What a new pane runs, through `/bin/sh`; empty runs your login shell. |
-| `window-width`, `window-height` | Columns and rows in a new window. |
-| `shell-integration` | Load Scry's zsh or bash integration without editing your own startup files. On by default. |
-| `scrollback-limit-bytes` | History per pane, in bytes before compression. Default 50000000, about 48,000 lines at 120 columns. |
-| `confirm-close` | Ask before closing a pane, tab or window, or quitting, while a program is running in it. |
-| `restore-session`, `restore-scrollback` | Reopen the windows, tabs and splits you quit with; keep each pane's scrollback too. |
-| `resume-agents` | The agent that was running in a reopened pane: `type` its resume command at the prompt (the default), `run` it, or `off`. |
-| `update-checks` | Look for a new version of Scry once a day. Unset, Scry asks the second time it opens. Installing one always waits for you. Only in a downloaded release. |
-| `quick-terminal-hotkey` | A key that drops a terminal from the top of the screen from any app, like `ctrl+grave`. |
-| `file-links` | Where a ⌘-clicked file goes: `editor` (beside the pane) or `system` (its own app). |
-| `theme-rule` | A theme for panes by host, directory or program. One per line. |
-| `companion-withhold` | A command a companion pane never shares, as words with globs: `terraform output`. One per line, added to the built-ins; `-env` shares a built-in again. |
-| `companion-secret-file` | A file whose name withholds any companion command that mentions it: `*.tfvars`. One per line; `-.envrc` shares a built-in again. |
-
-**Agents and the side panel**
+**Agents**
 
 | Key | |
 | --- | --- |
 | `desktop-notifications` | Notify when a pane you are not looking at needs you, or an agent there finishes. |
-| `recaps` | When you come back to a pane, show what its agent did while you were away. |
 | `changes-panel` | Open the changes panel by itself while an agent runs (`agent`), or only from the menu (`manual`). |
-| `ci` | Show the branch's CI, read with your `gh` or `glab` login (`auto`), or never ask (`off`). |
-| `ports` | Show what each pane's programs serve (`auto`), or never read them (`off`). |
-| `containers` | Show the container engine's containers (`auto`), or never ask (`off`). |
+| `recaps` | When you come back to a pane, show what its agent did while you were away. |
+| `resume-agents` | The agent that was running in a reopened pane: `type` its resume command at the prompt (the default), `run` it, or `off`. |
 | `scheduled-jobs` | Experimental: run agents on a [schedule](#scheduled-jobs). Off by default. |
+
+**Privacy**
+
+| Key | |
+| --- | --- |
+| `secure-keyboard-entry` | Keep other programs from reading the keyboard while a password is typed at a prompt. |
 | `control` | Who may drive Scry with `scry-ctl`: `panes` (programs in its panes, the default), `all`, or `off`. Applies at the next launch. |
+| `companion-withhold` | A command a companion pane never shares, as words with globs: `terraform output`. One per line, added to the built-ins; `-env` shares a built-in again. |
+| `companion-secret-file` | A file whose name withholds any companion command that mentions it: `*.tfvars`. One per line; `-.envrc` shares a built-in again. |
 
 ### From the command line
 

@@ -69,6 +69,7 @@ extension TerminalView {
     private func moveSelection(_ move: (TerminalSearch) -> Void) {
         guard let search else { return }
         session.withTerminal { _ in move(search) }
+        isScrolledBack = true
         needsRedraw = true
     }
 

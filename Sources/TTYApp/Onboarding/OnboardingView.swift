@@ -31,6 +31,12 @@ struct OnboardingView: View {
                                     removal: leaving(to: model.forward ? -34 : 34)))
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    if let problem = settings.fileProblem {
+                        Text(verbatim: "Config file: \(problem)").font(.system(size: 12))
+                            .foregroundStyle(model.look.waiting.swiftUI)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.vertical, 12)
+                    }
                     Footer(model: model)
                 }
                 .padding(.top, 72)

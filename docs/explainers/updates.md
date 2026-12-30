@@ -47,11 +47,14 @@ Settings, so it never offers to replace what was just built.
 ## Making a release others can update to
 
 1. `scripts/release.sh`, as in [building.md](../building.md#releasing).
-2. `scripts/appcast.sh v0.1.0 notes.md` writes the zip under its release's
-   name and a signed `appcast.xml` to `build/update`.
-3. Upload the zip to the GitHub release.
-4. Put the feed at `site/public/appcast.xml` and deploy the site. Last, or the
-   app offers a download that is not there.
+2. `scripts/appcast.sh v0.1.0 notes.md` writes five files to `build/update`:
+   the zip and the disk image under their release's name, their SHA-256s, a
+   signed `appcast.xml` and [`install.sh`](installing.md).
+3. Attach all five to the GitHub release.
+4. Set `RELEASE` in `site/site.env` to its tag and merge that to `main`. The
+   site's build fetches all but the disk image, checks that they belong
+   together, and deploys them at once, so nothing is offered before it is
+   there.
 
 **The build number must go up.** Sparkle compares `CFBundleVersion`, the
 commit count, and never the version people read. Two releases of one commit

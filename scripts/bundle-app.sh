@@ -14,7 +14,7 @@ set -euo pipefail
 # app's permissions under, so changing it asks for all of them again.
 NAME="Scry"
 IDENTIFIER="com.anantjoshi.scry"
-VERSION="0.1.0"
+VERSION="0.1.1"
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 app="$root/build/$NAME.app"
@@ -49,7 +49,7 @@ cp -R themes "$contents/Resources/themes"
 cp -R shell-integration "$contents/Resources/shell-integration"
 # The licenses travel with the binary: libghostty-vt and what it links are in it.
 cp LICENSE THIRD_PARTY_NOTICES.txt "$contents/Resources/"
-# The sidebar's "What's new" reads the changelog itself, so a release
+# The sidebar's "What's new" card reads the changelog itself, so a release
 # updates the one file.
 cp CHANGELOG.md "$contents/Resources/"
 
@@ -68,15 +68,18 @@ plutil -lint -s "$contents/Info.plist"
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
-PYTHONDONTWRITEBYTECODE=1 python3 scripts/app/icon.py "$work/icon.png"
-iconset="$work/AppIcon.iconset"
-mkdir "$iconset"
-for size in 16 32 128 256 512; do
-    sips -z "$size" "$size" "$work/icon.png" --out "$iconset/icon_${size}x${size}.png" >/dev/null
-    double=$((size * 2))
-    sips -z "$double" "$double" "$work/icon.png" --out "$iconset/icon_${size}x${size}@2x.png" >/dev/null
+# The night's is the app's own; DockIcon.swift shows the day's.
+for name in AppIcon AppIconDay; do
+    PYTHONDONTWRITEBYTECODE=1 python3 scripts/app/icon.py $([[ $name == AppIconDay ]] && echo --day) "$work/icon.png"
+    iconset="$work/$name.iconset"
+    mkdir "$iconset"
+    for size in 16 32 128 256 512; do
+        sips -z "$size" "$size" "$work/icon.png" --out "$iconset/icon_${size}x${size}.png" >/dev/null
+        double=$((size * 2))
+        sips -z "$double" "$double" "$work/icon.png" --out "$iconset/icon_${size}x${size}@2x.png" >/dev/null
+    done
+    iconutil -c icns "$iconset" -o "$contents/Resources/$name.icns"
 done
-iconutil -c icns "$iconset" -o "$contents/Resources/AppIcon.icns"
 
 # Last: a signature covers everything above, and a change after it invalidates it.
 codesign --force --sign - --timestamp=none "$framework"

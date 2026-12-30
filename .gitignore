@@ -32,6 +32,7 @@ DerivedData/
 /docs/internal/
 /CLAUDE.local.md
 
-# The website's build output and Wrangler's local state.
+# The website's build output, the release it fetched and Wrangler's local state.
 /site/dist/
+/site/.release/
 /site/.wrangler/

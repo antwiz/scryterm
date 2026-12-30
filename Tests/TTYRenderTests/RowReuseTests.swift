@@ -181,7 +181,7 @@ func keptRowsAreWhatBuildingThemWouldGive(seed: UInt64) throws {
     #expect(pane.renderer.rowsBuilt == 2)
 }
 
-@Test func aGlowingRowIsBuiltUntilItHasFaded() throws {
+@Test func aGlowingRowAgesWithoutBeingRebuilt() throws {
     let resources = try makeResources()
     let pane = try Pane(resources, options: glowing)
     pane.terminal.write("glow\u{1b}[5;1H")
@@ -191,11 +191,78 @@ func keptRowsAreWhatBuildingThemWouldGive(seed: UInt64) throws {
 
     pane.time += 0.1
     try pane.frame()
-    #expect(pane.renderer.rowsBuilt == 2, "the glowing row and the cursor's")
+    #expect(pane.renderer.rowsBuilt == 0)
+    #expect(pane.renderer.instances.text.first?.age == 0.1)
+    #expect(pane.renderer.instances.backgrounds.first?.age == 0.1)
     pane.time += 5
     try pane.frame()
     try pane.frame()
-    #expect(pane.renderer.rowsBuilt == 1)
+    #expect(pane.renderer.rowsBuilt == 0)
+}
+
+@Test func aReusedFadeMatchesEveryInstanceAndPixel() throws {
+    let resources = try makeResources()
+    var options = glowing
+    options.glowDecay = 3
+    let kept = try Pane(resources, options: options)
+    let full = try Pane(resources, options: options)
+    let start = 10_000_000.0
+    for pane in [kept, full] {
+        pane.time = start
+        try pane.frame()
+        // Stagger the changes so the two background cutoffs happen on
+        // different frames. A single glyph can have several rules.
+        pane.terminal.write("\u{1b}[4;9;53m漢👋\u{1b}[44m   xy\u{1b}[0m\u{1b}[5;1H")
+        try pane.frame()
+        pane.time += 0.25
+        pane.terminal.write("\u{1b}[1;12H\u{1b}]8;;https://example.com\u{7}link\u{1b}]8;;\u{7}\u{1b}[5;1H")
+        try pane.frame()
+    }
+
+    for elapsed in [0.26, 0.29, 0.61, 0.999, 1, 1.249, 1.25, 2.5, 3] {
+        for pane in [kept, full] {
+            pane.time = start + elapsed
+            try pane.state.update(from: pane.terminal)
+        }
+        full.renderer.forgetFrame()
+        let expected = try full.renderer.renderImage(full.state)
+        let actual = try kept.renderer.renderImage(kept.state)
+        #expect(kept.renderer.rowsBuilt == 0)
+        #expect(kept.renderer.instances.text == full.renderer.instances.text)
+        #expect(kept.renderer.instances.backgrounds == full.renderer.instances.backgrounds)
+        #expect(actual.dataProvider?.data != nil)
+        #expect(actual.dataProvider?.data == expected.dataProvider?.data)
+    }
+}
+
+@Test func aStationaryCursorKeepsTheGlyphItCovers() throws {
+    let resources = try makeResources()
+    let pane = try Pane(resources, options: glowing)
+    try pane.frame()
+    pane.terminal.write("\u{1b}[44m漢\u{1b}[0m\u{1b}[1;2H")
+    try pane.frame()
+    #expect(try pane.state.cursor().isOnWideTail)
+    try #require(pane.renderer.instances.text.count == 3)
+    let block = Array(pane.renderer.instances.text.suffix(2))
+    #expect(block[0].attributes.y & CellVertex.Flags.solid != 0)
+    #expect(block[1].attributes.y & CellVertex.Flags.solid == 0)
+    #expect(block[1].gridPosition == SIMD2<Int16>(0, 0))
+    pane.time += 0.125
+    try pane.frame()
+    #expect(pane.renderer.rowsBuilt == 0)
+    #expect(pane.renderer.instances.text.suffix(2).elementsEqual(block))
+    #expect(pane.renderer.instances.text.first?.age == 0.125)
+
+    // Shape and tint are properties of the overlay, even on a clean row.
+    for control in ["\u{1b}[6 q", "\u{1b}]12;#80ff40\u{7}", "\u{1b}[2 q"] {
+        pane.time += 0.125
+        pane.terminal.write(control)
+        try pane.frame()
+        let actual = pane.renderer.instances.text
+        pane.renderer.forgetFrame()
+        try pane.frame()
+        #expect(pane.renderer.instances.text == actual)
+    }
 }
 
 @Test func aFrameSomebodyElseConsumedIsBuiltWhole() throws {

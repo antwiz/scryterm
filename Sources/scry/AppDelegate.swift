@@ -22,7 +22,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private(set) var factory: PaneFactory?
     /// The theme as last loaded, before the zoom, so zooming does not read the
     /// file again.
-    private var loadedTheme: ResolvedTheme?
+    private var loadedTheme: ResolvedTheme? {
+        didSet {
+            guard let page = loadedTheme?.page, page != oldValue?.page else { return }
+            DockIcon.show(page)
+        }
+    }
     /// macOS switching between light and dark, for as long as the app runs.
     private var appearanceObservation: NSKeyValueObservation?
     private var zoom = FontZoom()
@@ -48,14 +53,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         configFile =
             options.config.map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath) }
             ?? ConfigLocation.file()
-        let text = try? String(contentsOf: configFile, encoding: .utf8)
-        settings = SettingsModel(file: configFile, text: text, catalog: catalog, pinned: options.pinned)
-        for diagnostic in settings.diagnostics {
-            FileHandle.standardError.write(Data("config: \(configFile.path): \(diagnostic)\n".utf8))
-        }
+        let contents = ConfigContents.read(configFile)
+        settings = SettingsModel(file: configFile, contents: contents, catalog: catalog, pinned: options.pinned)
         effective = Effective(
             options: options, settings: settings.settings, catalog: catalog, system: Self.systemAppearance)
         super.init()
+        reportConfigProblems()
 
         notifier?.onReveal = { [weak self] pane in
             NSApp.activate(ignoringOtherApps: true)
@@ -70,14 +73,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.configWatcher?.noteWritten(text)
             self?.apply(saved)
         }
-        let watcher = ConfigWatcher(file: configFile) { text in
-            Task { @MainActor in
-                guard let delegate = NSApp.delegate as? AppDelegate else { return }
-                delegate.settings.reload(from: text)
-                delegate.apply(delegate.settings.settings)
+        settings.onRecordingShortcut = { [weak self] isRecording in
+            guard let self else { return }
+            if isRecording {
+                self.quickTerminalHotKey?.unregister()
+                self.quickTerminalHotKey = nil
+            } else {
+                self.applyQuickTerminalHotKey(previous: self.effective.quickTerminalHotKey)
             }
         }
-        watcher.start(current: text)
+        let watcher = ConfigWatcher(file: configFile) { [weak self] contents in
+            Task { @MainActor in self?.takeConfig(contents) }
+        }
+        watcher.start(current: contents)
         configWatcher = watcher
     }
 
@@ -104,7 +112,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 path: effective.themePath, overrides: effective.overrides, appearance: effective.appearance)
             report(loaded.diagnostics)
             loadedTheme = loaded.theme
-            settings.themeAdapts = loaded.cascade.adapts
+            settings.themeLoaded(
+                path: effective.themePath, appearance: effective.appearance, adapts: loaded.cascade.adapts)
 
             factory = try PaneFactory(
                 configuration: effective.configuration,
@@ -115,6 +124,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             )
             factory?.opensFilesInEditor = effective.opensFilesInEditor
             factory?.showsRecaps = effective.recaps
+            SecureInput.shared.isAllowed = effective.secureKeyboardEntry
             factory?.companionRules = effective.companionRules
             // Before the first pane, which is told where the socket is.
             startControl()
@@ -200,6 +210,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         adopt(window)
         return window
+    }
+
+    /// The tab in front, in a window of its own, its programs undisturbed.
+    @objc func moveTabToNewWindow(_ sender: Any?) {
+        guard let factory, let previous = activeWindow, previous.kind == .standard, let tab = previous.releaseTab(),
+            let window = TerminalWindow(
+                title: factory.theme.name, tab: tab, size: previous.host.frame.size,
+                makePane: { try factory.makePane(directory: $0) })
+        else { return NSSound.beep() }
+        let corner = NSPoint(x: previous.window.frame.minX, y: previous.window.frame.maxY)
+        window.window.setFrameTopLeftPoint(window.window.cascadeTopLeft(from: corner))
+        adopt(window)
     }
 
     /// Themes, configures and shows a window, and keeps it in the list.
@@ -591,6 +613,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if item.action == #selector(newScheduledJob(_:)) || item.action == #selector(showScheduledJobs(_:)) {
             return scheduler.isRunning && activeWindow != nil
         }
+        if item.action == #selector(moveTabToNewWindow(_:)) {
+            return activeWindow?.kind == .standard && activeWindow?.canMoveTab == true
+        }
         if item.action == #selector(checkForUpdates(_:)) { return updates?.canCheck == true }
         if item.action == #selector(toggleChanges(_:)) {
             item.title = activeWindow?.showsChanges == true ? "Hide Changes" : "Show Changes"
@@ -762,9 +787,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc func reloadConfig(_ sender: Any?) {
-        let text = (try? String(contentsOf: configFile, encoding: .utf8)) ?? ""
-        settings.reload(from: text)
+        takeConfig(.read(configFile))
+    }
+
+    private func takeConfig(_ contents: ConfigContents) {
+        settings.reload(from: contents)
+        reportConfigProblems()
         apply(settings.settings)
+    }
+
+    private func reportConfigProblems() {
+        for diagnostic in settings.diagnostics {
+            FileHandle.standardError.write(Data("config: \(configFile.path): \(diagnostic)\n".utf8))
+        }
     }
 
     /// Applies what the settings now say, changing only what moved: a
@@ -806,6 +841,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         factory?.scrollbackLimit = effective.scrollbackLimit
         factory?.opensFilesInEditor = effective.opensFilesInEditor
         factory?.showsRecaps = effective.recaps
+        SecureInput.shared.isAllowed = effective.secureKeyboardEntry
         factory?.companionRules = effective.companionRules
         for window in allWindows {
             for view in window.host.allPanes.flatMap(\.terminalViews) {
@@ -821,7 +857,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let loaded = try ThemeLoading.load(
                 path: effective.themePath, overrides: effective.overrides, appearance: effective.appearance)
             report(loaded.diagnostics)
-            settings.themeAdapts = loaded.cascade.adapts
+            settings.themeLoaded(
+                path: effective.themePath, appearance: effective.appearance, adapts: loaded.cascade.adapts)
             settings.themeProblems = effective.problems + loaded.diagnostics.prefix(5).map(\.description)
             present(loaded.theme)
         } catch {
@@ -834,7 +871,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func runCaptureHooks(_ window: TerminalWindow) {
         if options.showChanges { window.toggleChanges() }
         if options.showFiles { window.toggleFiles() }
-        if !options.splits.isEmpty || options.firstPaneIsCompanion || options.extraTabs > 0 {
+        if !options.splits.isEmpty || options.firstPaneIsCompanion || options.extraTabs > 0
+            || !options.sectionPanes.isEmpty
+        {
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(600))
                 for split in self.options.splits {
@@ -854,6 +893,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
                 // Last, so the splits and tabs go where they would by hand.
                 if self.options.showDashboard { window.toggleDashboard() }
+                for section in self.options.sectionPanes {
+                    window.togglePane(of: section)
+                    try? await Task.sleep(for: .milliseconds(200))
+                }
             }
         } else if options.showDashboard {
             window.toggleDashboard()
@@ -934,16 +977,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let start = Date()
         let tick = 1 / fps
         var frames: [(name: String, at: Double)] = []
+        var writing: [Task<Void, any Error>] = []
         while true {
             let at = Date().timeIntervalSince(start)
             guard at < seconds else { break }
             let name = String(format: "frame-%05d.png", frames.count)
-            try window.capturePNG(to: (folder as NSString).appendingPathComponent(name))
+            writing.append(try window.startCapturingPNG(to: (folder as NSString).appendingPathComponent(name)))
+            // A frame waiting to be written is held whole in memory.
+            if writing.count > 12 { try await writing.removeFirst().value }
             frames.append((name, at))
             let next = Double(frames.count) * tick
             let wait = next - Date().timeIntervalSince(start)
-            if wait > 0 { try await Task.sleep(for: .seconds(wait)) }
+            // Always some, or a film too fast for its window starves the app.
+            try await Task.sleep(for: .seconds(max(wait, 0.008)))
         }
+        for write in writing { try await write.value }
         var list = "ffconcat version 1.0\n"
         for (index, frame) in frames.enumerated() {
             let end = index + 1 < frames.count ? frames[index + 1].at : seconds
@@ -974,7 +1022,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     // Read before macOS switched: the switch loaded the file
                     // again, and this would put the other half back.
                     guard cascade.appearance == delegate.effective.appearance else { return }
-                    delegate.settings.themeAdapts = cascade.adapts
+                    delegate.settings.themeLoaded(
+                        path: delegate.effective.themePath, appearance: cascade.appearance, adapts: cascade.adapts)
                     delegate.present(theme)
                 }
             case .failure(let error):

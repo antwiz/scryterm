@@ -173,14 +173,6 @@ public final class SelectionGesture {
         return Int(value)
     }
 
-    /// Whether the pointer moved far enough since the press to count as a drag
-    /// rather than a click.
-    public func didDrag(terminal: Terminal) -> Bool {
-        var value = false
-        expect(ghostty_selection_gesture_get(gesture, terminal.handle, GHOSTTY_SELECTION_GESTURE_DATA_DRAGGED, &value))
-        return value
-    }
-
     /// Forgets the current gesture. Needed when the terminal is reset or a
     /// drag is interrupted, or the next click is treated as a continuation.
     public func reset(terminal: Terminal) {

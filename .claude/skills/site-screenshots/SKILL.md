@@ -15,10 +15,10 @@ whoever took it.
 
 | Shot        | Shows                                              | On the page        |
 |-------------|----------------------------------------------------|--------------------|
-| `window`    | sidebar, an agent beside its companion, changes panel | hero, og:image  |
-| `activity`  | the card a tab opens on hover                      | `#focus`           |
-| `dashboard` | the dashboard tab: history, changes map, sections  | `#changes`         |
-| `editor`    | a Markdown file the agent changed, formatted       | `#editor`          |
+| `window`    | sidebar, an agent beside its companion, changes panel | the picture without the script, og:image |
+| `activity`  | the card a tab opens on hover                      | README only        |
+| `dashboard` | the dashboard tab: history, changes map, sections  | README only        |
+| `editor`    | a Markdown file the agent changed, formatted       | README only        |
 
 The README shows these same files, so a retake updates it too. Both show
 the default theme only, by night: the demo's config names no theme and pins
@@ -77,7 +77,7 @@ PUBLISH=<scratchpad>/shots scripts/demo/shoot.sh
 This writes `site/public/images/<name>.webp` for each PNG there and then runs
 `scripts/demo/page-sizes.py`, which lists every `<img>` whose `width` and
 `height` no longer match its shot and exits 1 if any are wrong. Fix those
-attributes in `site/public/index.html` (and `vision.html` if it shows one).
+attributes in `site/public/index.html`.
 `scripts/demo/shoot.sh` with no `FORMAT` shoots straight into the site,
 for when there is nothing to look at first; there is almost always
 something.
@@ -115,19 +115,25 @@ works once an animation has run is wrong.
 
 ## 6. The intro video
 
-The hero's video is filmed from the same demo. Retake it with the shots:
+The page's video is made from takes of the same demo. Retake it with the shots:
 
 ```bash
 NO_BUILD=1 scripts/demo/video.sh
 ```
 
-It writes `site/public/videos/intro.mp4` and its poster, `intro.webp`.
-Its scenes, their captions and the poster's moment are in
-`scripts/demo/video.py`; `SCENES=window KEEP_FILMS=<dir>` films one scene
-without cutting, to look at its frames. Pull frames with ffmpeg and look
-at them as you would a shot: a caption should be on screen when what it
-names happens, and no scene should open on the window still arranging
-itself. Fix the video's `aria-label` in `index.html` if the story changed.
+It writes `site/public/videos/intro.mp4`, its poster, `intro.webp`, and the
+README's still of it, `docs/images/film.webp`.
+Its pieces, with their captions and sounds, are in
+`scripts/demo/film/pieces.js`, their order in `cuts.json`, and the moments
+things land in the takes in `times.js`. `PIECES=city` draws one of them
+again and joins them, and `node scripts/demo/film/studio.mjs` is for trying
+another order.
+`TAKES=agent KEEP_FILMS=<dir>` films one take without drawing the film, and
+`USE_FILMS=<dir>` draws it again from takes already kept. Look at the takes
+first: only the invented repositories may show, and nothing typed while it
+filmed. Then pull frames with ffmpeg and look at them as you would a shot: a
+caption should be on screen when what it names happens, a light on the beat
+of its sound, and no shot should open on the window still arranging itself. Fix the video's `aria-label` in `index.html` if the story changed.
 
 ## 7. Report
 

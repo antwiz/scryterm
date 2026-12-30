@@ -106,13 +106,6 @@ public enum IconPart: String, CaseIterable, Sendable {
         }
     }
 
-    /// Whether the part's frames are steps the app picks between: a
-    /// spinner's turns or a hand's positions. Every other part shows its
-    /// first frame.
-    public var isStepped: Bool {
-        self == .clock || self == .markJob || self == .markWorking || self == .rowWorking
-    }
-
     /// The part to use when a sheet lacks this one, before the built-in.
     public var fallback: IconPart? {
         switch self {

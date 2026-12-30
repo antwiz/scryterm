@@ -13,9 +13,13 @@ already looking at it, so the whole tab answers.
 | --- | --- | --- |
 | Working | part way across, its edge a moving wave | still |
 | Waiting on you | the whole tab in the waiting colour, breathing | hops twice, every 2.4 s |
-| Replied, not seen | the whole tab in the agent's colour | still |
+| Replied, not seen | the whole tab in green | still |
 | Failed | the whole tab in red | still |
-| At rest | short and faint, ending before the name | faded |
+| At rest | short and faint, ending before the name, or across the top before the creature | faded |
+
+Working and resting lights are in the agent's colour. The other three are
+in their state's: they ask something of the user, and which agent asks is
+what its creature says.
 
 The states differ in shape as well as colour, so they hold up without
 motion and for someone who cannot tell the colours apart. A program that

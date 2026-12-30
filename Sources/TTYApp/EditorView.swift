@@ -595,11 +595,6 @@ public final class EditorView: NSView, NSMenuItemValidation {
             ?? []
     }
 
-    /// The first changed line, for opening a file at its change.
-    public var firstChangedLine: Int? {
-        changes?.hunks.map { max(1, $0.newStart) }.min()
-    }
-
     /// Makes an edit of the formatted text in the source instead, through
     /// the source view so it is one undoable change like any other.
     private func applyFormattedEdit(_ range: NSRange, _ replacement: String) {

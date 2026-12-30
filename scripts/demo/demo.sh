@@ -51,7 +51,9 @@ command = /usr/bin/python3 -I '$here/pane.py' '$root' '${ROLES:-tests,agent,wait
 sprites = false
 appearance = dark
 EOF
-    env -i HOME="$HOME" USER="$USER" PATH=/usr/bin:/bin:/usr/sbin:/sbin \
+    # Started inside the demo's repository: until a pane has said where it is,
+    # the side panel shows the folder the app was started from.
+    (cd "$root/ferry" && env -i HOME="$HOME" USER="$USER" PATH=/usr/bin:/bin:/usr/sbin:/sbin \
         XDG_CONFIG_HOME="$work/config" \
-        "$bin" --config "$work/config/scry/config" --columns "${COLUMNS_WIDE:-100}" --rows 30 "$@" >/dev/null
+        "$bin" --config "$work/config/scry/config" --columns "${COLUMNS_WIDE:-100}" --rows 30 "$@" >/dev/null)
 }

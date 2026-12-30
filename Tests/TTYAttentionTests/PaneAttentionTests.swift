@@ -178,13 +178,6 @@ private func status(
     #expect(attention.records["job299"] != nil)
 }
 
-@Test func theProgramExitingEndsItsWork() {
-    var attention = PaneAttention()
-    attention.apply(status(.working), visible: true, now: 0)
-    attention.programExited()
-    #expect(attention.records.isEmpty)
-}
-
 // MARK: - Progress
 
 @Test func progressComesFromReportsOrTheProgressSequence() {
@@ -388,9 +381,6 @@ private func status(
     attention.noteTitle("◐ Task", visible: true, now: 3)
     attention.apply(.command(.promptStarted), visible: true, now: 4)
     #expect(attention.agent == nil)
-    attention.noteTitle("◐ Task", visible: true, now: 5)
-    attention.programExited()
-    #expect(attention.agent == nil)
 }
 
 @Test func anAgentsOwnReportsOutrankItsTitle() {
@@ -461,8 +451,22 @@ private func status(
     var prompted = reporting()
     prompted.apply(.command(.promptStarted), visible: true, now: 2)
     #expect(prompted.progress == nil)
+}
 
-    var exited = reporting()
-    exited.programExited()
-    #expect(exited.progress == nil)
+@Test func anUnseenFailureDoesNotHideWhatThePaneDidNext() {
+    var attention = PaneAttention()
+    func run(_ command: String) { attention.apply(.command(.outputStarted(command: command)), visible: false, now: 0) }
+    func end(_ code: Int32?) { attention.apply(.command(.finished(exitCode: code)), visible: false, now: 1) }
+    #expect(attention.latestMood == .idle)
+    run("make")
+    end(2)
+    #expect(attention.latestMood == .failed)
+    run("sleep 30")
+    #expect(attention.mood == .failed, "nobody has seen it yet")
+    #expect(attention.latestMood == .working)
+    end(0)
+    #expect(attention.latestMood == .done)
+    run("true")
+    end(nil)
+    #expect(attention.latestMood == .done, "a shell that gives no status")
 }

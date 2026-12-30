@@ -118,11 +118,12 @@ private func offscreenWindow() -> NSWindow {
         return true
     }
 
-    /// Ticks as a display would until the loop goes to sleep.
+    /// Ticks as a display would until the loop goes to sleep for good: a
+    /// fading glow has it sleep between frames.
     private func settle(_ view: TerminalView, upTo timeout: TimeInterval = 5) -> Bool {
         pump(upTo: timeout) {
             if !view.isFrameLoopAsleep { view.tick() }
-            return view.isFrameLoopAsleep
+            return view.isFrameLoopAsleep && !view.isGlowFading
         }
     }
 
@@ -169,12 +170,16 @@ private func offscreenWindow() -> NSWindow {
         }
     }
 
-    @Test func aFadingGlowKeepsItUpUntilItHasFaded() throws {
+    private var glowing: TerminalRenderer.Options {
         var options = TerminalRenderer.Options()
         options.effectsEnabled = true
         options.glowStrength = 1
         options.glowDecay = 14  // gone in 0.4 s
-        let view = try makeView(options: options)
+        return options
+    }
+
+    @Test func aFadingGlowIsDrawnUntilItHasFaded() throws {
+        let view = try makeView(options: glowing)
         defer { view.session.terminate() }
         #expect(settle(view))
         try view.session.send("\n")
@@ -183,6 +188,74 @@ private func offscreenWindow() -> NSWindow {
         let drawn = Date()
         #expect(settle(view))
         #expect(Date().timeIntervalSince(drawn) > 0.35, "it went to sleep with the glow still fading")
+        let frames = view.framesDrawn
+        #expect(!pump(upTo: 0.2) { !view.isFrameLoopAsleep }, "nothing is left to fade")
+        #expect(view.framesDrawn == frames)
+    }
+
+    /// Thirty frames a second rather than one a beat, asleep between them.
+    @Test func aFadingGlowIsDrawnAtItsOwnPace() throws {
+        let view = try makeView(options: glowing)
+        defer { view.session.terminate() }
+        #expect(settle(view))
+        try view.session.send("\n")
+        #expect(pump { !view.isFrameLoopAsleep })
+        view.tick()
+        #expect(view.isGlowFading)
+        let frames = view.framesDrawn
+        var naps = 0
+        let faded = pump {
+            // A display faster than any there is, to press on the pace.
+            for _ in 0..<4 where !view.isFrameLoopAsleep { view.tick() }
+            if view.isFrameLoopAsleep, view.isGlowFading { naps += 1 }
+            return view.isFrameLoopAsleep && !view.isGlowFading
+        }
+        #expect(faded)
+        // 0.4 s at no less than 28 ms apart, and the one that ends it. A
+        // busy machine draws fewer, never more.
+        #expect((2...16).contains(view.framesDrawn - frames))
+        #expect(naps > 0, "it stayed up between frames of the fade")
+    }
+
+    /// The pace is the fade's alone: whatever else wants a frame has the
+    /// next beat, however recent the last frame.
+    @Test func nothingElseWaitsForTheGlowsPace() throws {
+        let view = try makeView(script: "sleep 30", options: glowing)
+        defer { view.session.terminate() }
+        #expect(settle(view))
+
+        // The tty echoes what is sent. The run loop is not pumped, so the
+        // glow's own timer cannot be what draws it.
+        func drawEcho() throws -> TimeInterval {
+            let last = ProcessInfo.processInfo.systemUptime
+            let frames = view.framesDrawn
+            try view.session.send("x")
+            while view.framesDrawn == frames, ProcessInfo.processInfo.systemUptime < last + 1 { view.tick() }
+            #expect(view.framesDrawn == frames + 1)
+            return ProcessInfo.processInfo.systemUptime - last
+        }
+        _ = try drawEcho()
+
+        // Any later than this, and the glow could have been due a frame
+        // itself: a busy machine gets another try.
+        let soon = 0.025
+        var timely = false
+        for _ in 0..<50 where !timely {
+            #expect(view.isGlowFading)
+            timely = try drawEcho() < soon
+        }
+        #expect(timely, "output waited for the glow's next frame")
+
+        timely = false
+        for _ in 0..<50 where !timely {
+            _ = try drawEcho()
+            let last = ProcessInfo.processInfo.systemUptime
+            let frames = view.framesDrawn
+            view.needsRedraw = true
+            view.tick()
+            timely = view.framesDrawn == frames + 1 && ProcessInfo.processInfo.systemUptime - last < soon
+        }
+        #expect(timely, "a redraw asked for waited for the glow's next frame")
     }
 
     @Test func liveParticlesKeepItUp() throws {

@@ -307,8 +307,7 @@ encoding, session snapshots, and Kitty graphics bookkeeping.
 
 Its **render state** is the read path. Once a frame, we snapshot the
 viewport and then read rows and cells from memory the render state owns, so
-the render thread never contends with whatever is feeding the terminal
-bytes:
+drawing never holds up whatever is feeding the terminal bytes:
 
 ```swift
 try state.beginUpdate(from: terminal)   // needs the terminal
@@ -330,9 +329,6 @@ What we own, and why it has to be ours:
 - **The renderer.** A 36-byte cell vertex carrying per-cell effect
   attributes -- theme role, recency, emphasis, glow, depth -- so effects can
   be driven by content rather than by screen position.
-- **Smooth scrolling**, via the render state's overscan: it captures rows
-  just outside the viewport so the grid can be drawn shifted by a fraction
-  of a row.
 - **The pty**, so remote and replayed terminals are the same code path as
   local ones without patching the library.
 - **The theme document**, owning grid colours, chrome and effect parameters

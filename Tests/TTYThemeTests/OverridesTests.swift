@@ -51,12 +51,12 @@ private func cascade(_ theme: String, _ overrides: ThemeOverrides) throws -> Cas
     #expect(theme.padding == 20)
 }
 
-@Test func fontFamiliesWithQuotesSurvive() throws {
+@Test func fontFamiliesWithQuotesSurvive() {
     // Built as declarations, not as generated CSS text, so a family name
     // cannot break out of its string.
     var overrides = ThemeOverrides()
     overrides.fontFamily = #"Odd "Quoted" Mono"#
-    let theme = try ResolvedTheme(Cascade([overrides.stylesheet]))
+    let theme = ResolvedTheme(Cascade([overrides.stylesheet]))
     #expect(theme.fontFamily == #"Odd "Quoted" Mono"#)
 }
 

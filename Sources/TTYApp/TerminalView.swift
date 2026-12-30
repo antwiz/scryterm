@@ -26,7 +26,7 @@ import UniformTypeIdentifiers
 public final class TerminalView: NSView {
     public let session: TerminalSession
     public private(set) var renderer: TerminalRenderer
-    private let frameState: FrameState
+    let frameState: FrameState
     private let keyEncoder: KeyEncoder
     private let mouseEncoder: MouseEncoder
     private let selectionGesture: SelectionGesture
@@ -43,9 +43,15 @@ public final class TerminalView: NSView {
     /// Set from the pty's read queue when output has been applied, cleared on
     /// the main thread when a frame is drawn.
     private let demand = FrameDemand()
-    /// When the last content change happened, so effects can keep animating
-    /// for their own duration after the terminal goes quiet.
-    private var lastChange = Date.distantPast
+    /// When the last content change happened, so the glow can go on fading
+    /// after the terminal goes quiet. Uptime, which a clock change leaves be.
+    private var lastChange = -TimeInterval.infinity
+    /// When the last frame was drawn, on the same clock.
+    private var lastFrame = -TimeInterval.infinity
+    /// Whether the last frame drawn still showed a glow, so another is owed.
+    private(set) var isGlowFading = false
+    /// Frames drawn so far, for a test to count.
+    private(set) var framesDrawn = 0
     /// Asks for a frame, and wakes the loop to draw it.
     var needsRedraw = true {
         didSet { if needsRedraw { wakeFrameLoop() } }
@@ -66,6 +72,11 @@ public final class TerminalView: NSView {
     /// Text an input method committed during the key event being handled;
     /// nil outside one.
     var committedDuringKey: [String]?
+
+    /// How long after a frame the glow asks for the next: a thirtieth of a
+    /// second, less a little so that the display's beat nearest to it is not
+    /// missed. Nothing but the fade waits for this.
+    private static let glowFrameInterval: TimeInterval = 1.0 / 30 - 0.005
 
     /// How long to keep drawing after the last change when effects are on.
     /// Past this the recency term has decayed to nothing and there is nothing
@@ -223,6 +234,14 @@ public final class TerminalView: NSView {
     /// close.
     public internal(set) var userInputCount = 0
 
+    /// Whether the user has moved the viewport since they last typed. It may
+    /// be back at the bottom by itself; what matters is only that typing with
+    /// this false need not visit the terminal to look.
+    var isScrolledBack = false
+
+    /// What a program typed here that has yet to start anything.
+    var expectedWork = ExpectedWork()
+
     /// The conversation put at this pane's prompt when it was restored.
     var offeredConversation: OfferedConversation?
 
@@ -279,6 +298,7 @@ public final class TerminalView: NSView {
         for event in events {
             if attention.apply(event, visible: looking, now: now) { raised = true }
             if case .command(.inputStarted) = event { inputMarks += 1 }
+            if case .command(.outputStarted) = event { expectedWork.started() }
             // Bursts fire seen or not: the user may be looking right at it.
             let trigger: TerminalRenderer.Options.ParticleTrigger? =
                 switch event {
@@ -299,6 +319,7 @@ public final class TerminalView: NSView {
     /// Notes background output since the last poll. Polled by the tab host,
     /// on the same beat as titles.
     func pollActivity(visible: Bool? = nil) {
+        if isFocusedForReporting { refreshSecureInput() }
         guard session.takeOutputActivity() else { return }
         let before = attention
         attention.noteOutput(visible: visible ?? isVisibleToUser)
@@ -320,6 +341,7 @@ public final class TerminalView: NSView {
     /// A key went to the program, which may have answered an agent's question.
     private func noteInput() {
         userInputCount += 1
+        returnToBottom()
         dismissRecap()
         let before = attention
         attention.noteInput(now: ProcessInfo.processInfo.systemUptime)
@@ -366,7 +388,10 @@ public final class TerminalView: NSView {
     /// not the mode is set. Comparing with the last report would swallow the
     /// first "lost" a new program is owed when the one before it heard "lost"
     /// too and quit while the user was away.
-    private var isFocusedForReporting = false
+    private(set) var isFocusedForReporting = false
+
+    /// The app's one switch for keeping the keyboard to itself.
+    var secureInput = SecureInput.shared
 
     /// The request (``TerminalSession/focusReportingRequest``) the last
     /// report went out under. The request's own answer arrives by a main-actor
@@ -385,6 +410,7 @@ public final class TerminalView: NSView {
         guard focused != isFocusedForReporting else { return }
         if !focused { noteUserLeft() }
         isFocusedForReporting = focused
+        refreshSecureInput()
         sendFocusReport()
     }
 
@@ -616,6 +642,7 @@ public final class TerminalView: NSView {
         MainActor.assumeIsolated {
             resizeTimer?.invalidate()
             holdTimer?.invalidate()
+            glowTimer?.invalidate()
             guard search != nil else { return }
             session.withTerminal { _ in search = nil }
         }
@@ -626,6 +653,8 @@ public final class TerminalView: NSView {
     /// Wakes the loop when the render hold in force runs out. Letting go is
     /// output, but a program that crashed holding the screen prints nothing.
     private var holdTimer: Timer?
+    /// Wakes the loop for the next frame of a fading glow.
+    private var glowTimer: Timer?
 
     /// Whether the display link is paused, with nothing to draw.
     private(set) var isFrameLoopAsleep = false
@@ -636,16 +665,30 @@ public final class TerminalView: NSView {
     private func wakeFrameLoop() {
         guard isFrameLoopAsleep else { return }
         isFrameLoopAsleep = false
+        glowTimer?.invalidate()
+        glowTimer = nil
         demand.wake()
         displayLink?.isPaused = false
     }
 
     /// Pauses the display link until something asks for a frame: output,
-    /// `needsRedraw`, or the end of a render hold.
+    /// `needsRedraw`, the glow's next frame, or the end of a render hold.
     private func restFrameLoop() {
         guard demand.sleep() else { return }
         isFrameLoopAsleep = true
         displayLink?.isPaused = true
+        if isFocusedForReporting { refreshSecureInput() }
+
+        glowTimer?.invalidate()
+        glowTimer = nil
+        if isGlowFading {
+            let remaining = max(0, glowFrameDue - ProcessInfo.processInfo.systemUptime)
+            let timer = Timer(timeInterval: remaining, repeats: false) { [weak self] _ in
+                MainActor.assumeIsolated { self?.wakeFrameLoop() }
+            }
+            RunLoop.main.add(timer, forMode: .common)
+            glowTimer = timer
+        }
 
         // One timer at a time. A later hold ends later, so the timer in
         // force comes early for it, and the tick it wakes sets the next.
@@ -660,23 +703,35 @@ public final class TerminalView: NSView {
         holdTimer = timer
     }
 
+    /// When the glow next wants a frame: at its own pace, and once it is over,
+    /// or what is left of it would stay on screen.
+    private var glowFrameDue: TimeInterval {
+        min(lastFrame + Self.glowFrameInterval, max(lastFrame, lastChange + effectTail))
+    }
+
     /// One beat of the display link. Internal so a test can stand in for a
     /// display.
     @objc func tick() {
         let hadOutput = demand.takeOutput()
-        if hadOutput { lastChange = Date() }
+        let now = ProcessInfo.processInfo.systemUptime
+        if hadOutput {
+            lastChange = now
+            if isFocusedForReporting { refreshSecureInput() }
+        }
 
-        // Particles keep the loop drawing only while one is alive; with none
-        // this is a comparison, and the loop rests as before.
-        let animating =
-            Date().timeIntervalSince(lastChange) < effectTail
-            || renderer.particlesAnimating
         if frameState.holdHasExpired {
             session.withTerminal { $0.endRenderHold() }
             frameState.ignoreHold()
             needsRedraw = true
+            // What it held is new on screen now, and glows from now.
+            lastChange = now
         }
-        guard hadOutput || needsRedraw || animating else { return restFrameLoop() }
+        // Particles keep the loop drawing only while one is alive. A glow
+        // alone draws at its own pace and sleeps between: under output that
+        // never lets it finish, a frame every beat was most of what the pane
+        // cost.
+        let wanted = hadOutput || needsRedraw || renderer.particlesAnimating
+        guard wanted || (isGlowFading && now >= glowFrameDue) else { return restFrameLoop() }
         needsRedraw = false
 
         do {
@@ -693,9 +748,15 @@ public final class TerminalView: NSView {
             try frameState.withState { state in
                 try renderer.draw(state, into: drawable.texture, drawable: drawable)
             }
+            framesDrawn += 1
+            lastFrame = now
+            isGlowFading = now < lastChange + effectTail
         } catch {
             NSLog("frame failed: \(error)")
         }
+        // The beat after a frame of the fade would find nothing to do. One
+        // is left to look after output, since more often follows.
+        if !wanted, !needsRedraw { restFrameLoop() }
     }
 
     /// The program running in this pane, other than the shell waiting at
@@ -1009,6 +1070,7 @@ public final class TerminalView: NSView {
         // Counted as the user's input whether or not it is confirmed: either
         // way they have acted in this pane.
         userInputCount += 1
+        returnToBottom()
         do {
             if try session.paste(text) { return }
         } catch {
@@ -1139,16 +1201,7 @@ public final class TerminalView: NSView {
         case .scrolled:
             handled = false
         }
-        if !handled {
-            // Scrolling is asking to see what is there, whatever the program
-            // is in the middle of.
-            frameState.ignoreHold()
-            session.noteHistoryRead()
-        }
-
-        // Scrolling the viewport changes what is visible without any output
-        // arriving, so the frame loop has to be told.
-        if !handled { needsRedraw = true }
+        if !handled { viewportMoved() }
     }
 
     /// An event's location in raw surface pixels.

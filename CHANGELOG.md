@@ -1,6 +1,44 @@
 # Changelog
 
-## 0.1.0 -- unreleased
+## Unreleased
+
+- Tabs down the left side, or along the top or bottom, whichever theme you
+  use (`tab-bar-position`). In a sidebar a tab expands, from its chevron
+  or ⌥⌘I, to its folder, branch, panes and what its agents are doing.
+- Tabs are lit by how their agent stands: moving while it works, still at
+  rest, and the whole tab when it needs you (`tab-light`).
+- Each agent has a pixel creature of its own, on its tab, on the file it
+  wrote last and wherever else it shows (`agent-marks`).
+- A trail of an agent's last 20 minutes, in expanded tabs or under every
+  tab with an agent (`tab-trail`).
+- Settings has a sidebar and six panes: General, Appearance, Window, Agents,
+  Privacy and Config File. Every setting keeps its key in the config file.
+  "Glow when text changes" is still in Settings › Appearance; Companion is
+  now in Settings › Privacy, and Terminal is split between General, Window
+  and Agents.
+- A setting the theme decides shows the theme's value until you change it,
+  and "Use Theme's" gives it back.
+- Settings now has recaps, tab folders, CI, Running, Containers, scrollback
+  size, where ⌘-clicked files open, and who may use `scry-ctl`. These were
+  only in the config file.
+- The quick terminal's shortcut is recorded by pressing it.
+- Settings keeps a line of the config file it could not read, such as
+  `font-size = nope`, until you change that setting. Closing the window
+  deleted it before, and now leaves a file you did not change as it was.
+- Scry no longer overwrites a config file it cannot read, such as one with an
+  accented letter saved in an encoding other than UTF-8. It took the file for
+  an empty one, and closing Settings erased it. Now Settings says what is
+  wrong with the file, and nothing is saved to it until that is fixed.
+
+## 0.1.1 -- 2026-12-24
+
+- Text that just changed glows for far less power, most of all while an
+  agent works. "Glow when text changes" in Settings › Appearance turns it
+  off in every theme (`recency-glow = 0`).
+- What's new opens from a small present at the foot of the sidebar, beside
+  Help and Settings, so a narrow bar no longer cuts its words short.
+
+## 0.1.0 -- 2026-12-24
 
 The first public release.
 
@@ -15,6 +53,7 @@ The first public release.
   `@media (prefers-color-scheme: …)`. The window opens on the night;
   `appearance = light` keeps to the day, `appearance = system` follows
   macOS between them, and a name like `cozy-night` keeps to one half.
+- An icon for each: the Dock shows the day's while Scry runs on a day page.
 - Setup on first launch: choose a theme, a font, status symbols and a few
   settings, with a live preview. It can be skipped, and opened again from
   the Scry menu.
@@ -23,21 +62,24 @@ The first public release.
   for each status.
 - Updates: Scry › Check for Updates…, or once a day if you say so
   (`update-checks`). Each is signed, and installed only when you choose to.
-- Tabs down the left side, or along the top or bottom, whichever theme you
-  use (`tab-bar-position`). In a sidebar a tab expands, from its chevron
-  or ⌥⌘I, to its folder, branch, panes and what its agents are doing.
-- Tabs are lit by how their agent stands: moving while it works, still at
-  rest, and the whole tab when it needs you (`tab-light`).
-- Each agent has a pixel creature of its own, on its tab, on the file it
-  wrote last and wherever else it shows (`agent-marks`).
-- A trail of an agent's last 20 minutes, in expanded tabs or under every
-  tab with an agent (`tab-trail`).
 - Help, in the menu bar and at the foot of the sidebar, opens Scry's
   issues on GitHub to report a problem.
 - Pixel-art sprites in the window, each tab and each pane that act out
   commands, failures, bells and agents' turns, and speak when clicked.
-- Splits, tabs and windows; a command palette; search through scrollback;
-  ⌘-click links; a quick terminal on a global hotkey.
+- Splits, tabs and windows, with buttons on each pane to split it; a
+  command palette; search through scrollback; ⌘-click links; a quick
+  terminal on a global hotkey.
+- Drag panes and tabs to rearrange them: a pane beside another, in its
+  place or into another tab, and one tab onto another to combine them.
+- Files, Changes, CI and the side panel's other sections can each be a pane
+  beside the terminals, dragged and resized like one, and a tab can move to
+  a new window as it runs.
+- ⌘↑ and ⌘↓ go to the previous and next prompt. Typing in a pane that is
+  scrolled back returns it to the bottom.
+- Secure keyboard entry at password prompts: no other program can read what
+  you type there (`secure-keyboard-entry`).
+- `scry-ctl wait` returns when a pane's command ends or its agent stops,
+  with how it went.
 - A deep scrollback: 50 MB a pane, about 48,000 lines, compressed while the
   pane is quiet to a few percent of that (`scrollback-limit-bytes`).
 - Output is read while earlier output is still being parsed, so long
@@ -127,6 +169,8 @@ The first public release.
 - In a short side panel, the changes map no longer runs under the
   activity chart at the bottom, whose time labels were drawn over its
   tiles.
+- ⌥⌘ and an arrow moves focus between panes. The shortcuts were in the menu
+  and answered to no key.
 - Arrow keys reach programs that turn on the Kitty keyboard protocol,
   Claude Code among them.
 - A new file an agent writes is followed in the Files tree once its

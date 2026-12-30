@@ -208,15 +208,15 @@ public final class TabBarView: NSView {
 
     /// The buttons at the foot of a sidebar.
     enum FooterButton { case changelog, help, settings }
-    /// The version the changelog's newest section is for, shown beside
-    /// "What's new"; nil when the app has no changelog to show.
-    var version: String? {
-        didSet { if version != oldValue { needsDisplay = true } }
+    /// Whether the app has a changelog to show; without one there is no
+    /// present at the foot.
+    var hasChangelog = false {
+        didSet { if hasChangelog != oldValue { needsDisplay = true } }
     }
-    /// The pointer came onto "What's new", or left it; it opens the
+    /// The pointer came onto the present, or left it; it opens the
     /// changelog's card, as resting on a tab opens its activity.
     var onHoverChangelog: ((Bool) -> Void)?
-    /// "What's new" was clicked, which opens its card at once.
+    /// The present was clicked, which opens its card at once.
     var onShowChangelog: (() -> Void)?
     /// The question mark was clicked.
     var onOpenHelp: (() -> Void)?
@@ -330,6 +330,12 @@ public final class TabBarView: NSView {
     /// drawing can never disagree about which tab is where.
     private var tabFrames: [CGRect] = []
 
+    /// A tab has begun to be dragged, from a point in the window. The host
+    /// hears the rest.
+    var onDrag: ((_ index: Int, _ from: CGPoint) -> Void)?
+    private var press = DragPress()
+    private var pressedTab: Int?
+
     // MARK: - Geometry
 
     /// How thick the bar is: height when horizontal, width when vertical.
@@ -390,8 +396,9 @@ public final class TabBarView: NSView {
 
     /// The lines each expanded tab shows: all it has, up to the limit, or
     /// as many as the sidebar has room for above its foot. The tab in front
-    /// is served first. A tab that must leave lines out says how many.
-    private func shownDetails(in area: CGRect) -> [[Detail]] {
+    /// is served first, and each of the others keeps a line. A tab that must
+    /// leave lines out says how many.
+    func shownDetails(in area: CGRect) -> [[Detail]] {
         var shown: [[Detail]] = Array(repeating: [], count: tabs.count)
         guard style.isVertical, tabs.contains(where: { !lines(under: $0).isEmpty }) else { return shown }
         let line = rowHeight
@@ -399,15 +406,19 @@ public final class TabBarView: NSView {
         // The plus keeps its place under the last tab.
         var room = area.height - names - jobRowHeight
         let front = tabs.firstIndex(where: \.isActive)
-        let order = (front.map { [$0] } ?? []) + tabs.indices.filter { $0 != front }
-        for index in order {
-            let all = lines(under: tabs[index])
-            guard !all.isEmpty else { continue }
+        let order = ((front.map { [$0] } ?? []) + tabs.indices.filter { $0 != front })
+            .filter { !lines(under: tabs[$0]).isEmpty }
+        // A line is kept back for each tab still to come, so one that has no
+        // room for its details says how many there are.
+        let least = Self.detailMargin + line
+        for (place, index) in order.enumerated() {
             let tab = CGRect(x: area.minX, y: 0, width: area.width, height: line)
-            let details = all.flatMap { wrapped($0, to: detailSpan(in: indented(tab, tabs[index]))) }
+            let span = detailSpan(in: indented(tab, tabs[index]))
+            let details = lines(under: tabs[index]).flatMap { wrapped($0, to: span) }
+            let own = max(min(least, room), room - CGFloat(order.count - place - 1) * least)
             var fits = 0
             var used = Self.detailMargin
-            while fits < min(details.count, Self.detailLimit), used + height(of: details[fits]) <= room {
+            while fits < min(details.count, Self.detailLimit), used + height(of: details[fits]) <= own {
                 used += height(of: details[fits])
                 fits += 1
             }
@@ -581,7 +592,7 @@ public final class TabBarView: NSView {
     /// Room the footer takes at the foot of a sidebar, its rule included.
     private var footerHeight: CGFloat { style.isVertical ? jobRowHeight + 10 : 0 }
 
-    /// "What's new", the question mark and the gear, along the foot of a
+    /// The present, the question mark and the gear, along the foot of a
     /// sidebar; nothing across the top or bottom, where Help and Settings
     /// are in the menu.
     func layoutFooter() -> (changelog: CGRect?, help: CGRect, settings: CGRect)? {
@@ -592,9 +603,11 @@ public final class TabBarView: NSView {
         // Held in from the edge as far as the labels are from theirs.
         let settings = CGRect(x: area.maxX - height - 4, y: y, width: height, height: height)
         let help = settings.offsetBy(dx: -height, dy: 0)
+        // Its centre is the column of the tabs' marks and the plus.
+        let mark = area.minX + max(6, CGFloat(style.padding) / 2) + Self.spinnerSize / 2
         let changelog =
-            version == nil
-            ? nil : CGRect(x: area.minX, y: y, width: max(1, help.minX - 4 - area.minX), height: height)
+            hasChangelog
+            ? CGRect(x: max(bounds.minX, mark - height / 2), y: y, width: height, height: height) : nil
         return (changelog, help, settings)
     }
 
@@ -647,29 +660,6 @@ public final class TabBarView: NSView {
     /// The room `count` marks take, and the air after them.
     private func marksWidth(_ count: Int) -> CGFloat {
         count == 0 ? 0 : CGFloat(count) * (markWidth + 3) + 4
-    }
-
-    /// Where "What's new" and the version go. The words line up with the
-    /// tabs' names while there is room, and move towards their mark when
-    /// the squares leave too little; the version goes before a word is cut.
-    func layoutFooterText() -> (label: CGRect, version: CGRect?)? {
-        guard let rect = layoutFooter()?.changelog, let version else { return nil }
-        let attributes: [NSAttributedString.Key: Any] = [.font: Self.font(for: .directory, style: style, bold: false)]
-        let label = NSAttributedString(string: Self.changelogLabel, attributes: attributes).size()
-        let height = ceil(label.height)
-        let y = (rect.midY - height / 2).rounded()
-        let padding = CGFloat(style.padding)
-        let first = rect.minX + padding + max(0, labelColumn - padding / 2)
-        let aligned = rect.minX + padding + max(0, labelColumn + marksWidth(squareColumns) - padding / 2)
-        let end = rect.maxX - max(6, padding / 2)
-        let numberX = end - ceil(NSAttributedString(string: version, attributes: attributes).size().width)
-        let showsVersion = first + ceil(label.width) <= numberX - 8
-        let limit = showsVersion ? numberX - 8 : end
-        let x = max(first, min(aligned, limit - ceil(label.width)))
-        return (
-            CGRect(x: x, y: y, width: max(0, min(ceil(label.width), limit - x)), height: height),
-            showsVersion ? CGRect(x: numberX, y: y, width: end - numberX, height: height) : nil
-        )
     }
 
     /// The heading and a line per job, below the tabs and the plus; nothing across
@@ -827,7 +817,9 @@ public final class TabBarView: NSView {
             let marked = CGRect(
                 x: frame.minX + shift, y: frame.minY, width: frame.width - shift, height: frame.height)
             if let light = tab.light {
-                let words = marked.minX + inset + leading + (style.isVertical ? 0 : inset)
+                // Down a side every creature is in one column, which the
+                // light can pass behind. Across, it would run into this one.
+                let words = marked.minX + inset + (style.isVertical ? leading : 0)
                 let lit = drawLight(light, of: tab, in: head, to: words, on: ground, radius: radius, painter: painter)
                 // A tab that wants the user is not one to read in a faded
                 // colour, nor over a light it cannot be read on.
@@ -888,7 +880,7 @@ public final class TabBarView: NSView {
         drawJobs(
             color: inactiveForeground, accent: accent, radius: radius,
             leading: column + marksWidth(squares), painter: painter)
-        drawFooter(color: inactiveForeground, accent: accent, radius: radius, painter: painter)
+        drawFooter(color: inactiveForeground, radius: radius, painter: painter)
 
         if let border = style.borderColor.map(Self.color), style.borderWidth > 0 {
             let width = CGFloat(style.borderWidth)
@@ -1149,7 +1141,8 @@ public final class TabBarView: NSView {
     /// The edge is the wave of the panel's lit rows (`RowWave`), so a
     /// working tab and the file it is writing are lit alike.
     ///
-    /// At rest it stops short of the name, which starts at `words`. Returns
+    /// At rest it stops short of `words`: the name, or across, the mark
+    /// before it. Returns
     /// the colour the name is then read on.
     private func drawLight(
         _ light: Agent, of tab: Tab, in frame: CGRect, to words: CGFloat, on ground: NSColor, radius: CGFloat,
@@ -1177,12 +1170,10 @@ public final class TabBarView: NSView {
         case .idle:
             extent = min(0.6, max(0, words - frame.minX - 3 * px) / frame.width)
             strength = 0.55
-        case .done:
-            extent = 1
-            strength = 0.75
-        case .waiting, .failed:
+        case .done, .waiting, .failed:
             extent = 1
             colour = detailTint(light.mood) ?? colour
+            if light.mood == .done { strength = 0.75 }
             if light.mood == .waiting, !reducesMotion() {
                 strength = 0.8 + 0.2 * CGFloat(sin(motionTime * 2 * .pi / 2.4))
             }
@@ -2118,56 +2109,38 @@ public final class TabBarView: NSView {
 
     // MARK: - Footer
 
-    /// A sparkle for what is new, a question mark for Help and a gear for
+    /// A present for what is new, a question mark for Help and a gear for
     /// Settings, in pixels.
-    private static let sparkle = ["..x..", "..x..", "xx.xx", "..x..", "..x.."]
+    private static let present = [
+        ".xx...xx.", ".x.x.x.x.", "..xxxxx..", "xxxxxxxxx", "x...x...x", "xxxxxxxxx", ".x..x..x.", ".x..x..x.",
+        ".xxxxxxx.",
+    ]
     private static let question = [".xxxx.", "xx..xx", "....xx", "...xx.", "..xx..", "......", "..xx.."]
     private static let gear = [
         "..x..x..", ".xxxxxx.", "xxx..xxx", ".x....x.", ".x....x.", "xxx..xxx", ".xxxxxx.", "..x..x..",
     ]
 
-    private static let changelogLabel = "What's new"
-
-    /// The foot of a sidebar: a rule, "What's new" with the version, the
-    /// question mark and the gear. Quiet at rest; the one under the pointer
-    /// lights.
-    private func drawFooter(
-        color: NSColor, accent: NSColor, radius: CGFloat, painter: ChromePainter
-    ) {
+    /// The foot of a sidebar: a rule, the present, the question mark and the
+    /// gear. Quiet at rest; the one under the pointer lights.
+    private func drawFooter(color: NSColor, radius: CGFloat, painter: ChromePainter) {
         guard let layout = layoutFooter() else { return }
         let inset = max(6, CGFloat(style.padding) / 2)
         let quiet = color.withAlphaComponent(color.alphaComponent * 0.8)
-        let row = layout.changelog ?? layout.help
+        let area = bounds.insetBy(dx: CGFloat(style.barPadding), dy: 0)
         painter.fill(
             .rect(
                 snap(
                     CGRect(
-                        x: row.minX + inset, y: row.minY - 6, width: layout.settings.maxX - row.minX - inset * 2,
-                        height: 1))),
+                        x: area.minX + inset, y: layout.help.minY - 6,
+                        width: layout.settings.maxX - area.minX - inset * 2, height: 1))),
             color.withAlphaComponent(0.12))
         let cell = markCell(painter)
 
-        if let rect = layout.changelog, let version, let text = layoutFooterText() {
-            let lit = hoveredFooter == .changelog
-            if lit { painter.fill(.rect(rect, radius: radius), color.withAlphaComponent(0.08)) }
-            drawPixels(
-                Self.sparkle, centre: CGPoint(x: rect.minX + inset + Self.spinnerSize / 2, y: rect.midY), cell: cell,
-                color: lit ? accent : quiet, painter: painter)
-            let font = Self.font(for: .directory, style: style, bold: false)
-            painter.draw(
-                NSAttributedString(
-                    string: Self.changelogLabel, attributes: [.font: font, .foregroundColor: lit ? color : quiet]),
-                in: text.label)
-            if let number = text.version {
-                let faint = quiet.withAlphaComponent(quiet.alphaComponent * 0.7)
-                painter.draw(
-                    NSAttributedString(string: version, attributes: [.font: font, .foregroundColor: faint]), in: number)
-            }
-        }
-
         for (button, rect, art) in [
-            (FooterButton.help, layout.help, Self.question), (.settings, layout.settings, Self.gear),
+            (FooterButton.changelog, layout.changelog, Self.present), (.help, layout.help, Self.question),
+            (.settings, layout.settings, Self.gear),
         ] {
+            guard let rect else { continue }
             let lit = hoveredFooter == button
             if lit { painter.fill(.rect(rect, radius: radius), color.withAlphaComponent(0.08)) }
             drawPixels(
@@ -2285,6 +2258,8 @@ public final class TabBarView: NSView {
             onClose?(index)
             hover(at: nil)
         } else {
+            press.down(event)
+            pressedTab = index
             onSelect?(index)
         }
     }
@@ -2293,6 +2268,14 @@ public final class TabBarView: NSView {
         guard tabs.indices.contains(index), tabs[index].canExpand else { return false }
         return expandRect(in: head(ofTab: index)).insetBy(dx: -1, dy: -2).contains(point)
     }
+
+    public override func mouseDragged(with event: NSEvent) {
+        guard let pressedTab, let start = press.begins(event) else { return }
+        self.pressedTab = nil
+        onDrag?(pressedTab, start)
+    }
+
+    public override func mouseUp(with event: NSEvent) { pressedTab = nil }
 
     /// Where a tab is drawn, in the bar's coordinates.
     func frame(ofTab index: Int) -> CGRect? {

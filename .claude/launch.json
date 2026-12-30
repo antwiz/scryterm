@@ -4,8 +4,14 @@
     {
       "name": "site",
       "runtimeExecutable": "/usr/bin/python3",
-      "runtimeArgs": ["-m", "http.server", "8765", "--directory", "site/public", "--bind", "127.0.0.1"],
+      "runtimeArgs": ["site/tools/serve.py"],
       "port": 8765
+    },
+    {
+      "name": "film-studio",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["scripts/demo/film/studio.mjs"],
+      "port": 8766
     }
   ]
 }
