@@ -8,7 +8,9 @@ works; read the one for what you are changing first.
 ## Build
 
 `./scripts/bootstrap.sh` then `swift build` / `swift test`.
-`scripts/bundle-app.sh --install` builds the app into `~/Applications`.
+`scripts/bundle-app.sh --install` builds the app into `~/Applications`;
+`scripts/nightly.sh` builds Scry Nightly, an app beside it, from `main` or,
+with `--here`, from the checkout.
 Never `brew install zig`: the toolchain is pinned in `scripts/versions.sh` and
 fetched into `.toolchain/`. See `docs/building.md`.
 
@@ -1417,6 +1419,9 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   `Bundle`, so one rule covers the app and a checkout, and a test can give it
   any layout. A bundle's own themes are found first even when it sits inside
   a checkout.
+- **A folder of the user's is named through `BuildChannel`**, never as a
+  plain `scry`: a nightly runs beside the release, and a
+  shared folder is one session saved over by two apps, or a job run twice.
 - **The bundle identifier is what macOS files permissions under.** Each ad hoc
   rebuild is a new signature, so a permission a program was granted can ask
   again after one.

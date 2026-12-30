@@ -30,7 +30,9 @@ gets a frame every tenth of a second (`--capture-fps`) and a
 `frames.ffconcat` that gives ffmpeg each frame's real time on screen.
 `scripts/demo/video.sh` cuts the website's intro video from such films.
 `scripts/bundle-app.sh --install` builds the app bundle into
-`~/Applications`.
+`~/Applications`, replacing the Scry there. `scripts/nightly.sh --here`
+makes a separate app of it instead, Scry Nightly, with its own settings:
+[building.md](building.md#nightly-builds).
 
 ## Smoke tests and tools
 

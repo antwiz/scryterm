@@ -1,6 +1,7 @@
 import AppKit
 import TTYAttention
 import TTYChanges
+import TTYConfig
 import TTYSchedule
 
 extension TerminalView {
@@ -96,11 +97,9 @@ public final class JobScheduler {
     /// The standard places: `<config>/jobs` for the files, Application
     /// Support for what happened.
     public static func standard(configDirectory: URL) -> JobScheduler {
-        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Scry", isDirectory: true)
-        return JobScheduler(
+        JobScheduler(
             folder: JobsFolder(url: configDirectory.appendingPathComponent("jobs", isDirectory: true)),
-            stateDirectory: support)
+            stateDirectory: BuildChannel.current.supportDirectory("Scry"))
     }
 
     // MARK: - Lifecycle

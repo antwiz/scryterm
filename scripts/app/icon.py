@@ -15,6 +15,9 @@ There is a night and a day, the same drawing in two palettes, as a theme is:
     python3 scripts/app/icon.py AppIcon.png
     python3 scripts/app/icon.py --day AppIconDay.png
 
+`--nightly` turns the violets to teal, so a nightly installed beside the
+released app is told apart from it in the Dock.
+
 `scripts/bundle-app.sh` runs it for both. The app's own icon is the night's,
 as the window's default is, and `DockIcon` shows the day's while the window
 is on a day page. `scripts/site-icons.sh` writes the website's from here.
@@ -24,6 +27,7 @@ is on a day page. `scripts/site-icons.sh` writes the website's from here.
 Only the standard library: a PNG is a header and some deflated rows.
 """
 
+import colorsys
 import math
 import struct
 import sys
@@ -60,6 +64,9 @@ DAY = {
     # A line round the tile, or it is lost on a white window.
     "edge": "#a08cf0",
 }
+
+# How far round the colour wheel a nightly's icon is turned, violet to teal.
+NIGHTLY = -90 / 360
 
 # Where the ball is and how big, in the tile's own units: 0 to 1 each way.
 CX, CY, R = 0.5, 0.425, 0.31
@@ -151,6 +158,15 @@ def pixel(x, y, tones):
     return color
 
 
+def turned(tones, by):
+    """The same tones, their lightness kept, `by` of the way round the wheel."""
+    def turn(color):
+        red, green, blue = (int(color[i:i + 2], 16) / 255 for i in (1, 3, 5))
+        hue, light, strength = colorsys.rgb_to_hls(red, green, blue)
+        return "#" + "".join(f"{round(c * 255):02x}" for c in colorsys.hls_to_rgb((hue + by) % 1, light, strength))
+    return {name: turn(tone) if isinstance(tone, str) else [turn(t) for t in tone] for name, tone in tones.items()}
+
+
 def draw(tones=NIGHT):
     """The icon, as a dict of (x, y) to "#rrggbb"."""
     art = {}
@@ -201,7 +217,10 @@ def png(pixels, size=SIZE, enlarge=ENLARGE):
 
 
 if __name__ == "__main__":
-    day = "--day" in sys.argv
-    out = [a for a in sys.argv[1:] if a != "--day"][0]
+    flags = [a for a in sys.argv[1:] if a.startswith("--")]
+    out = [a for a in sys.argv[1:] if a not in flags][0]
+    tones = DAY if "--day" in flags else NIGHT
+    if "--nightly" in flags:
+        tones = turned(tones, NIGHTLY)
     with open(out, "wb") as f:
-        f.write(png(draw(DAY if day else NIGHT)))
+        f.write(png(draw(tones)))

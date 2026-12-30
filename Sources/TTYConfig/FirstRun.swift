@@ -12,8 +12,7 @@ public struct FirstRun: Sendable {
 
     /// `~/Library/Application Support/scry/welcomed`.
     public static func standard() -> FirstRun {
-        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        return FirstRun(marker: support.appendingPathComponent("scry/welcomed"))
+        FirstRun(marker: BuildChannel.current.supportDirectory().appendingPathComponent("welcomed"))
     }
 
     /// Answers once: asking leaves the marker, whatever the answer.

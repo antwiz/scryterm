@@ -129,7 +129,51 @@ keep it there. Behaviour and *defaults* can still move in any release, and
 compile cleanly when they do, so read the release's header diff
 (`git diff vt-A vt-B -- include/ghostty/vt`).
 
+## Nightly builds
+
+Scry Nightly is an app beside the Scry you use, for running what is not
+released yet:
+
+```bash
+scripts/nightly.sh          # the newest main
+scripts/nightly.sh --here   # this checkout, uncommitted changes and all
+```
+
+It goes in `~/Applications`, and is an app of its own to macOS: its own name,
+identifier and icon, which is teal. It keeps its own files as well:
+
+| | Release | Nightly |
+| --- | --- | --- |
+| Settings, themes, jobs | `~/.config/scry` | `~/.config/scry-nightly` |
+| Session, job history | `~/Library/Application Support/scry` | `~/Library/Application Support/scry-nightly` |
+
+The first launch copies your settings and themes over, and after that nothing
+is shared. Scheduled jobs are not copied, because both apps would run them,
+nor is the quick terminal's hotkey, which only one app can answer to. To start
+again from your settings, delete `~/.config/scry-nightly`.
+
+There is one Scry Nightly, so each build replaces the last, wherever it came
+from; it is never replaced while it runs. `--here` builds on what the checkout
+has already built, so it is quick the second time. The others build from clean
+in a worktree of their own, `build/nightly` in the main checkout, and leave
+your branches and changes alone. They do nothing when the installed nightly is
+already that commit (`--force` builds anyway), and `--ref <branch>` builds
+something other than `main`.
+
+The About panel names the commit, as in `0.1.1-nightly+ca26850`, ending in
+`.modified` if there were uncommitted changes. A nightly is signed ad hoc, so
+it opens only on the Mac that made it, macOS may ask for a permission again
+after each one, and it never updates itself.
+
+`swift run scry` and `.build/debug/scry` have no bundle to say otherwise, so
+they use the release's folders. `BuildChannel` in `Sources/TTYConfig` has the
+rules.
+
 ## Releasing
+
+Nightlies are not handed out. A commit is released once it has been used as a
+nightly and found stable: build it with `scripts/nightly.sh --ref <commit>`,
+use it, then make the release from that same commit.
 
 ```bash
 SCRY_SIGN_IDENTITY="Developer ID Application: Name (TEAMID)" \
