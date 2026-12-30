@@ -49,7 +49,7 @@ private func light(root: String, present: Bool, at now: Date) -> DirectoryLight 
     var trails = AgentTrails()
     trails.record([change.path], by: 7, at: now.addingTimeInterval(-1))
     let agent = DirectoryLight.Agent(
-        colour: NSColor(srgbRed: 0.1, green: 0.85, blue: 0.75, alpha: 1), glyph: "✳", present: present,
+        mark: AgentMark(colour: NSColor(srgbRed: 0.1, green: 0.85, blue: 0.75, alpha: 1)), glyph: "✳", present: present,
         working: present)
     return DirectoryLight(root: root, history: history, trails: trails, agents: [7: agent])
 }
@@ -136,7 +136,8 @@ private func teal(in rep: NSBitmapImageRep, x: ClosedRange<Int>, y: ClosedRange<
     var trails = AgentTrails()
     trails.record([fresh.path], by: 7, at: now.addingTimeInterval(-1))
     let agent = DirectoryLight.Agent(
-        colour: NSColor(srgbRed: 0.1, green: 0.85, blue: 0.75, alpha: 1), glyph: "✳", present: true, working: true)
+        mark: AgentMark(colour: NSColor(srgbRed: 0.1, green: 0.85, blue: 0.75, alpha: 1)), glyph: "✳", present: true,
+        working: true)
     view.light = DirectoryLight(root: root, history: history, trails: trails, agents: [7: agent])
 
     func shown() -> Bool {
@@ -167,7 +168,8 @@ private func teal(in rep: NSBitmapImageRep, x: ClosedRange<Int>, y: ClosedRange<
     history.update([], at: now.addingTimeInterval(-10))
     history.update([host], at: now.addingTimeInterval(-5))
     let agent = DirectoryLight.Agent(
-        colour: NSColor(srgbRed: 0.1, green: 0.85, blue: 0.75, alpha: 1), glyph: "✳", present: true, working: true)
+        mark: AgentMark(colour: NSColor(srgbRed: 0.1, green: 0.85, blue: 0.75, alpha: 1)), glyph: "✳", present: true,
+        working: true)
     view.light = DirectoryLight(root: root, history: history, trails: AgentTrails(), agents: [7: agent])
     _ = render(view)
 

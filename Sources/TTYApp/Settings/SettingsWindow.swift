@@ -128,6 +128,40 @@ private struct AppearancePane: View {
             }
 
             Section {
+                Picker("Position", selection: $model.settings.tabBarPosition) {
+                    Text("The theme's").tag(String?.none)
+                    Divider()
+                    Text("Left side").tag(String?.some("left"))
+                    Text("Top").tag(String?.some("top"))
+                    Text("Bottom").tag(String?.some("bottom"))
+                }
+                Toggle(
+                    "Light tabs by what their agent is doing",
+                    isOn: Binding(
+                        get: { model.settings.tabLight ?? true },
+                        set: { model.settings.tabLight = $0 ? nil : false }
+                    ))
+                Picker(
+                    "Mark each agent with",
+                    selection: Binding(
+                        get: { model.settings.agentMarks ?? "emblems" },
+                        set: { model.settings.agentMarks = $0 == "emblems" ? nil : $0 }
+                    )
+                ) {
+                    Text("A pixel creature").tag("emblems")
+                    Text("A coloured square").tag("squares")
+                }
+                Picker(
+                    "Agent's last 20 minutes",
+                    selection: Binding(
+                        get: { model.settings.tabTrail ?? "expanded" },
+                        set: { model.settings.tabTrail = $0 == "expanded" ? nil : $0 }
+                    )
+                ) {
+                    Text("In expanded tabs").tag("expanded")
+                    Text("In every sidebar tab").tag("always")
+                    Text("Off").tag("off")
+                }
                 Picker("Font", selection: $model.settings.tabFontFamily) {
                     Text("The theme's").tag(String?.none)
                     Divider()
@@ -154,8 +188,10 @@ private struct AppearancePane: View {
             } header: {
                 Text("Tabs")
             } footer: {
-                Text("Details are the lines under a tab's title: its directory, branch and status.")
-                    .font(.caption).foregroundStyle(.secondary)
+                Text(
+                    "Tabs on the left can be expanded to show their folder, agents and status. Along the top or bottom, each tab is one line."
+                )
+                .font(.caption).foregroundStyle(.secondary)
             }
 
             SymbolsSection(model: model)

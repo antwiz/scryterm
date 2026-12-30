@@ -422,6 +422,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 for tab in saved.tabs.dropFirst() {
                     window.host.addTab(tree: try tab.panes.map(start), focusing: tab.focused, select: false)
                 }
+                for (index, tab) in saved.tabs.enumerated() where tab.expanded == true {
+                    window.host.toggleExpanded(tabAt: index)
+                }
                 window.host.select(min(saved.activeTab, saved.tabs.count - 1))
                 // A frame from a display that is gone would open off screen.
                 if NSScreen.screens.contains(where: { $0.visibleFrame.intersects(saved.frame) }) {
@@ -439,6 +442,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// What the settings say about a window, applied when it opens and again
     /// whenever they change.
     private func configure(_ window: TerminalWindow) {
+        window.host.tabBarPosition = effective.tabBarPosition
+        window.host.lightsTabs = effective.tabLight
+        window.host.tabTrail = effective.tabTrail
         window.host.tabBarWidth = effective.tabBarWidth
         window.host.tabBarHeight = effective.tabBarHeight
         window.host.showsTabFolder = effective.tabFolder
@@ -576,6 +582,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         activeWindow?.host.toggleTabActivity()
     }
 
+    @objc func toggleTabExpanded(_ sender: Any?) {
+        guard let host = activeWindow?.host else { return }
+        host.toggleExpanded(tabAt: host.activeTabIndex)
+    }
+
     @objc func validateMenuItem(_ item: NSMenuItem) -> Bool {
         if item.action == #selector(newScheduledJob(_:)) || item.action == #selector(showScheduledJobs(_:)) {
             return scheduler.isRunning && activeWindow != nil
@@ -591,6 +602,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if item.action == #selector(toggleFiles(_:)) {
             item.title = activeWindow?.showsFiles == true ? "Hide Files" : "Show Files"
             return activeWindow != nil
+        }
+        if item.action == #selector(toggleTabExpanded(_:)) {
+            guard let host = activeWindow?.host else { return false }
+            item.title = host.isExpanded(tabAt: host.activeTabIndex) ? "Collapse Tab" : "Expand Tab"
+            return host.canExpand(tabAt: host.activeTabIndex)
         }
         if item.action == #selector(toggleTabActivity(_:)) {
             item.title = activeWindow?.host.showsTabActivity == true ? "Hide Tab Activity" : "Show Tab Activity"
@@ -621,11 +637,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// A loaded theme as the windows get it: at the current zoom, without
     /// its sprites unless the settings ask for them, and with the user's
-    /// status symbols.
+    /// status symbols and agent marks.
     private func shown(_ theme: ResolvedTheme) -> ResolvedTheme {
         var shown = zoom.applied(to: theme)
         if !effective.sprites { shown.sprites = [:] }
         shown.use(effective.statusSymbols)
+        shown.agentEmblems = effective.agentEmblems
         return shown
     }
 
@@ -762,7 +779,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             || (turned && settings.themeAdapts)
         {
             reloadTheme()
-        } else if effective.sprites != previous.sprites || effective.statusSymbols != previous.statusSymbols,
+        } else if effective.sprites != previous.sprites || effective.statusSymbols != previous.statusSymbols
+            || effective.agentEmblems != previous.agentEmblems,
             let loadedTheme
         {
             present(loadedTheme)
@@ -870,6 +888,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 if let file = self.options.captureOpen {
                     _ = window.openFile(URL(fileURLWithPath: file))
                     try? await Task.sleep(for: .seconds(1))
+                }
+                if self.options.captureExpanded {
+                    for index in 0..<window.host.tabCount { window.host.toggleExpanded(tabAt: index) }
+                    try? await Task.sleep(for: .milliseconds(200))
                 }
                 if self.options.captureActivity {
                     window.host.toggleTabActivity()

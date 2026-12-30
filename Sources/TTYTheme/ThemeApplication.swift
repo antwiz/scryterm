@@ -70,6 +70,10 @@ public struct ResolvedTheme: Equatable, Sendable {
     /// something a stylesheet says.
     public private(set) var symbols = StatusSymbolChoice()
 
+    /// Whether an agent is marked with a creature of its own, or a plain
+    /// square: a setting too.
+    public var agentEmblems = true
+
     /// Draws state marks from `symbols`. They are pixel art, so a tab bar
     /// with smooth marks draws its marks as pixels too.
     public mutating func use(_ symbols: StatusSymbolChoice) {

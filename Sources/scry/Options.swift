@@ -40,6 +40,8 @@ struct Options {
     var capturePalette: String?
     /// Show the active tab's activity card just before capturing.
     var captureActivity = false
+    /// Open every tab's details for a capture.
+    var captureExpanded = false
     /// A file to open in the editor beside the pane just before capturing.
     var captureOpen: String?
     /// Capture the quick terminal, dropped down, instead of the window.
@@ -190,6 +192,7 @@ func parseOptions(_ given: [String]) throws(UsageError) -> Options {
         case "--capture-quick": options.captureQuick = true
         case "--capture-open": options.captureOpen = try value()
         case "--capture-activity": options.captureActivity = true
+        case "--capture-expanded": options.captureExpanded = true
         case "--split":
             options.splits = try value().split(separator: ",").map(String.init)
             guard options.splits.allSatisfy({ ["right", "down"].contains($0) }) else {

@@ -195,6 +195,8 @@ public final class TerminalView: NSView {
     /// What happened here while the user was away, for the recap card and
     /// the activity card's last turn.
     public internal(set) var journal = PaneJournal()
+    /// When its agent worked and waited, for the sidebar's trail.
+    var trail = ActivityTrail()
 
     /// Whether coming back to the pane shows what was missed.
     public var showsRecaps = true

@@ -1,6 +1,7 @@
 import Foundation
 import TTYAttention
 import TTYIntegrations
+import TTYTheme
 
 /// What one tab is doing, pane by pane: what the hover card draws.
 ///
@@ -34,6 +35,10 @@ public struct TabActivity: Equatable, Sendable {
         public var subtasks: [Subtask] = []
         /// Whether another pane's program opened this one.
         public var opened = false
+        /// How the agent's last minutes went, a bar each; empty for none.
+        public var trail: [ActivityTrail.Bar] = []
+        /// The agent's place in the roster, which is what it is marked by.
+        public var agent: Int? = nil
     }
 
     /// A subagent, or any record a program reports beneath its own.
@@ -144,11 +149,49 @@ extension TabActivity {
                         Subtask(
                             name: Untrusted.text($0.name, limit: 80), waiting: $0.state == .blocked, since: $0.since)
                     },
-                    opened: view.openedBy != nil
+                    opened: view.openedBy != nil,
+                    trail: ActivityTrail.bars([view.trail], now: ProcessInfo.processInfo.systemUptime),
+                    agent: AgentRoster.shared.member(for: view)?.slot
                 ))
         }
         return TabActivity(
             title: Untrusted.text(title, limit: 80), mood: panes.mood,
             place: tabPlace.map { Untrusted.text($0, limit: 160) }, panes: rows)
+    }
+}
+
+extension TabActivity {
+    /// What an expanded tab lists under its name, narrower than the card:
+    /// where it is, then a line per pane with how it stands and for how
+    /// long, and under each what it wants and what runs beneath it.
+    @MainActor
+    func details(now: Double, marks: ChangesView.Palette? = nil, trails: Bool = true) -> [TabBarView.Detail] {
+        var lines: [TabBarView.Detail] = []
+        if let place { lines.append(.init(.place, place)) }
+        for pane in panes {
+            let elapsed = pane.since.map { SpriteSpeech.duration(now - $0) }
+            let progress = pane.progress.map { "\(Int(($0 * 100).rounded()))%" }
+            lines.append(
+                .init(
+                    .pane, pane.what,
+                    trailing: [pane.state, progress ?? elapsed].compactMap(\.self).joined(separator: " · "),
+                    mood: pane.mood, mark: pane.agent.flatMap { marks?.mark($0) }))
+            if trails, !pane.trail.isEmpty {
+                lines.append(.init(trail: pane.trail, mark: pane.agent.flatMap { marks?.mark($0) }))
+            }
+            if let why = pane.why, pane.mood == .waiting || pane.mood == .failed {
+                lines.append(.init(.reason, why, mood: pane.mood))
+            }
+            if let overlap = pane.overlap { lines.append(.init(.reason, overlap, mood: .waiting)) }
+            lines += pane.subtasks.map { task in
+                .init(
+                    .subagent, task.name, trailing: SpriteSpeech.duration(now - task.since),
+                    mood: task.waiting ? .waiting : .working)
+            }
+            if let turn = pane.lastTurn, pane.mood != .working, pane.mood != .waiting {
+                lines.append(.init(.note, turn))
+            }
+        }
+        return lines
     }
 }

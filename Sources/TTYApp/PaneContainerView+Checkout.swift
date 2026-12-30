@@ -12,7 +12,7 @@ extension PaneContainerView {
         let palette = ChangesView.Palette(view.theme ?? .defaults)
         let who = AgentWork.names(of: overlap.others, besides: view.attention.agent?.name)
         return DirectoryBarView.OverlapMark(
-            colours: overlap.others.map { palette.agent($0.member.slot) }, files: overlap.files.count,
+            agents: overlap.others.map { palette.mark($0.member.slot) }, files: overlap.files.count,
             warn: palette.mixed,
             words: overlap.files.isEmpty
                 ? "shares this checkout with \(who)"

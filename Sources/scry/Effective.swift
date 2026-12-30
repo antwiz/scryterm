@@ -28,6 +28,13 @@ struct Effective: Equatable {
     var launchCommand: [String]
     var columns: Int
     var rows: Int
+    /// Where the tabs go; nil leaves it to the theme.
+    var tabBarPosition: TabBarStyle.Position?
+    /// Whether a tab is lit by how its agent stands.
+    var tabLight: Bool
+    var tabTrail: TabbedPaneHost.Trail
+    /// Whether each agent has a creature of its own, not a square.
+    var agentEmblems: Bool
     var tabBarWidth: Int?
     var tabBarHeight: Int?
     /// Whether a tab names its folder after its name, dimmed.
@@ -103,6 +110,10 @@ struct Effective: Equatable {
         launchCommand = options.command
         columns = options.columns ?? settings.windowWidth ?? 96
         rows = options.rows ?? settings.windowHeight ?? 28
+        tabBarPosition = settings.tabBarPosition.flatMap(TabBarStyle.Position.init(rawValue:))
+        tabLight = settings.tabLight ?? true
+        tabTrail = settings.tabTrail.flatMap(TabbedPaneHost.Trail.init(rawValue:)) ?? .expanded
+        agentEmblems = settings.agentMarks != "squares"
         tabBarWidth = settings.tabBarWidth
         tabBarHeight = settings.tabBarHeight
         tabFolder = settings.tabFolder ?? false

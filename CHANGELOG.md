@@ -23,6 +23,15 @@ The first public release.
   for each status.
 - Updates: Scry › Check for Updates…, or once a day if you say so
   (`update-checks`). Each is signed, and installed only when you choose to.
+- Tabs down the left side, or along the top or bottom, whichever theme you
+  use (`tab-bar-position`). In a sidebar a tab expands, from its chevron
+  or ⌥⌘I, to its folder, branch, panes and what its agents are doing.
+- Tabs are lit by how their agent stands: moving while it works, still at
+  rest, and the whole tab when it needs you (`tab-light`).
+- Each agent has a pixel creature of its own, on its tab, on the file it
+  wrote last and wherever else it shows (`agent-marks`).
+- A trail of an agent's last 20 minutes, in expanded tabs or under every
+  tab with an agent (`tab-trail`).
 - Help, in the menu bar and at the foot of the sidebar, opens Scry's
   issues on GitHub to report a problem.
 - Pixel-art sprites in the window, each tab and each pane that act out

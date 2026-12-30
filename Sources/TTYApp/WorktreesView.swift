@@ -15,15 +15,15 @@ final class WorktreesView: NSView, PanelBody {
     /// A pane standing in a checkout.
     struct Occupant: Equatable {
         weak var view: TerminalView?
-        /// Its agent's colour; nil for a pane with no agent.
-        var colour: NSColor?
+        /// Its agent's mark; nil for a pane with no agent.
+        var mark: AgentMark?
         var mood: PaneAttention.Mood
         /// Who it is, already safe to show.
         var name: String
         var isFocused: Bool
 
         static func == (a: Occupant, b: Occupant) -> Bool {
-            a.view === b.view && a.colour == b.colour && a.mood == b.mood && a.name == b.name
+            a.view === b.view && a.mark == b.mark && a.mood == b.mood && a.name == b.name
                 && a.isFocused == b.isFocused
         }
     }
@@ -155,8 +155,10 @@ final class WorktreesView: NSView, PanelBody {
         // Right to left: who is in it, then whether they have collided.
         var x = row.maxX - 8
         for occupant in tree.occupants.prefix(6).reversed() {
-            x -= square
-            let box = CGRect(x: x, y: (row.midY - square / 2).rounded(), width: square, height: square)
+            let size = occupant.mark?.art == nil ? CGSize(width: square, height: square) : occupant.mark!.size
+            x -= size.width
+            let box = CGRect(
+                x: x, y: (row.midY - size.height / 2).rounded(), width: size.width, height: size.height)
             draw(occupant, in: box, p)
             targets.append((box.insetBy(dx: -2.5, dy: -7), .occupant(occupant, tree)))
             x -= 5
@@ -183,20 +185,18 @@ final class WorktreesView: NSView, PanelBody {
         }
     }
 
-    /// An agent as its own square, as on its tab: full while it works, faded
+    /// An agent as its own mark, as on its tab: full while it works, faded
     /// at rest, with the state's colour round it when it wants something. A
     /// pane with no agent is an empty square.
     private func draw(_ occupant: Occupant, in box: CGRect, _ p: ChangesView.Palette) {
-        let shape = NSBezierPath(roundedRect: box, xRadius: 2, yRadius: 2)
-        guard let colour = occupant.colour else {
+        guard let mark = occupant.mark else {
             p.ink(0.4).setStroke()
             let outline = NSBezierPath(roundedRect: box.insetBy(dx: 0.6, dy: 0.6), xRadius: 1.5, yRadius: 1.5)
             outline.lineWidth = 1.2
             outline.stroke()
             return
         }
-        colour.withAlphaComponent(occupant.mood == .idle ? 0.5 : 1).setFill()
-        shape.fill()
+        mark.draw(x: box.minX, midY: box.midY, alpha: occupant.mood == .idle ? 0.5 : 1, square: box.width)
         let ring: NSColor? =
             switch occupant.mood {
             case .waiting: p.mixed

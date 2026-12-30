@@ -59,3 +59,18 @@ the Tabs menu in `scry/MainMenu.swift`.
   while the question is open.
 - A theme with `showWithSingleTab` off hides the bar until there is a
   second tab.
+
+## Where the bar goes
+
+A theme places its bar (`tabbar { position }`), and `tab-bar-position`
+moves it: `left`, `top` or `bottom`. It is not a theme override, because
+a position changes what the theme's other numbers mean: a 220-point
+sidebar would become a 220-point band across the window. So
+`TabBarStyle.placed(at:)` turns the whole style at once. A bar that changes
+direction takes a size for its new one, and a bar the user puts across
+shows each tab as one line, its marks and its name centred together.
+Left at the tab's edge, with the name in the middle, the marks read as
+the previous tab's.
+
+`TabbedPaneHost.tabStyle` is the result, and everything that lays out the
+bar reads it.

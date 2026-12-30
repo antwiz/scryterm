@@ -35,11 +35,45 @@ Directional focus goes to whichever pane is actually there on screen.
 The plus under the last tab opens another where the focused pane is, as
 ⌘T does; in a bar across the top or bottom it is at the trailing end.
 
-**A tab at rest is one line**: a mark for its state, a square per agent,
+**A tab at rest is one line**: a mark for its state, a creature per agent,
 and a name -- the agent's task, the command, or the folder. Subagents and
 the panes an agent opened hang beneath their tab while they run, and a tab
 an agent opened sits indented under its own. Hover a tab, or press ⌘I, for
 its activity card: what every pane in it is doing, and for how long.
+
+**A tab's light says how its agent stands**, from across the room:
+
+| The tab | Its agent |
+| --- | --- |
+| Lit part way, with a moving edge | is working |
+| Lit whole in amber, its creature hopping | needs you |
+| Lit whole in the agent's colour, still | has replied, and you have not looked |
+| Lit whole in red | failed |
+| A short, faint light, still | is at rest |
+
+`tab-light = false` turns the lights off. The amber and the red are the
+theme's own colours for them. With **Reduce motion** on in macOS, nothing
+moves, and the shapes and colours still say it.
+
+**Each agent has a pixel creature and a colour of its own**, the same on
+its tab, on the file it wrote last, in the directory bar of a pane it
+shares a checkout with and in the Worktrees section. `agent-marks =
+squares` uses plain squares instead.
+
+To keep that in view, click the chevron that appears on a tab under the
+pointer, or press ⌥⌘I: the tab **expands** to list its folder and branch,
+each pane with its state and time, what an agent is waiting for, and its
+subagents. Click again to go back to one line. Expanded tabs are saved
+with the session.
+
+Under each agent an expanded tab draws its **trail**: the last 20 minutes, a
+bar for each, as tall as the time it worked. Amber is time it waited for
+you, and a green or red cap is a turn that ended. `tab-trail = always`
+shows it under every sidebar tab with an agent, and `off` hides it.
+
+Tabs can go down the left side, or along the top or bottom, where each is
+one line of marks and a name: **Settings › Appearance › Tabs › Position**,
+or `tab-bar-position`.
 
 At the foot of a sidebar, **What's new** opens this version's changelog
 on a card while the pointer rests on it, the question mark opens Scry's
@@ -298,6 +332,10 @@ decides.
 | `pixel-mode`, `pixel-scale` | Pixel-art rendering of the grid (`off` or `threshold`), and how many screen pixels make one art pixel. |
 | `bitmap-font` | A BDF font to draw the grid with, as pixel art. |
 | `tab-font-family`, `tab-font-size`, `tab-detail-font-size` | The font of tab labels and the lines under them, and their sizes. |
+| `tab-bar-position` | Where the tabs go: `left`, `top` or `bottom`. Unset, the theme decides. |
+| `tab-light` | Whether a tab is lit by how its agent stands. On by default. |
+| `tab-trail` | Where a sidebar shows how an agent's last 20 minutes went: `expanded` (the default) in expanded tabs, `always` under the name as well, or `off`. |
+| `agent-marks` | How each agent is marked: `emblems` (the default) for a pixel creature of its own, or `squares` of colour. |
 | `tab-bar-width`, `tab-bar-height` | The tab bar's size down the side, or along the top or bottom, in points. Dragging its edge sets these. |
 | `tab-folder` | Show each tab's folder, short and dimmed, after its name in a sidebar. |
 | `status-symbols` | The pixel symbols for a tab that is working, waiting, finished or failed: `theme` (the default) for the theme's own, `shapes`, `signs`, `faces` or `weather`. |

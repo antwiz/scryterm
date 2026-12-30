@@ -1,14 +1,14 @@
 # What a tab is doing: its line, its rows and its card
 
 **What:** at rest a tab down the side is one line: a mark for its state,
-a square for each agent in it, and its name. Under the name hang a row
+a creature for each agent in it, and its name. Under the name hang a row
 for each subagent while it runs and a row for each pane an agent opened.
 A tab an agent opened sits indented under the tab it came from. Rest the
 pointer on a tab, or press ⌘I (View › Show Tab Activity), and a card
 opens beside it with everything else in words.
 
 ```
- ▣ ■ Add rate limiting          the mark (working), Claude's square, its task
+ ▣ ■ Add rate limiting          the mark (working), Claude's creature, its task
      ⁘ Explore                  a subagent, while it runs
      ⁘ Plan
      · npm run dev              a pane the agent opened
@@ -30,9 +30,9 @@ opens beside it with everything else in words.
 ```
 
 **The idea.** The most important things show by default, and the rest
-only on request. Who and how are a square and a mark; what is the name;
+only on request. Who and how are a creature and a mark; what is the name;
 everything else (how long, why, where, the last turn) is on the card. The
-words stay out of the bar at rest, so a theme's bar is the theme's alone.
+words stay out of a tab nobody expanded.
 
 **The name.** `TabDetails.title`: the program's title, without a shell's
 own `user@host:` and without an agent's state mark, since the tab's own
@@ -43,7 +43,7 @@ the line, when it is not already the name. It gives way first, and never
 takes more than two fifths of the line.
 
 **Pixel marks.** `tabbar { marks: pixel }`, which the default theme sets,
-draws the state marks, the agent squares and the rows' marks as pixel art
+draws the state marks, the agents' marks and the rows' marks as pixel art
 on a smooth bar: two-point art pixels snapped to device pixels, while the
 text and the plates stay smooth. Working is a ring of pixels a lit head
 runs round; waiting a filled dot; done a ring; a failure a cross, so the
@@ -127,3 +127,29 @@ at once. Both are AppKit views, never renderer passes.
   as any tab in the bar has.
 - `TabBarView.frame(ofTab:)` lays the tabs out afresh: the frames the bar
   drew with lag a resize until its next draw.
+
+## An expanded tab
+
+The card answers "what is this tab doing" for as long as the pointer
+rests there. Expanding a tab keeps the answer in view: a chevron on the
+tab under the pointer, or ⌥⌘I for the one in front, opens these lines
+below its name:
+
+- its folder and branch;
+- each pane: who is in it, its state, and for how long;
+- under a pane, what it wants of the user, on up to two lines, files it and
+  another agent have both changed, and its subagents.
+
+They come from the same `TabActivity` as the card (`details(now:)`), so
+the two cannot disagree. It is gathered on the beat only for tabs that are
+open, and a tab at rest costs nothing more than before.
+
+The bar's width and the name's place do not move; the tabs below do. When
+there is not room for everything, the tab in front is served first and the
+others say how many lines they left out, so nothing runs into the foot of
+the sidebar. Beside a long name the time goes before the state does.
+
+A bar across the top or bottom has one line a tab and no chevron. Which
+tabs are open is kept meanwhile, and saved with the session.
+
+`scry --capture out.png --capture-expanded` shows every tab open.

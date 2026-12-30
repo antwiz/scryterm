@@ -884,3 +884,49 @@ private func mouse(_ type: NSEvent.EventType, at point: CGPoint, clicks: Int = 1
     #expect(host.showsDashboard)
     #expect(host.homePanes != nil, "and it follows a tab that is there")
 }
+
+@MainActor
+@Test func aChosenPositionMovesTheBarAndKeepsEachDirectionsSize() throws {
+    let host = try barHost("left")
+    defer { teardown(host) }
+    let side = host.tabBar.frame.width
+
+    host.tabBarPosition = .top
+    host.layoutSubtreeIfNeeded()
+    #expect(host.tabBar.frame.width == host.bounds.width)
+    #expect(host.tabBar.frame.height < 60, "a sidebar's width is not a height")
+    #expect(try #require(host.activePanes).frame.minY >= host.tabBar.frame.maxY)
+
+    host.tabBarPosition = .bottom
+    host.layoutSubtreeIfNeeded()
+    #expect(host.tabBar.frame.maxY == host.bounds.maxY)
+
+    host.tabBarPosition = nil
+    host.layoutSubtreeIfNeeded()
+    #expect(host.tabBar.frame.width == side, "unset, the bar is the theme's again")
+}
+
+@MainActor
+@Test func aTabsDetailsAreOpenedByItsChevronAndOnlyInASidebar() throws {
+    let host = try barHost("left")
+    defer { teardown(host) }
+    _ = host.refreshTitles()
+    #expect(host.tabBar.tabs[0].canExpand)
+    #expect(host.tabBar.tabs[0].expansion == nil)
+
+    host.tabBar.onToggleExpanded?(0)
+    #expect(host.isExpanded(tabAt: 0))
+    #expect(try #require(host.tabBar.tabs[0].expansion).contains { $0.kind == .pane })
+
+    // Across there is one line a tab; the choice is kept for the way back.
+    host.tabBarPosition = .top
+    _ = host.refreshTitles()
+    #expect(!host.canExpand(tabAt: 0))
+    #expect(host.tabBar.tabs[0].expansion == nil)
+    host.tabBarPosition = nil
+    _ = host.refreshTitles()
+    #expect(host.tabBar.tabs[0].expansion != nil)
+
+    host.tabBar.onToggleExpanded?(0)
+    #expect(host.tabBar.tabs[0].expansion == nil)
+}

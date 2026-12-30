@@ -6,13 +6,16 @@ import TTYChanges
 /// in that colour in the panel's tree, with its mark on the row it
 /// wrote last. Words about it stay on the activity card.
 extension TabbedPaneHost {
-    /// The colours of the agents in a tab's panes, in pane order. Seeing
+    /// The marks of the agents in a tab's panes, in pane order. Seeing
     /// them here is also what enrolls them in the roster.
-    func agentColours(in panes: PaneContainerView, _ palette: ChangesView.Palette) -> [NSColor] {
+    func tabAgents(in panes: PaneContainerView, _ palette: ChangesView.Palette) -> [TabBarView.Agent] {
         panes.tree.leaves
             .compactMap { panes.view(for: $0) }
-            .compactMap { AgentRoster.shared.member(for: $0) }
-            .map { palette.agent($0.slot) }
+            .compactMap { view in
+                AgentRoster.shared.member(for: view).map {
+                    TabBarView.Agent(mark: palette.mark($0.slot), mood: view.attention.mood)
+                }
+            }
     }
 
     /// Hands the panel's tree what lights its rows. Cheap when nothing
@@ -28,7 +31,7 @@ extension TabbedPaneHost {
         for (pane, member) in AgentRoster.shared.live() {
             guard let agent = (pane as? TerminalView)?.attention.agent else { continue }
             agents[member.serial] = DirectoryLight.Agent(
-                colour: palette.agent(member.slot), glyph: AgentRoster.glyph(for: agent.app),
+                mark: palette.mark(member.slot), glyph: AgentRoster.glyph(for: agent.app),
                 present: agent.phase == .working || agent.phase == .waiting,
                 working: agent.phase == .working)
         }
@@ -60,7 +63,7 @@ extension TabbedPaneHost {
             guard let root = agent.checkout?.root else { continue }
             found[root, default: []].append(
                 .init(
-                    view: agent.view, colour: palette.agent(agent.member.slot), mood: agent.view.attention.mood,
+                    view: agent.view, mark: palette.mark(agent.member.slot), mood: agent.view.attention.mood,
                     name: agent.name, isFocused: agent.view === focused))
         }
         for view in allPanes.flatMap(\.terminalViews) where !seen.contains(ObjectIdentifier(view)) {
@@ -70,7 +73,7 @@ extension TabbedPaneHost {
             let what = view.isCompanion ? "Companion" : view.attention.runningCommand ?? "Shell"
             found[root, default: []].append(
                 .init(
-                    view: view, colour: nil, mood: view.attention.mood, name: Untrusted.text(what, limit: 60),
+                    view: view, mark: nil, mood: view.attention.mood, name: Untrusted.text(what, limit: 60),
                     isFocused: view === focused))
         }
         return found

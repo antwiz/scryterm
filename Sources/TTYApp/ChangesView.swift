@@ -188,9 +188,13 @@ public final class ChangesView: NSView {
         var mixed: NSColor
         var accent: NSColor
         /// One colour per agent, from the theme's palette so each holds up
-        /// on its day page and its night one. Green and red come last: they
-        /// already mean done and failed.
+        /// on its day page and its night one. Never its yellow, green or
+        /// red: those mean waiting, done and failed, and an agent in one of
+        /// them reads as a state. The rest are blends of the ones that are
+        /// free.
         var agents: [NSColor]
+        /// Whether agents are drawn as creatures.
+        var emblems: Bool
 
         init(_ theme: ResolvedTheme) {
             func colour(_ c: ThemeColor) -> NSColor {
@@ -209,15 +213,22 @@ public final class ChangesView: NSView {
             // "Changed just now" has to be seen at a glance, and a theme's
             // focus colour is often deliberately quiet.
             accent = base.blended(withFraction: 0.35, of: ink) ?? base
+            let (teal, purple, blue) = (slot(6, .systemTeal), slot(5, .systemPurple), slot(4, .systemBlue))
+            func between(_ a: NSColor, _ b: NSColor) -> NSColor { a.blended(withFraction: 0.5, of: b) ?? a }
             agents = [
-                (6, NSColor.systemTeal), (5, .systemPurple), (3, .systemOrange), (4, .systemBlue),
-                (2, .systemGreen), (1, .systemRed),
-            ].map { slot($0.0, $0.1) }
+                teal, purple, blue, between(purple, slot(1, .systemRed)), between(teal, blue), between(purple, blue),
+            ]
+            emblems = theme.agentEmblems
         }
 
         /// An agent's colour, by its roster slot; past the palette they
         /// repeat, which only a seventh agent at once would notice.
         func agent(_ slot: Int) -> NSColor { agents[slot % agents.count] }
+
+        /// How an agent is marked, wherever it is.
+        func mark(_ slot: Int) -> AgentMark {
+            AgentMark(colour: agent(slot), emblem: emblems ? slot % AgentMark.emblems.count : nil)
+        }
 
         /// Green for a file that only grew, red for one that only shrank,
         /// amber between: a rewrite reads as neither.

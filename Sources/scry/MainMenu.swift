@@ -127,6 +127,8 @@ enum MainMenu {
         menu.addItem(item("Show Files", #selector(AppDelegate.toggleFiles(_:)), "b"))
         // ⌘I for info: what the tab is doing, in words.
         menu.addItem(item("Show Tab Activity", #selector(AppDelegate.toggleTabActivity(_:)), "i"))
+        // The same, kept open under the tab's name in the sidebar.
+        menu.addItem(item("Expand Tab", #selector(AppDelegate.toggleTabExpanded(_:)), "i", [.command, .option]))
         // The focused pane's dev server, in the browser.
         menu.addItem(item("Open Dev Server", #selector(AppDelegate.openDevServer(_:)), "o", [.command, .shift]))
         menu.addItem(item("Show Dashboard", #selector(AppDelegate.toggleDashboard(_:)), "b", [.command, .option]))
