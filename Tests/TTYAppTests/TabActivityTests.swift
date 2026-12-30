@@ -1,6 +1,7 @@
 import AppKit
 import TTYAttention
 import TTYPanes
+import TTYTheme
 import TTYVT
 import Testing
 
@@ -77,4 +78,42 @@ import Testing
     #expect(card.pane(at: CGPoint(x: 40, y: card.fittingHeight - 20)) == 1, "the second's, at the bottom")
     #expect(card.pane(at: CGPoint(x: 2, y: 2)) == nil)
     #expect(card.colour(for: .idle) == nil, "a pane at rest has no colour")
+}
+
+@MainActor
+@Test func anExpandedTabListsPlacePanesAndWhatTheyWant() {
+    let activity = TabActivity(
+        title: "Migrate", mood: .waiting, place: "~/atlas · main",
+        panes: [
+            .init(
+                mood: .waiting, focused: true, what: "Claude", state: "waiting on you", since: 90,
+                why: "Run the migration?",
+                subtasks: [.init(name: "Explore", waiting: false, since: 95)]),
+            .init(mood: .idle, focused: false, what: "Shell", state: "idle"),
+        ])
+    let lines = activity.details(now: 100)
+    #expect(lines.map(\.kind) == [.place, .pane, .reason, .subagent, .pane])
+    #expect(lines.map(\.text) == ["~/atlas · main", "Claude", "Run the migration?", "Explore", "Shell"])
+    #expect(lines[1].trailing == "waiting on you · 10s")
+    #expect(lines[4].trailing == "idle", "no time for a pane that never started anything")
+}
+
+@MainActor
+@Test func anExpandedTabShowsEachAgentsTrailUnderIt() {
+    let bars = [ActivityTrail.Bar(working: 6), .init(working: 2, waiting: 3)]
+    let activity = TabActivity(
+        title: "Migrate", mood: .working, place: nil,
+        panes: [
+            .init(mood: .working, focused: true, what: "Claude", state: "working", trail: bars, agent: 1),
+            .init(mood: .idle, focused: false, what: "Shell", state: "idle"),
+        ])
+    let lines = activity.details(now: 100)
+    #expect(lines.map(\.kind) == [.pane, .trail, .pane], "a shell keeps none")
+    #expect(lines[1].bars == bars)
+    #expect(activity.details(now: 100, trails: false).map(\.kind) == [.pane, .pane])
+
+    var theme = ResolvedTheme.defaults
+    #expect(activity.details(now: 100, marks: .init(theme))[0].mark?.emblem == 1, "the creature its tab shows")
+    theme.agentEmblems = false
+    #expect(activity.details(now: 100, marks: .init(theme))[0].mark?.emblem == nil)
 }

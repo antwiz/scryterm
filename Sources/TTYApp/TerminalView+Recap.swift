@@ -12,7 +12,9 @@ extension TerminalView {
     func attentionMoved(from before: PaneAttention, raised: Bool) {
         if attention.agent?.phase == .working { expectedWork.started() }
         guard attention != before else { return }
-        journal.observe(attention, now: ProcessInfo.processInfo.systemUptime)
+        let now = ProcessInfo.processInfo.systemUptime
+        journal.observe(attention, now: now)
+        trail.observe(attention, now: now)
         updateWriteWatch()
         onAttentionChanged?(self, raised)
     }

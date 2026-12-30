@@ -21,9 +21,9 @@ public final class TabBarView: NSView {
         public let details: [TabLine: String]
         /// What the tab's panes are doing together, for its sprite.
         public let mood: SpriteMood
-        /// The colour of each agent in the tab's panes: a swatch each, the
+        /// Each agent in the tab's panes: a mark each, the
         /// same colour its writes light in the changes panel's tree.
-        public let agents: [NSColor]
+        public let agents: [Agent]
         /// The tab's companion pane, drawn after the agents' swatches as a
         /// hollow square in the colour of the agent it serves.
         public let companion: CompanionSwatch?
@@ -37,12 +37,30 @@ public final class TabBarView: NSView {
         /// while they run, and panes an agent opened. A row each, under the
         /// tab's name, in a bar down the side.
         public let rows: [Row]
+        /// Whether the tab offers to open its details under its name.
+        public let canExpand: Bool
+        /// Those details while they are open; nil while the tab is one line.
+        public let expansion: [Detail]?
+        /// The agents' last minutes, shown under the name of a tab that is
+        /// not expanded; empty for none.
+        public let trail: [ActivityTrail.Bar]
+        /// Whether the tab is lit by how its agents stand.
+        public let isLit: Bool
+
+        /// What its light says, when it has one: the most pressing of its
+        /// agents, and whose colour to say it in.
+        var light: Agent? {
+            guard isLit, !agents.isEmpty else { return nil }
+            let mood = PaneAttention.Mood.mostPressing(agents.map(\.mood))
+            return agents.first { $0.mood == mood }
+        }
 
         public init(
             title: String, isActive: Bool,
             attention: PaneAttention.Level = .none, progress: PaneAttention.Progress? = nil,
-            details: [TabLine: String] = [:], mood: SpriteMood = .idle, agents: [NSColor] = [],
-            companion: CompanionSwatch? = nil, folder: String? = nil, depth: Int = 0, rows: [Row] = []
+            details: [TabLine: String] = [:], mood: SpriteMood = .idle, agents: [Agent] = [],
+            companion: CompanionSwatch? = nil, folder: String? = nil, depth: Int = 0, rows: [Row] = [],
+            canExpand: Bool = false, expansion: [Detail]? = nil, trail: [ActivityTrail.Bar] = [], isLit: Bool = false
         ) {
             self.title = title
             self.isActive = isActive
@@ -55,6 +73,10 @@ public final class TabBarView: NSView {
             self.folder = folder
             self.depth = depth
             self.rows = rows
+            self.canExpand = canExpand
+            self.expansion = expansion
+            self.trail = trail
+            self.isLit = isLit
         }
     }
 
@@ -69,6 +91,67 @@ public final class TabBarView: NSView {
             self.colour = colour
             self.paused = paused
             self.lit = lit
+        }
+    }
+
+    /// An agent on a tab: whose mark, and how it stands.
+    public struct Agent: Equatable {
+        public let mark: AgentMark
+        public let mood: PaneAttention.Mood
+
+        public init(mark: AgentMark, mood: PaneAttention.Mood = .idle) {
+            self.mark = mark
+            self.mood = mood
+        }
+    }
+
+    /// One line of an expanded tab.
+    public struct Detail: Equatable {
+        public enum Kind: Equatable {
+            /// The folder and branch.
+            case place
+            /// A pane: who is in it, and how it stands.
+            case pane
+            /// Why the pane above wants the user.
+            case reason
+            /// A subagent of the pane above.
+            case subagent
+            /// How the pane's agent spent the last minutes.
+            case trail
+            /// Something quieter: the last turn, or how many lines are left out.
+            case note
+        }
+        public let kind: Kind
+        public let text: String
+        /// At the line's end: the state and for how long.
+        public let trailing: String
+        public let mood: PaneAttention.Mood
+
+        /// The mark of the agent in a pane, after its name: which of the
+        /// tab's creatures this one is.
+        let mark: AgentMark?
+        let bars: [ActivityTrail.Bar]
+
+        public init(
+            _ kind: Kind, _ text: String, trailing: String = "", mood: PaneAttention.Mood = .idle,
+            mark: AgentMark? = nil
+        ) {
+            self.kind = kind
+            self.text = text
+            self.trailing = trailing
+            self.mood = mood
+            self.mark = mark
+            bars = []
+        }
+
+        /// `mark` is whose, for the colour of the time it worked.
+        init(trail bars: [ActivityTrail.Bar], mark: AgentMark? = nil) {
+            kind = .trail
+            text = ""
+            trailing = ""
+            mood = .idle
+            self.mark = mark
+            self.bars = bars
         }
     }
 
@@ -156,11 +239,18 @@ public final class TabBarView: NSView {
     /// The tab under the pointer, and whether the pointer is on its close
     /// button: what the bar lights up so a click is never a guess.
     private(set) var hovered: Int?
+    /// The clock everything that moves is a function of, for a test to hold.
+    var now: () -> TimeInterval = { Date().timeIntervalSinceReferenceDate }
+    var reducesMotion: () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+    /// How often the bar is redrawn while something on it moves; nil when
+    /// nothing does.
+    var motionInterval: TimeInterval? { spinnerTimer?.timeInterval }
     private var hoveringClose = false
+    private(set) var hoveringExpand = false
     private var tracking: NSTrackingArea?
 
     /// Which of a working tab's spinner dots is brightest. Ticks only while
-    /// some tab is working; a quiet bar runs no timer.
+    /// something on it moves; a still bar runs no timer.
     private var spinnerPhase = 0
     private var spinnerTimer: Timer?
 
@@ -229,6 +319,8 @@ public final class TabBarView: NSView {
     public var onSelect: ((Int) -> Void)?
     /// Called when a tab's close affordance is clicked.
     public var onClose: ((Int) -> Void)?
+    /// A tab's chevron was clicked: open its details, or close them.
+    var onToggleExpanded: ((Int) -> Void)?
     /// The pointer moved onto a tab, or off the last one.
     var onHover: ((Int?) -> Void)?
 
@@ -286,7 +378,8 @@ public final class TabBarView: NSView {
     /// The rows a tab shows: as many as fit the limit, the last saying how
     /// many more there are when there are more.
     func shownRows(_ tab: Tab) -> [Row] {
-        guard style.isVertical, !tab.rows.isEmpty else { return [] }
+        // An expanded tab lists its subagents among its details.
+        guard style.isVertical, tab.expansion == nil, !tab.rows.isEmpty else { return [] }
         guard tab.rows.count > Self.rowLimit else { return tab.rows }
         let more = tab.rows.count - (Self.rowLimit - 1)
         return Array(tab.rows.prefix(Self.rowLimit - 1)) + [Row(.subagent, name: "\(more) more", mood: .idle)]
@@ -300,6 +393,93 @@ public final class TabBarView: NSView {
         let rows = shownRows(tab)
         return rows.isEmpty ? 0 : CGFloat(rows.count) * rowHeight + 6
     }
+
+    /// The lines each expanded tab shows: all it has, up to the limit, or
+    /// as many as the sidebar has room for above its foot. The tab in front
+    /// is served first, and each of the others keeps a line. A tab that must
+    /// leave lines out says how many.
+    func shownDetails(in area: CGRect) -> [[Detail]] {
+        var shown: [[Detail]] = Array(repeating: [], count: tabs.count)
+        guard style.isVertical, tabs.contains(where: { !lines(under: $0).isEmpty }) else { return shown }
+        let line = rowHeight
+        let names = tabs.reduce(0) { $0 + headHeight(of: $1) + rowsHeight(of: $1) + gap }
+        // The plus keeps its place under the last tab.
+        var room = area.height - names - jobRowHeight
+        let front = tabs.firstIndex(where: \.isActive)
+        let order = ((front.map { [$0] } ?? []) + tabs.indices.filter { $0 != front })
+            .filter { !lines(under: tabs[$0]).isEmpty }
+        // A line is kept back for each tab still to come, so one that has no
+        // room for its details says how many there are.
+        let least = Self.detailMargin + line
+        for (place, index) in order.enumerated() {
+            let tab = CGRect(x: area.minX, y: 0, width: area.width, height: line)
+            let span = detailSpan(in: indented(tab, tabs[index]))
+            let details = lines(under: tabs[index]).flatMap { wrapped($0, to: span) }
+            let own = max(min(least, room), room - CGFloat(order.count - place - 1) * least)
+            var fits = 0
+            var used = Self.detailMargin
+            while fits < min(details.count, Self.detailLimit), used + height(of: details[fits]) <= own {
+                used += height(of: details[fits])
+                fits += 1
+            }
+            guard fits > 0 else { continue }
+            if details.count <= fits {
+                shown[index] = details
+            } else {
+                // The last line that fits says how much did not. What it
+                // stands in for, a trail's height aside, is as tall.
+                let kept = details.prefix(fits - 1)
+                let left = details.dropFirst(kept.count).filter { $0.kind != .trail }.count
+                shown[index] = left == 0 ? Array(kept) : kept + [Detail(.note, "\(left) more")]
+            }
+            room -= detailsHeight(shown[index])
+        }
+        return shown
+    }
+
+    private func height(of detail: Detail) -> CGFloat {
+        detail.kind == .trail ? CGFloat(ActivityTrail.steps + 1) * artPixel + 6 : rowHeight
+    }
+
+    private func detailsHeight(_ details: [Detail]) -> CGFloat {
+        details.isEmpty ? 0 : details.reduce(Self.detailMargin) { $0 + height(of: $1) }
+    }
+
+    /// What a tab lists under its name: its details while it is expanded,
+    /// else its trail, when it keeps one.
+    private func lines(under tab: Tab) -> [Detail] {
+        tab.expansion ?? (tab.trail.isEmpty ? [] : [Detail(trail: tab.trail, mark: tab.agents.first?.mark)])
+    }
+
+    /// What a pane wants of the user is worth reading whole, so it may take
+    /// a second line; everything else is cut to one.
+    private func wrapped(_ detail: Detail, to span: (left: CGFloat, right: CGFloat)) -> [Detail] {
+        guard detail.kind == .reason else { return [detail] }
+        let font = Self.font(for: .directory, style: style, bold: false)
+        func fits(_ text: String) -> Bool {
+            NSAttributedString(string: text, attributes: [.font: font]).size().width <= span.right - span.left
+        }
+        guard !fits(detail.text) else { return [detail] }
+        let words = detail.text.split(separator: " ")
+        var count = 0
+        while count < words.count, fits(words[...count].joined(separator: " ")) { count += 1 }
+        guard count > 0, count < words.count else { return [detail] }
+        return [words[..<count], words[count...]].map {
+            Detail(.reason, $0.joined(separator: " "), mood: detail.mood)
+        }
+    }
+
+    /// Where an expanded tab's words start and end: under its name, and at
+    /// its padding.
+    private func detailSpan(in tab: CGRect) -> (left: CGFloat, right: CGFloat) {
+        let inset = max(6, CGFloat(style.padding) / 2)
+        let column = inset + labelColumn + marksWidth(squareColumns)
+        return (tab.minX + max(inset + Self.spinnerSize + 8, column), tab.maxX - inset - 2)
+    }
+
+    /// The most lines an expanded tab lists, however many panes it has.
+    static let detailLimit = 9
+    private static let detailMargin: CGFloat = 8
 
     /// More rows than this under one tab and the rest are counted, not
     /// listed: a tab is a line in a list, not the list.
@@ -331,15 +511,25 @@ public final class TabBarView: NSView {
         return tabCount > 1 || style.showWithSingleTab
     }
 
+    /// Where a sidebar lists its tabs: inside its padding, above its foot.
+    private var tabArea: CGRect {
+        let padding = CGFloat(style.barPadding)
+        var area = bounds.insetBy(dx: padding, dy: padding)
+        area.size.height = max(1, area.height - footerHeight)
+        return area
+    }
+
+    /// A tab's strip of the list: a child is set in under its opener.
+    private func indented(_ row: CGRect, _ tab: Tab) -> CGRect {
+        let indent = tab.depth > 0 ? Self.childIndent : 0
+        return CGRect(x: row.minX + indent, y: row.minY, width: max(1, row.width - indent), height: row.height)
+    }
+
     private func layoutTabs() -> [CGRect] {
         guard !tabs.isEmpty else { return [] }
         let gap = self.gap
-        let padding = CGFloat(style.barPadding)
-        var area = bounds.insetBy(dx: padding, dy: padding)
-
         if style.isVertical {
-            // The foot is the footer's; the tabs end above it.
-            area.size.height = max(1, area.height - footerHeight)
+            let area = tabArea
             // Down a side: a list, each tab as tall as the lines it has to
             // show and at least `tab-size`. The bar's width does not change
             // with them, so nothing reflows; a status appearing only moves
@@ -348,13 +538,17 @@ public final class TabBarView: NSView {
             // A child tab is indented under the tab that opened it, and its
             // rows add to its height below the name, which keeps its place.
             var y = area.minY
-            return tabs.map { tab in
-                let height = headHeight(of: tab) + rowsHeight(of: tab)
+            let details = shownDetails(in: area)
+            return zip(tabs, details).map { tab, details in
+                let opened = detailsHeight(details)
+                let height = headHeight(of: tab) + rowsHeight(of: tab) + opened
                 defer { y += height + gap }
-                let indent = tab.depth > 0 ? Self.childIndent : 0
-                return CGRect(x: area.minX + indent, y: y, width: max(1, area.width - indent), height: height)
+                return indented(CGRect(x: area.minX, y: y, width: area.width, height: height), tab)
             }
         }
+
+        let padding = CGFloat(style.barPadding)
+        let area = bounds.insetBy(dx: padding, dy: padding)
 
         // Across: share the width evenly, which keeps the bar stable as tabs
         // come and go rather than having labels shift under the pointer.
@@ -422,6 +616,50 @@ public final class TabBarView: NSView {
     private var squareColumns: Int {
         guard style.isVertical else { return 0 }
         return tabs.map { min($0.agents.count, Self.swatchLimit) + ($0.companion == nil ? 0 : 1) }.max() ?? 0
+    }
+
+    /// How wide each agent's mark is: a creature's width once any is one,
+    /// so the marks of every tab stand in the same columns.
+    private var markWidth: CGFloat {
+        tabs.contains { $0.agents.contains { $0.mark.art != nil } } ? emblemWidth : Self.swatchSize
+    }
+
+    /// A creature's pixel, which on a pixel-art bar is the bar's own.
+    private var emblemCell: CGFloat { style.pixel > 0 ? CGFloat(style.pixel) : AgentMark.cell }
+    private var emblemWidth: CGFloat { CGFloat(AgentMark.columns) * emblemCell }
+
+    /// The pixel the light and the trail are drawn in.
+    private var artPixel: CGFloat { style.pixel > 0 ? CGFloat(style.pixel) : RowWave.pixel }
+
+    /// A colour on the tab it is drawn on, moved toward white or black until
+    /// it can be made out there. A theme can keep a dark bar by day, when an
+    /// agent's colour is one chosen for its pale page.
+    private func standing(_ colour: NSColor, on ground: NSColor, by ratio: Double) -> NSColor {
+        func flat(_ colour: NSColor, over ground: ThemeColor) -> ThemeColor {
+            guard let c = colour.usingColorSpace(.sRGB) else { return ground }
+            func byte(_ value: CGFloat) -> UInt8 { UInt8((min(max(value, 0), 1) * 255).rounded()) }
+            return ground.mixed(
+                with: ThemeColor(red: byte(c.redComponent), green: byte(c.greenComponent), blue: byte(c.blueComponent)),
+                Double(c.alphaComponent))
+        }
+        let bar = flat(fallbackBackground, over: ThemeColor(red: 0, green: 0, blue: 0))
+        let ground = flat(ground, over: flat(style.background.map(Self.color) ?? fallbackBackground, over: bar))
+        let found = flat(colour, over: ground)
+        guard found.contrast(with: ground) < ratio else { return colour }
+        let (white, black) = (
+            ThemeColor(red: 255, green: 255, blue: 255), ThemeColor(red: 0, green: 0, blue: 0)
+        )
+        let toward = ground.contrast(with: white) >= ground.contrast(with: black) ? white : black
+        for step in 1...10 {
+            let moved = found.mixed(with: toward, Double(step) / 10)
+            if moved.contrast(with: ground) >= ratio { return Self.color(moved) }
+        }
+        return Self.color(toward)
+    }
+
+    /// The room `count` marks take, and the air after them.
+    private func marksWidth(_ count: Int) -> CGFloat {
+        count == 0 ? 0 : CGFloat(count) * (markWidth + 3) + 4
     }
 
     /// The heading and a line per job, below the tabs and the plus; nothing across
@@ -498,6 +736,7 @@ public final class TabBarView: NSView {
         painter.fill(.rect(bounds), background)
 
         tabFrames = layoutTabs()
+        let details = shownDetails(in: tabArea)
         let accent = style.indicatorColor.map(Self.color) ?? fallbackAccent
         let activeBackground = style.activeBackground.map(Self.color)
         let inactiveBackground = style.inactiveBackground.map(Self.color)
@@ -535,7 +774,11 @@ public final class TabBarView: NSView {
                 painter.fill(.rect(frame, radius: radius), fill)
             }
 
-            let color =
+            let ground =
+                (tab.isActive
+                    ? activeBackground
+                    : stateColors(tab.attention)?.background.map(Self.color) ?? inactiveBackground) ?? background
+            var color =
                 tab.isActive
                 ? activeForeground
                 : stateColors(tab.attention)?.foreground.map(Self.color) ?? inactiveForeground
@@ -544,6 +787,7 @@ public final class TabBarView: NSView {
                 painter.fill(.rect(frame, radius: radius), color.withAlphaComponent(0.08))
             }
             let working = tab.mood == .working
+            let inset = max(6, CGFloat(style.padding) / 2)
             let badge = badgeStyle(tab.attention)
             let showsClose = index == hovered && tabs.count > 1
             // A working tab shows a spinner where its badge would go: the
@@ -555,15 +799,36 @@ public final class TabBarView: NSView {
                     : badge?.position == .leading ? badge.map { CGFloat($0.size + $0.glow * 4) + 7 } ?? 0 : 0)
             // Each agent's swatch after the mark: who, beside how it is.
             let swatches = Array(tab.agents.prefix(Self.swatchLimit))
+            // Beside its name rather than at the tab's edge, a mark on its
+            // own needs the air a square would have given it.
+            let air: CGFloat = style.groupsMarks && marks > 0 && swatches.isEmpty && tab.companion == nil ? 4 : 0
             let leading =
-                marks + Self.swatchesWidth(max(swatches.count + (tab.companion == nil ? 0 : 1), squares))
+                marks + air + marksWidth(max(swatches.count + (tab.companion == nil ? 0 : 1), squares))
             var trailing: CGFloat =
                 !working && badge?.position == .trailing
                 ? badge.map { CGFloat($0.size + $0.glow * 4) + 7 } ?? 0 : 0
-            if showsClose { trailing = max(trailing, Self.closeSize + 10) }
+            let showsChevron = index == hovered && tab.canExpand
+            let buttons = (showsClose ? 1 : 0) + (showsChevron ? 1 : 0)
+            if buttons > 0 { trailing = max(trailing, CGFloat(buttons) * (Self.closeSize + 2) + 8) }
+            let bold = tab.isActive ? style.activeBold : style.bold
+            // Across, a tab of one line is centred with its marks as one
+            // group: at the tab's edge, they read as the last tab's.
+            let shift = groupShift(tab, in: frame, bold: bold, leading: leading, trailing: trailing)
+            let marked = CGRect(
+                x: frame.minX + shift, y: frame.minY, width: frame.width - shift, height: frame.height)
+            if let light = tab.light {
+                // Down a side every creature is in one column, which the
+                // light can pass behind. Across, it would run into this one.
+                let words = marked.minX + inset + (style.isVertical ? leading : 0)
+                let lit = drawLight(light, of: tab, in: head, to: words, on: ground, radius: radius, painter: painter)
+                // A tab that wants the user is not one to read in a faded
+                // colour, nor over a light it cannot be read on.
+                if light.mood == .waiting { color = color.withAlphaComponent(1) }
+                color = standing(color, on: lit, by: 4.5)
+            }
             let title = drawLabel(
-                tab, in: head, color: color,
-                bold: tab.isActive ? style.activeBold : style.bold,
+                tab, in: style.groupsMarks ? marked : head, color: color,
+                bold: bold,
                 leadingReserve: leading,
                 trailingReserve: trailing,
                 painter: painter
@@ -573,46 +838,48 @@ public final class TabBarView: NSView {
             let markY = style.isVertical ? title ?? head.midY : frame.midY
             if working {
                 drawSpinner(
-                    in: frame, centreY: markY, color: style.indicatorColor.map(Self.color) ?? color,
+                    in: marked, centreY: markY, color: style.indicatorColor.map(Self.color) ?? color,
                     painter: painter)
             } else if let badge {
                 drawBadge(
-                    badge, in: frame, centreY: markY, fade: tab.mood == .failed ? failureColour : color,
+                    badge, in: marked, centreY: markY, fade: tab.mood == .failed ? failureColour : color,
                     painter: painter, failed: tab.mood == .failed,
                     part: tab.mood == .failed
                         ? .markFailed
                         : tab.attention == .alert
                             ? .markWaiting : tab.attention == .finished ? .markDone : .markActivity)
             }
-            let inset = max(6, CGFloat(style.padding) / 2)
             for (i, swatch) in swatches.enumerated() {
-                let x = frame.minX + inset + marks + CGFloat(i) * (Self.swatchSize + 3)
-                let square = CGRect(
-                    x: x.rounded(), y: (markY - Self.swatchSize / 2).rounded(), width: Self.swatchSize,
-                    height: Self.swatchSize)
-                // Pixel marks make the square square: no radius, whole pixels.
-                painter.fill(.rect(style.pixelMarks ? snap(square) : square, radius: style.pixelMarks ? 0 : 2), swatch)
+                let x = marked.minX + inset + marks + CGFloat(i) * (markWidth + 3)
+                draw(swatch, x: x, midY: markY, on: ground, painter: painter)
             }
             if let companion = tab.companion {
-                let x = frame.minX + inset + marks + CGFloat(swatches.count) * (Self.swatchSize + 3)
+                let x = marked.minX + inset + marks + CGFloat(swatches.count) * (markWidth + 3)
                 drawCompanion(
                     companion, at: CGPoint(x: x.rounded(), y: (markY - Self.swatchSize / 2).rounded()),
                     painter: painter)
             }
             drawRows(shownRows(tab), of: tab, below: head, column: inset + marks, color: color, painter: painter)
+            drawDetails(
+                details[index], of: tab,
+                below: CGRect(x: head.minX, y: head.minY, width: head.width, height: head.height + rowsHeight(of: tab)),
+                color: color, on: ground, painter: painter)
             if showsClose {
                 drawClose(in: head, color: color, lit: hoveringClose, painter: painter)
+            }
+            if showsChevron {
+                drawChevron(up: tab.expansion != nil, in: head, color: color, lit: hoveringExpand, painter: painter)
             }
             if let progress = tab.progress {
                 drawProgress(progress, in: frame, accent: accent, painter: painter)
             }
         }
         drawNewTab(
-            color: inactiveForeground, radius: radius, leading: column + Self.swatchesWidth(squares),
+            color: inactiveForeground, radius: radius, leading: column + marksWidth(squares),
             painter: painter)
         drawJobs(
             color: inactiveForeground, accent: accent, radius: radius,
-            leading: column + Self.swatchesWidth(squares), painter: painter)
+            leading: column + marksWidth(squares), painter: painter)
         drawFooter(color: inactiveForeground, radius: radius, painter: painter)
 
         if let border = style.borderColor.map(Self.color), style.borderWidth > 0 {
@@ -811,9 +1078,6 @@ public final class TabBarView: NSView {
     /// of colours stops saying who.
     static let swatchLimit = 3
 
-    static func swatchesWidth(_ count: Int) -> CGFloat {
-        count == 0 ? 0 : CGFloat(count) * (swatchSize + 3) + 4
-    }
     static let closeSize: CGFloat = 16
 
     /// Red for a failed command: the palette's, when the bar is given one.
@@ -845,6 +1109,162 @@ public final class TabBarView: NSView {
                 color.withAlphaComponent(alpha))
         }
     }
+
+    // MARK: - Agents
+
+    /// An agent's mark from `x`: faded while the agent is at rest, and
+    /// hopping while it wants the user.
+    private func draw(_ agent: Agent, x: CGFloat, midY: CGFloat, on ground: NSColor, painter: ChromePainter) {
+        let colour = standing(agent.mark.colour, on: ground, by: 3)
+            .withAlphaComponent(agent.mood == .idle ? 0.6 : 1)
+        guard let art = agent.mark.art else {
+            let square = CGRect(
+                x: x.rounded(), y: (midY - Self.swatchSize / 2).rounded(), width: Self.swatchSize,
+                height: Self.swatchSize)
+            // Pixel marks make the square square: no radius, whole pixels.
+            painter.fill(.rect(style.pixelMarks ? snap(square) : square, radius: style.pixelMarks ? 0 : 2), colour)
+            return
+        }
+        let cell = emblemCell
+        // Two quick hops, then a rest: a hand going up, not a bounce.
+        let beat = motionTime.truncatingRemainder(dividingBy: 2.4)
+        let hop: CGFloat = agent.mood == .waiting && (beat < 0.25 || (beat >= 0.5 && beat < 0.75)) ? 2 * cell : 0
+        drawPixels(
+            art, centre: CGPoint(x: x + emblemWidth / 2, y: midY - hop), cell: cell, color: colour, painter: painter)
+    }
+
+    /// The light on a tab with an agent, which says how it stands from
+    /// across the room: moving while it works, short and still at rest,
+    /// the whole tab still when a turn has ended unseen, and the whole tab
+    /// breathing in the waiting colour when it wants the user.
+    ///
+    /// The edge is the wave of the panel's lit rows (`RowWave`), so a
+    /// working tab and the file it is writing are lit alike.
+    ///
+    /// At rest it stops short of `words`: the name, or across, the mark
+    /// before it. Returns
+    /// the colour the name is then read on.
+    private func drawLight(
+        _ light: Agent, of tab: Tab, in frame: CGRect, to words: CGFloat, on ground: NSColor, radius: CGFloat,
+        painter: ChromePainter
+    ) -> NSColor {
+        let px = artPixel
+        // Onto the lattice: between two art pixels, neighbouring strips
+        // both fill the one they share, and it shows as a stripe.
+        func lattice(_ value: CGFloat) -> CGFloat { (value / px).rounded() * px }
+        let frame =
+            painter.isPixelArt
+            ? CGRect(
+                x: lattice(frame.minX), y: lattice(frame.minY), width: lattice(frame.width),
+                height: lattice(frame.height)) : frame
+        var extent: CGFloat
+        var strength: CGFloat = 1
+        var colour = standing(light.mark.colour, on: ground, by: 3)
+        switch light.mood {
+        case .working:
+            if case .fraction(let done)? = tab.progress {
+                extent = CGFloat(min(1, max(0.12, done)))
+            } else {
+                extent = 0.72
+            }
+        case .idle:
+            extent = min(0.6, max(0, words - frame.minX - 3 * px) / frame.width)
+            strength = 0.55
+        case .done, .waiting, .failed:
+            extent = 1
+            colour = detailTint(light.mood) ?? colour
+            if light.mood == .done { strength = 0.75 }
+            if light.mood == .waiting, !reducesMotion() {
+                strength = 0.8 + 0.2 * CGFloat(sin(motionTime * 2 * .pi / 2.4))
+            }
+        }
+        // `RowWave` takes a share of a file and roots it; this is a length.
+        let wave = RowWave(
+            rect: frame, fill: extent * extent, time: light.mood == .working ? motionTime : 0)
+        let full = extent >= 1
+        let end = full ? frame.maxX : frame.minX + lattice(wave.base - frame.minX)
+        let width = max(1, end - frame.minX)
+        // Down a side the light is the tab's own shape; its corners are cut
+        // in steps, as the wave's are.
+        func inset(_ x: CGFloat) -> CGFloat {
+            let edge = min(x - frame.minX, full ? frame.maxX - x - px : .greatestFiniteMagnitude)
+            guard edge < radius else { return 0 }
+            let into = radius - edge - px / 2
+            return ((radius - (radius * radius - into * into).squareRoot()) / px).rounded() * px
+        }
+        var x = frame.minX
+        while x < end {
+            let inCorner = x < frame.minX + radius || (full && x >= frame.maxX - radius)
+            let step = min(end - x, inCorner ? px : px * 3)
+            let along = (x - frame.minX) / width
+            let alpha = full ? 0.34 - 0.12 * along : 0.46 - (0.46 - RowWave.tail) * along
+            let cut = inset(x)
+            painter.fill(
+                .rect(CGRect(x: x, y: frame.minY + cut, width: step, height: frame.height - 2 * cut)),
+                colour.withAlphaComponent(alpha * strength))
+            x += step
+        }
+        // Not by how bright it is this moment, or a name would flicker as
+        // its light breathes.
+        let under = light.mood == .idle ? ground : ground.blended(withFraction: 0.32, of: colour) ?? ground
+        guard !full else { return under }
+        let foam = colour.blended(withFraction: 0.3, of: fallbackForeground) ?? colour
+        for row in 0..<Int((frame.height / px).rounded(.down)) {
+            let blocks = wave.blocks(row: row, at: wave.time)
+            let y = frame.minY + CGFloat(row) * px
+            painter.fill(
+                .rect(CGRect(x: end, y: y, width: CGFloat(blocks - 1) * px, height: px)),
+                colour.withAlphaComponent(RowWave.tail * strength))
+            painter.fill(
+                .rect(CGRect(x: end + CGFloat(blocks - 1) * px, y: y, width: px, height: px)),
+                foam.withAlphaComponent(0.7 * strength))
+        }
+        return under
+    }
+
+    /// The last minutes, a bar each with this one at the right: as tall as
+    /// the time the agent worked, with what it spent waiting for the user on
+    /// top, and a cap where a turn ended. A narrow bar shows fewer.
+    private func drawTrail(
+        _ trail: Detail, from left: CGFloat, to right: CGFloat, y: CGFloat, on ground: NSColor, painter: ChromePainter
+    ) {
+        let px = artPixel
+        let width = 2 * px
+        let gap = painter.isPixelArt ? px : px / 2
+        let left = (left / px).rounded() * px
+        let floor = ((y + height(of: trail) - 3) / px).rounded() * px
+        let shown = trail.bars.suffix(max(1, Int((right - left + gap) / (width + gap))))
+        func tint(_ mood: PaneAttention.Mood) -> NSColor {
+            standing(detailTint(mood) ?? fallbackAccent, on: ground, by: 3)
+        }
+        let working = trail.mark.map { standing($0.colour, on: ground, by: 3) } ?? tint(.working)
+        for (index, bar) in shown.enumerated() {
+            let x = left + CGFloat(index) * (width + gap)
+            func block(_ from: Int, _ count: Int, _ colour: NSColor) {
+                guard count > 0 else { return }
+                painter.fill(
+                    .rect(
+                        CGRect(
+                            x: x, y: floor - CGFloat(from + count) * px, width: width, height: CGFloat(count) * px)),
+                    colour)
+            }
+            if bar.isEmpty {
+                painter.fill(
+                    .rect(CGRect(x: x, y: floor - gap, width: width, height: gap)),
+                    fallbackForeground.withAlphaComponent(0.2))
+                continue
+            }
+            block(0, bar.working, working)
+            block(bar.working, bar.waiting, tint(.waiting))
+            if let ending = bar.ending {
+                block(bar.working + bar.waiting, 1, tint(ending == .replied ? .done : .failed))
+            }
+        }
+    }
+
+    /// The clock the light and the hops run on; stopped where the user has
+    /// asked for less motion.
+    private var motionTime: TimeInterval { reducesMotion() ? 0 : now() }
 
     // MARK: - Scheduled jobs
 
@@ -1005,13 +1425,21 @@ public final class TabBarView: NSView {
             origin.y = (origin.y / painter.pixel).rounded() * painter.pixel
         }
         for (row, pixels) in glyph.enumerated() {
-            for (column, pixel) in pixels.enumerated() {
-                guard let color = colours[pixel] else { continue }
-                painter.fill(
-                    .rect(
-                        CGRect(
-                            x: origin.x + CGFloat(column) * cell, y: origin.y + CGFloat(row) * cell, width: cell,
-                            height: cell)), color)
+            // A run at a time: these are redrawn while a tab works.
+            let pixels = Array(pixels)
+            var column = 0
+            while column < pixels.count {
+                let key = pixels[column]
+                var end = column + 1
+                while end < pixels.count, pixels[end] == key { end += 1 }
+                if let color = colours[key] {
+                    painter.fill(
+                        .rect(
+                            CGRect(
+                                x: origin.x + CGFloat(column) * cell, y: origin.y + CGFloat(row) * cell,
+                                width: CGFloat(end - column) * cell, height: cell)), color)
+                }
+                column = end
             }
         }
     }
@@ -1139,6 +1567,90 @@ public final class TabBarView: NSView {
         }
     }
 
+    /// An expanded tab's details: marks in the column the agents' squares
+    /// keep, words under the tab's name, and how each pane stands at the
+    /// line's end.
+    private func drawDetails(
+        _ details: [Detail], of tab: Tab, below head: CGRect, color: NSColor, on ground: NSColor,
+        painter: ChromePainter
+    ) {
+        guard !details.isEmpty else { return }
+        let (left, right) = detailSpan(in: head)
+        let quiet = lineColour(.directory, tab: tab, title: color)
+        let font = Self.font(for: .directory, style: style, bold: false)
+        var y = head.maxY - 1
+        for detail in details {
+            let tint = detailTint(detail.mood).map { standing($0, on: ground, by: 3) } ?? quiet
+            let indent: CGFloat = detail.kind == .subagent ? 12 : 0
+            let centre = CGPoint(x: left + indent - Self.spinnerSize / 2 - 5, y: y + rowHeight / 2)
+            switch detail.kind {
+            case .place:
+                drawPixels(
+                    Self.icon(for: .directory), centre: centre, cell: painter.isPixelArt ? painter.pixel : 1.5,
+                    color: quiet, painter: painter)
+            case .pane, .subagent: drawRowMark(detail.mood, centre: centre, color: quiet, painter: painter)
+            case .trail:
+                drawTrail(detail, from: left, to: right, y: y, on: ground, painter: painter)
+                y += height(of: detail)
+                continue
+            case .reason, .note: break
+            }
+            let room = max(0, right - left - indent)
+            let words = ceil(
+                NSAttributedString(string: detail.text, attributes: [.font: font]).size().width)
+            // Beside a long name the state goes without its time: how it
+            // stands matters more than for how long.
+            func trail(_ text: String) -> NSAttributedString {
+                NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: tint])
+            }
+            let most = max(room * 0.62, room - words - 8)
+            var trailing = trail(detail.trailing)
+            if ceil(trailing.size().width) > most, let cut = detail.trailing.range(of: " · ", options: .backwards) {
+                trailing = trail(String(detail.trailing[..<cut.lowerBound]))
+            }
+            let trailingWidth = detail.trailing.isEmpty ? 0 : min(ceil(trailing.size().width), most)
+            let paragraph = NSMutableParagraphStyle()
+            paragraph.lineBreakMode = detail.kind == .place ? .byTruncatingMiddle : .byTruncatingTail
+            let ink =
+                switch detail.kind {
+                case .pane: color.withAlphaComponent(color.alphaComponent * 0.9)
+                case .reason: tint
+                default: quiet
+                }
+            let text = NSAttributedString(
+                string: detail.text, attributes: [.font: font, .foregroundColor: ink, .paragraphStyle: paragraph])
+            let height = ceil(text.size().height)
+            let top = (y + (rowHeight - height) / 2).rounded()
+            let who = detail.mark?.art == nil ? 0 : emblemWidth + 6
+            let width = max(0, room - (trailingWidth > 0 ? trailingWidth + 8 : 0) - who)
+            if let mark = detail.mark, who > 0, words <= width {
+                draw(
+                    Agent(mark: mark, mood: .working), x: left + indent + words + 6, midY: y + rowHeight / 2,
+                    on: ground, painter: painter)
+            }
+            painter.draw(
+                text,
+                in: CGRect(x: left + indent, y: top, width: max(0, min(ceil(text.size().width), width)), height: height)
+            )
+            if trailingWidth > 0 {
+                painter.draw(
+                    trailing, in: CGRect(x: right - trailingWidth, y: top, width: trailingWidth, height: height))
+            }
+            y += rowHeight
+        }
+    }
+
+    /// A state's colour, or nil at rest.
+    private func detailTint(_ mood: PaneAttention.Mood) -> NSColor? {
+        switch mood {
+        case .working: style.indicatorColor.map(Self.color) ?? fallbackAccent
+        case .waiting: style.badges.attention.color.map(Self.color) ?? .systemOrange
+        case .done: style.badges.finished.color.map(Self.color) ?? .systemGreen
+        case .failed: failureColour
+        case .idle: nil
+        }
+    }
+
     /// The icon part a row's mark is in a theme's sheet.
     static func rowPart(_ mood: PaneAttention.Mood) -> IconPart {
         switch mood {
@@ -1165,6 +1677,23 @@ public final class TabBarView: NSView {
         return CGRect(x: frame.maxX - inset - size, y: (frame.midY - size / 2).rounded(), width: size, height: size)
     }
 
+    /// Where the chevron that opens a tab's details sits: before the close
+    /// button, or in its place when a lone tab has none.
+    func expandRect(in frame: CGRect) -> CGRect {
+        let close = closeRect(in: frame)
+        return tabs.count > 1 ? close.offsetBy(dx: -(Self.closeSize + 2), dy: 0) : close
+    }
+
+    private func drawChevron(up: Bool, in frame: CGRect, color: NSColor, lit: Bool, painter: ChromePainter) {
+        let rect = expandRect(in: frame)
+        if lit { painter.fill(.ellipse(rect), color.withAlphaComponent(0.16)) }
+        let down = ["x...x", ".x.x.", "..x.."]
+        drawPixels(
+            up ? down.reversed() : down, centre: CGPoint(x: rect.midX, y: rect.midY),
+            cell: painter.isPixelArt ? painter.pixel : 1.5, color: color.withAlphaComponent(lit ? 0.95 : 0.6),
+            painter: painter)
+    }
+
     private func drawClose(in frame: CGRect, color: NSColor, lit: Bool, painter: ChromePainter) {
         let rect = closeRect(in: frame)
         if lit { painter.fill(.ellipse(rect), color.withAlphaComponent(0.16)) }
@@ -1183,11 +1712,21 @@ public final class TabBarView: NSView {
     }
 
     private func updateSpinner() {
-        let anyWorking = tabs.contains { $0.mood == .working || $0.rows.contains { $0.mood == .working } }
-        if anyWorking, spinnerTimer == nil, window != nil {
-            let timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
+        let anyWorking = tabs.contains {
+            $0.mood == .working || $0.light?.mood == .working || $0.rows.contains { $0.mood == .working }
+        }
+        // A tab can wait all night, so it moves on fewer frames.
+        let anyWaiting = !reducesMotion() && tabs.contains { $0.agents.contains { $0.mood == .waiting } }
+        let interval: TimeInterval? = anyWorking ? 0.1 : anyWaiting ? 0.25 : nil
+        if let running = spinnerTimer, running.timeInterval != interval {
+            running.invalidate()
+            spinnerTimer = nil
+        }
+        if let interval, spinnerTimer == nil, window != nil {
+            let timer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
                 Task { @MainActor in
-                    guard let self else { return }
+                    // Nobody sees a covered window move.
+                    guard let self, self.window?.occlusionState.contains(.visible) == true else { return }
                     // 24 is a whole number of turns for the eight-dot
                     // spinner and the twelve- and eight-pixel ones.
                     self.spinnerPhase = (self.spinnerPhase + 1) % 24
@@ -1196,9 +1735,6 @@ public final class TabBarView: NSView {
             }
             RunLoop.main.add(timer, forMode: .common)
             spinnerTimer = timer
-        } else if !anyWorking {
-            spinnerTimer?.invalidate()
-            spinnerTimer = nil
         }
     }
 
@@ -1245,6 +1781,20 @@ public final class TabBarView: NSView {
 
     /// The title and the lines under it, as one block centred in the tab.
     /// Returns where the title's middle landed, for a mark to line up with.
+    /// How far in a tab's marks and name start, to be centred together. The
+    /// buttons under the pointer move a name only when they need its room.
+    private func groupShift(
+        _ tab: Tab, in frame: CGRect, bold: Bool, leading: CGFloat, trailing: CGFloat
+    ) -> CGFloat {
+        guard style.groupsMarks else { return 0 }
+        let name = NSAttributedString(
+            string: Self.truncate(tab.title, to: style.maxTitleLength),
+            attributes: [.font: Self.font(for: .title, style: style, bold: bold)])
+        let inset = CGFloat(style.padding)
+        let room = frame.width - 2 * inset - max(0, leading - inset / 2) - ceil(name.size().width)
+        return max(0, min(room / 2, room - max(0, trailing - inset / 2)).rounded(.down))
+    }
+
     private func drawLabel(
         _ tab: Tab, in frame: CGRect, color: NSColor, bold: Bool,
         leadingReserve: CGFloat, trailingReserve: CGFloat, painter: ChromePainter
@@ -1268,7 +1818,8 @@ public final class TabBarView: NSView {
             let paragraph = NSMutableParagraphStyle()
             // A vertical bar reads as a list, so its labels line up on the
             // left; a horizontal one reads as a row of tabs, so they centre.
-            paragraph.alignment = style.isVertical ? .left : .center
+            // One line across is placed beside its marks already.
+            paragraph.alignment = style.isVertical || style.groupsMarks ? .left : .center
             // A path is cut in the middle, keeping where it starts and the
             // folder it ends in; everything else reads from the front.
             paragraph.lineBreakMode = line == .directory ? .byTruncatingMiddle : .byTruncatingTail
@@ -1371,7 +1922,9 @@ public final class TabBarView: NSView {
         guard room > 0 else { return }
         let width = min(ceil(text.size().width), room)
         let content = iconRoom + width
-        let left = style.isVertical ? slot.minX + padding.width + notch : (slot.midX - content / 2).rounded()
+        let left =
+            style.isVertical || style.groupsMarks
+            ? slot.minX + padding.width + notch : (slot.midX - content / 2).rounded()
         let textRect = CGRect(x: left + iconRoom, y: slot.minY + padding.height, width: width, height: textHeight)
 
         if let detail, banner != .none {
@@ -1645,9 +2198,23 @@ public final class TabBarView: NSView {
             needsDisplay = true
             if wasOnChangelog != (footer == .changelog) { onHoverChangelog?(footer == .changelog) }
         }
-        let tip = onNew ? "New Tab (⌘T)" : footer == .help ? "Help on GitHub" : nil
-        if tip != toolTip { toolTip = tip }
         let index = point.flatMap { p in tabFrames.firstIndex { $0.contains(p) } }
+        let onExpand = index.map { isExpandButton(at: point!, ofTab: $0) } ?? false
+        let tip: String? =
+            if onNew {
+                "New Tab (⌘T)"
+            } else if footer == .help {
+                "Help on GitHub"
+            } else if onExpand, let index {
+                tabs[index].expansion == nil ? "Expand Tab" : "Collapse Tab"
+            } else {
+                nil
+            }
+        if tip != toolTip { toolTip = tip }
+        if onExpand != hoveringExpand {
+            hoveringExpand = onExpand
+            needsDisplay = true
+        }
         let onClose =
             index.map { tabs.count > 1 && closeRect(in: head(ofTab: $0)).insetBy(dx: -2, dy: -2).contains(point!) }
             ?? false
@@ -1679,6 +2246,11 @@ public final class TabBarView: NSView {
         guard let index = tabFrames.firstIndex(where: { $0.contains(point) })
         else { return }
 
+        if isExpandButton(at: point, ofTab: index), !event.modifierFlags.contains(.option) {
+            onToggleExpanded?(index)
+            return
+        }
+
         // The close button shows while the pointer is over a tab, so a bar
         // at rest is the theme's alone; Option-click closes too.
         let onCloseButton = tabs.count > 1 && closeRect(in: head(ofTab: index)).insetBy(dx: -2, dy: -2).contains(point)
@@ -1690,6 +2262,11 @@ public final class TabBarView: NSView {
             pressedTab = index
             onSelect?(index)
         }
+    }
+
+    private func isExpandButton(at point: CGPoint, ofTab index: Int) -> Bool {
+        guard tabs.indices.contains(index), tabs[index].canExpand else { return false }
+        return expandRect(in: head(ofTab: index)).insetBy(dx: -1, dy: -2).contains(point)
     }
 
     public override func mouseDragged(with event: NSEvent) {

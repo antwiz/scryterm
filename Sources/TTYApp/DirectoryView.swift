@@ -163,7 +163,9 @@ final class DirectoryController {
 /// agent made them, and the agents running now.
 struct DirectoryLight: Equatable {
     struct Agent: Equatable {
-        var colour: NSColor
+        var mark: AgentMark
+        var colour: NSColor { mark.colour }
+        /// Its program's sign, for an agent marked by colour alone.
         var glyph: String
         /// Mid-turn -- working, or waiting on the user -- which is when it
         /// shows where it is. At rest it shows nothing.
@@ -507,7 +509,7 @@ public final class DirectoryView: NSView, NSDraggingSource {
 
     private func drawRow(
         _ entry: DirectoryEntry, depth: Int, open: Bool, in rect: CGRect, glow: Lighting.Glow?, tint: NSColor?,
-        change: FileChange?, held: Int?, contested: [NSColor], reserve: CGFloat, _ p: Palette
+        change: FileChange?, held: Int?, contested: [AgentMark], reserve: CGFloat, _ p: Palette
     ) {
         if selected == entry.path {
             p.accent.withAlphaComponent(0.16).setFill()
@@ -578,12 +580,9 @@ public final class DirectoryView: NSView, NSDraggingSource {
         // square for each of them. A closed folder carries it for the files
         // it hides.
         if !contested.isEmpty {
-            for colour in contested.prefix(4).reversed() {
-                right -= 7
-                colour.setFill()
-                NSBezierPath(
-                    roundedRect: CGRect(x: right, y: mid - 3.5, width: 7, height: 7), xRadius: 1.5, yRadius: 1.5
-                ).fill()
+            for agent in contested.prefix(4).reversed() {
+                right -= agent.art == nil ? 7 : agent.size.width
+                agent.draw(x: right, midY: mid, square: 7)
                 right -= 2
             }
             right -= 9
@@ -710,6 +709,13 @@ public final class DirectoryView: NSView, NSDraggingSource {
             NSBezierPath(roundedRect: chip.insetBy(dx: -1.5, dy: -1.5), xRadius: 5.5, yRadius: 5.5).fill()
             mark.colour.withAlphaComponent(mark.working ? 0.95 : 0.45).setFill()
             NSBezierPath(roundedRect: chip, xRadius: 4, yRadius: 4).fill()
+            // The creature its tab wears, cut out of its colour.
+            if let art = mark.mark.art {
+                p.paper.setFill()
+                let size = mark.mark.size
+                AgentMark.fill(art, at: CGPoint(x: chip.midX - size.width / 2, y: chip.midY - size.height / 2))
+                continue
+            }
             // One character reads at the row's size; a two-character
             // mark like Codex's prompt is set smaller to fit.
             let glyphFont =
@@ -881,7 +887,8 @@ struct Lighting {
         var row: Int
         /// Which mark on its row this is, counted from the right.
         var slot: Int
-        var colour: NSColor
+        var mark: AgentMark
+        var colour: NSColor { mark.colour }
         var glyph: String
         var working: Bool
     }
@@ -896,9 +903,9 @@ struct Lighting {
     private(set) var markList: [Mark] = []
     private(set) var marksBySerial: [Int: Int] = [:]
     private(set) var paths: [Path] = []
-    /// The colours of the agents that have each changed a file nobody has
+    /// The agents that have each changed a file nobody has
     /// committed, for the file and every folder above it.
-    private(set) var contested: [String: [NSColor]] = [:]
+    private(set) var contested: [String: [AgentMark]] = [:]
 
     init(
         _ light: DirectoryLight?, tree: DirectoryTree, rows: [DirectoryTree.Row], palette p: ChangesView.Palette,
@@ -921,11 +928,11 @@ struct Lighting {
         }
 
         for (file, serials) in light.trails.contested.sorted(by: { $0.key < $1.key }) {
-            let colours = serials.compactMap { light.agents[$0]?.colour }
+            let agents = serials.compactMap { light.agents[$0]?.mark }
             var path = light.absolute(file)
-            guard colours.count > 1 else { continue }
+            guard agents.count > 1 else { continue }
             while path.count > root.count, path.hasPrefix(root + "/") {
-                contested[path, default: []] += colours.filter { contested[path]?.contains($0) != true }
+                contested[path, default: []] += agents.filter { contested[path]?.contains($0) != true }
                 path = (path as NSString).deletingLastPathComponent
             }
         }
@@ -980,7 +987,7 @@ struct Lighting {
             marksBySerial[serial] = last.row
             markList.append(
                 Mark(
-                    serial: serial, row: last.row, slot: slot, colour: agent.colour, glyph: agent.glyph,
+                    serial: serial, row: last.row, slot: slot, mark: agent.mark, glyph: agent.glyph,
                     working: agent.working))
         }
     }

@@ -499,11 +499,26 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   move the user.
 - **Detach a tab's `onEmpty` before tearing it down**, or the container
   reports emptiness mid-teardown and the tab is closed twice.
-- **The bar shows its state while it changes and nothing at rest**, but
-  for its buttons: the plus after the last tab, and a sidebar's foot. A
-  working tab's spinner ticks on a timer that exists only while some tab
-  works, and the close button appears only under the pointer, so a theme's
-  bar at rest is the theme's alone.
+- **A tab says how its agent stands, at rest too, and motion means one of
+  two things**: an agent is working, or one wants the user. Everything
+  else on the bar holds still. The timer behind it (`updateSpinner`) runs
+  at 10 frames a second while something works, 4 while something only
+  waits, and not at all otherwise; it draws nothing for a covered window.
+  Under reduced motion the shapes and colours say it alone.
+- **A lit tab (`tab-light`) is lit by its most pressing agent**, never by a
+  command: a dev server would never go out. Working is the moving edge of
+  the panel's lit rows (`RowWave`), at rest a short still light that stops
+  before the name, and across the top before the creature. A reply not
+  seen yet, a wait and a failure light the whole tab in that state's own
+  colour, never the agent's; the wait breathes.
+- **Each expanded tab keeps a line of a full sidebar** (`shownDetails`):
+  the tab in front fills first, and one with no room says how much it has.
+- **What is drawn on a tab stands off that tab** (`standing(_:on:by:)`):
+  3:1 for a mark, 4.5:1 for a name on a light. A theme can keep a dark bar
+  by day, when an agent's colour was chosen for the pale page.
+- On a pixel-art bar the light, the creatures and the trail are laid on
+  its lattice, in its pixel. Between two art pixels, neighbouring blocks
+  both fill the one they share, and it shows as a stripe.
 - **The bar is drawn, not built from controls.** A theme decides its placement,
   thickness, corner radius and indicator style, and a stack of NSButtons would
   make each of those a fight with a control's own idea of how it looks.
@@ -542,6 +557,11 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   know which way the theme points the bar, and a 260pt sidebar must not come
   back as a 260pt top bar. The drag moves the bar and writes the file only on
   release, and the size then comes back the way a hand edit would.
+- **A bar's place is the user's too** (`tab-bar-position`), and
+  `TabbedPaneHost.tabStyle` is the theme's bar put there
+  (`TabBarStyle.placed(at:)`). Lay the bar out from it, never from
+  `theme.tabs`: a sidebar's 220 points are not a height, and a bar across
+  shows one line a tab.
 - The edge is its own view, restacked over the panes on each layout, and a test
   finds it with `hitTest` rather than calling it: a view stacked above it would
   leave a seam that looks right and cannot be grabbed.
@@ -572,12 +592,16 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
 - Detail styles are resolved only for the lines in `tab { lines }`, and
   the directory's, which a tab's folder and rows are drawn in. Each is two
   cascade queries, and resolving all of them cost `theme.resolve` a third.
-- **A tab at rest is one line**: a state mark, a square per agent and a
+- **A tab at rest is one line**: a state mark, a mark per agent and a
   name -- the agent's task, the command, the folder (`TabDetails.title`).
   The rest is on the card the tab opens on hover. Rows under the name
   list subagents (OSC 7501 child records, `PaneAttention.subtasks`) while
   they run and panes an agent opened (`openedBy`); they grow the tab
   below its name, never the bar's width.
+- **An expanded tab is one the user opened**, never one that opened
+  itself. Its lines are the activity card's (`TabActivity.details`),
+  gathered on the beat only for the tabs that are open; its hover card
+  stays shut, since it would repeat them over the terminal.
 - **Who opened a tab or split is the socket's peer, never the request**
   (`ControlCommands.opener`), as with authorization. A child tab goes
   after its opener's tab and siblings; the opener is weak, so closing it
@@ -947,12 +971,19 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   every window and a turn ended in the last three seconds, since git runs
   behind the writes. Two at once, or none, and it lights in the accent: a
   guessed colour sends the user to the wrong tab.
+- **An agent is one `AgentMark` everywhere**: its colour and its creature,
+  or a square under `agent-marks = squares`. Its colours are never the
+  theme's yellow, green or red, which mean waiting, done and failed
+  (`noAgentWearsAStatesColour`), so a new one is a blend of the others.
+- **A trail (`ActivityTrail`) is time, never effort**: how much of each
+  minute the agent worked and waited, fed with `PaneJournal`. Change its
+  rules there, with a test.
 - **An agent's colour belongs to the agent, not its kind**
   (`AgentRoster`), so two Claude sessions are told apart; the lowest free
   colour goes first, and a serial that is never reused keeps a gone
   agent's writes out of its successor's colour.
 - The agent's mark and its path show only mid-turn (working or waiting).
-  At rest the tree is plain: state shows while it changes, and nothing at rest.
+  At rest the tree is plain; how a resting agent stands is its tab's to say.
 
 ## Working with worktrees
 
@@ -968,7 +999,7 @@ These are verified behaviors, not assumptions. Each one caused a bug first.
   contested file or a turn, never a timer.
 - **A contested file is amber until it is committed**, not for as long as
   a glow. With no report and two agents working, the write is nobody's and
-  contests nothing; the squares say only that they share the checkout.
+  contests nothing; the marks say only that they share the checkout.
 - **Scry shows worktrees and makes none.** Creating and removing them is
   git's, through the user or their agent. Scheduled jobs are the exception
   and keep their own.

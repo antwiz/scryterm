@@ -240,6 +240,31 @@ struct WindowPane: View {
         let tabs = model.themeDefaults?.tabs
         Form {
             Section("Tabs") {
+                HStack {
+                    Picker(selection: $model.settings.tabBarPosition) {
+                        Text("From theme").tag(String?.none)
+                        Text("Left side").tag(String?.some("left"))
+                        Text("Top").tag(String?.some("top"))
+                        Text("Bottom").tag(String?.some("bottom"))
+                    } label: {
+                        Described("Position", "Down the left side, a tab can expand to list its panes and agents.")
+                    }
+                    Pinned(model: model, keys: ["tab-bar-position"])
+                }
+                Toggle(isOn: model.onByDefault(\.tabLight)) {
+                    Described("Light tabs by agent state", "Working, waiting for you, finished, failed or at rest.")
+                }
+                Picker("Agent marks", selection: model.keyword(\.agentMarks, default: "emblems")) {
+                    Text("Pixel creatures").tag("emblems")
+                    Text("Coloured squares").tag("squares")
+                }
+                Picker(selection: model.keyword(\.tabTrail, default: "expanded")) {
+                    Text("In expanded tabs").tag("expanded")
+                    Text("In every sidebar tab").tag("always")
+                    Text("Off").tag("off")
+                } label: {
+                    Described("Agent's last 20 minutes", "A bar for each minute, as tall as the time it worked.")
+                }
                 FontPicker(
                     model: model, key: "tab-font-family", value: $model.settings.tabFontFamily,
                     themeFont: tabs?.fontFamily, families: SettingsModel.allFamilies)

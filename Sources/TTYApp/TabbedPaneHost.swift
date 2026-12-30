@@ -29,12 +29,14 @@ public final class TabbedPaneHost: NSView {
         /// socket, drawn above it with this one indented beneath. Weak, so
         /// a closed opener leaves a plain tab.
         weak var opener: PaneContainerView?
+        /// Whether its details are open under its name in a sidebar.
+        var isExpanded = false
         var isDashboard: Bool { panes == nil }
     }
 
     private var tabs: [Tab] = []
     private var activeIndex = 0
-    var activeTabIndex: Int { activeIndex }
+    public var activeTabIndex: Int { activeIndex }
     var tabIDs: [TabID] { tabs.map(\.id) }
     func tabID(at index: Int) -> TabID? { tabs.indices.contains(index) ? tabs[index].id : nil }
     /// Branches for the activity card, kept apart from the bar's so the two
@@ -57,6 +59,25 @@ public final class TabbedPaneHost: NSView {
     /// Called when attention changes anywhere in any tab. `raised` is true
     /// for a new alert worth more than a badge.
     public var onAttentionChanged: ((_ pane: TerminalView, _ raised: Bool) -> Void)?
+
+    /// Where the user wants the tabs, instead of where the theme puts them.
+    public var tabBarPosition: TabBarStyle.Position? {
+        didSet {
+            guard tabBarPosition != oldValue else { return }
+            tabBar.style = tabStyle
+            dismissHoveredActivity()
+            needsLayout = true
+            layoutContents()
+            tabBar.needsLayout = true
+        }
+    }
+
+    /// The theme's tab bar, where the user wants it. Everything that lays
+    /// the bar out reads this, never the theme's own.
+    var tabStyle: TabBarStyle {
+        let style = theme?.tabs ?? .init()
+        return tabBarPosition.map(style.placed(at:)) ?? style
+    }
 
     /// The bar's size as the user set it, instead of the theme's: by axis,
     /// because a theme can move the bar, and a sidebar's width means nothing
@@ -180,6 +201,7 @@ public final class TabbedPaneHost: NSView {
         activityCard.onPick = { [weak self] index in self?.pickActivityPane(index) }
         activityCard.isHidden = true
         tabBar.onClose = { [weak self] index in self?.requestClose(tabAt: index) }
+        tabBar.onToggleExpanded = { [weak self] index in self?.toggleExpanded(tabAt: index) }
         tabBar.onSelectJob = { [weak self] name in self?.selectJob(name) }
         wireFooter()
         tabBar.spriteFacts = { [weak self] index in
@@ -663,11 +685,13 @@ public final class TabbedPaneHost: NSView {
     private var branches = BranchCache()
 
     func updateBar() {
-        let lines = theme?.tabs.lines ?? [.title]
+        let lines = tabStyle.lines
         let palette = ChangesView.Palette(theme ?? .defaults)
+        let now = ProcessInfo.processInfo.systemUptime
         let updated = tabs.enumerated().map { index, tab in
             guard let panes = tab.panes else { return dashboardTab(isActive: index == activeIndex) }
             let details = TabDetails.gather(lines, panes: panes, branches: &branches)
+            let agents = tabAgents(in: panes, palette)
             let directory = panes.focusedView?.currentDirectory.map(TabDetails.abbreviate)
             let title = TabDetails.title(tab.title, directory: details[.directory] ?? directory) ?? "Tab \(index + 1)"
             let folder = directory.map { $0 == "~" || $0 == "/" ? $0 : ($0 as NSString).lastPathComponent }
@@ -678,7 +702,7 @@ public final class TabbedPaneHost: NSView {
                 progress: panes.attentionProgress,
                 details: details,
                 mood: SpriteMood(panes.mood),
-                agents: agentColours(in: panes, palette),
+                agents: agents,
                 companion: panes.companion.map { companion in
                     TabBarView.CompanionSwatch(
                         colour: panes.companionColour, paused: companion.agentInCompanion != nil,
@@ -686,7 +710,14 @@ public final class TabbedPaneHost: NSView {
                 },
                 folder: showsTabFolder ? folder.map { Untrusted.text($0, limit: 60) } : nil,
                 depth: tab.opener.map { opener in tabs.contains { $0.panes === opener } } == true ? 1 : 0,
-                rows: Self.rows(in: panes)
+                rows: Self.rows(in: panes),
+                canExpand: canExpand(tabAt: index),
+                expansion: canExpand(tabAt: index) && tab.isExpanded
+                    ? TabActivity.gather(title: title, panes: panes, branches: &activityBranches)
+                        .details(now: now, marks: palette, trails: tabTrail != .off) : nil,
+                trail: tabTrail == .always && !agents.isEmpty
+                    ? ActivityTrail.bars(panes.terminalViews.map(\.trail), now: now) : [],
+                isLit: lightsTabs
             )
         }
         windowSprite.mood = SpriteMood(.mostPressing(tabs.compactMap(\.panes).map(\.mood)))
@@ -727,6 +758,42 @@ public final class TabbedPaneHost: NSView {
             }
         }
         return rows + opened
+    }
+
+    /// Whether a tab has details to open: only down a side, where there is
+    /// room under a name, and not the dashboard, which has no panes.
+    public func canExpand(tabAt index: Int) -> Bool {
+        tabStyle.isVertical && tabs.indices.contains(index) && !tabs[index].isDashboard
+    }
+
+    /// Whether a tab's details are open. Kept while the bar runs across,
+    /// where they are not shown, so turning it back finds them as they were.
+    public func isExpanded(tabAt index: Int) -> Bool {
+        tabs.indices.contains(index) && tabs[index].isExpanded
+    }
+
+    func isExpanded(_ panes: PaneContainerView) -> Bool {
+        tabs.first { $0.panes === panes }?.isExpanded == true
+    }
+
+    /// Opens a tab's details under its name, or closes them.
+    public func toggleExpanded(tabAt index: Int) {
+        guard tabs.indices.contains(index), !tabs[index].isDashboard else { return }
+        tabs[index].isExpanded.toggle()
+        // The card says what the tab now shows.
+        dismissHoveredActivity()
+        updateBar()
+    }
+
+    /// Whether a tab with an agent is lit by how the agent stands.
+    public var lightsTabs = true {
+        didSet { if lightsTabs != oldValue { updateBar() } }
+    }
+
+    /// Where a sidebar shows how an agent's last minutes went.
+    public enum Trail: String, Sendable { case expanded, always, off }
+    public var tabTrail = Trail.expanded {
+        didSet { if tabTrail != oldValue { updateBar() } }
     }
 
     /// Whether each tab names its folder after its name, dimmed.
@@ -841,7 +908,7 @@ public final class TabbedPaneHost: NSView {
         guard bounds.width > 0, bounds.height > 0 else { return }
         updateBar()
 
-        let style = theme?.tabs ?? .init()
+        let style = tabStyle
         let visible = tabBar.isVisible(tabCount: tabs.count)
         tabBar.isHidden = !visible
         // An ornamental frame keeps everything inside its edges.
@@ -1015,7 +1082,7 @@ public final class TabbedPaneHost: NSView {
     }
 
     func dragTabBarEdge(to point: CGPoint) {
-        let style = theme?.tabs ?? .init()
+        let style = tabStyle
         let inner = innerArea
         let wanted: CGFloat
         switch style.position {
@@ -1033,12 +1100,12 @@ public final class TabbedPaneHost: NSView {
     }
 
     private func reportTabBarSize() {
-        let isWidth = (theme?.tabs ?? .init()).isVertical
+        let isWidth = tabStyle.isVertical
         onTabBarResized?(isWidth, isWidth ? tabBarWidth : tabBarHeight)
     }
 
     func resetTabBarSize() {
-        let isWidth = (theme?.tabs ?? .init()).isVertical
+        let isWidth = tabStyle.isVertical
         if isWidth { tabBarWidth = nil } else { tabBarHeight = nil }
         layoutContents()
         tabBar.needsLayout = true
@@ -1088,7 +1155,7 @@ public final class TabbedPaneHost: NSView {
 
     public func apply(_ theme: ResolvedTheme) {
         self.theme = theme
-        tabBar.style = theme.tabs
+        tabBar.style = tabStyle
         tabBar.spriteStyle = theme.sprites[.tab]
         tabBar.separator = Ornament(theme.ornaments[.tab])
         tabBar.seam = Ornament(theme.ornaments[.tabbar])

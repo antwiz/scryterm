@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import TTYAttention
 import TTYTheme
 import Testing
 
@@ -735,7 +736,11 @@ func theFootsButtonsNeverOverlap(width: Int) throws {
     style.size = width
     let view = bar(style: style, size: CGSize(width: width, height: 500))
     view.hasChangelog = true
-    view.tabs = [TabBarView.Tab(title: "one", isActive: true, agents: Array(repeating: .systemTeal, count: 4))]
+    view.tabs = [
+        TabBarView.Tab(
+            title: "one", isActive: true,
+            agents: Array(repeating: .init(mark: AgentMark(colour: .systemTeal)), count: 4))
+    ]
     let footer = try #require(view.layoutFooter())
     let present = try #require(footer.changelog)
     #expect(view.bounds.contains(present))
@@ -793,4 +798,307 @@ func thePlusOpensATabAndSelectsNone(_ position: TabBarStyle.Position) throws {
         style: style, titles: (1...30).map { "tab \($0)" }, size: CGSize(width: 200, height: 300))
     let tabs = try (0..<30).map { try #require(view.frame(ofTab: $0)) }
     #expect(view.layoutNewTab(after: tabs) == nil)
+}
+
+// MARK: - Expanded tabs
+
+@MainActor
+private func sidebar(_ tabs: [TabBarView.Tab], height: CGFloat = 400) -> TabBarView {
+    var style = TabBarStyle()
+    style.position = .left
+    let view = TabBarView()
+    view.style = style
+    view.frame = CGRect(x: 0, y: 0, width: 220, height: height)
+    view.tabs = tabs
+    return view
+}
+
+private func details(_ count: Int) -> [TabBarView.Detail] {
+    (0..<count).map { .init(.pane, "pane \($0)", trailing: "working · 8s", mood: .working) }
+}
+
+@MainActor
+private func click(_ view: TabBarView, _ point: CGPoint) throws {
+    view.mouseDown(
+        with: try #require(
+            NSEvent.mouseEvent(
+                with: .leftMouseDown, location: view.convert(point, to: nil), modifierFlags: [], timestamp: 0,
+                windowNumber: 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)))
+}
+
+@MainActor
+@Test func theChevronExpandsATabWithoutSelectingIt() throws {
+    let view = sidebar([
+        .init(title: "one", isActive: true, canExpand: true), .init(title: "two", isActive: false, canExpand: true),
+    ])
+    _ = render(view)
+    var expanded: [Int] = []
+    var selected: [Int] = []
+    var closed: [Int] = []
+    view.onToggleExpanded = { expanded.append($0) }
+    view.onSelect = { selected.append($0) }
+    view.onClose = { closed.append($0) }
+
+    let second = try #require(view.frame(ofTab: 1))
+    let chevron = view.expandRect(in: second)
+    #expect(!chevron.intersects(view.closeRect(in: second)), "two buttons, side by side")
+    try click(view, CGPoint(x: chevron.midX, y: chevron.midY))
+    #expect(expanded == [1])
+    #expect(selected.isEmpty && closed.isEmpty)
+
+    try click(view, CGPoint(x: second.minX + 60, y: second.midY))
+    #expect(selected == [1], "the rest of the tab still selects it")
+}
+
+@MainActor
+@Test func aTabThatCannotExpandHasNoChevron() throws {
+    let view = sidebar([.init(title: "one", isActive: true), .init(title: "two", isActive: false)])
+    _ = render(view)
+    var expanded = 0
+    var selected: [Int] = []
+    view.onToggleExpanded = { _ in expanded += 1 }
+    view.onSelect = { selected.append($0) }
+    let chevron = view.expandRect(in: try #require(view.frame(ofTab: 1)))
+    try click(view, CGPoint(x: chevron.midX, y: chevron.midY))
+    #expect(expanded == 0)
+    #expect(selected == [1])
+}
+
+@MainActor
+@Test func anExpandedTabGrowsBelowItsNameAndKeepsItsWidth() throws {
+    func frames(_ expansion: [TabBarView.Detail]?) throws -> [CGRect] {
+        let view = sidebar([
+            .init(title: "one", isActive: true, canExpand: true, expansion: expansion),
+            .init(title: "two", isActive: false, canExpand: true),
+        ])
+        _ = render(view)
+        return try (0..<2).map { try #require(view.frame(ofTab: $0)) }
+    }
+    let shut = try frames(nil)
+    let two = try frames(details(2))
+    let four = try frames(details(4))
+    #expect(two[0].height > shut[0].height)
+    #expect(four[0].height > two[0].height)
+    #expect(two[0].width == shut[0].width)
+    #expect(two[1].minY > shut[1].minY, "the next tab moves down")
+    #expect(two[1].height == shut[1].height)
+}
+
+@MainActor
+@Test func expandedTabsStayAboveTheFootOfAShortSidebar() throws {
+    // Every tab open, with far more to say than there is room for.
+    let view = sidebar(
+        (0..<4).map { .init(title: "tab \($0)", isActive: $0 == 3, canExpand: true, expansion: details(12)) },
+        height: 320)
+    _ = render(view)
+    let frames = try (0..<4).map { try #require(view.frame(ofTab: $0)) }
+    #expect(frames.allSatisfy { $0.maxY <= view.bounds.maxY })
+    #expect(frames[3].height > frames[0].height, "the tab in front is given the room first")
+}
+
+@MainActor
+@Test func everyExpandedTabSaysWhatItHadNoRoomFor() throws {
+    let view = sidebar(
+        (0..<5).map { .init(title: "tab \($0)", isActive: $0 == 0, canExpand: true, expansion: details(8)) },
+        height: 460)
+    let shown = view.shownDetails(in: view.bounds.insetBy(dx: 0, dy: 20))
+    #expect(shown[0].count == 8, "the tab in front has room for all of its own")
+    for (index, lines) in shown.enumerated().dropFirst() {
+        let last = try #require(lines.last, "tab \(index) says nothing")
+        #expect(lines.count == 8 || last.kind == .note && last.text.hasSuffix("more"), "tab \(index)")
+    }
+    #expect(shown.last?.last?.kind == .note, "there is not room for every tab's")
+}
+
+@MainActor
+@Test func aBarOfNamesCentresEachNameWithItsMark() throws {
+    // At the tab's edge, a mark reads as belonging to the tab before it.
+    var style = TabBarStyle()
+    style.position = .left
+    style = style.placed(at: .top)
+    let view = TabBarView()
+    view.style = style
+    view.frame = CGRect(x: 0, y: 0, width: 600, height: 30)
+    view.fallbackBackground = .black
+    view.fallbackForeground = .white
+    view.tabs = [
+        .init(
+            title: "ferry", isActive: false,
+            agents: [.init(mark: AgentMark(colour: NSColor(srgbRed: 1, green: 0, blue: 0, alpha: 1)), mood: .working)])
+    ]
+    let image = try #require(render(view))
+    let scale = CGFloat(image.pixelsWide) / view.bounds.width
+    var red: [Int] = []
+    var white: [Int] = []
+    for x in 0..<image.pixelsWide {
+        let colour = image.colorAt(x: x, y: image.pixelsHigh / 2)?.usingColorSpace(.sRGB)
+        guard let colour, colour.redComponent > 0.3 else { continue }
+        if colour.greenComponent < 0.2 { red.append(x) } else { white.append(x) }
+    }
+    let first = CGFloat(try #require(red.first)) / scale
+    let last = try #require(red.last)
+    let name = try #require(white.first { $0 > last })
+    #expect(CGFloat(name - last) / scale < 16, "and the name starts just after it")
+    #expect(first > 200 && first < 300, "the square is beside the name, not at the edge: \(first)")
+}
+
+/// A sidebar with one tab, whose one agent stands as given, and nothing on
+/// it that moves but the light and the creature.
+@MainActor
+private func litBar(
+    _ mood: PaneAttention.Mood, lit: Bool = true, at time: TimeInterval = 100, still: Bool = false
+) -> TabBarView {
+    var style = TabBarStyle()
+    style.position = .left
+    let view = TabBarView()
+    view.style = style
+    view.frame = CGRect(x: 0, y: 0, width: 220, height: 60)
+    view.fallbackBackground = .black
+    view.fallbackForeground = .white
+    view.now = { time }
+    view.reducesMotion = { still }
+    view.tabs = [
+        .init(
+            title: "ferry", isActive: false,
+            agents: [.init(mark: AgentMark(colour: .systemTeal, emblem: 0), mood: mood)], isLit: lit)
+    ]
+    return view
+}
+
+@MainActor
+@Test func aLitTabMovesWhileItsAgentWorksOrWaitsAndIsStillOtherwise() throws {
+    func frames(_ mood: PaneAttention.Mood, still: Bool = false) throws -> Bool {
+        let a = try #require(render(litBar(mood, at: 100, still: still))?.tiffRepresentation)
+        let b = try #require(render(litBar(mood, at: 100.7, still: still))?.tiffRepresentation)
+        return a != b
+    }
+    #expect(try frames(.working))
+    #expect(try frames(.waiting))
+    for mood in [PaneAttention.Mood.idle, .done, .failed] { #expect(try !frames(mood), "\(mood)") }
+    #expect(try !frames(.working, still: true), "nothing moves under reduced motion")
+    #expect(try !frames(.waiting, still: true))
+}
+
+@MainActor
+@Test func aWaitingAgentLightsItsWholeTabAndOneAtRestOnlyItsStart() throws {
+    /// How far across the tab the light reaches, in points, just under its
+    /// top edge, clear of the words.
+    func reach(_ mood: PaneAttention.Mood, lit: Bool = true) throws -> CGFloat {
+        let view = litBar(mood, lit: lit, still: true)
+        let image = try #require(render(view))
+        let frame = try #require(view.frame(ofTab: 0))
+        let scale = CGFloat(image.pixelsWide) / view.bounds.width
+        let y = Int((frame.minY + 5) * scale)
+        let across = (0..<image.pixelsWide).last { x in
+            guard let colour = image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { return false }
+            return max(colour.redComponent, colour.greenComponent, colour.blueComponent) > 0.05
+        }
+        return CGFloat(across ?? 0) / scale
+    }
+    let rest = try reach(.idle)
+    let working = try reach(.working)
+    let waiting = try reach(.waiting)
+    #expect(rest > 20 && rest < 120, "\(rest)")
+    #expect(working > rest + 30, "\(working)")
+    #expect(waiting > working + 30, "\(waiting)")
+    #expect(try reach(.waiting, lit: false) == 0)
+}
+
+@MainActor
+@Test func theBarsTimerRunsOnlyWhileAnAgentWorksOrWaits() {
+    let window = NSWindow(
+        contentRect: CGRect(x: 0, y: 0, width: 220, height: 60), styleMask: [], backing: .buffered, defer: true)
+    window.isReleasedWhenClosed = false
+    func interval(_ mood: PaneAttention.Mood, still: Bool = false) -> TimeInterval? {
+        let view = litBar(mood, still: still)
+        window.contentView = view
+        defer { window.contentView = nil }
+        return view.motionInterval
+    }
+    #expect(interval(.working) == 0.1)
+    #expect(interval(.waiting) == 0.25, "one can wait all night, so it takes fewer frames")
+    #expect(interval(.waiting, still: true) == nil)
+    for mood in [PaneAttention.Mood.idle, .done, .failed] { #expect(interval(mood) == nil, "\(mood)") }
+}
+
+@MainActor
+@Test func aTrailGoesUnderTheNameAndMovesNothingAcross() throws {
+    var style = TabBarStyle()
+    style.position = .left
+    let view = bar(style: style, titles: ["ferry", "atlas"], size: CGSize(width: 220, height: 400))
+    let before = try (0..<2).map { try #require(view.frame(ofTab: $0)) }
+    view.tabs = [
+        .init(title: "ferry", isActive: true, trail: [.init(working: 4), .init(working: 1, waiting: 2)]),
+        .init(title: "atlas", isActive: false),
+    ]
+    let after = try (0..<2).map { try #require(view.frame(ofTab: $0)) }
+    #expect(after[0].height > before[0].height)
+    #expect(after[0].width == before[0].width)
+    #expect(after[1].height == before[1].height)
+
+    view.style = style.placed(at: .top)
+    view.frame = CGRect(x: 0, y: 0, width: 600, height: 30)
+    #expect(try #require(view.frame(ofTab: 0)).height <= 30, "a bar along the top is one line")
+}
+
+/// The colour of a lit tab near its leading edge, under its top edge.
+@MainActor
+private func light(_ mood: PaneAttention.Mood) throws -> NSColor {
+    let view = litBar(mood, still: true)
+    let image = try #require(render(view))
+    let frame = try #require(view.frame(ofTab: 0))
+    let scale = CGFloat(image.pixelsWide) / view.bounds.width
+    return try #require(
+        image.colorAt(x: Int((frame.minX + 60) * scale), y: Int((frame.minY + 5) * scale))?.usingColorSpace(.sRGB))
+}
+
+@MainActor
+@Test func aLitTabsColourIsItsStatesOnceATurnIsOver() throws {
+    // The agent is teal, which has more blue than red; these are the states'.
+    let done = try light(.done)
+    #expect(done.greenComponent > done.blueComponent * 1.3, "green for a reply: \(done)")
+    let waiting = try light(.waiting)
+    #expect(waiting.redComponent > waiting.blueComponent * 1.5, "\(waiting)")
+    let failed = try light(.failed)
+    #expect(failed.redComponent > failed.greenComponent * 1.5, "\(failed)")
+}
+
+@MainActor
+@Test func acrossTheTopARestingLightStopsBeforeTheCreature() throws {
+    var style = TabBarStyle()
+    style.position = .left
+    style = style.placed(at: .top)
+    let view = TabBarView()
+    view.style = style
+    view.frame = CGRect(x: 0, y: 0, width: 600, height: 30)
+    view.fallbackBackground = .black
+    view.fallbackForeground = .white
+    view.reducesMotion = { true }
+    func brightest(_ agents: [TabBarView.Agent], lit: Bool) throws -> [CGFloat] {
+        view.tabs = [.init(title: "ferry", isActive: false, agents: agents, isLit: lit)]
+        let image = try #require(render(view))
+        let frame = try #require(view.frame(ofTab: 0))
+        let scale = CGFloat(image.pixelsWide) / view.bounds.width
+        // Under the top edge, clear of the creature and the name.
+        return (0..<image.pixelsWide).map { x in
+            let c = image.colorAt(x: x, y: Int((frame.minY + 2) * scale))?.usingColorSpace(.sRGB)
+            return max(c?.redComponent ?? 0, c?.greenComponent ?? 0, c?.blueComponent ?? 0)
+        }
+    }
+    let agent = TabBarView.Agent(mark: AgentMark(colour: .systemTeal, emblem: 0), mood: .idle)
+    let row = try brightest([agent], lit: true)
+    let scale = CGFloat(row.count) / view.bounds.width
+    let end = CGFloat(try #require(row.lastIndex { $0 > 0.04 })) / scale
+    #expect(end > 100, "the light is there: \(end)")
+    // Where the creature starts, from the same bar unlit.
+    let image = try {
+        view.tabs = [.init(title: "ferry", isActive: false, agents: [agent])]
+        return try #require(render(view))
+    }()
+    let creature = (0..<image.pixelsWide).first { x in
+        (0..<image.pixelsHigh).contains { y in
+            (image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB)?.blueComponent ?? 0) > 0.3
+        }
+    }
+    #expect(end < CGFloat(try #require(creature)) / scale, "\(end)")
 }

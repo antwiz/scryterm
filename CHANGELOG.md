@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Tabs down the left side, or along the top or bottom, whichever theme you
+  use (`tab-bar-position`). In a sidebar a tab expands, from its chevron
+  or ⌥⌘I, to its folder, branch, panes and what its agents are doing.
+- Tabs are lit by how their agent stands: moving while it works, still at
+  rest, and the whole tab when it needs you (`tab-light`).
+- Each agent has a pixel creature of its own, on its tab, on the file it
+  wrote last and wherever else it shows (`agent-marks`).
+- A trail of an agent's last 20 minutes, in expanded tabs or under every
+  tab with an agent (`tab-trail`).
 - Settings has a sidebar and six panes: General, Appearance, Window, Agents,
   Privacy and Config File. Every setting keeps its key in the config file.
   "Glow when text changes" is still in Settings › Appearance; Companion is

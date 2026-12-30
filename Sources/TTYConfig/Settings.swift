@@ -78,6 +78,25 @@ public enum SettingsSchema {
             name: "tab-detail-font-size", kind: .number(4...100),
             summary: "Overrides the size of the lines under a tab's title, in points."),
         SettingKey(
+            name: "tab-bar-position", kind: .keyword(["left", "top", "bottom"]),
+            summary:
+                "Where the tabs go, instead of where the theme puts them: `left` lists them down the side, `top` and `bottom` show a line of marks and names."
+        ),
+        SettingKey(
+            name: "tab-light", kind: .boolean,
+            summary:
+                "Light a tab by how its agent stands: moving while it works, still at rest, and the whole tab when it needs you."
+        ),
+        SettingKey(
+            name: "tab-trail", kind: .keyword(["expanded", "always", "off"]),
+            summary:
+                "Where a sidebar shows how an agent's last 20 minutes went: in `expanded` tabs, `always` under its name, or `off`."
+        ),
+        SettingKey(
+            name: "agent-marks", kind: .keyword(["emblems", "squares"]),
+            summary: "How each agent is marked: `emblems` for a pixel creature of its own, or `squares` of colour."
+        ),
+        SettingKey(
             name: "tab-bar-width", kind: .integer(20...4000),
             summary:
                 "The width of a tab bar down the side, in points, instead of the theme's. Dragging its edge sets this."),
@@ -282,6 +301,10 @@ public struct Settings: Sendable, Equatable {
     public var tabFontFamily: String?
     public var tabFontSize: Double?
     public var tabDetailFontSize: Double?
+    public var tabBarPosition: String?
+    public var tabLight: Bool?
+    public var tabTrail: String?
+    public var agentMarks: String?
     public var tabBarWidth: Int?
     public var tabBarHeight: Int?
     public var tabFolder: Bool?
@@ -485,6 +508,10 @@ public struct Settings: Sendable, Equatable {
         case "tab-font-family": tabFontFamily = text()
         case "tab-font-size": tabFontSize = number()
         case "tab-detail-font-size": tabDetailFontSize = number()
+        case "tab-bar-position": tabBarPosition = text()
+        case "tab-light": tabLight = boolean()
+        case "tab-trail": tabTrail = text()
+        case "agent-marks": agentMarks = text()
         case "tab-bar-width": tabBarWidth = integer()
         case "tab-bar-height": tabBarHeight = integer()
         case "bitmap-font": bitmapFont = text()
@@ -549,6 +576,10 @@ public struct Settings: Sendable, Equatable {
         case "tab-font-family": tabFontFamily
         case "tab-font-size": number(tabFontSize)
         case "tab-detail-font-size": number(tabDetailFontSize)
+        case "tab-bar-position": tabBarPosition
+        case "tab-light": tabLight.map { $0 ? "true" : "false" }
+        case "tab-trail": tabTrail
+        case "agent-marks": agentMarks
         case "tab-bar-width": tabBarWidth.map(String.init)
         case "tab-bar-height": tabBarHeight.map(String.init)
         case "bitmap-font": bitmapFont

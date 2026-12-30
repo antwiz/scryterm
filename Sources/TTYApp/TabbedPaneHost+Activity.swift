@@ -79,7 +79,7 @@ extension TabbedPaneHost {
         let panes = activePanes?.frame ?? bounds
         var origin = CGPoint(x: panes.minX + 12, y: panes.minY + 12)
         if !tabBar.isHidden, let tab = tabBar.frame(ofTab: index).map({ convert($0, from: tabBar) }) {
-            switch theme?.tabs.position ?? .top {
+            switch tabStyle.position {
             case .left: origin = CGPoint(x: tabBar.frame.maxX + 6, y: tab.minY)
             case .top: origin = CGPoint(x: tab.minX, y: tabBar.frame.maxY + 6)
             case .bottom: origin = CGPoint(x: tab.minX, y: tabBar.frame.minY - 6 - size.height)
@@ -111,7 +111,9 @@ extension TabbedPaneHost {
     func hoverTab(_ index: Int?) {
         activityState.showTimer?.invalidate()
         activityState.showTimer = nil
-        guard let index, let id = tabID(at: index) else {
+        // An expanded tab shows its details already, and the card would lie
+        // over the terminal to say them again.
+        guard let index, let id = tabID(at: index), tabBar.tabs[safe: index]?.expansion == nil else {
             scheduleActivityHide()
             return
         }

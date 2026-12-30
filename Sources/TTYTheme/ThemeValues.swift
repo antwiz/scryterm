@@ -415,8 +415,39 @@ public struct TabBarStyle: Equatable, Sendable {
 
     public init() {}
 
+    /// Whether a tab's marks sit beside its name, centred with it, rather
+    /// than at the tab's edge. Only in a bar the user put across: a theme
+    /// that runs its bar that way has placed its own marks.
+    public private(set) var groupsMarks = false
+
     /// Whether the bar runs down a side rather than across.
     public var isVertical: Bool { position == .left }
+
+    /// This bar where the user wants it instead of where its theme put it.
+    ///
+    /// A theme sizes its bar for one direction, and a sidebar's width is no
+    /// height, so a bar that turns takes a size for the way it now runs.
+    /// Across, there is room for one line a tab: a bar the user puts there
+    /// shows each tab's marks and name, whatever lines the theme lists.
+    public func placed(at position: Position) -> TabBarStyle {
+        var style = self
+        style.position = position
+        if style.isVertical {
+            if !isVertical { style.size = Self.sidebarWidth }
+        } else {
+            if isVertical || self.position == .hidden { style.size = Self.barHeight }
+            style.barPadding = min(barPadding, Self.widestBarPadding)
+            style.lines = [.title]
+            style.groupsMarks = true
+        }
+        return style
+    }
+
+    /// The size of a bar turned from the way its theme runs it, in points.
+    static let sidebarWidth = 220
+    static let barHeight = 28
+    /// A sidebar's margin around its list is too much above and below a row.
+    static let widestBarPadding = 4
 }
 
 /// Where a pixel-art ornament decorates the chrome.

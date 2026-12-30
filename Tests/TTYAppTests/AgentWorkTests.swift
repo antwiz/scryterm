@@ -165,7 +165,9 @@ struct AgentWorkTests {
                 by: { $0.checkout!.root }
             ).mapValues { agents in
                 agents.map {
-                    .init(view: $0.view, colour: .systemTeal, mood: .working, name: $0.name, isFocused: false)
+                    .init(
+                        view: $0.view, mark: AgentMark(colour: .systemTeal), mood: .working, name: $0.name,
+                        isFocused: false)
                 }
             }
         }

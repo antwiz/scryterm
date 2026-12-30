@@ -35,6 +35,9 @@ public struct SessionArchive: Codable, Equatable, Sendable {
         public var panes: SplitTree<Pane>
         /// The focused pane's position among the leaves.
         public var focused: Int
+        /// Whether its details were open in the sidebar. Optional so an
+        /// archive from before tabs could expand still reads.
+        public var expanded: Bool? = nil
     }
 
     public struct Pane: Codable, Hashable, Sendable {
@@ -99,7 +102,8 @@ extension SessionArchive {
                                 directory: view.restoredDirectory(resuming: conversation), history: history(view),
                                 companion: view.isCompanion ? true : nil, conversation: conversation)
                         },
-                        focused: focused
+                        focused: focused,
+                        expanded: window.host.isExpanded(panes) ? true : nil
                     ))
             }
             return Window(frame: window.window.frame, tabs: saved, activeTab: savedActive)

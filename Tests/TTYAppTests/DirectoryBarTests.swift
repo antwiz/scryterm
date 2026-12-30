@@ -218,7 +218,8 @@ private func click(_ button: SplitButton, in window: NSWindow, releasingAt offse
 @MainActor
 @Test(arguments: [false, true]) func nothingInABarIsDrawnOverTheFolder(crowded: Bool) throws {
     let bar = DirectoryBarView(frame: CGRect(x: 0, y: 0, width: 600, height: DirectoryBarView.height))
-    let overlap = DirectoryBarView.OverlapMark(colours: [.systemOrange], files: 2, warn: .systemOrange, words: "")
+    let overlap = DirectoryBarView.OverlapMark(
+        agents: [AgentMark(colour: .systemOrange, emblem: 0)], files: 2, warn: .systemOrange, words: "")
     bar.show(
         path: "/srv/projects/ferry", branch: "main", theme: nil, focused: true, ci: .done,
         worktree: crowded ? "rate-limits" : nil, overlap: crowded ? overlap : nil)

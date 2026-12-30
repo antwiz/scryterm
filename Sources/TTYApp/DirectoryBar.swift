@@ -106,11 +106,11 @@ final class DirectoryBarView: NSView {
     /// needs no telling apart.
     private(set) var worktree: String?
 
-    /// The other agents in this pane's checkout, as squares in their own
-    /// colours; on amber, with how many, once they and this pane's agent
+    /// The other agents in this pane's checkout, by their own marks;
+    /// on amber, with how many, once they and this pane's agent
     /// have changed the same files.
     struct OverlapMark: Equatable {
-        var colours: [NSColor]
+        var agents: [AgentMark]
         /// How many files both have changed and nobody has committed.
         var files: Int
         var warn: NSColor
@@ -449,24 +449,23 @@ final class DirectoryBarView: NSView {
 
     private static let countFont = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .semibold)
 
-    private static func squaresWidth(of mark: OverlapMark) -> CGFloat {
-        CGFloat(min(mark.colours.count, 4)) * 11 - 3
+    private static func marksWidth(of mark: OverlapMark) -> CGFloat {
+        mark.agents.prefix(4).reduce(-3) { $0 + $1.size.width + 3 }
     }
 
     /// The room `drawOverlap` takes from the bar.
     private static func width(of mark: OverlapMark) -> CGFloat {
-        guard mark.files > 0 else { return squaresWidth(of: mark) + 5 }
+        guard mark.files > 0 else { return marksWidth(of: mark) + 5 }
         let count = NSAttributedString(string: "\(mark.files)", attributes: [.font: countFont])
-        return squaresWidth(of: mark) + ceil(count.size().width) + 28
+        return marksWidth(of: mark) + ceil(count.size().width) + 28
     }
 
-    /// The other agents' squares, ending at `right`; returns where the mark
+    /// The other agents' marks, ending at `right`; returns where the mark
     /// starts. Quiet while they only share the checkout; once they share a
     /// file, the waiting dot and a count, on amber: it is the user's move.
     private func drawOverlap(_ mark: OverlapMark, right: CGFloat, alpha: CGFloat) -> CGFloat {
-        let size: CGFloat = 8
-        let colours = mark.colours.prefix(4)
-        let squares = Self.squaresWidth(of: mark)
+        let agents = mark.agents.prefix(4)
+        let squares = Self.marksWidth(of: mark)
         var left = right - squares
         if mark.files > 0 {
             let count = NSAttributedString(
@@ -488,13 +487,10 @@ final class DirectoryBarView: NSView {
         } else {
             overlapRect = CGRect(x: left - 5, y: 0, width: squares + 10, height: bounds.height)
         }
-        for (index, colour) in colours.enumerated() {
-            colour.withAlphaComponent(mark.files > 0 ? 1 : 0.9 * alpha).setFill()
-            NSBezierPath(
-                roundedRect: CGRect(
-                    x: left + CGFloat(index) * (size + 3), y: (bounds.midY - size / 2).rounded(), width: size,
-                    height: size), xRadius: 2, yRadius: 2
-            ).fill()
+        var x = left
+        for agent in agents {
+            agent.draw(x: x, midY: bounds.midY, alpha: mark.files > 0 ? 1 : 0.9 * alpha)
+            x += agent.size.width + 3
         }
         return overlapRect?.minX ?? left
     }
