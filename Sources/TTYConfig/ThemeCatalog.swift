@@ -9,14 +9,20 @@ public enum ConfigLocation {
     /// Scry was called Spritty, and a folder of that name is used while no
     /// `scry` folder exists, so a config written before the rename keeps
     /// applying instead of silently reverting to the defaults.
+    ///
+    /// A nightly has a folder of its own (``BuildChannel``).
     public static func directory(
-        environment: [String: String] = ProcessInfo.processInfo.environment
+        environment: [String: String] = ProcessInfo.processInfo.environment,
+        channel: BuildChannel = .current
     ) -> URL {
         let parent: URL
         if let xdg = environment["XDG_CONFIG_HOME"], !xdg.isEmpty {
             parent = URL(fileURLWithPath: xdg)
         } else {
             parent = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".config")
+        }
+        guard channel == .standard else {
+            return parent.appendingPathComponent(channel.folderName("scry"), isDirectory: true)
         }
         return PreviousName.folder(in: parent, named: "scry")
     }

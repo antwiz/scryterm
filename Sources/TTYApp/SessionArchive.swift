@@ -1,4 +1,5 @@
 import AppKit
+import TTYConfig
 import TTYPanes
 import TTYSession
 
@@ -150,8 +151,8 @@ public struct SessionStore: Sendable {
 
     /// `~/Library/Application Support/scry/session`.
     public static func standard() -> SessionStore {
-        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        return SessionStore(folder: support.appendingPathComponent("scry/session", isDirectory: true))
+        SessionStore(
+            folder: BuildChannel.current.supportDirectory().appendingPathComponent("session", isDirectory: true))
     }
 
     private var archiveFile: URL { folder.appendingPathComponent("session.json") }

@@ -6,9 +6,11 @@
 //   swift run scry --font "SF Mono" --glow 1.2 -- vim
 //
 // Settings live in ~/.config/scry/config (`key = value` lines), edited by
-// hand or in the Settings window; flags here win over it.
+// hand or in the Settings window; flags here win over it. A nightly
+// (`scripts/nightly.sh`) has a folder of its own.
 
 import AppKit
+import TTYConfig
 
 // Launched from Finder or the Dock, the working directory is the root of the
 // disk, and that is where the shell would open. Only the app does this: a bare
@@ -18,6 +20,9 @@ if Bundle.main.bundleURL.pathExtension == "app",
 {
     FileManager.default.changeCurrentDirectoryPath(NSHomeDirectory())
 }
+
+// Before anything reads them.
+BuildChannel.current.copySettingsOnce()
 
 let application = NSApplication.shared
 application.setActivationPolicy(.regular)
