@@ -322,7 +322,7 @@ pub fn card_press(mut app: App, what: u64, part: u64, now: u64) needs { Desk } {
         }
         J_KIND => {
             // A time of day stays as it is; a moment has a date as well.
-            let time: str = if c.at.len() == 16u64 { c.at[11u64..].clone() } else { c.at.clone() }
+            let time: str = if c.at.len() == 16u64 && c.at.char_count() == 16u64 { c.at[11u64..].clone() } else { c.at.clone() }
             if part == 0u64 && c.kind != 0u64 {
                 let tomorrow: str = write_moment(app.m.jobs.zone.wall(wall_now()) + 86_400i64)
                 c.at = "${tomorrow[0u64..10u64]} ${if read_time(time) is .Some(_) && time.len() == 5u64 { time.clone() } else { "09:00" }}"

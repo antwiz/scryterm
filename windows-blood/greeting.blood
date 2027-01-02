@@ -190,7 +190,7 @@ priv fn screen_hello(m: Model, k: Gaze, s: Stand, mut v: ui.View<Msg>) {
     piece(c, "skip", 4u64, 480.0, GREET_W, 30.0, mut v) { mut v => v.col("m", middle) { mut v => press(mut v, "skip", none, 56.0, 30.0, G_SKIP, 0u64, "Skip") { mut v => v.text("t", "Skip", quiet) } } }
 }
 
-priv fn theme_title(name: str) -> str { if name.is_empty() { "" } else { "${std.text.from_scalar(std.text.ascii_upper(name.byte(0u64)).to_u32())}${name[1u64..]}" } }
+priv fn theme_title(name: str) -> str { if name.is_empty() || name.byte(0u64) >= 128u8 { name.clone() } else { "${std.text.from_scalar(std.text.ascii_upper(name.byte(0u64)).to_u32())}${name[1u64..]}" } }
 
 /// A few lines of a terminal, in a theme's own colours.
 priv fn miniature(p: Palette, mut v: ui.View<Msg>) {

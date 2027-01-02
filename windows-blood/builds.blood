@@ -307,7 +307,7 @@ pub fn lab_state(status: str) -> CiState {
 /// `2026-12-05T09:00:07Z`, with or without a fraction or an offset, in seconds.
 pub fn read_stamp(text: Option<str>) -> u64 {
     let .Some(t) = text else { return 0u64 }
-    if t.len() < 19u64 || t.byte(10u64) != 'T' { return 0u64 }
+    if t.len() < 19u64 || t.byte(10u64) != 'T' || t.char_count() != t.len() { return 0u64 }
     let .Some(wall) = read_moment("${t[0u64..10u64].clone()} ${t[11u64..16u64].clone()}") else { return 0u64 }
     let out: i64 = wall + (std.num.parse_u64(t[17u64..19u64].clone()) ?? 0u64).to_i64()
     for i in 19u64..t.len() {
@@ -441,7 +441,7 @@ pub fn read_lab_jobs(text: str, host: str) -> Option<Vec<CiJob>> {
 
 /// What kind of refusal an answer is, as the web numbers them, or nought.
 pub fn refusal_in(text: str) -> u64 {
-    let t: str = text[0u64..std.num.min(text.len(), 600u64)].clone()
+    let t: str = first_bytes(text, 600u64)
     if !t.starts_with("{") || !t.contains("\"message\"") { return 0u64 }
     if t.contains("rate limit") { return 429u64 }
     for code in [401u64, 403u64, 404u64, 429u64] {

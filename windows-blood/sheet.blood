@@ -173,20 +173,18 @@ pub fn Sheet.yes(s: Sheet, rules: Vec<str>, key: str) -> bool { s.near(rules, ke
 pub fn Sheet.colours(s: Sheet, rules: Vec<str>, key: str) -> Vec<u32> {
     let out: Vec<u32> = []
     let .Some(text) = s.near(rules, key) else { return out }
-    let word: str = ""
+    let from: u64 = 0u64
     let deep: u64 = 0u64
     for i in 0..text.len() {
         let b: u8 = text.byte(i)
         if b == '(' { deep += 1u64 }
         if b == ')' && deep > 0u64 { deep -= 1u64 }
         if deep == 0u64 && (b == ' ' || b == '\n' || b == '\r' || b == '\t') {
-            if s.colour(word, 0u64) is .Some(c) { out.push(c) }
-            word = ""
-        } else {
-            word.push_byte(b)
+            if s.colour(text[from..i].clone(), 0u64) is .Some(c) { out.push(c) }
+            from = i + 1u64
         }
     }
-    if s.colour(word, 0u64) is .Some(c) { out.push(c) }
+    if s.colour(text[from..].clone(), 0u64) is .Some(c) { out.push(c) }
     out
 }
 

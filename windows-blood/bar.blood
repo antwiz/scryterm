@@ -377,8 +377,7 @@ priv fn Tab.why(t: Tab) -> str {
 /// A folder as a prompt would show it.
 pub fn tilde(dir: str, home: str) -> str {
     if home.is_empty() || dir.len() < home.len() { return dir.clone() }
-    let start: str = dir[0u64..home.len()].clone()
-    if std.text.ascii_lower_str(start) != std.text.ascii_lower_str(home) { return dir.clone() }
+    if !std.text.ascii_lower_str(dir).starts_with(std.text.ascii_lower_str(home)) { return dir.clone() }
     if dir.len() == home.len() { return "~" }
     if dir.byte(home.len()) != '\\' { return dir.clone() }
     "~${dir[home.len()..]}"

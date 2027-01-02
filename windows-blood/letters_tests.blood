@@ -1,0 +1,104 @@
+namespace scry
+
+/// Letters of two, three and four bytes put in at every place there is, one at a
+/// time. A cut inside one of them would stop Scry and every window with it.
+priv fn with_letters(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in 0..=text.len() {
+        if !std.text.is_char_boundary(text, i) { continue }
+        for odd in ["é", "│", "🦊", "h──", "\u{a0}"] { out.push("${text[0u64..i]}$odd${text[i..]}") }
+    }
+    out
+}
+
+test "what a program draws beside an address does not stop Scry" {
+    // Claude Code's own first screen, whose lines run on from an `h`.
+    assert printed_urls("╭─── Claude Code ───╮\n│ path─────── tech│ h│h─h✻ ╰╯").is_empty()
+    assert printed_urls("│ http://localhost:5173/é │ https://127.0.0.1:8443│").len() == 2u64
+    assert printed_urls("│http://localhost:5173/app│")[0u64].1 == "http://localhost:5173/app"
+    for s in with_letters("h http://localhost:5173/app, https://[::1]:80 http://0.0.0.0:9") { let _ = printed_urls(s) }
+    for s in with_letters("port 5173 is in use. ('127.0.0.1', 8000): address already in use\nEADDRINUSE :::3000") { let _ = port_taken(s) }
+    for s in with_letters("https://a-b.trycloudflare.com/x h") { let _ = public_url(s) }
+    for s in with_letters("\"C:\\a b\\node.exe\" --port=51 PORT=3 C:\\x\\vite.js") {
+        let _ = command_words(argv_of(s))
+        let _ = port_asked(argv_of(s))
+    }
+}
+
+test "a command line may be in any language" {
+    assert argv_of("\"C:\\Zoë 🦊\\node.exe\" --port=3 é")[0u64] == "C:\\Zoë 🦊\\node.exe"
+    assert argv_of("a \"\" b").len() == 3u64 && argv_of("  a  b ").len() == 2u64
+}
+
+test "text is cut only between letters" {
+    assert says_at("a│b", 1u64, "│") && !says_at("a│b", 2u64, "│") && !says_at("ab", 1u64, "bc") && !says_at("ab", 9u64, "")
+    assert first_bytes("a│b", 2u64) == "a" && first_bytes("a│b", 4u64) == "a│" && first_bytes("ab", 9u64) == "ab"
+    assert tilde("C:\\Users\\Zoë\\x", "C:\\Users\\Zo1") == "C:\\Users\\Zoë\\x"
+    assert tilde("C:\\Users\\Zoë\\x", "c:\\users\\Zoë") == "~\\x"
+    for s in with_letters("C:\\Users\\me\\src\\app") {
+        let _ = tilde(s, "C:\\Users\\me")
+        let _ = tilde("C:\\Users\\me\\src", s)
+        let _ = folder_name(s)
+        let _ = base_name(s)
+        let _ = tab_name(s)
+        for room in 0u64..12u64 { let _ = short_dir(s, room) }
+        for wide in 1u64..9u64 { for (a, b) in wrapped(s, wide) { let _ = s[a..b].clone() } }
+    }
+    for s in with_letters("✳ C:\\Windows\\powershell.exe - git log") { let _ = tab_name(s) }
+}
+
+test "what git and the web answer is read whatever is in it" {
+    for s in with_letters("diff --git a/src/x.rs b/src/x.rs\n--- a/src/x.rs\n+++ b/src/x.rs\n@@ -1,2 +3,4 @@ fn\n-a\n+b\n") { let _ = read_patch(s) }
+    for s in with_letters("? new.txt\0! target/x\0# branch.oid 0123456789\0" ) {
+        let _ = read_status(s)
+        let _ = read_left(s, "0123456789")
+    }
+    for s in with_letters("ref: refs/heads/main") { let _ = head_branch(s) }
+    for s in with_letters("0123456789abcdef") { let _ = head_branch(s) }
+    for s in with_letters("2026-12-05T09:00:07.5+01:00") { let _ = read_stamp(.Some(s.clone())) }
+    for s in with_letters("git@github.com:a/b.git") { let _ = read_remote(s) }
+    for s in with_letters("https://me@github.com:443/a/b.git/") { let _ = read_remote(s) }
+    for s in with_letters("[remote \"origin\"]\n url = x\n") { let _ = git_value(s, "remote", "origin", "url") }
+    for n in 590u64..602u64 { let _ = refusal_in("{\"message\":\"${std.text.repeat("x", n - 12u64)}│││\"}") }
+}
+
+test "colours and marks in a file are between its letters" {
+    for (file, line) in [
+        ("a.rs", "let x = \"a\\n\"; // 'c' /* d */"), ("a.py", "@x def f(s='''a'''): # b"), ("a.toml", "[a.b] key-x = \"v\" # c"),
+        ("a.ps1", r#"$env:A = "b`"c" <# d #>"#), ("a.json", "{\"a\": [1.5e3, true]}"), ("a.html", "<a href=\"x\">&amp;</a><!-- c -->"),
+        ("a.css", ".a { color: #fff; } /* b */"), ("a.sh", r#"echo "${A}" 'b' $C # d"#), ("a.md", "- [x] **a** `b` [c](d \"e\") <f> _g_ # h"),
+    ] {
+        let l: Language = language_of(file)
+        for s in with_letters(line) {
+            for state in 0u8..3u8 {
+                let got: Vec<Token> = []
+                let _ = read_line(l, s, state, true, mut got)
+                for t in got { assert std.text.is_char_boundary(s, t.from) && std.text.is_char_boundary(s, std.num.min(s.len(), t.to)) }
+            }
+            for k in spans_of(s, 0u64) { assert std.text.is_char_boundary(s, k.from) && std.text.is_char_boundary(s, k.to) && std.text.is_char_boundary(s, k.inner) && std.text.is_char_boundary(s, k.inner_end) }
+            if item_of(s) is .Some((a, b)) { assert std.text.is_char_boundary(s, a) && std.text.is_char_boundary(s, b) }
+        }
+    }
+}
+
+test "themes, rules and secrets are read whatever is in them" {
+    for s in with_letters("@base \"scry\"; .tab { color: light-dark(#fff, var(--x)); } /* a */") {
+        let sheet: Sheet = Sheet.read("", s, "", true)
+        for d in sheet.all { let _ = sheet.colours([d.rule.clone()], d.key) }
+    }
+    for s in with_letters("#fff light-dark(#000, #111) var(--a)") {
+        let sheet: Sheet = Sheet { all: [Decl { rule: ".a", key: "glow", value: s.clone(), half: 0u8 }], light: false }
+        let _ = sheet.colours([".a"], "glow")
+    }
+    for s in with_letters("dir ~/src/* = neon") { let _ = read_rule(s) }
+    for s in with_letters("C:\\x\\ssh.exe -p 22 me@host") { let _ = ssh_host(s) }
+    for s in with_letters("a {x} {y") { let _ = fill_facts(s, [("x", "é")]) }
+    let k: Keeper = mac()
+    let b: Blanks = Blanks.new()
+    for s in with_letters("curl -u me:hunter2 $$env:TOKEN=\"abc\" postgres://a:b@c --token x") {
+        let _ = k.blank(b, s, true)
+        let _ = k.why(s)
+        let _ = k.why_dos(s)
+    }
+    for s in with_letters("cmd /c type .env") { let _ = k.why(s) }
+}

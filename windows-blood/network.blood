@@ -145,22 +145,21 @@ pub fn lan_address() -> str needs { Sockets } {
 /// A command line in its words.
 pub fn argv_of(line: str) -> Vec<str> {
     let out: Vec<str> = []
-    let (word, open, some): (str, bool, bool) = ("", false, false)
+    let (from, open, some): (u64, bool, bool) = (0u64, false, false)
     for i in 0..line.len() {
         let b: u8 = line.byte(i)
         if b == '"' {
             open = !open
             some = true
         } else if b == ' ' && !open {
-            if some { out.push(word) }
-            word = ""
+            if some { out.push(std.text.replace(line[from..i].clone(), "\"", "")) }
+            from = i + 1u64
             some = false
         } else {
-            word.push_byte(b)
             some = true
         }
     }
-    if some { out.push(word) }
+    if some { out.push(std.text.replace(line[from..].clone(), "\"", "")) }
     out
 }
 
@@ -280,10 +279,10 @@ pub fn printed_urls(text: str) -> Vec<(u32, str)> {
     for i in 0..text.len() {
         if text.byte(i) != 'h' { continue }
         for scheme in ["http://", "https://"] {
-            if i + scheme.len() > text.len() || text[i..i + scheme.len()] != scheme { continue }
+            if !says_at(text, i, scheme) { continue }
             for host in ["localhost", "127.0.0.1", "0.0.0.0", "[::1]"] {
                 let colon: u64 = i + scheme.len() + host.len()
-                if colon >= text.len() || text[i + scheme.len()..colon] != host || text.byte(colon) != ':' { continue }
+                if colon >= text.len() || !says_at(text, i + scheme.len(), host) || text.byte(colon) != ':' { continue }
                 let end: u64 = digits_from(text, colon + 1u64)
                 let port: u32 = port_in(text[colon + 1u64..end].clone())
                 if port == 0u32 { continue }
@@ -318,7 +317,7 @@ pub fn port_taken(text: str) -> u32 {
             }
             if found == 0u32 && taken < low.len() {
                 let end: u64 = taken
-                while end > 0u64 && " :)".contains(low[end - 1u64..end]) { end -= 1u64 }
+                while end > 0u64 && (low.byte(end - 1u64) == ' ' || low.byte(end - 1u64) == ':' || low.byte(end - 1u64) == ')') { end -= 1u64 }
                 let from: u64 = end
                 while from > 0u64 && low.byte(from - 1u64) >= '0' && low.byte(from - 1u64) <= '9' { from -= 1u64 }
                 found = port_in(low[from..end].clone())

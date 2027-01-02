@@ -126,7 +126,7 @@ pub fn read_status(text: str) -> Vec<Changed> {
     while i < parts.len() && out.len() < CHANGED_MAX {
         let line: str = parts[i].clone()
         i += 1u64
-        if line.len() < 3u64 { continue }
+        if line.len() < 3u64 || line.byte(1u64) != ' ' { continue }
         match line.byte(0u64) {
             '?' => out.push(Changed { path: line[2u64..].clone(), kind: .New }),
             '1' => {
@@ -232,7 +232,7 @@ pub fn read_patch(text: str) -> Vec<Changed> {
             out[i].path = line[6u64..].trim_end().clone()
         } else if line.starts_with("@@ -") {
             let f: Vec<str> = std.text.splitn(line, " ", 4u64)
-            if f.len() < 4u64 { continue }
+            if f.len() < 4u64 || !f[2u64].starts_with("+") { continue }
             let (_, gone): (u64, u64) = span_of(f[1u64][1u64..].clone())
             let (from, count): (u64, u64) = span_of(f[2u64][1u64..].clone())
             out[i].hunks.push(Hunk { from, count, gone })
@@ -256,7 +256,8 @@ priv fn span_of(text: str) -> (u64, u64) {
 priv fn twin_path(text: str) -> str {
     if text.len() < 5u64 { return "" }
     let half: u64 = (text.len() - 1u64) / 2u64
-    if half > 2u64 && text.starts_with("a/") { text[2u64..half].clone() } else { "" }
+    // Two names that are not the same can have half of a letter in the middle.
+    if half > 2u64 && text.starts_with("a/") && text.byte(half) == ' ' { text[2u64..half].clone() } else { "" }
 }
 
 /// Puts what the patch says of each file with the files.
@@ -407,7 +408,7 @@ pub fn read_worktrees(text: str) -> Vec<Tree> {
 pub fn head_branch(text: str) -> str {
     let line: str = text.trim()
     if line.starts_with("ref: refs/heads/") { return untrusted_text(line[16u64..].clone(), 120u64) }
-    if line.len() >= 8u64 { return untrusted_text(line[0u64..8u64].clone(), 8u64) }
+    if line.len() >= 8u64 { return untrusted_text(first_bytes(line, 8u64), 8u64) }
     ""
 }
 
