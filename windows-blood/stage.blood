@@ -511,9 +511,9 @@ pub fn spark(mut app: App, pane: u64, cause: Cause, now: u64) {
     if app.hidden || app.m.skin.bursts.len() != CAUSES { return }
     let .Some((ti, pi)) = app.m.find(pane) else { return }
     if ti != app.m.active || !app.m.tabs[ti].panes[pi].is_shell() { return }
-    // Enter and the keys that erase are typing where a theme gives them no more.
+    // The keys that erase are typing where a theme gives them no more.
     let i: u64 = cause.ix()
-    if (i == 1u64 || i == 2u64) && app.m.skin.bursts[i] is .None { i = 0u64 }
+    if cause == Cause.Erase && app.m.skin.bursts[i] is .None { i = Cause.Typing.ix() }
     let .Some(b) = app.m.skin.bursts[i] else { return }
     let a: Area = app.m.text_area(ti, pane)
     let (cw, ch): (f32, f32) = (app.metrics.cell_w, app.metrics.cell_h)

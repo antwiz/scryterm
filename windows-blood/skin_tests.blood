@@ -32,6 +32,12 @@ test "a theme's sparks take what the bare rule says" {
     assert k.bursts[0u64] is .None && k.parts_of[0].colour == .Some(0x010203u32)
 }
 
+test "running a command throws nothing, whatever a theme says" {
+    let s: Sheet = Sheet.read("", "particles { count: 9; } particles.enter { count: 9; } particles.success { count: 9; } particles.failure { count: 9; }", "", false)
+    let k: Skin = provide { std.sys.SystemFs } { Skin.read(s, Palette.plain(), Settings {}) }
+    assert k.bursts.len() == CAUSES && !k.bursts.any(|b| b is .Some(_))
+}
+
 test "a drawing is only looked for beside its theme" {
     let s: Sheet = Sheet.read("", "icons { source: \"../../x.sprite\"; } sprite.tab { source: \"sprites/a.sprite\"; } sprite.pane { source: \"C:/a.sprite\"; }", "D:\\t", false)
     assert s.value("icons", "source") == .Some("") && s.value("sprite.pane", "source") == .Some("")

@@ -301,9 +301,6 @@ public final class TerminalView: NSView {
             let trigger: TerminalRenderer.Options.ParticleTrigger? =
                 switch event {
                 case .bell: .bell
-                // An unknown status is neither: a shell that reports none would
-                // otherwise celebrate every command.
-                case .command(.finished(exitCode: let code?)): code == 0 ? .success : .failure
                 default: nil
                 }
             if let trigger, renderer.emitParticles(trigger, atCell: cursorCell) {
@@ -809,17 +806,19 @@ public final class TerminalView: NSView {
         }
     }
 
-    /// Return and Backspace get bursts of their own when the theme gives
-    /// them one; every other key, and those two without, get typing's.
+    /// Backspace gets a burst of its own when the theme gives it one; every
+    /// other key, and Backspace without, gets typing's. Return gets none, so
+    /// running a command throws nothing.
     private func emitKeyParticles(for event: NSEvent) -> Bool {
         let cell = cursorCell
-        let own: TerminalRenderer.Options.ParticleTrigger? =
-            switch event.keyCode {
-            case 36, 76: .enter  // Return, keypad Enter
-            case 51, 117: .erase  // Delete (backspace), forward delete
-            default: nil
-            }
-        if let own, renderer.emitParticles(own, atCell: cell) { return true }
+        switch event.keyCode {
+        case 36, 76:  // Return, keypad Enter
+            return false
+        case 51, 117:  // Delete (backspace), forward delete
+            if renderer.emitParticles(.erase, atCell: cell) { return true }
+        default:
+            break
+        }
         return renderer.emitParticles(.typing, atCell: cell)
     }
 

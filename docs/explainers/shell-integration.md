@@ -10,7 +10,7 @@
 | `OSC 133;D;<status>` | it ended, with its exit status |
 | `OSC 7;file://host/path` | the working directory |
 
-Prompt colouring, success and failure particles, `{command}` in sprite speech,
+Prompt colouring, `{command}` in sprite speech,
 tab details and the end of an agent's turn all depend on these. Most shells
 send none of them unless set up to, which is why the terminal installs it.
 

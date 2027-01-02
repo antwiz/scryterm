@@ -80,16 +80,11 @@ public final class TerminalRenderer {
         public enum ParticleTrigger: Hashable, Sendable {
             /// A keystroke that sent input, at the cursor.
             case typing
-            /// Return. Falls back to `typing` when a theme gives it nothing.
-            case enter
-            /// Backspace or delete. Falls back to `typing` likewise.
+            /// Backspace or delete. Falls back to `typing` when a theme gives
+            /// it nothing.
             case erase
             /// BEL, at the cursor.
             case bell
-            /// A shell command finished with status zero (OSC 133).
-            case success
-            /// A shell command finished with any other status.
-            case failure
             /// A pane raised an alert: a notification, or a program blocked.
             case alert
         }

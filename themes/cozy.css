@@ -15,7 +15,7 @@
  *
  * - The page is light, so the ANSI colours are muted pigments -- rose,
  *   sage, honey, dusk blue -- and min-contrast keeps a pale one readable.
- * - Nothing glows or adds light; particles are crumbs, petals and sparkles.
+ * - Nothing glows or adds light; particles are crumbs and petals.
  * - The outlines are cocoa rather than black, in the chrome and the art.
  * - The chrome stays slight: a fine knit at half size, narrow margins and a
  *   low tab bar, so the room goes to the text.
@@ -153,13 +153,6 @@ particles.erase   { count: 5; color: var(--oat-deep) var(--latte); size: 0.12; l
 /* A bell rings out in rose petals. */
 particles.bell    { count: 14; color: var(--rose) #f6b8c0 var(--rose-deep); shape: dot; size: 0.22;
                     lifetime: 0.9; speed: 5; spread: 360; drag: 3; gravity: 4; }
-/* Success sprinkles honey-gold sparkles along the line. */
-particles.success { count: 12; color: var(--honey) #f2c45e #fff0b8; shape: star; size: 0.45;
-                    lifetime: 1.1; origin: line; speed: 0.6; direction: 270; spread: 60;
-                    gravity: -0.5; wobble: 0.3; flicker: 0.4; }
-/* Failure is a little grey drizzle. */
-particles.failure { count: 10; color: #8aa0c4 #5a6a8a; shape: dot; size: 0.12; lifetime: 0.7;
-                    origin: line; speed: 2; direction: 90; spread: 10; gravity: 20; }
 particles.alert   { count: 1; color: var(--rose); shape: ring; size: 0.6; lifetime: 0.8;
                     speed: 0; growth: 4; variation: 0; }
 
@@ -254,7 +247,6 @@ bubble { background: var(--cream-hi); color: var(--cocoa); border-color: var(--l
   /* Crumbs show darker against a cream page, and lighter against this one. */
   particles.typing  { color: var(--latte) #c8a07a #e8c89a; }
   particles.erase   { color: #6e5a4e var(--latte); }
-  particles.failure { color: #9cb8e4 #7a90b8; }
 
   bubble { background: #46342c; color: var(--cocoa); border-color: var(--latte); }
 }

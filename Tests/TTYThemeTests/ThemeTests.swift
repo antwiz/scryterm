@@ -475,21 +475,19 @@ private func contrast(_ a: ThemeColor, _ b: ThemeColor) -> Double {
 @Test func everyTriggerAndMotionResolves() throws {
     let particles = try resolve(
         """
-        particles.success { count: 10; shape: star; origin: line; drag: 3; growth: 2;
+        particles.bell    { count: 10; shape: star; origin: line; drag: 3; growth: 2;
                             flicker: 0.5; wobble: 0.3; blend: add; pixel: 0.1; }
-        particles.enter   { count: 4; shape: spark; }
+        particles.typing  { count: 4; shape: spark; }
         particles.erase   { count: 4; }
-        particles.failure { count: 2; shape: glow; }
         particles.alert   { count: 1; shape: ring; }
         """
     ).particles
-    let success = try #require(particles[.success])
-    #expect(success.shape == .star && success.origin == .line && success.blend == .add)
-    #expect(success.drag == 3 && success.growth == 2)
-    #expect(success.flicker == 0.5 && success.wobble == 0.3 && success.pixel == 0.1)
-    #expect(particles[.enter]?.shape == .spark)
+    let bell = try #require(particles[.bell])
+    #expect(bell.shape == .star && bell.origin == .line && bell.blend == .add)
+    #expect(bell.drag == 3 && bell.growth == 2)
+    #expect(bell.flicker == 0.5 && bell.wobble == 0.3 && bell.pixel == 0.1)
+    #expect(particles[.typing]?.shape == .spark)
     #expect(particles[.erase]?.growth == -0.5, "unsaid, a particle shrinks to half as it fades")
-    #expect(particles[.failure]?.shape == .glow)
     #expect(particles[.alert]?.shape == .ring)
     #expect(particles[.erase]?.blend == .normal && particles[.erase]?.origin == .cursor)
 }

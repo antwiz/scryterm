@@ -2,14 +2,15 @@
 /// and icons (`docs/themes.md`). What a theme leaves out costs nothing.
 namespace scry
 
-/// What sets off a burst of a theme's own.
+/// What sets off a burst of a theme's own. Running a command is not one of them:
+/// it throws nothing when Return is pressed, nor when it ends.
 @derive(Copy, Eq, Show)
-pub enum Cause { Typing, Enter, Erase, Bell, Success, Failure, Alert }
+pub enum Cause { Typing, Erase, Bell, Alert }
 
-pub const CAUSES: u64 = 7u64
+pub const CAUSES: u64 = 4u64
 
 pub fn Cause.ix(c: Cause) -> u64 {
-    match c { .Typing => 0u64, .Enter => 1u64, .Erase => 2u64, .Bell => 3u64, .Success => 4u64, .Failure => 5u64, .Alert => 6u64 }
+    match c { .Typing => 0u64, .Erase => 1u64, .Bell => 2u64, .Alert => 3u64 }
 }
 
 pub struct Burst {
@@ -225,7 +226,7 @@ pub fn Skin.read(s: Sheet, p: Palette, set: Settings) -> Skin needs { std.sys.Fs
     if set.contrast > 0.0 { k.least_contrast = set.contrast }
     if set.glow >= 0.0 { k.glow = set.glow }
     if set.glow_decay > 0.0 { k.glow_decay = set.glow_decay }
-    for name in ["typing", "enter", "erase", "bell", "success", "failure", "alert"] { k.bursts.push(burst(s, name)) }
+    for name in ["typing", "erase", "bell", "alert"] { k.bursts.push(burst(s, name)) }
     let read: Vec<(str, u64)> = []
     if set.sprites {
         let scale: f32 = set.sprite_scale * s.number(term, "sprite-scale", 1.0, 0.25, 8.0)

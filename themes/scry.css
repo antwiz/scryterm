@@ -115,14 +115,6 @@ badge:activity  { shape: dot; size: 4; color: #6a6778; }
 progress        { color: var(--accent); background: var(--line); thickness: 2; }
 progress:failed { color: var(--bad); }
 
-/* A finished command says so where it ended: a few sparks for a success, a
-   short drizzle for a failure. Small, so they never cover the output. */
-particles.success { count: 8; color: #9ce6a8 var(--good) #e6fff0; shape: star; size: 0.32;
-                    lifetime: 0.9; origin: line; speed: 0.6; direction: 270; spread: 60;
-                    gravity: -0.5; flicker: 0.3; }
-particles.failure { count: 8; color: var(--bad) #ff8a93; shape: dot; size: 0.12; lifetime: 0.7;
-                    origin: line; speed: 2; direction: 90; spread: 10; gravity: 20; }
-
 /* By day: soft white with the same violet accent, deepened to hold its
    contrast, and a palette mixed for paper rather than for light. Nothing
    glows. */
@@ -147,6 +139,4 @@ particles.failure { count: 8; color: var(--bad) #ff8a93; shape: dot; size: 0.12;
   tab-detail          { color: #8a8796; }
   tab-detail:active   { color: #6d6a7b; }
   badge:activity      { color: #b3b0c0; }
-
-  particles.success { color: var(--good) #6fd28c #1f7a3c; }
 }

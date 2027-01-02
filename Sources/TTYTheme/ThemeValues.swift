@@ -210,20 +210,14 @@ public struct ProgressStyles: Equatable, Sendable {
     public init() {}
 }
 
-/// What sets off a burst of particles.
+/// What sets off a burst of particles. Running a command does not.
 public enum ParticleTrigger: String, CaseIterable, Sendable {
     /// A keystroke that sent input, at the cursor.
     case typing
-    /// Return. Without its own burst, a Return is typing like any key.
-    case enter
-    /// Backspace or delete, likewise.
+    /// Backspace or delete. Without its own burst, it is typing like any key.
     case erase
     /// BEL, at the cursor.
     case bell
-    /// A shell command finished with status zero (OSC 133).
-    case success
-    /// A shell command finished with any other status.
-    case failure
     /// A pane raised an alert: a notification, or a program blocked on you.
     case alert
 }

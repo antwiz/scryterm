@@ -118,11 +118,8 @@ public enum ThemeBridge {
             let key: TerminalRenderer.Options.ParticleTrigger =
                 switch trigger {
                 case .typing: .typing
-                case .enter: .enter
                 case .erase: .erase
                 case .bell: .bell
-                case .success: .success
-                case .failure: .failure
                 case .alert: .alert
                 }
             options.particles[key] = emitter

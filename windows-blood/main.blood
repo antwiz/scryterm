@@ -1017,7 +1017,7 @@ pub fn typed(mut app: App, ev: ui.engine.HostEvent, ime: str, now: u64) needs { 
         if ev.a == ui.engine.HOST_KEY_ENTER && ev.kind == ui.engine.EV_KEY { entered(mut app.m.tabs[ti].panes[pi], now) }
         if app.m.tabs[ti].panes[pi].turn.mood != was { app.m.dirty = true }
         let id: u64 = app.m.tabs[ti].panes[pi].id
-        if ev.kind != ui.engine.EV_KEY { spark(mut app, id, .Typing, now) } else if ev.a == ui.engine.HOST_KEY_ENTER { spark(mut app, id, .Enter, now) } else if ev.a == ui.engine.HOST_KEY_BACKSPACE { spark(mut app, id, .Erase, now) }
+        if ev.kind != ui.engine.EV_KEY { spark(mut app, id, .Typing, now) } else if ev.a == ui.engine.HOST_KEY_BACKSPACE { spark(mut app, id, .Erase, now) }
     }
     to_pane(mut app, ti, pi, ev, ime, now)
 }

@@ -678,9 +678,6 @@ pub fn read_panes(mut app: App, now: u64) needs { Desk } {
                         .Prompted(code) => {
                             app.m.tabs[ti].panes[pi].notices.code = code
                             let seen: bool = app.in_use(ti, pi)
-                            if app.m.tabs[ti].panes[pi].busy && app.m.tabs[ti].panes[pi].agent is .None && code is .Some(c) {
-                                spark(mut app, pane, if c == 0i64 { Cause.Success } else { Cause.Failure }, now)
-                            }
                             let first: str = app.m.tabs[ti].panes[pi].at_prompt(seen, now)
                             if !first.is_empty() { send(mut app, pane, std.bytes.of_str(first)) }
                         }

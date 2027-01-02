@@ -346,16 +346,15 @@ sets it off:
 
 | Trigger | Fires |
 | --- | --- |
-| `typing` | on each keystroke, at the cursor |
-| `enter`, `erase` | on Return, and on Backspace or Delete; without one, those keys are `typing` |
+| `typing` | on each keystroke but Return, at the cursor |
+| `erase` | on Backspace or Delete; without one, those keys are `typing` |
 | `bell` | on a bell |
-| `success`, `failure` | when a shell command finishes (OSC 133), by its exit status |
 | `alert` | when a pane raises an alert: a notification, or a program blocked on you |
 
 ```css
 particles         { pixel: 0.08; blend: add; }   /* a bare rule reaches every trigger */
-particles.enter   { count: 14; shape: spark; speed: 16; gravity: 40; drag: 2; }
-particles.success { count: 24; shape: glow; origin: line; growth: -0.8; flicker: 0.3; }
+particles.typing  { count: 6; shape: spark; speed: 16; gravity: 40; drag: 2; }
+particles.bell    { count: 24; shape: glow; origin: line; growth: -0.8; flicker: 0.3; }
 particles.alert   { count: 2; shape: ring; growth: 6; speed: 0; }
 ```
 
@@ -374,7 +373,8 @@ particles.alert   { count: 2; shape: ring; growth: 6; speed: 0; }
 Units are cell heights, so a theme's sparks look the same on any display
 and magnify in pixel mode. They are bursts, never ambient: the GPU computes
 each particle's motion from its birth values, and the frame loop rests the
-moment the last one dies.
+moment the last one dies. Running a command throws none: not on Return, and
+not when it finishes.
 
 ## Sprites
 

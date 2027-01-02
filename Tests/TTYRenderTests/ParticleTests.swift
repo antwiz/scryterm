@@ -260,10 +260,10 @@ private func centre(_ column: Double, _ row: Double, _ fonts: FontStack) -> (x: 
         emitter.speed = 10  // streak = size + speed * 0.05 = 0.8 heights
         emitter.spread = 0
         emitter.direction = 0
-        $0.particles[.enter] = emitter
+        $0.particles[.typing] = emitter
     })
     renderer.clock = { 0 }
-    renderer.emitParticles(.enter, atCell: (5, 2))
+    renderer.emitParticles(.typing, atCell: (5, 2))
     let frame = Frame(try renderer.renderImage(try blankState()), metrics: fonts.metrics)
     let (x, y) = centre(5, 2, fonts)
     let height = Double(fonts.metrics.cellHeight)
@@ -276,12 +276,12 @@ private func centre(_ column: Double, _ row: Double, _ fonts: FontStack) -> (x: 
         var emitter = still(48)
         emitter.size = 0.4
         emitter.origin = .line
-        $0.particles[.success] = emitter
+        $0.particles[.alert] = emitter
     })
     renderer.clock = { 0 }
     let state = try blankState(columns: 20, rows: 5)
     _ = try renderer.renderImage(state)  // learns the row's width
-    renderer.emitParticles(.success, atCell: (2, 3))
+    renderer.emitParticles(.alert, atCell: (2, 3))
     let frame = Frame(try renderer.renderImage(state), metrics: fonts.metrics)
     let lit = (0..<20).filter { frame.contains(red, column: $0, row: 3) }
     #expect(lit.count > 8, "across the row, not just at the cursor")

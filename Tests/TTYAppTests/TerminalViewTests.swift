@@ -481,6 +481,21 @@ private func mouseEvent(type: NSEvent.EventType, at point: NSPoint) -> NSEvent {
     #expect(view.renderer.particlesAnimating)
 }
 
+@MainActor
+@Test func runningACommandThrowsNoParticles() throws {
+    let view = try makeView(script: "cat")
+    defer { view.session.terminate() }
+    view.apply(try stylesheet("particles.typing { count: 7; lifetime: 2; }"))
+    let key = NSEvent.keyEvent(
+        with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+        context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false,
+        keyCode: 36
+    )!
+    view.keyDown(with: key)
+    view.receive([.command(.finished(exitCode: 0)), .command(.finished(exitCode: 1))], visible: true)
+    #expect(view.renderer.liveParticles == 0)
+}
+
 // MARK: - Focus reporting
 
 /// A program that shows what it reads: no line buffering and no echo, so the

@@ -158,14 +158,6 @@ particles.erase   { count: 6; color: #c9b48a #b39a6c var(--paper-hi); size: 0.14
 /* A bell spatters vermilion, as if the inkpot were knocked. */
 particles.bell    { count: 18; color: var(--vermilion) #c2432a; shape: dot; size: 0.22;
                     lifetime: 0.8; speed: 6; spread: 360; drag: 4; growth: 0.3; }
-/* A command that succeeds is gilded: flecks of gold leaf drift down the
-   line it finished on. */
-particles.success { count: 14; color: var(--gold) var(--gold-hi); shape: star; size: 0.5;
-                    lifetime: 1.2; origin: line; speed: 0.6; direction: 90; spread: 40;
-                    gravity: 1.5; wobble: 0.25; flicker: 0.5; }
-/* One that fails is blotted. */
-particles.failure { count: 3; color: var(--ink); shape: dot; size: 0.7; lifetime: 0.9;
-                    speed: 0.4; growth: 1.2; variation: 0.6; }
 /* A summons is sealed: a ring of wax spreads from where you were writing. */
 particles.alert   { count: 1; color: var(--vermilion); shape: ring; size: 0.6; lifetime: 0.7;
                     speed: 0; growth: 5; variation: 0; }
@@ -259,8 +251,6 @@ bubble { background: var(--paper-hi); color: var(--ink); border-color: var(--och
   /* A nib at night throws embers off the candle, not ink. */
   particles.typing  { color: #e0602a #a8421c #f2a540; }
   particles.erase   { color: #6e5a44 #4a3a2a #8a7458; }
-  /* A failure is soot, spreading dark red. */
-  particles.failure { color: #5e1c10; }
 
   /* The owl is on its night watch and the candle burns over a dark page. Both
      are drawn for it: an outline meant for parchment is lost on this sheet. */

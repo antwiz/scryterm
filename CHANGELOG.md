@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Running a command no longer throws particles, in any theme: not on Return,
+  and not when it succeeds or fails. `particles.enter`, `.success` and
+  `.failure` in a theme of your own do nothing now.
+
 ## 0.1.1 -- 2026-12-24
 
 - Text that just changed glows for far less power, most of all while an
