@@ -41,7 +41,7 @@ pub fn Model.has(m: Model, i: u64) -> bool {
         PORTS => !q.served.is_empty() || !q.nets.is_empty(),
         CONTAINERS => !q.containers.is_empty(),
         HISTORY => !q.past.log.is_empty(),
-        _ => !q.root.is_empty(),
+        _ => !q.root.is_empty() || !q.changes.is_empty(),
     }
 }
 
@@ -104,7 +104,7 @@ priv fn column(m: Model, list: Vec<u64>, a: Area, all: bool) -> Vec<Place> {
 
 /// How tall what is above the sections is: the repository and its changes, or
 /// only the folder.
-pub fn Model.top_tall(m: Model) -> f32 { if m.panel.root.is_empty() { 48.0 } else { 70.0 } }
+pub fn Model.top_tall(m: Model) -> f32 { if m.panel.root.is_empty() && m.panel.changes.is_empty() { 48.0 } else { 70.0 } }
 
 /// The sections of the panel, where they are in the window.
 pub fn Model.places(m: Model) -> Vec<Place> {
@@ -358,7 +358,7 @@ priv fn empty_words(m: Model, i: u64) -> str {
     let q: view Panel = m.panel
     if !q.why[i].is_empty() { return q.why[i].clone() }
     let about_repo: bool = i != PORTS && i != CONTAINERS && i != FILES
-    if about_repo && q.root.is_empty() { return "Not in a Git repository" }
+    if about_repo && q.root.is_empty() && q.changes.is_empty() { return "Not in a Git repository" }
     match i {
         CHANGES => if q.looked { "No changes since the last commit" } else { "Looking…" },
         FILES => if q.read[FILES] { "Empty folder" } else { "Looking…" },
@@ -388,7 +388,7 @@ pub fn trees_shown(m: Model) -> (Vec<u64>, u64) {
     (out, idle)
 }
 
-priv fn same_dir(a: str, b: str) -> bool { std.text.ascii_lower_str(a) == std.text.ascii_lower_str(b) }
+pub fn same_dir(a: str, b: str) -> bool { std.text.ascii_lower_str(a) == std.text.ascii_lower_str(b) }
 
 /// The shells whose folder is in a checkout, as tab and pane.
 pub fn Model.people_in(m: Model, root: str) -> Vec<(u64, u64)> {
@@ -494,13 +494,14 @@ priv fn draw_top(m: Model, w: f32, mut v: ui.View<Msg>) {
     let q: view Panel = m.panel
     let pad: f32 = SIDE_PAD
     let pane: view Pane = m.tabs[m.active].panes[m.tabs[m.active].focus]
-    if q.root.is_empty() {
+    if q.root.is_empty() && q.changes.is_empty() {
         let dir: str = pane.dir.clone()
         let _ = put(mut v, untrusted_text(folder_name(dir) ?? "No folder to show", 80u64), pad, 17.0, w - pad * 2.0, faint(p, 0.92), 12.5, ui.FACE_SEMIBOLD)
         let _ = put_cut(mut v, untrusted_text(dir, 200u64), pad, 33.0, w - pad * 2.0, faint(p, 0.5), 10.5, ui.FACE_REGULAR, .Left)
         return
     }
-    let x: f32 = pad + put(mut v, untrusted_text(folder_name(q.root) ?? q.root, 60u64), pad, 21.0, w * 0.5, faint(p, 0.92), 12.5, ui.FACE_SEMIBOLD)
+    let x: f32 = pad + put(mut v, untrusted_text(folder_name(q.top) ?? q.top, 60u64), pad, 21.0, w * 0.5, faint(p, 0.92), 12.5, ui.FACE_SEMIBOLD)
+    if q.root.is_empty() { let _ = put(mut v, "not in Git", x + 10.0, 21.5, w - x - 10.0 - pad, faint(p, 0.45), 11.0, ui.FACE_REGULAR) }
     if !pane.branch.is_empty() { let _ = put(mut v, pane.branch, x + 10.0, 21.5, w - x - 10.0 - pad, faint(p, 0.55), 11.0, ui.FACE_REGULAR) }
     let (added, removed): (u64, u64) = totals(q.changes)
     if !q.changes.is_empty() {

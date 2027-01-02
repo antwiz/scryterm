@@ -27,6 +27,8 @@ pub struct Changed {
     /// time.
     pub edits: u64 = 0u64,
     pub was: f32 = 0.0,
+    /// Nobody can say what it was before: it is in no repository.
+    pub blind: bool = false,
 }
 
 /// Lines put in at `from`, counted from one, for `gone` that were there.
@@ -40,7 +42,7 @@ pub struct Hunk {
 /// How much of a file is changed, from 0 to 1. One that is new, gone or not
 /// text is all change.
 pub fn Changed.share(f: Changed) -> f32 {
-    if f.kind == Change.New || f.kind == Change.Deleted || f.binary { return 1.0 }
+    if f.kind == Change.New || f.kind == Change.Deleted || f.binary || f.blind { return 1.0 }
     let (touched, gone): (u64, u64) = (0u64, 0u64)
     for h in f.hunks {
         touched += h.count

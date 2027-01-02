@@ -46,6 +46,7 @@ test "a long trail does not grow" {
 
 test "an agent is known by how it writes its title" {
     assert titled_agent("✳ fix the build") == "claude-code"
-    assert titled_agent("⠋ thinking") == "codex"
+    assert titled_agent("⠋ thinking") == ""
+    assert titled_agent("[ . ] Action Required") == "codex"
     assert titled_agent("vim notes.md") == ""
 }

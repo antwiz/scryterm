@@ -10,6 +10,7 @@ pub extern service Processes {
     fn own_id() -> u32 = "GetCurrentProcessId"
     fn open(rights: u32, inherit: i32, pid: u32) -> u64 = "OpenProcess"
     fn ask(process: u64, what: i32, @ptr mut into: [u8], room: u32, @ptr mut used: [u32]) -> i32 = "NtQueryInformationProcess"
+    fn peek(process: u64, from: u64, @ptr mut into: [u8], room: u64, @ptr mut used: [u64]) -> i32 = "ReadProcessMemory"
 }
 
 pub struct Proc {
@@ -85,6 +86,46 @@ pub fn command_line(pid: u32) -> str needs { Processes } {
     out
 }
 
+priv fn u64_in(b: [u8], at: u64) -> u64 { u32_at(b, at).to_u64() | (u32_at(b, at + 4u64).to_u64() << 32u64) }
+
+priv fn peek_at(p: u64, from: u64, size: u64) -> Option<Vec<u8>> needs { Processes } {
+    if from == 0u64 { return .None }
+    let b: Vec<u8> = std.Vec.filled(size, 0u8)
+    let used: Vec<u64> = [0u64]
+    if Processes.peek(p, from, mut b.view_of_mut(), size, mut used.view_of_mut()) != 0i32 && used[0u64] == size { .Some(b) } else { .None }
+}
+
+/// The folder a program is in, or nothing when Windows will not say. A shell
+/// tells only where it was at its last prompt: after `cd project; claude` that
+/// is still the folder before, and an agent can move on by itself.
+///
+/// Windows has no call for this. Each program's folder is in the block of
+/// settings it was started with, whose place in 64-bit Windows is fixed. Only
+/// agents running in Scry's own panes are asked.
+pub fn folder_within(pid: u32) -> str needs { Processes } {
+    let p: u64 = Processes.open(0x1010u32, 0i32, pid)
+    if p == 0u64 { return "" }
+    let out: str = folder_of_process(p) ?? ""
+    let _ = Processes.close(p)
+    out
+}
+
+priv fn folder_of_process(p: u64) -> Option<str> needs { Processes } {
+    let basic: Vec<u8> = std.Vec.filled(48u64, 0u8)
+    let used: Vec<u32> = [0u32]
+    if Processes.ask(p, 0i32, mut basic.view_of_mut(), 48u32, mut used.view_of_mut()) != 0i32 { return .None }
+    let .Some(at) = peek_at(p, u64_in(basic.view_of(), 8u64) + 0x20u64, 8u64) else { return .None }
+    let .Some(said) = peek_at(p, u64_in(at.view_of(), 0u64) + 0x38u64, 16u64) else { return .None }
+    let long: u64 = said[0u64].to_u64() | (said[1u64].to_u64() << 8u64)
+    if long < 6u64 || long > 2_048u64 { return .None }
+    let .Some(wide) = peek_at(p, u64_in(said.view_of(), 8u64), long) else { return .None }
+    let units: Vec<u16> = []
+    for i in 0..long / 2u64 { units.push((wide[i * 2u64].to_u32() | (wide[i * 2u64 + 1u64].to_u32() << 8u32)).to_u16()) }
+    // `C:\\` keeps its slash, and every other folder is said without one.
+    if units.len() > 3u64 && units[units.len() - 1u64] == 92u16 { let _ = units.try_remove(units.len() - 1u64) }
+    local_dir(try { std.sys.utf16_to_utf8(units)? } catch { std.sys.Utf16Invalid { .. } => return .None })
+}
+
 /// Everything below `root`, nearest first. An id is used again once its
 /// process is gone, so a loop is possible and each is taken once.
 pub fn below(all: Vec<Proc>, root: u32) -> Vec<u64> {
@@ -116,6 +157,33 @@ pub fn program_agent(name: str) -> str {
         "goose" => "goose",
         "amp" => "amp",
         "copilot" => "copilot",
+        "pi" => "pi",
+        "crush" => "crush",
+        "qwen" => "qwen",
+        "droid" => "droid",
+        "cursor-agent" => "cursor-agent",
         _ => "",
     }
+}
+
+/// Whether a program only runs another, which its command line names.
+pub fn is_runner(name: str) -> bool { name == "node" || name == "bun" || name == "deno" }
+
+/// The agent a script is. One installed with npm runs as `node` and the path of
+/// its package, never under a name of its own.
+pub fn script_agent(line: str) -> str {
+    let low: str = std.text.replace(std.text.ascii_lower_str(line), "/", "\\")
+    for (path, name) in [
+        ("\\@anthropic-ai\\claude-code\\", "claude-code"),
+        ("\\@openai\\codex\\", "codex"),
+        ("\\@google\\gemini-cli\\", "gemini"),
+        ("\\@qwen-code\\qwen-code\\", "qwen"),
+        ("\\pi-coding-agent\\", "pi"),
+        ("\\opencode-ai\\", "opencode"),
+        ("\\@github\\copilot\\", "copilot"),
+        ("\\@sourcegraph\\amp\\", "amp"),
+    ] {
+        if low.contains(path) { return name.clone() }
+    }
+    ""
 }

@@ -8,7 +8,9 @@ priv fn after_titles(titles: Vec<str>) -> Mood {
 
 test "a title tells an agent's turn" {
     assert after_titles(["◐ fix the build"]) == Mood.Working
+    assert after_titles(["⠋ x", "[ ! ] Action Required", "[ . ] Action Required"]) == Mood.Waiting
     assert after_titles(["◐ fix the build", "◑ fix the build", "✳ fix the build"]) == Mood.Done
+    assert after_titles(["✳ Claude Code"]) == Mood.Idle
     assert after_titles(["⠋ project"]) == Mood.Working
     assert after_titles(["⠋ project", "project"]) == Mood.Done
     assert after_titles(["[ ! ] Action Required"]) == Mood.Waiting

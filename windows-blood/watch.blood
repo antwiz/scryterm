@@ -1,0 +1,468 @@
+/// What changes on disk in the folders the panes are in. Windows says which
+/// paths, as they change, so nothing is listed over and over to find out.
+///
+/// In a repository that is the cue to ask git. Anywhere else there is no git to
+/// ask, and what Windows says is all there is: which files were made, written
+/// and deleted since Scry began to look.
+namespace scry
+
+pub extern service Folders {
+    fn open(@ptr name: [u16], access: u32, share: u32, safety: u64, how: u32, flags: u32, like: u64) -> u64 = "CreateFileW"
+    fn hear(dir: u64, into: u64, room: u32, deep: i32, what: u32, got: u64, overlapped: u64, done: u64, kind: u32) -> i32 = "ReadDirectoryChangesExW"
+    fn heard(dir: u64, overlapped: u64, mut got: u32, wait: i32) -> i32 = "GetOverlappedResult"
+    fn stop(dir: u64, overlapped: u64) -> i32 = "CancelIoEx"
+    fn shut(dir: u64) -> i32 = "CloseHandle"
+    fn why() -> u32 = "GetLastError"
+    fn room(at: u64, size: u64, how: u32, access: u32) -> u64 = "VirtualAlloc"
+    fn give_back(at: u64, size: u64, how: u32) -> i32 = "VirtualFree"
+    fn copy(@ptr mut into: [u8], from: u64, size: u64) = "RtlMoveMemory"
+}
+
+/// Windows writes here in its own time, so it is memory that never moves: the
+/// state of the wait, and then the news.
+priv const STATE: u64 = 64u64
+priv const NEWS: u64 = 65_536u64
+/// Names of files and folders, sizes, and when they were written.
+priv const WHAT: u32 = 27u32
+priv const STILL_WAITING: u32 = 996u32
+
+/// Something that happened to a path under the folder, as Windows tells it.
+@derive(Eq, Show)
+pub struct Happened {
+    pub path: str,
+    pub what: Happening,
+    pub folder: bool,
+}
+
+@derive(Copy, Eq, Show)
+pub enum Happening { Made, Gone, Wrote, LeftName, TookName }
+
+/// A path that something happened to since it was last looked at.
+@derive(Eq, Show)
+pub struct Touch {
+    pub path: str,
+    /// Nothing had that name before.
+    pub made: bool,
+    pub folder: bool,
+    /// Moved here whole: a folder's files are not named one by one.
+    pub came: bool,
+}
+
+pub struct Watch {
+    pub top: str,
+    pub repo: bool,
+    dir: u64 = 0u64,
+    mem: u64 = 0u64,
+    /// When Windows last refused, so as not to ask all the time.
+    refused: u64 = 0u64,
+    pub touched: Vec<Touch>,
+    /// Since when there has been something not yet looked at, or 0.
+    pub stirred: u64 = 0u64,
+    /// More happened than there was room to say.
+    pub missed: bool = false,
+    /// The repository was made, or went.
+    pub git_moved: bool = false,
+    /// A branch, a commit or the index did.
+    pub history_moved: bool = false,
+    pub settled: u64 = 0u64,
+    /// Outside a repository: what has changed, and the names its `.gitignore`
+    /// leaves out.
+    pub files: Vec<Changed>,
+    pub leave: Vec<str>,
+}
+
+pub fn Watch.new(top: str, repo: bool) -> Watch { Watch { top: top.clone(), repo, touched: [], files: [], leave: [] } }
+
+pub fn Watch.is_on(w: Watch) -> bool { w.dir != 0u64 }
+
+priv fn ask_news(w: Watch) -> bool needs { Folders } {
+    Folders.hear(w.dir, w.mem + STATE, NEWS.to_u32(), 1i32, WHAT, 0u64, w.mem, 0u64, 2u32) != 0i32
+}
+
+/// Starts listening. Some disks and most network folders cannot be listened to.
+pub fn Watch.start(mut w: Watch, now: u64) needs { Folders } {
+    if w.dir != 0u64 || (w.refused != 0u64 && now < w.refused + 30_000_000_000u64) { return }
+    w.refused = now
+    let name: Vec<u16> = std.sys.utf8_to_utf16_nul(w.top)
+    // To list, and in nobody's way: others may still write, rename and delete.
+    let dir: u64 = Folders.open(name, 1u32, 7u32, 0u64, 3u32, 0x4200_0000u32, 0u64)
+    if dir == 0u64 || dir == std.u64.MAX { return }
+    let mem: u64 = Folders.room(0u64, STATE + NEWS, 0x3000u32, 4u32)
+    if mem == 0u64 {
+        let _ = Folders.shut(dir)
+        return
+    }
+    w.dir = dir
+    w.mem = mem
+    if ask_news(w) { w.refused = 0u64 } else {
+        let _ = Folders.shut(dir)
+        let _ = Folders.give_back(mem, 0u64, 0x8000u32)
+        w.dir = 0u64
+        w.mem = 0u64
+    }
+}
+
+pub fn Watch.end(mut w: Watch) needs { Folders } {
+    if w.dir == 0u64 { return }
+    let _ = Folders.stop(w.dir, w.mem)
+    // The memory is Windows' until it says it has stopped.
+    let got: u32 = 0u32
+    let _ = Folders.heard(w.dir, w.mem, mut got, 1i32)
+    let _ = Folders.shut(w.dir)
+    let _ = Folders.give_back(w.mem, 0u64, 0x8000u32)
+    w.dir = 0u64
+    w.mem = 0u64
+}
+
+/// Takes in what has happened since the last turn. Never waits.
+pub fn Watch.listen(mut w: Watch, now: u64) needs { Folders } {
+    for _ in 0..8u64 {
+        if w.dir == 0u64 { return }
+        let got: u32 = 0u32
+        if Folders.heard(w.dir, w.mem, mut got, 0i32) == 0i32 {
+            if Folders.why() == STILL_WAITING { return }
+            // The folder is gone, or its disk is.
+            w.end()
+            w.refused = now
+            return
+        }
+        if got == 0u32 {
+            w.missed = true
+            if w.stirred == 0u64 { w.stirred = now }
+        } else {
+            let news: Vec<u8> = std.Vec.filled(std.num.min(got.to_u64(), NEWS), 0u8)
+            let n: u64 = news.len()
+            Folders.copy(mut news.view_of_mut(), w.mem + STATE, n)
+            w.note(read_happened(news), now)
+        }
+        if !ask_news(w) {
+            w.end()
+            w.refused = now
+        }
+    }
+}
+
+priv const AT_ATTRIBUTES: u64 = 56u64
+priv const AT_NAME_LEN: u64 = 80u64
+priv const AT_LETTERS: u64 = 84u64
+
+/// Reads a run of `FILE_NOTIFY_EXTENDED_INFORMATION`.
+pub fn read_happened(b: [u8]) -> Vec<Happened> {
+    let out: Vec<Happened> = []
+    let at: u64 = 0u64
+    while at + AT_LETTERS <= b.len() {
+        let size: u64 = u32_at(b, at + AT_NAME_LEN).to_u64()
+        if at + AT_LETTERS + size > b.len() { break }
+        let wide: Vec<u16> = []
+        for i in 0..size / 2u64 {
+            let k: u64 = at + AT_LETTERS + i * 2u64
+            wide.push(b[k].to_u16() | (b[k + 1u64].to_u16() << 8u16))
+        }
+        let name: str = try { std.sys.utf16_slice_to_utf8(wide.view_of())? } catch { _ => "" }
+        let what: Option<Happening> = match u32_at(b, at + 4u64) {
+            1u32 => .Some(.Made), 2u32 => .Some(.Gone), 3u32 => .Some(.Wrote), 4u32 => .Some(.LeftName), 5u32 => .Some(.TookName), _ => .None,
+        }
+        if what is .Some(h) && !name.is_empty() {
+            out.push(Happened { path: std.text.replace(name, "\\", "/"), what: h, folder: u32_at(b, at + AT_ATTRIBUTES) & 16u32 != 0u32 })
+        }
+        let next: u64 = u32_at(b, at).to_u64()
+        if next == 0u64 { break }
+        at += next
+    }
+    out
+}
+
+/// Whether a change inside `.git` changes what git would answer: its index, its
+/// branches and where it is. A lock is git at work and not yet done.
+priv fn moves_git(inside: str) -> bool {
+    if inside.ends_with(".lock") { return false }
+    inside == "index" || inside == "HEAD" || inside == "packed-refs" || inside.starts_with("refs/")
+}
+
+/// Folders of things fetched, built or kept by a tool: nobody wrote those.
+pub fn is_by_tools(path: str, leave: Vec<str>) -> bool {
+    let first: bool = true
+    for part in std.text.split(path, "/") {
+        let p: str = std.text.ascii_lower_str(part)
+        match p {
+            ".git" | "node_modules" | "__pycache__" | ".venv" | ".next" | ".cache" | "appdata" | "deriveddata" | "$$recycle.bin" | "system volume information" => return true,
+            ".build" | "build" | "dist" | "target" => if first { return true },
+            _ => {}
+        }
+        for l in leave { if l == p || (l.starts_with("*.") && p.ends_with(l[1u64..])) { return true } }
+        // What a save leaves beside the file for a moment.
+        if p.ends_with("~") || p.ends_with(".swp") || p.contains(".tmp.") || p.ends_with(".tmp") { return true }
+        first = false
+    }
+    false
+}
+
+/// The plain names and `*.ending`s of a `.gitignore`. The rest of what one can
+/// say takes git to read, and there is none here.
+pub fn read_leave(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for line in std.text.lines(text) {
+        let l: str = std.text.ascii_lower_str(line.trim())
+        if l.starts_with("/") { l = l[1u64..].clone() }
+        if l.ends_with("/") { l = l[0u64..l.len() - 1u64].clone() }
+        if l.is_empty() || l.starts_with("#") || l.starts_with("!") || l.contains("/") { continue }
+        let rest: str = if l.starts_with("*.") { l[2u64..].clone() } else { l.clone() }
+        if rest.is_empty() || rest.contains("*") || rest.contains("?") || rest.contains("[") { continue }
+        if out.len() < 200u64 { out.push(l) }
+    }
+    out
+}
+
+priv const TOUCHED_MAX: u64 = 2000u64
+
+pub fn Watch.note(mut w: Watch, all: Vec<Happened>, now: u64) {
+    for h in all {
+        if h.path == ".git" || h.path == ".git/HEAD" {
+            if h.path == ".git" || !w.repo { w.git_moved = true }
+        }
+        if w.repo {
+            let inside: str = if h.path.starts_with(".git/") { h.path[5u64..].clone() } else { "" }
+            if !inside.is_empty() {
+                if !moves_git(inside) { continue }
+                if inside != "index" { w.history_moved = true }
+            } else if h.path == ".git" || is_by_tools(h.path, []) { continue }
+            if w.stirred == 0u64 { w.stirred = now }
+            continue
+        }
+        if is_by_tools(h.path, w.leave) { continue }
+        if h.folder && h.what == Happening.Wrote { continue }
+        if w.stirred == 0u64 { w.stirred = now }
+        let made: bool = h.what == Happening.Made || h.what == Happening.TookName
+        let came: bool = h.folder && made
+        match w.touched.find_index(|t| t.path == h.path) {
+            // The first thing that happened says whether it was there before.
+            .Some(i) => {
+                if came { w.touched[i].came = true }
+                w.touched[i].folder = h.folder
+            }
+            .None => {
+                if w.touched.len() >= TOUCHED_MAX { w.missed = true } else { w.touched.push(Touch { path: h.path.clone(), made, folder: h.folder, came }) }
+            }
+        }
+    }
+}
+
+priv const FILES_MAX: u64 = 500u64
+
+/// What is at a path now: whether a folder, and when it was written.
+priv fn look_up(path: str) -> Option<(bool, i64)> needs { std.sys.Fs } {
+    try {
+        let s: std.sys.Stat = std.sys.Fs.stat(path)?
+        .Some((s.kind == std.sys.FileKind.Dir, s.modified.ns))
+    } catch { std.sys.IoError { .. } => .None }
+}
+
+priv fn files_under(root: str, inside: str, leave: Vec<str>, deep: u64, mut out: Vec<str>) needs { std.sys.Fs } {
+    if deep > 8u64 || out.len() >= FILES_MAX { return }
+    let entries: Vec<std.sys.DirEntry> = try { std.sys.Fs.list("$root\\${std.text.replace(inside, "/", "\\")}")? } catch { std.sys.IoError { .. } => [] }
+    for e in entries {
+        let path: str = "$inside/${e.name}"
+        if out.len() >= FILES_MAX || is_by_tools(path, leave) { continue }
+        if e.kind is std.sys.FileKind.Dir { files_under(root, path, leave, deep + 1u64, mut out) } else { out.push(path) }
+    }
+}
+
+/// Goes and looks at what was touched, and says which files of those changed.
+/// Only for a folder that is no repository.
+pub fn Watch.settle(mut w: Watch, now: u64) -> Vec<str> needs { std.sys.Fs } {
+    w.stirred = 0u64
+    w.settled = now
+    w.missed = false
+    let out: Vec<str> = []
+    let touched: Vec<Touch> = std.mem.replace(mut w.touched, [])
+    if touched.find_index(|t| t.path == ".gitignore") is .Some(_) { w.leave = read_leave(read_file("${w.top}\\.gitignore")) }
+    let more: Vec<Touch> = []
+    for t in touched {
+        if t.folder {
+            // What was in it went with it.
+            for f in w.files { if f.path.starts_with("${t.path}/") && touched.find_index(|o| o.path == f.path) is .None { more.push(Touch { path: f.path.clone(), made: false, folder: false, came: false }) } }
+            if !t.came { continue }
+            let held: Vec<str> = []
+            files_under(w.top, t.path, w.leave, 0u64, mut held)
+            for path in held { if touched.find_index(|o| o.path == path) is .None { more.push(Touch { path: path.clone(), made: true, folder: false, came: false }) } }
+        } else { more.push(t.clone()) }
+    }
+    for t in more {
+        let known: Option<u64> = w.files.find_index(|f| f.path == t.path)
+        let at: Option<(bool, i64)> = look_up("${w.top}\\${std.text.replace(t.path, "/", "\\")}")
+        if at is .Some((true, _)) { continue }
+        match known {
+            .Some(i) => {
+                if at is .Some((_, stamp)) {
+                    if w.files[i].stamp == stamp && w.files[i].kind != Change.Deleted { continue }
+                    w.files[i].stamp = stamp
+                    if w.files[i].kind == Change.Deleted { w.files[i].kind = Change.Edited }
+                } else if w.files[i].kind == Change.New {
+                    // Made and gone again is as if it never was.
+                    let _ = w.files.try_remove(i)
+                    continue
+                } else if w.files[i].kind == Change.Deleted { continue } else {
+                    w.files[i].kind = Change.Deleted
+                    w.files[i].added = 0u64
+                }
+                w.files[i].was = w.files[i].share()
+                w.files[i].at = now
+                w.files[i].edits += 1u64
+            }
+            .None => {
+                let kind: Change = if at is .None { Change.Deleted } else if t.made { Change.New } else { Change.Edited }
+                if at is .None && t.made { continue }
+                if w.files.len() >= FILES_MAX { let _ = w.files.try_remove(0u64) }
+                w.files.push(Changed { path: t.path.clone(), kind, at: now, edits: 1u64, stamp: match at { .Some((_, stamp)) => stamp, .None => 0i64 }, blind: true })
+            }
+        }
+        if at is .Some(_) {
+            let i: u64 = w.files.find_index(|f| f.path == t.path) ?? 0u64
+            count_lines(mut w.files[i], w.top)
+        }
+        out.push(t.path.clone())
+    }
+    out
+}
+
+/// How long a file is. One that is new is all added; of the rest nobody knows
+/// what they were.
+priv fn count_lines(mut f: Changed, top: str) needs { std.sys.Fs } {
+    let text: str = read_file("$top\\${std.text.replace(f.path, "/", "\\")}")
+    let lines: u64 = 0u64
+    for i in 0..text.len() { if text.byte(i) == '\n' { lines += 1u64 } }
+    if !text.is_empty() && text.byte(text.len() - 1u64) != '\n' { lines += 1u64 }
+    f.lines = lines
+    if f.kind == Change.New { f.added = lines }
+}
+
+// ---- whose folder it is
+
+/// Where the panel looks for a pane: its repository, or else its folder.
+pub fn Pane.top(p: Pane) -> str { if p.root.is_empty() { p.dir.clone() } else { p.root.clone() } }
+
+/// Whether what a pane's agent writes would be under `top`, or around it.
+pub fn Pane.works_in(p: Pane, top: str) -> bool {
+    let (a, b): (str, str) = (std.text.ascii_lower_str(p.top()), std.text.ascii_lower_str(top))
+    if a.is_empty() || b.is_empty() { return false }
+    a == b || (p.root.is_empty() && (a.starts_with("$b\\") || b.starts_with("$a\\")))
+}
+
+priv const KEPT_MAX: u64 = 8u64
+/// Long enough for a burst to be one look, and short enough to be at once.
+pub const SETTLE: u64 = 300_000_000u64
+pub const ASK_AGAIN: u64 = 750_000_000u64
+
+/// The folders worth listening to: the one the panel shows, and those with an
+/// agent at work, seen or not, so that nothing it does is missed.
+priv fn App.worth_watching(app: App) -> Vec<(str, bool)> {
+    let out: Vec<(str, bool)> = []
+    if app.m.active >= app.m.tabs.len() { return out }
+    let up: [bool; 8] = app.m.sections_up()
+    if (app.m.panel.open || up[FILES] || up[CHANGES]) && !app.m.panel.top.is_empty() { out.push((app.m.panel.top.clone(), !app.m.panel.root.is_empty())) }
+    for t in app.m.tabs {
+        for p in t.panes {
+            if p.agent is .None { continue }
+            let top: str = p.top()
+            if top.is_empty() || out.len() >= KEPT_MAX || out.find_index(|o| same_dir(o.0, top)) is .Some(_) { continue }
+            out.push((top, !p.root.is_empty()))
+        }
+    }
+    out
+}
+
+/// Listens to the folders that matter, and looks at what changed in them.
+pub fn watch_folders(mut app: App, now: u64) needs { Desk } {
+    let want: Vec<(str, bool)> = app.worth_watching()
+    for i in 0..app.watches.len() {
+        if want.find_index(|o| same_dir(o.0, app.watches[i].top) && o.1 == app.watches[i].repo) is .None { app.watches[i].end() }
+    }
+    for (top, repo) in want {
+        let i: u64 = match app.watches.find_index(|w| same_dir(w.top, top) && w.repo == repo) {
+            .Some(i) => i,
+            .None => {
+                // The one unwanted longest makes room.
+                if app.watches.len() >= KEPT_MAX * 2u64 {
+                    if app.watches.find_index(|w| !w.is_on()) is .Some(old) { let _ = app.watches.try_remove(old) }
+                }
+                let w: Watch = Watch.new(top, repo)
+                if !repo { w.leave = read_leave(read_file("$top\\.gitignore")) }
+                app.watches.push(move w)
+                app.watches.len() - 1u64
+            }
+        }
+        if !app.watches[i].is_on() {
+            app.watches[i].start(now)
+            // Some of what was known may have changed while nobody listened.
+            if app.watches[i].is_on() && !repo {
+                let again: Vec<Touch> = []
+                for f in app.watches[i].files { again.push(Touch { path: f.path.clone(), made: false, folder: false, came: false }) }
+                if !again.is_empty() {
+                    app.watches[i].touched = move again
+                    app.watches[i].stirred = now
+                }
+            }
+        }
+    }
+    for i in 0..app.watches.len() {
+        app.watches[i].listen(now)
+        if app.watches[i].git_moved {
+            app.watches[i].git_moved = false
+            for ti in 0..app.m.tabs.len() {
+                for pi in 0..app.m.tabs[ti].panes.len() {
+                    if app.m.tabs[ti].panes[pi].works_in(app.watches[i].top) { place_pane(mut app.m.tabs[ti].panes[pi]) }
+                }
+            }
+            app.m.dirty = true
+        }
+        if app.watches[i].stirred == 0u64 { continue }
+        let top: str = app.watches[i].top.clone()
+        let shown: bool = same_dir(top, app.m.panel.top)
+        if app.watches[i].repo {
+            let history: bool = app.watches[i].history_moved
+            app.watches[i].history_moved = false
+            if !shown { app.watches[i].stirred = 0u64 } else {
+                if history { app.due[HISTORY] = 0u64 }
+                // One look at a time, and none too soon after the last.
+                if !is_running(app.errands, .Status) && !is_running(app.errands, .Counts) && now >= app.asked_git + ASK_AGAIN && now >= app.watches[i].stirred + SETTLE / 2u64 {
+                    app.watches[i].stirred = 0u64
+                    app.due[CHANGES] = 0u64
+                }
+            }
+            continue
+        }
+        if now < app.watches[i].stirred + SETTLE || now < app.watches[i].settled + SETTLE { continue }
+        let wrote: Vec<str> = app.watches[i].settle(now)
+        for ti in 0..app.m.tabs.len() {
+            for pi in 0..app.m.tabs[ti].panes.len() {
+                if app.m.tabs[ti].panes[pi].agent is .None || !app.m.tabs[ti].panes[pi].works_in(top) { continue }
+                for path in wrote { app.m.tabs[ti].panes[pi].story.note_write(path, now) }
+            }
+        }
+        name_authors(mut app, i, now)
+        if shown { show_folder(mut app, i, now) }
+    }
+}
+
+/// Puts what changed in a folder down to whoever did it.
+pub fn name_authors(mut app: App, i: u64, now: u64) {
+    let top: str = app.watches[i].top.clone()
+    let (working, live): (Vec<u64>, Vec<u64>) = marks_at_work(app.m, top, now)
+    keep_authors(mut app.m.written, live)
+    attribute(mut app.m.written, top, mut app.watches[i].files, working, now)
+}
+
+/// Shows in the panel what has changed in its folder, which is no repository.
+pub fn show_folder(mut app: App, i: u64, now: u64) needs { Desk } {
+    let files: Vec<Changed> = []
+    for f in app.watches[i].files { files.push(f.clone()) }
+    show_changes(mut app, move files, false, now)
+}
+
+/// The panel has just come to a folder that is no repository.
+pub fn come_to_folder(mut app: App, now: u64) needs { Desk } {
+    if app.watches.find_index(|w| !w.repo && same_dir(w.top, app.m.panel.top)) is .Some(i) {
+        name_authors(mut app, i, now)
+        show_folder(mut app, i, now)
+    }
+}

@@ -1,0 +1,91 @@
+/// The conversation a pane's agent is in, so that a restart can go back to it.
+/// Claude Code writes a small record of each of its running programs, which
+/// names the conversation, so there is nothing for the user to set up. Codex and
+/// pi keep none, and get the command that opens their own list.
+namespace scry
+
+/// What is read of `.claude\sessions\<pid>.json`. The files beside it are keys,
+/// and are left alone.
+@derive(std.Json)
+priv struct TalkRecord {
+    sessionId: str = "",
+    cwd: str = "",
+    kind: str = "interactive",
+}
+
+pub enum Talk {
+    /// Nothing is known of it.
+    Unknown,
+    /// It is running, and nothing has been said that could be gone back to.
+    Unsaid,
+    Under(str),
+}
+
+/// Where Claude Code keeps what is its own.
+pub fn claude_folder(home: str) -> str needs { std.sys.Env } {
+    std.sys.Env.var_non_empty("CLAUDE_CONFIG_DIR") ?? (if home.is_empty() { "" } else { "$home\\.claude" })
+}
+
+/// The name Claude Code files a folder's conversations under: its path, with
+/// everything but letters and digits a dash.
+pub fn filed_under(dir: str) -> str {
+    let out: str = ""
+    for i in 0..dir.len() {
+        let b: u8 = dir.byte(i)
+        let low: u8 = std.text.ascii_lower(b)
+        if (b >= '0' && b <= '9') || (low >= 'a' && low <= 'z') {
+            out.push_byte(b)
+        } else if b < 0x80u8 || b >= 0xC0u8 {
+            // One a letter, and two for one that takes two halves in UTF-16.
+            out.push(if b >= 0xF0u8 { "--" } else { "-" })
+        }
+    }
+    out
+}
+
+/// The record's conversation, when it is one someone is in.
+pub fn talk_in(text: str) -> Option<(str, str)> {
+    if text.is_empty() { return .None }
+    let r: TalkRecord = try { std.json.decode<TalkRecord>(text)? } catch { std.json.Bad { .. } => return .None }
+    if r.kind != "interactive" || !is_session_id(r.sessionId) { return .None }
+    .Some((r.sessionId.clone(), r.cwd.clone()))
+}
+
+/// The conversation of the Claude Code running as `pid`. One begins with its
+/// first message, which makes its transcript, and without that there is nothing
+/// to resume.
+pub fn claude_talk(claude: str, pid: u32, said_something: bool) -> Talk needs { std.sys.Fs } {
+    if claude.is_empty() { return .Unknown }
+    let .Some((id, cwd)) = talk_in(read_file("$claude\\sessions\\$pid.json")) else { return .Unknown }
+    if is_file("$claude\\projects\\${filed_under(cwd)}\\$id.jsonl") { return .Under(id) }
+    // It is filed elsewhere only when the agent has moved since, and looking
+    // everywhere is for one known to have answered.
+    if said_something {
+        let all: Vec<str> = try { std.sys.Fs.list("$claude\\projects")?.map(|e| e.name.clone()) } catch { std.sys.IoError { .. } => [] }
+        for name in all {
+            if is_file("$claude\\projects\\$name\\$id.jsonl") { return .Under(id) }
+        }
+    }
+    .Unsaid
+}
+
+/// What to save of the agent in a pane: its name and its conversation, or
+/// nothing when there is none to go back to.
+pub fn Pane.talk(p: Pane) -> (str, str) {
+    let .Some(a) = p.agent else { return (p.offer.agent.clone(), p.offer.session.clone()) }
+    if p.unsaid { return ("", "") }
+    // A program's name alone could be `codex login`. One that has had a turn is
+    // an agent at work.
+    if a.session.is_empty() && p.story.stints.is_empty() { return ("", "") }
+    (a.name.clone(), a.session.clone())
+}
+
+/// What to type to go back to a conversation, for an agent that can.
+pub fn resume_command(p: SavedPane) -> str {
+    match p.agent {
+        "claude-code" => if p.session.is_empty() { "claude --resume" } else if is_session_id(p.session) { "claude --resume ${p.session}" } else { "" },
+        "codex" => "codex resume",
+        "pi" => "pi --resume",
+        _ => "",
+    }
+}

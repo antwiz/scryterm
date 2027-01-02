@@ -75,7 +75,7 @@ pub fn keep_authors(mut all: Vec<Written>, live: Vec<u64>) {
 /// The marks of the agents that have all changed this file of the panel's
 /// repository, when more than one has.
 pub fn Model.contested(m: Model, path: str) -> Vec<u64> {
-    let at: str = whole(m.panel.root, path)
+    let at: str = whole(m.panel.top, path)
     for w in m.written {
         if w.path == at && w.marks.len() > 1u64 { return w.marks.clone() }
     }

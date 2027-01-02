@@ -7,7 +7,7 @@ namespace scry
 pub struct SavedPane {
     pub cmd: bool,
     pub dir: str,
-    /// The agent in it and its conversation, where a hook said which.
+    /// The agent in it and its conversation, where that is known.
     pub agent: str = "",
     pub session: str = "",
     /// The tab's companion. What it shared is not kept.
@@ -38,6 +38,8 @@ pub struct Saved {
 @derive(std.Json, Eq, Show)
 pub struct SavedSession {
     pub front: u64 = 0u64,
+    /// Scry was closed, and did not just stop.
+    pub ended: bool = true,
     pub windows: Vec<Saved>,
 }
 
@@ -78,10 +80,7 @@ pub fn Model.saved(m: Model) -> Saved {
                 slots = without(slots, p.id)
                 continue
             }
-            let (agent, session): (str, str) = match p.agent {
-                .Some(a) => (a.name.clone(), a.session.clone()),
-                .None => ("", ""),
-            }
+            let (agent, session): (str, str) = p.talk()
             order.push(p.id)
             panes.push(SavedPane { cmd: p.cmd_shell, dir: p.dir.clone(), agent, session, companion: p.companion })
         }
@@ -114,6 +113,7 @@ pub fn SavedSession.read(text: str) -> SavedSession {
     match all {
         .Some(s) => {
             out.front = s.front
+            out.ended = s.ended
             for w in s.windows {
                 if out.windows.len() < WINDOWS_MAX && Saved.read(std.json.encode(w)) is .Some(good) { out.windows.push(good) }
             }
@@ -121,11 +121,6 @@ pub fn SavedSession.read(text: str) -> SavedSession {
         .None => { if Saved.read(text) is .Some(one) { out.windows.push(one) } }
     }
     out
-}
-
-/// What to type to go back to a conversation, for an agent that can.
-pub fn resume_command(p: SavedPane) -> str {
-    if p.agent == "claude-code" && is_session_id(p.session) { "claude --resume ${p.session}" } else { "" }
 }
 
 /// Where its window was, if the file says.

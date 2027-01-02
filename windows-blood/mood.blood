@@ -58,24 +58,27 @@ pub struct Turn {
     pub reported: bool = false,
 }
 
-/// Codex's spinner is any braille pattern but the blank one, U+2800.
+/// A spinner is any braille pattern but the blank one, U+2800.
 pub fn is_braille(title: str) -> bool {
     title.len() >= 3u64 && title.byte(0u64) == 0xE2u8
         && title.byte(1u64) >= 0xA0u8 && title.byte(1u64) <= 0xA3u8
         && !(title.byte(1u64) == 0xA0u8 && title.byte(2u64) == 0x80u8)
 }
 
+/// Codex blocked on the user. Its mark blinks between the two.
+pub fn is_asking(title: str) -> bool { title.starts_with("[ ! ] Action Required") || title.starts_with("[ . ] Action Required") }
+
 pub fn Turn.titled(mut t: Turn, title: str) {
     if t.reported { return }
-    if title.starts_with("[ ! ] Action Required") {
+    if is_asking(title) {
         t.mood = Mood.Waiting
     } else if title.starts_with("◐") || title.starts_with("◑") || is_braille(title) {
         t.mood = Mood.Working
-    } else if t.mood == Mood.Waiting && title.starts_with("✳") {
-        // Claude's resting title is the same for "replied" and "asking for
-        // permission". A notice said which; only a new spinner ends it.
-    } else if t.mood == Mood.Working || title.starts_with("✳") {
+    } else if t.mood == Mood.Working {
         t.mood = Mood.Done
+    } else if title.starts_with("✳") {
+        // Claude's resting title is the same for "replied", "asking for
+        // permission" and "not started". What came before it said which.
     } else {
         t.mood = Mood.Idle
     }

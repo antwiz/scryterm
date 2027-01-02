@@ -1,0 +1,18 @@
+namespace scry
+
+test "a record names its conversation, whatever else is in it" {
+    let good: str = "{\"pid\":12,\"sessionId\":\"0a1b2c3d-1111-2222\",\"cwd\":\"C:\\\\code\\\\ferry\",\"startedAt\":1.5,\"kind\":\"interactive\",\"more\":{\"x\":[1]}}"
+    assert talk_in(good) is .Some(t) && t.0 == "0a1b2c3d-1111-2222" && t.1 == "C:\\code\\ferry"
+    for bad in ["", "{", "[]", "{\"sessionId\":\"a; del *\"}", "{\"sessionId\":\"0a1b2c3d-1111\",\"kind\":\"print\"}"] { assert talk_in(bad) is .None }
+}
+
+test "a folder's conversations are filed by letters and digits" {
+    assert filed_under("C:\\Users\\Zoë\\my app_2") == "C--Users-Zo--my-app-2"
+    assert filed_under("D:\\🚀") == "D----"
+}
+
+test "an agent run by node is known by its package" {
+    assert script_agent("\"C:\\Program Files\\nodejs\\node.exe\" C:/Users/x/AppData/Roaming/npm/node_modules/@google/gemini-cli/dist/index.js") == "gemini"
+    assert script_agent("node \"C:\\npm\\node_modules\\@Anthropic-AI\\claude-code\\cli.js\"") == "claude-code"
+    assert script_agent("node C:\\code\\gemini-cli-notes\\server.js") == ""
+}

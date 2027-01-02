@@ -142,6 +142,17 @@ pub struct Pane {
     pub opened: bool = false,
     /// To type once its shell is ready.
     pub first: str = "",
+    /// How much it had printed when that was last saved, when, and in which file.
+    pub kept: u64 = 0u64,
+    pub kept_at: u64 = 0u64,
+    /// How much it had when that was last considered: no more now is quiet.
+    pub looked: u64 = 0u64,
+    pub kept_in: str = "",
+    /// The agent and conversation it was reopened with the command for, until
+    /// something is run. Quitting again before answering does not lose it.
+    pub offer: SavedPane = SavedPane { cmd: false, dir: "" },
+    /// An agent is in it with nothing said yet.
+    pub unsaid: bool = false,
     /// Whether its shell has yet asked for a command, and when it was started.
     pub ready: bool = false,
     pub born: u64 = 0u64,
@@ -317,8 +328,14 @@ pub struct Rooms {
     pub panel: Area,
 }
 
+/// Whether the side panel has room of its own. A dashboard in front is the same
+/// sections laid out wide, and they are not drawn twice.
+pub fn Model.shows_panel(m: Model) -> bool {
+    m.panel.open && !(m.active < m.tabs.len() && m.tabs[m.active].panes.any(|p| p.page is .Board))
+}
+
 pub fn Model.rooms(m: Model) -> Rooms {
-    let panel: f32 = if m.panel.open { std.f32.min(PANEL_W, m.w * 0.45) } else { 0.0 }
+    let panel: f32 = if m.shows_panel() { std.f32.min(PANEL_W, m.w * 0.45) } else { 0.0 }
     let f: [f32; 4] = m.look.frame
     let (x, y, w, h): (f32, f32, f32, f32) = (f[0], f[1], std.f32.max(1.0, m.w - f[0] - f[2]), std.f32.max(1.0, m.h - f[1] - f[3]))
     let none: bool = m.look.unseen || (m.tabs.len() < 2u64 && !m.look.alone)
@@ -1053,7 +1070,7 @@ pub fn draw_window(m: Model, mut v: ui.View<Msg>) {
             v.col("tabs", ui.Box { w: .Fill, h: .Fill, pad: at(r.bar) }) { mut v => draw_bar(m, mut v) }
             v.row("bar-edge", ui.Box { w: .Fill, h: .Fill, pad: at(r.bar) }) { mut v => draw_bar_edge(m, r.bar, mut v) }
         } else if !m.note.is_empty() { draw_loose_note(m, r.panes, mut v) }
-        if m.panel.open {
+        if m.shows_panel() {
             v.col("side", ui.Box { w: .Fill, h: .Fill, pad: at(r.panel) }) { mut v => draw_panel(m, r.panel, mut v) }
         }
         draw_stage(m, mut v)

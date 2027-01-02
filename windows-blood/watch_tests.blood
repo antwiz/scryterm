@@ -1,0 +1,123 @@
+namespace scry
+
+priv fn put_event(mut b: Vec<u8>, what: u32, name: str, folder: bool, last: bool) {
+    let wide: Vec<u16> = std.sys.utf8_to_utf16_nul(name)
+    let n: u64 = (wide.len() - 1u64) * 2u64
+    let size: u64 = (84u64 + n + 7u64) / 8u64 * 8u64
+    let e: Vec<u8> = std.Vec.filled(size, 0u8)
+    put_u32(mut e.view_of_mut(), 0u64, if last { 0u32 } else { size.to_u32() })
+    put_u32(mut e.view_of_mut(), 4u64, what)
+    put_u32(mut e.view_of_mut(), 56u64, if folder { 16u32 } else { 32u32 })
+    put_u32(mut e.view_of_mut(), 80u64, n.to_u32())
+    for i in 0..n / 2u64 {
+        e[84u64 + i * 2u64] = (wide[i] & 255u16).to_u8()
+        e[85u64 + i * 2u64] = (wide[i] >> 8u16).to_u8()
+    }
+    for x in e { b.push(x) }
+}
+
+test "what Windows says happened is read, whatever the letters" {
+    let b: Vec<u8> = []
+    put_event(mut b, 1u32, "src\\Zoë — ✳.ts", false, false)
+    put_event(mut b, 2u32, "old", true, false)
+    put_event(mut b, 9u32, "odd", false, false)
+    put_event(mut b, 5u32, "new.txt", false, true)
+    let all: Vec<Happened> = read_happened(b)
+    assert all.len() == 3u64
+    assert all[0u64] == Happened { path: "src/Zoë — ✳.ts", what: .Made, folder: false }
+    assert all[1u64] == Happened { path: "old", what: .Gone, folder: true }
+    assert all[2u64].what == Happening.TookName
+    // Cut short anywhere, it is read as far as it goes.
+    for n in 0..b.len() { assert read_happened(b.view_of()[0u64..n]).len() <= 3u64 }
+}
+
+priv fn did(path: str, what: Happening) -> Happened { Happened { path: path.clone(), what, folder: false } }
+
+test "what tools fetch and build is not what anyone wrote" {
+    for p in ["node_modules/ws/a.js", "a/node_modules/b.js", "dist/x.js", ".git/index", "server.js.tmp.12.34", "a.swp"] { assert is_by_tools(p, []) }
+    for p in ["server.js", "src/dist/x.js", "src/build.rs", ".gitignore", "tmp/a.txt"] { assert !is_by_tools(p, []) }
+    let leave: Vec<str> = read_leave("# made\n/out/\n*.log\n!keep.log\nsrc/gen\n[ab]c\n")
+    assert leave == ["out", "*.log"]
+    assert is_by_tools("out/a.js", leave) && is_by_tools("x/Y.LOG", leave) && !is_by_tools("src/gen.js", leave)
+}
+
+test "in a repository only what git would answer for is a cue" {
+    let w: Watch = Watch.new("C:\\src", true)
+    w.note([did(".git/index.lock", .Made), did(".git/objects/ab/cd", .Made), did("node_modules/a", .Made)], 5u64)
+    assert w.stirred == 0u64
+    w.note([did(".git/refs/heads/main", .Wrote)], 6u64)
+    assert w.stirred == 6u64 && w.history_moved
+    w.note([did("a.txt", .Wrote)], 7u64)
+    assert w.stirred == 6u64
+}
+
+priv fn bytes_in(t: str) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for i in 0..t.len() { out.push(t.byte(i)) }
+    out
+}
+
+priv fn kinds(w: Watch) -> Vec<str> {
+    let out: Vec<str> = []
+    for f in w.files { out.push("${f.path} ${f.kind.mark()} ${f.added}") }
+    out.sort()
+    out
+}
+
+/// Listens until nothing more is heard, and then looks.
+priv fn hear_out(mut w: Watch, now: u64) -> Vec<str> needs { Folders, std.sys.Fs, std.sys.Clock } {
+    for _ in 0..30u64 {
+        w.listen(now)
+        std.sys.Clock.sleep(std.time.millis(10i64))
+    }
+    w.settle(now)
+}
+
+test "outside a repository what is made, written and deleted is noticed" {
+    provide { Folders, std.sys.SystemFs, std.sys.FsSys, std.sys.SystemEnv, std.sys.Clock.Live } {
+        let top: str = "${std.sys.Env.var_non_empty("TEMP") ?? "."}\\scry-watch-${std.sys.Clock.now()}"
+        assert make_parent("$top\\src\\x")
+        assert write_bytes("$top\\old.txt", bytes_in("one\n")) && write_bytes("$top\\doomed.txt", bytes_in("bye\n"))
+        let w: Watch = Watch.new(top, false)
+        w.start(1u64)
+        assert w.is_on()
+        assert write_bytes("$top\\src\\new.txt", bytes_in("a\nb\nc"))
+        assert write_bytes("$top\\old.txt", bytes_in("one\ntwo\n"))
+        // Saved as many programs do: beside it, and then over it.
+        assert write_bytes("$top\\made.txt.tmp.1.2", bytes_in("x\n"))
+        try { std.sys.Fs.rename("$top\\made.txt.tmp.1.2", "$top\\made.txt")?; std.sys.Fs.remove("$top\\doomed.txt")? } catch { std.sys.IoError { .. } => assert false }
+        let _ = hear_out(mut w, 100u64)
+        assert kinds(w) == ["doomed.txt − 0", "made.txt + 1", "old.txt M 0", "src/new.txt + 3"]
+        for f in w.files { assert f.at == 100u64 && f.share() == 1.0 }
+        // Written again is the same file again, and one made and deleted never was.
+        assert write_bytes("$top\\src\\new.txt", bytes_in("a\nb\nc\nd\n")) && write_bytes("$top\\doomed.txt", bytes_in("back\n"))
+        try { std.sys.Fs.remove("$top\\made.txt")? } catch { std.sys.IoError { .. } => assert false }
+        let _ = hear_out(mut w, 200u64)
+        assert kinds(w) == ["doomed.txt M 0", "old.txt M 0", "src/new.txt + 4"]
+        // A folder that goes takes what was in it along.
+        try { std.sys.Fs.remove_tree("$top\\src")? } catch { std.sys.IoError { .. } => assert false }
+        let _ = hear_out(mut w, 300u64)
+        assert kinds(w) == ["doomed.txt M 0", "old.txt M 0"]
+        assert make_parent("$top\\.git\\HEAD") && write_bytes("$top\\.git\\HEAD", bytes_in("ref: refs/heads/main\n"))
+        let _ = hear_out(mut w, 400u64)
+        assert w.git_moved && w.files.len() == 2u64
+        w.end()
+        assert !w.is_on()
+        try { std.sys.Fs.remove_tree(top)? } catch { std.sys.IoError { .. } => assert false }
+    }
+}
+
+test "going to another folder and back finds what changed there" {
+    let p: Panel = Panel.new()
+    p.follow("", "C:\\a")
+    p.changes = [Changed { path: "x.txt", kind: .New, at: 9u64 }]
+    p.folders = ["src"]
+    p.follow("C:\\b", "C:\\b")
+    assert p.changes.is_empty() && p.folders.is_empty()
+    p.follow("", "C:\\a")
+    assert p.changes[0u64].at == 9u64 && p.folders == ["src"]
+    // It became a repository: what lit stays lit, and git is asked afresh.
+    p.looked = true
+    p.follow("C:\\a", "C:\\a")
+    assert p.changes.len() == 1u64 && !p.looked && p.root == "C:\\a"
+}

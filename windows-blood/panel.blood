@@ -50,14 +50,34 @@ pub struct Container {
     pub holds: bool = false,
 }
 
+/// A folder the panel has been at: which files changed there and when, and which
+/// of its folders were open.
+pub struct Kept {
+    pub top: str,
+    pub root: str,
+    pub looked: bool,
+    pub changes: Vec<Changed>,
+    pub folders: Vec<str>,
+    pub shut: Vec<str>,
+    pub bursts: Vec<(u64, u64)>,
+    pub followed: u64,
+    pub slid: f32,
+}
+
 pub struct Panel {
     pub open: bool = false,
-    /// Opened or closed by the user, who is not then overruled by an agent.
-    pub by_hand: bool = false,
+    /// Opened for an agent, and so to close when it goes; or closed by the user
+    /// while one was there, and so to stay closed until it has gone.
+    pub for_agent: bool = false,
+    pub shut_for: bool = false,
     pub sections: [bool; 8] = [false, true, true, true, true, true, true, true],
     /// Which sections are panes instead, for now.
     pub out: [bool; 8] = [false, false, false, false, false, false, false, false],
+    /// The repository, and what is shown: that, or the pane's folder outside one.
     pub root: str = "",
+    pub top: str = "",
+    /// What was shown before, to find it as it was.
+    pub kept: Vec<Kept> = [],
     /// Whether `changes` has been read for `root` yet.
     pub looked: bool = false,
     pub changes: Vec<Changed>,
@@ -119,9 +139,28 @@ pub fn section_name(i: u64) -> str {
 }
 
 /// Another repository: nothing known about the last one is about this.
-pub fn Panel.follow(mut p: Panel, root: str) {
-    if p.root == root { return }
+pub fn Panel.follow(mut p: Panel, root: str, top: str) {
+    if p.root == root && p.top == top { return }
+    // The same folder, now a repository or no longer one: what was seen to
+    // change there did, whoever is asked from now on.
+    if same_dir(p.top, top) {
+        p.root = root.clone()
+        p.looked = false
+        p.past = Past {}
+        p.trees = []
+        for i in 0..SECTIONS {
+            p.why[i] = ""
+            if i != FILES { p.read[i] = false }
+        }
+        return
+    }
+    if !p.top.is_empty() {
+        p.kept.retain(|k| !same_dir(k.top, p.top))
+        if p.kept.len() >= 8u64 { let _ = p.kept.try_remove(0u64) }
+        p.kept.push(Kept { top: p.top.clone(), root: p.root.clone(), looked: p.looked, changes: std.mem.replace(mut p.changes, []), folders: std.mem.replace(mut p.folders, []), shut: std.mem.replace(mut p.shut, []), bursts: std.mem.replace(mut p.bursts, []), followed: p.followed, slid: p.slid[FILES] })
+    }
     p.root = root.clone()
+    p.top = top.clone()
     p.looked = false
     p.changes = []
     p.fresh = []
@@ -138,6 +177,16 @@ pub fn Panel.follow(mut p: Panel, root: str) {
     p.trees = []
     p.ci = Builds { signed: p.ci.signed, signed_at: p.ci.signed_at }
     for i in 0..SECTIONS { p.why[i] = "" }
+    if p.kept.find_index(|k| same_dir(k.top, top) && k.root == root) is .Some(i) && p.kept.try_remove(i) is .Some(k) {
+        let Kept { looked, changes, folders, shut, bursts, followed, slid, .. } = move k
+        p.looked = looked
+        p.changes = move changes
+        p.folders = move folders
+        p.shut = move shut
+        p.bursts = move bursts
+        p.followed = followed
+        p.slid[FILES] = slid
+    }
 }
 
 pub fn Change.mark(c: Change) -> str {

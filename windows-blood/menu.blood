@@ -62,7 +62,7 @@ priv fn ci_menu(m: Model, mut out: Vec<Entry>, i: u64, k: u64, url: str) {
 }
 
 priv fn Model.top(m: Model) -> str {
-    if !m.panel.root.is_empty() { return m.panel.root.clone() }
+    if !m.panel.top.is_empty() { return m.panel.top.clone() }
     let t: view Tab = m.tabs[m.active]
     t.panes[t.focus].dir.clone()
 }
@@ -73,7 +73,7 @@ priv fn of_file(m: Model, path: str, folder: bool) -> Vec<Entry> {
     let gone: bool = false
     if m.panel.changes.find_index(|c| c.path == path) is .Some(c) {
         gone = m.panel.changes[c].kind == Change.Deleted
-        add(mut out, "Show changes", .Diff(path.clone()))
+        if !m.panel.root.is_empty() { add(mut out, "Show changes", .Diff(path.clone())) }
     }
     if !gone {
         if !folder { add(mut out, "Open", .Open(path.clone())) }

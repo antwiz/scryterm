@@ -415,6 +415,7 @@ priv fn end_app(move app: App) needs { Desk } {
     if app.ear != 0u64 { let _ = Ears.end(app.ear) }
     app.scene.close()
     app.sh.close()
+    for i in 0..app.watches.len() { app.watches[i].end() }
     let App { sessions, errands, .. } = move app
     abandon(move errands)
     for s in move sessions {
@@ -432,14 +433,14 @@ pub fn House.save(mut h: House, all: bool) needs { Desk } {
         h.settled = true
         h.places.has_restored()
     }
-    let s: SavedSession = SavedSession { windows: [] }
+    let s: SavedSession = SavedSession { windows: [], ended: all }
     if all && !h.places.scrollback.is_empty() { let _ = try { std.sys.Fs.remove_tree(h.places.scrollback)?; true } catch { std.sys.IoError { .. } => false } }
     for i in 0..h.apps.len() {
         if h.apps[i].m.is_greeting() || h.apps[i].quick { continue }
         if i == h.front { s.front = s.windows.len() }
         let one: Saved = h.apps[i].m.saved()
         if h.apps[i].window != 0u64 && window_place(h.apps[i].window) is .Some(r) { one.at = [r[0], r[1]] }
-        if all { save_scrollback(h.apps[i], s.windows.len()) }
+        save_scrollback(mut h.apps[i], s.windows.len(), all, std.sys.Clock.now())
         s.windows.push(one)
     }
     if s.windows.is_empty() { return }

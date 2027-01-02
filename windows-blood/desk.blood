@@ -5,7 +5,7 @@ namespace scry
 /// All that running the window takes.
 pub bundle Desk = {
     ui.WindowHost, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random,
-    WindowsShell, Processes, Pipes, Windows, Gdi, Shaping, WindowsClock, Crypt, Sockets, Ears,
+    WindowsShell, Processes, Pipes, Windows, Gdi, Shaping, WindowsClock, Crypt, Sockets, Ears, Folders,
 }
 
 pub const FONT_PT: f32 = 13.0
@@ -105,6 +105,11 @@ pub struct App {
     /// The name of the pipe that panes' programs ask through, or nothing.
     pub door: str = "",
     pub errands: Vec<Running>,
+    /// The folders listened to, and when git was last asked what changed.
+    pub watches: Vec<Watch> = [],
+    pub asked_git: u64 = 0u64,
+    /// The panel has just gone to another folder.
+    pub arrived: bool = false,
     /// When each section of the panel is next to be asked about.
     pub due: [u64; 8] = [0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64],
     pub next_processes: u64 = 0u64,
@@ -411,6 +416,7 @@ pub fn meet(mut m: Model, ti: u64, pi: u64, name: str) {
 pub fn agent_left(mut p: Pane) {
     if p.agent is .None { return }
     p.agent = .None
+    p.unsaid = false
     p.subs = []
     p.wants = ""
     p.need = ""
@@ -444,6 +450,7 @@ pub fn entered(mut p: Pane, now: u64) {
         say(mut p, "\x1b]133;C\x1b\\", now)
         p.busy = true
         p.began = now
+        p.offer = SavedPane { cmd: false, dir: "" }
         p.code = .None
         p.reflowed = false
         // Command Prompt asks between the lines of a batch file too. Enter so
@@ -456,6 +463,7 @@ pub fn entered(mut p: Pane, now: u64) {
 /// The shell says what it is about to run, which it may have been typed before
 /// it asked.
 priv fn Pane.runs(mut p: Pane, line: Option<str>, now: u64) {
+    p.offer = SavedPane { cmd: false, dir: "" }
     if !p.busy {
         p.busy = true
         p.began = now
@@ -571,7 +579,10 @@ pub fn act(mut app: App, pane: u64, mut actions: Vec<ui.terminal.PaneAction>, no
             }
             .TitleChanged(raw) => {
                 let title: str = untrusted_text(raw, 160u64)
-                meet(mut app.m, ti, pi, titled_agent(title))
+                let named: str = titled_agent(title)
+                // Its program tells which it is a moment later.
+                if named.is_empty() && is_braille(title) && app.m.tabs[ti].panes[pi].agent is .None { named = "agent" }
+                meet(mut app.m, ti, pi, named)
                 app.m.tabs[ti].panes[pi].turn.titled(title)
                 app.m.tabs[ti].panes[pi].title = move title
                 app.m.dirty = true
@@ -855,9 +866,10 @@ pub fn restyle(mut app: App, now: u64) needs { Desk } {
 pub fn App.panel_follow(mut app: App) {
     if app.m.active >= app.m.tabs.len() { return }
     let t: view Tab = app.m.tabs[app.m.active]
-    let root: str = t.panes[t.focus].root.clone()
-    if root != app.m.panel.root {
-        app.m.panel.follow(root)
+    let (root, top): (str, str) = (t.panes[t.focus].root.clone(), t.panes[t.focus].top())
+    if root != app.m.panel.root || top != app.m.panel.top {
+        app.m.panel.follow(root, top)
+        app.arrived = true
         for i in 0..SECTIONS { app.due[i] = 0u64 }
         app.m.dirty = true
     }

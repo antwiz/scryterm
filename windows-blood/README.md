@@ -44,12 +44,12 @@ others beside itself.
 | Tabs at the left, top or bottom; any number of splits; zoom, swap, drag dividers | Yes |
 | Dragging tabs, panes and panel sections to move them | Yes |
 | Several windows, with tabs moved between them and out to new ones | Yes |
-| Session, layout and scrollback restored; agents offered for resuming | Yes |
+| Session, layout and scrollback restored, after a crash too; agents offered for resuming | Yes |
 | Agent status, subagents, tab lights, creatures, trail, alerts, activity card, recaps | Yes |
 | Desktop notifications, progress bars, tooltips, a drop-down terminal | Yes; the number waiting for you is in the window's title, not on its icon |
 | Marks on files that two agents are both changing | Yes |
 | Command palette, right-click menus, settings window, welcome, hotkey, dark and light | Yes |
-| Panel and dashboard: changes and their map, files, worktrees, CI, servers, containers, history, scheduled jobs | Yes; CI is untested with a signed-in `gh`, and containers with a real Docker |
+| Panel and dashboard: changes and their map, files, worktrees, CI, servers, containers, history, scheduled jobs | Yes, in a folder outside Git too; a file cannot be dragged out to another program; CI is untested with a signed-in `gh`, and containers with a real Docker |
 | Editor pane | Yes |
 | Scheduled jobs, approved before they run | Yes; tested with a stand-in for the agent, not a real one |
 | Companion panes | Yes; Command Prompt does not say how a command ended, so those have no exit code |
@@ -132,13 +132,32 @@ GitHub without an account, as on the Mac.
 
 The tabs are kept in `%LOCALAPPDATA%\Scry\session.json`, and what the panes
 showed in `scrollback\` beside it; `restore-scrollback = false` stops the
-second. Only the first plain window keeps them; one opened with a command or
+second. Both are written as Scry runs: a quiet pane within about ten seconds, one that
+keeps printing once a minute. What was there before is above the new prompt, under
+a line that says when it is from. Only the first plain window keeps them; one opened with a command or
 `--dir` does not. If Scry stops twice while reopening a session, it starts afresh
 and keeps that one in `session-set-aside`. Edits not yet saved are kept in `drafts\` while the editor has
 them, and come back if Windows closes Scry. Set `SCRY_HOME` to a folder to keep all of it there instead.
 
 An agent that was running is not started again by itself: the command that
 resumes it is typed at the prompt for you to run. `resume-agents` changes that.
+Claude Code's own record of what it runs, in `.claude\sessions`, says which
+conversation that is, with no hooks. Codex and pi open their own list.
+
+## The side panel and agents
+
+The panel opens by itself while an agent runs in the tab, and closes when it goes.
+Closed by hand, it stays closed until that agent leaves. `changes-panel = manual`
+turns that off.
+
+- **It follows the agent's own folder**, which after `cd project; claude` is not
+  the one the shell last named.
+- **Files light as they are written**, in the agent's colour, from Windows' own
+  notices of a folder's changes.
+- **Outside Git** it says "not in Git" and shows what has been written since the
+  agent came. Nothing says what a file held before, so one that was there already has
+  no counts of lines. `node_modules`, `dist` and the like, and what a `.gitignore`
+  names plainly, stay quiet.
 
 ## Agent status
 

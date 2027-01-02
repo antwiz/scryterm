@@ -56,7 +56,7 @@ pub fn marks_at_work(m: Model, root: str, now: u64) -> (Vec<u64>, Vec<u64>) {
         for p in t.panes {
             let .Some(a) = p.agent else { continue }
             live.push(a.mark)
-            if p.root == root && (p.turn.mood == Mood.Working || now < p.since + 3u64 * A_SECOND) { working.push(a.mark) }
+            if p.works_in(root) && (p.turn.mood == Mood.Working || now < p.since + 3u64 * A_SECOND) { working.push(a.mark) }
         }
     }
     (working, live)
@@ -76,7 +76,8 @@ priv fn agents_at_work(m: Model) -> bool {
 priv fn ask(mut app: App, now: u64) needs { Desk } {
     let root: str = app.m.panel.root.clone()
     // Quickly while something is changing files, slowly behind other windows.
-    let quick: u64 = if app.m.any_working() || since(app.last_active, now) < 4u64 * A_SECOND { 2u64 } else if app.m.focused { 5u64 } else { 30u64 }
+    let heard: bool = app.watches.find_index(|w| w.is_on() && same_dir(w.top, app.m.panel.top)) is .Some(_)
+    let quick: u64 = if heard && app.m.focused { 10u64 } else if heard { 30u64 } else if app.m.any_working() || since(app.last_active, now) < 4u64 * A_SECOND { 2u64 } else if app.m.focused { 5u64 } else { 30u64 }
     let open: [bool; 8] = app.m.sections_up()
     // A section that is closed is read once, to know whether it is there at all.
     if app.m.panel.open {
@@ -88,11 +89,10 @@ priv fn ask(mut app: App, now: u64) needs { Desk } {
     if (open[CHANGES] || open[FILES]) && now >= app.due[CHANGES] {
         app.due[CHANGES] = now + quick * A_SECOND
         if root.is_empty() {
-            let dir: str = app.m.tabs[app.m.active].panes[app.m.tabs[app.m.active].focus].dir.clone()
-            app.m.panel.files = read_tree(dir, app.m.panel.folders, [])
+            app.m.panel.files = read_tree(app.m.panel.top, app.m.panel.folders, app.m.panel.gone())
             app.m.panel.read[FILES] = true
             app.m.dirty = true
-        } else if !begin(mut app.errands, .Status, root, "git", git_args(root, ["status", "--porcelain=v2", "-z", "--untracked-files=all"]), now) {
+        } else if app.noted_git(now) && !begin(mut app.errands, .Status, root, "git", git_args(root, ["status", "--porcelain=v2", "-z", "--untracked-files=all"]), now) {
             failed = .Some(CHANGES)
         }
     }
@@ -175,6 +175,33 @@ priv fn keep_told(mut app: App, a: Answer, now: u64) needs { Processes } {
     }
     app.told.retain(|t| t.section != section)
     app.told.push(Told { section, root: a.root.clone(), text, ok: a.ok, at: now })
+}
+
+/// Puts what has changed in the panel: the newest first, the folders they are in
+/// open, and the last one written in view.
+pub fn show_changes(mut app: App, move files: Vec<Changed>, first: bool, now: u64) needs { Desk } {
+    files.sort_by(|x, y| if x.at != y.at { if x.at > y.at { std.Ordering.Less } else { std.Ordering.Greater } } else if x.added + x.removed != y.added + y.removed { if x.added + x.removed > y.added + y.removed { std.Ordering.Less } else { std.Ordering.Greater } } else if x.path < y.path { std.Ordering.Less } else { std.Ordering.Greater })
+    let moved: u64 = if first { 0u64 } else { churn(app.m.panel.changes, files, now) }
+    if moved > 0u64 { app.m.panel.bursts.push((now, moved)) }
+    app.m.panel.bursts.retain(|b| now < b.0 + BURSTS_FOR)
+    app.m.panel.changes = move files
+    app.m.panel.looked = true
+    if app.m.sections_up()[FILES] {
+        // Folders with something changed in them open by themselves.
+        for i in 0..std.num.min(app.m.panel.changes.len(), 200u64) {
+            let path: str = app.m.panel.changes[i].path.clone()
+            let _ = app.m.panel.open_to(path, false)
+        }
+        app.m.panel.files = read_tree(app.m.panel.top, app.m.panel.folders, app.m.panel.gone())
+        app.m.panel.read[FILES] = true
+        follow_write(mut app, now)
+    }
+    app.m.dirty = true
+}
+
+priv fn App.noted_git(mut app: App, now: u64) -> bool {
+    app.asked_git = now
+    true
 }
 
 priv fn take(mut app: App, a: Answer, now: u64) needs { Desk } {
@@ -266,27 +293,12 @@ priv fn take(mut app: App, a: Answer, now: u64) needs { Desk } {
             let (working, live): (Vec<u64>, Vec<u64>) = marks_at_work(app.m, a.root, now)
             keep_authors(mut app.m.written, live)
             attribute(mut app.m.written, a.root, mut files, working, now)
-            files.sort_by(|x, y| if x.at != y.at { if x.at > y.at { std.Ordering.Less } else { std.Ordering.Greater } } else if x.added + x.removed != y.added + y.removed { if x.added + x.removed > y.added + y.removed { std.Ordering.Less } else { std.Ordering.Greater } } else if x.path < y.path { std.Ordering.Less } else { std.Ordering.Greater })
             let first: bool = !app.m.panel.looked
-            let moved: u64 = if first { 0u64 } else { churn(app.m.panel.changes, files, now) }
-            if moved > 0u64 { app.m.panel.bursts.push((now, moved)) }
-            app.m.panel.bursts.retain(|b| now < b.0 + BURSTS_FOR)
             // Only what moved since it was last asked can have moved in place.
             let stale: bool = first || files.len() != app.m.panel.changes.len()
             for f in files { if f.at == now || (f.hunks.is_empty() && f.added + f.removed > 0u64 && f.kind != Change.New) { stale = true } }
             if stale { let _ = begin(mut app.errands, .Hunks, a.root, "git", git_args(a.root, ["diff", "-U0", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--ignore-submodules=all", "HEAD"]), now) }
-            app.m.panel.changes = move files
-            app.m.panel.looked = true
-            if app.m.sections_up()[FILES] {
-                // Folders with something changed in them open by themselves.
-                for i in 0..std.num.min(app.m.panel.changes.len(), 200u64) {
-                    let path: str = app.m.panel.changes[i].path.clone()
-                    let _ = app.m.panel.open_to(path, false)
-                }
-                app.m.panel.files = read_tree(a.root, app.m.panel.folders, app.m.panel.gone())
-                app.m.panel.read[FILES] = true
-                follow_write(mut app, now)
-            }
+            show_changes(mut app, move files, first, now)
             // Whoever wrote the files may have changed branch, too.
             for ti in 0..app.m.tabs.len() {
                 for pi in 0..app.m.tabs[ti].panes.len() {
@@ -343,15 +355,30 @@ priv fn follow_folder(mut app: App) needs { Desk } {
 /// Room for a pane worth having beside the panel.
 priv const PANEL_ROOM: f32 = 860.0
 
-/// Opens the panel while an agent is at work in the tab in front, unless the
-/// user has opened or closed it, which settles it.
+/// Opens the panel when an agent is in the tab in front, and closes it again when
+/// that has gone. One the user closed stays closed until then, and one the user
+/// opened is theirs to close.
 priv fn follow_agent(mut app: App, now: u64) needs { Desk } {
-    if app.m.panel.by_hand || !app.settings.panel_follows { return }
-    let want: bool = agents_at_work(app.m) && !app.m.panel.root.is_empty() && app.m.w >= PANEL_ROOM
-    if want != app.m.panel.open {
-        app.m.panel.open = want
-        arrange(mut app, now)
+    if app.settings.panel_follows && agents_at_work(app.m) {
+        if app.m.panel.open || app.m.panel.shut_for || app.m.w < PANEL_ROOM { return }
+        app.m.panel.open = true
+        app.m.panel.for_agent = true
+    } else {
+        app.m.panel.shut_for = false
+        if !app.m.panel.for_agent { return }
+        app.m.panel.for_agent = false
+        if !app.m.panel.open { return }
+        app.m.panel.open = false
     }
+    for i in 0..SECTIONS { app.due[i] = 0u64 }
+    arrange(mut app, now)
+}
+
+/// The user opens or closes the panel.
+pub fn App.open_by_hand(mut app: App, to: bool) {
+    app.m.panel.open = to
+    app.m.panel.for_agent = false
+    app.m.panel.shut_for = !to && agents_at_work(app.m)
 }
 
 // ---- agents
@@ -367,20 +394,48 @@ priv fn look_at_programs(mut app: App) needs { Desk } {
             let program: str = ""
             let agent: str = ""
             let host: str = ""
+            let at: u32 = 0u32
             for i in below(all, pid) {
                 if all[i].name == "conhost" { continue }
                 if program.is_empty() { program = all[i].name.clone() }
                 if host.is_empty() && !app.settings.rules.is_empty() && (all[i].name == "ssh" || all[i].name == "mosh") { host = ssh_host(command_line(all[i].pid)) }
-                if agent.is_empty() { agent = program_agent(all[i].name) }
+                if agent.is_empty() {
+                    agent = if is_runner(all[i].name) { script_agent(command_line(all[i].pid)) } else { program_agent(all[i].name) }
+                    at = all[i].pid
+                }
             }
             if program != app.m.tabs[ti].panes[pi].program {
                 app.m.tabs[ti].panes[pi].program = program.clone()
                 app.m.dirty = true
             }
             app.m.tabs[ti].panes[pi].host = host.clone()
-            if !agent.is_empty() { meet(mut app.m, ti, pi, agent) }
+            if !agent.is_empty() {
+                meet(mut app.m, ti, pi, agent)
+                follow_program(mut app, ti, pi, agent, at)
+            }
             if program.is_empty() && !app.m.tabs[ti].panes[pi].editor.is_reading() { agent_left(mut app.m.tabs[ti].panes[pi]) }
         }
+    }
+}
+
+/// Keeps a pane where its agent is, and knows which conversation that is in.
+priv fn follow_program(mut app: App, ti: u64, pi: u64, agent: str, pid: u32) needs { Desk } {
+    let dir: str = usable_dir(folder_within(pid))
+    if !dir.is_empty() && !same_dir(dir, app.m.tabs[ti].panes[pi].dir) {
+        app.m.tabs[ti].panes[pi].dir = dir
+        place_pane(mut app.m.tabs[ti].panes[pi])
+        app.m.dirty = true
+    }
+    if agent != "claude-code" { return }
+    let talked: bool = !app.m.tabs[ti].panes[pi].story.stints.is_empty()
+    let to: str = match claude_talk(claude_folder(app.places.home), pid, talked) {
+        .Under(id) => id,
+        .Unsaid => "",
+        .Unknown => return,
+    }
+    app.m.tabs[ti].panes[pi].unsaid = to.is_empty()
+    if app.m.tabs[ti].panes[pi].agent is .Some(a) && a.session != to {
+        app.m.tabs[ti].panes[pi].agent = .Some(Agent { name: a.name.clone(), mark: a.mark, session: to })
     }
 }
 
@@ -636,6 +691,11 @@ pub fn serve(mut app: App, r: Request, from: u64, now: u64) -> Response needs { 
                 told_written(mut app.m.written, whole, mark, now)
             }
             app.due[CHANGES] = 0u64
+            for i in 0..app.watches.len() {
+                if app.watches[i].repo { continue }
+                name_authors(mut app, i, now)
+                if same_dir(app.watches[i].top, app.m.panel.top) { show_folder(mut app, i, now) }
+            }
         }
         "ci" => {
             let root: str = app.m.tabs[ti].panes[pi].root.clone()
@@ -839,6 +899,11 @@ pub fn look_around(mut app: App, now: u64) needs { Desk } {
     tend_pages(mut app, now)
     app.panel_follow()
     follow_agent(mut app, now)
+    watch_folders(mut app, now)
+    if app.arrived {
+        app.arrived = false
+        if app.m.panel.root.is_empty() { come_to_folder(mut app, now) }
+    }
     let up: bool = false
     for s in app.m.sections_up() {
         if s { up = true }

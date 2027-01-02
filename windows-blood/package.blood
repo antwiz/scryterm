@@ -32,10 +32,11 @@ Package {
             "GetFontData", "ScriptItemize", "ScriptShape", "ScriptPlace", "ScriptFreeCache",
             "GetWindowRect", "SystemParametersInfoW", "SetWindowPos", "MonitorFromRect", "GetCursorPos", "GetForegroundWindow", "FindWindowW", "MonitorFromPoint", "GetMonitorInfoW", "WindowFromPoint", "GetAncestor", "GetWindowLongPtrW", "SetWindowLongPtrW",
             "CreateEventW", "OpenEventW", "SetEvent", "WaitForSingleObject", "AllowSetForegroundWindow",
-            "OpenProcess", "NtQueryInformationProcess", "SystemTimeToTzSpecificLocalTime",
+            "OpenProcess", "NtQueryInformationProcess", "ReadProcessMemory", "SystemTimeToTzSpecificLocalTime",
             "BCryptOpenAlgorithmProvider", "BCryptCloseAlgorithmProvider", "BCryptImportKeyPair", "BCryptDestroyKey", "BCryptVerifySignature", "BCryptHash",
             "CreateWindowExW", "DefWindowProcW", "DestroyWindow", "IsIconic", "ShowWindow", "scry_hears",
             "GetExtendedTcpTable", "GetIpAddrTable", "GetBestInterface",
+            "CreateFileW", "ReadDirectoryChangesExW", "GetOverlappedResult", "CancelIoEx", "VirtualAlloc", "VirtualFree", "RtlMoveMemory",
         ]
         windows: Link {
             libs: ["shell32", "user32", "advapi32", "gdi32", "usp10", "ntdll", "bcrypt", "iphlpapi"]

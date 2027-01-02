@@ -80,23 +80,52 @@ priv fn keep_setting(mut app: App, key: str, value: str) needs { std.sys.Fs } {
 /// Where a pane's scrollback is kept: by its window, its tab and its place.
 priv fn scroll_file(p: Places, wi: u64, ti: u64, pi: u64) -> str { "${p.scrollback}\\${if wi == 0u64 { "" } else { "w$wi-" }}$ti-$pi.txt" }
 
-/// Keeps what each pane had printed, in the order the session has them.
-pub fn save_scrollback(app: App, wi: u64) needs { std.sys.Fs } {
+priv const KEPT_AGAIN: u64 = 10_000u64 * MS
+priv const KEPT_BUSY: u64 = 60_000u64 * MS
+
+/// Keeps what each pane had printed, in the order the session has them. With
+/// `all` every one is written. While Scry runs it is only those that have
+/// printed since, or moved, and one that keeps printing once a minute, so that
+/// little is lost if Scry is stopped.
+pub fn save_scrollback(mut app: App, wi: u64, all: bool, now: u64) needs { std.sys.Fs } {
     if app.places.scrollback.is_empty() || !app.settings.scrollback || !app.settings.restore { return }
     let ti: u64 = 0u64
-    for t in app.m.tabs {
+    for at in 0..app.m.tabs.len() {
         let pi: u64 = 0u64
-        for p in t.panes {
+        for i in 0..app.m.tabs[at].panes.len() {
+            let p: view Pane = app.m.tabs[at].panes[i]
             if p.exited || !p.is_shell() { continue }
-            let text: str = p.state.term.format_vt(KEPT_ROWS)
-            if text.len() < 900_000u64 { let _ = write_file(scroll_file(app.places, wi, ti, pi), text) }
+            let file: str = scroll_file(app.places, wi, ti, pi)
             pi += 1u64
+            let here: bool = p.kept_in == file
+            // What a full-screen program shows is not the shell's history.
+            let quiet: bool = p.looked == p.printed
+            if !all && here && (p.kept == p.printed || since(p.kept_at, now) < (if quiet { KEPT_AGAIN } else { KEPT_BUSY }) || p.state.term.is_alt_screen()) {
+                app.m.tabs[at].panes[i].looked = app.m.tabs[at].panes[i].printed
+                continue
+            }
+            let text: str = p.state.term.format_vt(KEPT_ROWS)
+            // Nothing is better than what another pane had printed.
+            let _ = write_file(file, if text.len() < 900_000u64 { text } else { "" })
+            app.m.tabs[at].panes[i].kept = app.m.tabs[at].panes[i].printed
+            app.m.tabs[at].panes[i].kept_at = now
+            app.m.tabs[at].panes[i].kept_in = file
         }
         if pi > 0u64 { ti += 1u64 }
     }
 }
 
-pub fn restore(mut app: App, s: Saved, wi: u64, now: u64) needs { Desk } {
+/// Drawn under what a pane had printed, so that it is plain where the old session
+/// ends, and, when Scry was stopped, that what came after may be missing.
+priv fn restored_line(file: str, ended: bool) -> str needs { std.sys.Fs, std.sys.Clock, WindowsClock } {
+    let at: i64 = written_at(file) / 1_000_000_000i64
+    if at == 0i64 { return "" }
+    // Said as a date, which is still right when it is read tomorrow.
+    let when: str = said_when(read_zone(wall_now()).wall(at), 0i64)
+    "\r\n\x1b[0;2m── ${if ended { "restored" } else { "recovered" }} from $when ──\x1b[0m\r\n"
+}
+
+pub fn restore(mut app: App, s: Saved, wi: u64, ended: bool, now: u64) needs { Desk } {
     for ti in 0..s.tabs.len() {
         let t: view SavedTab = s.tabs[ti]
         let ids: Vec<u64> = []
@@ -106,12 +135,15 @@ pub fn restore(mut app: App, s: Saved, wi: u64, now: u64) needs { Desk } {
             // The file may have been edited, and a folder in it is looked at.
             let dir: str = local_dir(t.panes[i].dir) ?? ""
             let before: str = if app.settings.scrollback { read_file(scroll_file(app.places, wi, ti, i)) } else { "" }
+            if !before.is_empty() { before.push(restored_line(scroll_file(app.places, wi, ti, i), ended)) }
             let first: str = match app.settings.resume {
                 .Off => "",
                 .Type => resume_command(t.panes[i]),
                 .Run => as_typed(resume_command(t.panes[i])),
             }
+            let offered: bool = !first.is_empty()
             open(mut app, Start { cmd_shell: t.panes[i].cmd, split: i > 0u64, dir, before, first }, now)
+            if offered && app.m.find(first_id + i) is .Some((ot, op)) { app.m.tabs[ot].panes[op].offer = t.panes[i].clone() }
         }
         let at: u64 = app.m.active
         if read_layout(t.layout, ids) is .Some(slots) { app.m.tabs[at].slots = slots }
@@ -224,8 +256,7 @@ pub fn focused_id(m: Model) -> u64 { m.tabs[m.active].panes[m.tabs[m.active].foc
 priv fn show_section(mut app: App, i: u64, now: u64) needs { Desk } {
     if app.m.panel.out[i] { return }
     let was: bool = app.m.panel.open && app.m.panel.sections[i]
-    app.m.panel.by_hand = true
-    app.m.panel.open = true
+    app.open_by_hand(true)
     app.m.panel.sections[i] = !was
     app.due[i] = 0u64
     if i == FILES { app.due[CHANGES] = 0u64 }
@@ -242,8 +273,7 @@ priv fn only_section(mut app: App, i: u64, now: u64) needs { Desk } {
     let again: bool = app.m.panel.open && app.m.panel.sections[i] && app.m.panel.asked == .Some(i)
     app.m.panel.sections[i] = true
     app.m.panel.asked = if again { .None } else { .Some(i) }
-    app.m.panel.by_hand = true
-    app.m.panel.open = !again
+    app.open_by_hand(!again)
     app.due[i] = 0u64
     if i == FILES { app.due[CHANGES] = 0u64 }
     arrange(mut app, now)
@@ -255,7 +285,7 @@ pub fn show_file(mut app: App, path: str, now: u64) needs { Desk } {
     app.m.panel.shut.retain(|s| !path.starts_with("$s/"))
     let _ = app.m.panel.open_to(path, false)
     if !(app.m.panel.open && app.m.panel.sections[FILES]) { only_section(mut app, FILES, now) }
-    app.m.panel.files = read_tree(app.m.panel.root, app.m.panel.folders, app.m.panel.gone())
+    app.m.panel.files = read_tree(app.m.panel.top, app.m.panel.folders, app.m.panel.gone())
     app.m.panel.picked = path.clone()
     if app.m.panel.files.find_index(|r| r.path == path) is .Some(k) { show_row(mut app, k) }
     app.m.dirty = true
@@ -425,8 +455,8 @@ pub fn run_action(mut app: App, action: Action, now: u64) needs { Desk } {
             app.m.dirty = true
         }
         .Panel => {
-            app.m.panel.by_hand = true
-            app.m.panel.open = !app.m.panel.open
+            let to: bool = !app.m.panel.open
+            app.open_by_hand(to)
             for i in 0..SECTIONS { app.due[i] = 0u64 }
             arrange(mut app, now)
         }
@@ -573,8 +603,16 @@ priv fn show_change(mut app: App, i: u64, now: u64) needs { Desk } {
     if i >= app.m.panel.changes.len() { return }
     let path: str = app.m.panel.changes[i].path.clone()
     if app.settings.file_links {
-        let whole: str = "${app.m.panel.root}\\${std.text.replace(path, "/", "\\")}"
+        let whole: str = "${app.m.panel.top}\\${std.text.replace(path, "/", "\\")}"
         if is_file(whole) && edit_file(mut app, whole, .None, .None, true, now).is_empty() { return }
+    }
+    if app.m.panel.root.is_empty() {
+        // There is no git here to show what it was.
+        if app.m.panel.changes[i].kind == Change.Deleted {
+            app.m.note = "${untrusted_text(path_name(path), 80u64)} was deleted, and with no Git here there is nothing left of it to show"
+            app.m.dirty = true
+        } else { follow_link(mut app, .File { path: std.text.replace(path, "/", "\\"), line: .None, col: .None }, app.m.panel.top.clone()) }
+        return
     }
     show_diff(mut app, path, app.m.panel.changes[i].kind == Change.New, now)
 }
@@ -664,8 +702,7 @@ pub fn clicked(mut app: App, msg: Msg, now: u64) needs { Desk } {
                     app.m.panel.shut.retain(|f| f != path)
                     app.m.panel.folders.push(path.clone())
                 }
-                let t: view Tab = app.m.tabs[app.m.active]
-                let top: str = if app.m.panel.root.is_empty() { t.panes[t.focus].dir.clone() } else { app.m.panel.root.clone() }
+                let top: str = app.m.panel.top.clone()
                 app.m.panel.picked = path
                 app.m.panel.files = read_tree(top, app.m.panel.folders, app.m.panel.gone())
             } else if app.m.panel.changes.find_index(|c| c.path == path) is .Some(c) {
@@ -676,8 +713,7 @@ pub fn clicked(mut app: App, msg: Msg, now: u64) needs { Desk } {
                 app.m.panel.picked = path
                 app.m.panel.picked_at = now
             } else {
-                let t: view Tab = app.m.tabs[app.m.active]
-                let top: str = if app.m.panel.root.is_empty() { t.panes[t.focus].dir.clone() } else { app.m.panel.root.clone() }
+                let top: str = app.m.panel.top.clone()
                 follow_link(mut app, .File { path: std.text.replace(path, "/", "\\"), line: .None, col: .None }, top)
             }
         }
@@ -1592,7 +1628,7 @@ priv fn run(o: Options, places: Places, keeps: bool) -> u8 needs { Desk, std.sys
                 h.end()
                 return 1u8
             }
-            if i < before.windows.len() { restore(mut h.apps[i], before.windows[i], i, now) } else {
+            if i < before.windows.len() { restore(mut h.apps[i], before.windows[i], i, before.ended, now) } else {
                 size_to_cells(mut h.apps[i], now)
                 if o.starts.is_empty() { open_usual(mut h.apps[i], false, false, now) }
             }
@@ -1601,8 +1637,7 @@ priv fn run(o: Options, places: Places, keeps: bool) -> u8 needs { Desk, std.sys
         if o.starts.len() > 1u64 { go(mut h.apps[0], 0u64, h.apps[0].m.tabs[0].focus, now) }
         if o.unfold { h.apps[0].m.tabs[0].open = true }
         if o.panel {
-            h.apps[0].m.panel.open = true
-            h.apps[0].m.panel.by_hand = true
+            h.apps[0].open_by_hand(true)
             h.apps[0].m.panel.sections = [true, true, true, true, true, true, true, true]
         }
         let front: u64 = if before.front < h.apps.len() { before.front } else { 0u64 }
@@ -1653,6 +1688,7 @@ pub fn main() -> u8 {
         Crypt,
         Sockets,
         Ears,
+        Folders,
         Gdi,
         Shaping,
         Console,

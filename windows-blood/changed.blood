@@ -47,7 +47,7 @@ priv fn about_change(m: Model, f: Changed) -> str {
         }
         .None => "",
     }
-    "${untrusted_text(f.path, 300u64)}, ${match f.kind { .New => "new", .Deleted => "deleted", .Renamed => "renamed", .Clashing => "in conflict", .Edited => "changed" }}$who, ${f.added} added, ${f.removed} removed"
+    "${untrusted_text(f.path, 300u64)}, ${match f.kind { .New => "new", .Deleted => "deleted", .Renamed => "renamed", .Clashing => "in conflict", .Edited => "changed" }}$who${if f.blind && f.kind != Change.New { "" } else { ", ${f.added} added, ${f.removed} removed" }}"
 }
 
 // ---- the map
@@ -106,7 +106,7 @@ priv fn draw_tiles(m: Model, a: Area, mut v: ui.View<Msg>) -> Vec<Hit> {
         let named: str = if g.name.is_empty() { "" } else { path_name(g.name) }
         // The top of the repository has no folder's name, and room for one only
         // when its plot is as big as a named one would be.
-        let text: str = if named.is_empty() && g.area.w > 54.0 && plots.len() > 1u64 && m.panel.changes.find_index(|f| path_folder(f.path).is_empty()) is .Some(_) && !is_named(plots, g, m) { folder_name(m.panel.root) ?? "" } else { named }
+        let text: str = if named.is_empty() && g.area.w > 54.0 && plots.len() > 1u64 && m.panel.changes.find_index(|f| path_folder(f.path).is_empty()) is .Some(_) && !is_named(plots, g, m) { folder_name(m.panel.top) ?? "" } else { named }
         let _ = put(mut v, untrusted_text(text, 60u64), g.area.x + 6.0, g.area.y + 10.0, g.area.w - 12.0, faint(p, 0.5), 9.5, ui.FACE_MEDIUM)
     }
     out
@@ -303,7 +303,7 @@ pub struct Footsteps {
 
 pub fn Model.trails(m: Model) -> Vec<Footsteps> {
     let out: Vec<Footsteps> = []
-    let root: str = m.panel.root.clone()
+    let root: str = m.panel.top.clone()
     if root.is_empty() { return out }
     let under: str = std.text.ascii_lower_str("$root\\")
     for t in m.tabs {

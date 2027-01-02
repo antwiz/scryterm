@@ -40,10 +40,11 @@ pub fn creature(i: u64) -> str {
     }
 }
 
-/// The agent a title names by the way it writes one.
+/// The agent a title names by the way it writes one. A braille spinner says that
+/// one is working and not which: Claude Code, Codex and others all draw it.
 pub fn titled_agent(title: str) -> str {
     if title.starts_with("✳") || title.starts_with("◐") || title.starts_with("◑") { return "claude-code" }
-    if is_braille(title) || title.starts_with("[ ! ] Action Required") { return "codex" }
+    if is_asking(title) { return "codex" }
     ""
 }
 
