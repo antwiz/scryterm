@@ -1,7 +1,7 @@
 <#
-Tries a packaged Scry before anyone else does: with no window, and with folders
-of its own in build\, it runs a command in each shell and lights a file written
-outside Git. Leaves pictures in build\try-package.
+Tries a packaged Scry before anyone else does: with no window, and with settings
+of its own, it runs a command in each shell and writes a file in a folder outside
+Git. Leaves pictures in build\try-package.
 
   .\try-package.ps1 ..\build\windows-nightly\Scry
 #>
@@ -11,7 +11,8 @@ $ErrorActionPreference = 'Stop'
 $exe = Join-Path (Resolve-Path $Folder) 'Scry.exe'
 $try = Join-Path (Split-Path -Parent $PSScriptRoot) 'build\try-package'
 if (Test-Path $try) { Remove-Item $try -Recurse -Force }
-$work = New-Item -ItemType Directory -Force (Join-Path $try 'work')
+New-Item -ItemType Directory -Force $try | Out-Null
+$work = New-Item -ItemType Directory (Join-Path ([IO.Path]::GetTempPath()) "scry-try-$([Guid]::NewGuid().ToString('N'))")
 $nightly = Test-Path (Join-Path $Folder 'nightly')
 $saved = $env:APPDATA, $env:LOCALAPPDATA, $env:SCRY_HOME, $env:SCRY_TESTING
 $env:APPDATA = Join-Path $try 'roaming'; $env:LOCALAPPDATA = Join-Path $try 'local'
@@ -55,6 +56,7 @@ try {
     }
 } finally {
     Pop-Location
+    Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue
     $env:APPDATA, $env:LOCALAPPDATA, $env:SCRY_HOME, $env:SCRY_TESTING = $saved
 }
 "$own works as packaged. Pictures are in $try"
