@@ -1,0 +1,96 @@
+/// Which agent wrote which file, as far as can be told, and which files more
+/// than one has changed.
+///
+/// Git says what changed, never who did. A change is put down to the agent that
+/// reported it, or else to the only one at work in the repository. With two at
+/// work and no report it is nobody's: a wrong colour would send the user to the
+/// wrong tab.
+namespace scry
+
+pub struct Written {
+    /// The file's whole path in lower case, since Windows ignores case.
+    pub path: str,
+    /// The last to write it, by mark.
+    pub by: Option<u64> = .None,
+    /// When an agent last said that it did, which outranks a guess for a moment.
+    pub told: u64 = 0u64,
+    /// When it was last written, by anyone.
+    pub at: u64 = 0u64,
+    /// Everyone who has, since it was last committed.
+    pub marks: Vec<u64>,
+}
+
+priv const TOLD_FOR: u64 = 3_000_000_000u64
+priv const WRITTEN_MAX: u64 = 2000u64
+
+priv fn whole(root: str, path: str) -> str { std.text.ascii_lower_str("$root\\${std.text.replace(path, "/", "\\")}") }
+
+priv fn note(mut all: Vec<Written>, path: str, mark: Option<u64>, told: u64, now: u64) {
+    let i: u64 = match all.find_index(|w| w.path == path) {
+        .Some(at) => at,
+        .None => {
+            if all.len() >= WRITTEN_MAX { let _ = all.try_remove(0u64) }
+            all.push(Written { path: path.clone(), marks: [] })
+            all.len() - 1u64
+        }
+    }
+    all[i].by = mark
+    all[i].at = now
+    if told > 0u64 { all[i].told = told }
+    if mark is .Some(m) && !all[i].marks.contains(m) { all[i].marks.push(m) }
+}
+
+/// An agent says it wrote a file.
+pub fn told_written(mut all: Vec<Written>, path: str, mark: u64, now: u64) { note(mut all, std.text.ascii_lower_str(path), .Some(mark), now, now) }
+
+/// Puts what git found changed just now down to whoever did it, and forgets the
+/// files that no longer differ from the last commit.
+pub fn attribute(mut all: Vec<Written>, root: str, mut files: Vec<Changed>, working: Vec<u64>, now: u64) {
+    let only: Option<u64> = if working.len() == 1u64 { .Some(working[0u64]) } else { .None }
+    let paths: Vec<str> = []
+    for i in 0..files.len() {
+        let path: str = whole(root, files[i].path)
+        if files[i].at == now && now > 0u64 {
+            let fresh: bool = false
+            for w in all {
+                if w.path == path && w.told > 0u64 && now < w.told + TOLD_FOR { fresh = true }
+            }
+            if !fresh { note(mut all, path, only, 0u64, now) }
+        }
+        if all.find_index(|w| w.path == path) is .Some(k) { files[i].by = all[k].by }
+        paths.push(path)
+    }
+    let under: str = std.text.ascii_lower_str("$root\\")
+    all.retain(|w| !w.path.starts_with(under) || paths.contains(w.path) || (w.told > 0u64 && now < w.told + TOLD_FOR))
+}
+
+/// Forgets agents that have gone.
+pub fn keep_authors(mut all: Vec<Written>, live: Vec<u64>) {
+    for i in 0..all.len() {
+        all[i].marks.retain(|m| live.contains(m))
+        if all[i].by is .Some(m) && !live.contains(m) { all[i].by = .None }
+    }
+}
+
+/// The marks of the agents that have all changed this file of the panel's
+/// repository, when more than one has.
+pub fn Model.contested(m: Model, path: str) -> Vec<u64> {
+    let at: str = whole(m.panel.root, path)
+    for w in m.written {
+        if w.path == at && w.marks.len() > 1u64 { return w.marks.clone() }
+    }
+    []
+}
+
+/// The files in a repository that this agent and another have both changed.
+pub fn contested_by(all: Vec<Written>, root: str, mark: Option<u64>) -> Vec<str> {
+    let under: str = std.text.ascii_lower_str("$root\\")
+    let out: Vec<str> = []
+    if root.is_empty() { return out }
+    for w in all {
+        if w.marks.len() < 2u64 || !w.path.starts_with(under) { continue }
+        if mark is .Some(m) && !w.marks.contains(m) { continue }
+        out.push(std.text.replace(w.path[under.len()..].clone(), "\\", "/"))
+    }
+    out
+}

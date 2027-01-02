@@ -1,0 +1,90 @@
+/// The fonts a window is drawn in: what the settings ask for, else the theme,
+/// else what Scry has.
+namespace scry
+
+pub const MONO: u8 = 17u8
+priv const TAB: u8 = 18u8
+priv const TAB_BOLD: u8 = 19u8
+
+priv fn screen_scale(sh: ui.Window, headless: bool) -> f32 needs { ui.WindowHost } {
+    if headless { return 2.0 }
+    match sh.window_display() {
+        .Some(d) => if d.scale > 0.0 { d.scale * std.f32.max(0.1, sh.ui_scale()) } else { 1.0 },
+        .None => 1.0,
+    }
+}
+
+/// The size letters are asked for at: a pixel font is drawn at one near it.
+pub fn App.asked_size(app: App) -> f32 {
+    if app.settings.font > 0.0 { return app.settings.font }
+    if app.m.skin.size >= FONT_MIN { std.f32.min(FONT_MAX, app.m.skin.size) } else { FONT_PT }
+}
+
+/// Registers a pixel font and says how many pixels tall it is, or 0.
+priv fn load_pixels(mut app: App, family: str, file: str, tall: u64) -> u64 needs { ui.WindowHost, std.sys.Fs, Gdi } {
+    let cut: u32 = app.m.skin.pixel_cut
+    let (plain, bold): (Option<PixelFont>, Option<PixelFont>) = if !file.is_empty() {
+        let f: Option<PixelFont> = read_bdf(read_big(file))
+        let b: Option<PixelFont> = match f { .Some(x) => .Some(x.bolder()), .None => .None }
+        (f, b)
+    } else {
+        (cut_font(family, tall, false, cut), cut_font(family, tall, true, cut))
+    }
+    let .Some(f) = plain else { return 0u64 }
+    let .Some(b) = bold else { return 0u64 }
+    let folder: str = app.places.cache.clone()
+    if folder.is_empty() { return 0u64 }
+    let (one, two): (str, str) = ("$folder\\pixel-${app.fonts_made}.ttf", "$folder\\pixel-${app.fonts_made}-bold.ttf")
+    // A file in use cannot be written over, so each set has names of its own.
+    app.fonts_made += 1u64
+    if !make_parent(one) || !write_bytes(one, f.to_ttf()) || !write_bytes(two, b.to_ttf()) { return 0u64 }
+    if !app.sh.font(MONO, one, 0u8) || !app.sh.font(ui.FACE_USER, two, 0u8) { return 0u64 }
+    f.ascent + f.descent
+}
+
+/// Loads what the settings and the theme ask for, if that has changed, and sets
+/// the size to draw at.
+pub fn load_fonts(mut app: App) needs { ui.WindowHost, std.sys.Fs, Gdi } {
+    let k: view Skin = app.m.skin
+    let family: str = if !app.settings.family.is_empty() { app.settings.family.clone() } else { k.family.clone() }
+    let size: f32 = app.asked_size()
+    let tab: str = if !app.settings.tab_family.is_empty() { app.settings.tab_family.clone() } else { k.tab_family.clone() }
+    let scale: f32 = screen_scale(app.sh, app.headless)
+    // The user's own say comes first, and then the theme's.
+    let file: str = if !app.settings.bitmap_font.is_empty() { app.settings.bitmap_font.clone() } else if app.settings.pixel_said { "" } else { k.bitmap_font.clone() }
+    let pixels: bool = !file.is_empty() || (if app.settings.pixel_said { app.settings.pixelize } else { k.pixelize })
+    let big: u64 = if app.settings.pixel_scale > 0u64 { app.settings.pixel_scale } else { k.pixel_scale }
+    let key: str = "$family|$tab|$file|${k.pixel_cut}|${if pixels { std.text.show(size) } else { "" }}|$big|$scale|$pixels"
+    app.font = size
+    if key == app.fonts_key {
+        if app.pixel_size > 0.0 { app.font = app.pixel_size }
+        return
+    }
+    app.fonts_key = key
+    app.pixel_size = 0.0
+    app.mono = ui.FACE_MONO
+    if pixels {
+        // Each of its pixels is a whole number of the screen's.
+        let of: u64 = if big > 0u64 { big } else { std.num.max(2u64, (scale + 0.5).to_u64()) }
+        let tall: u64 = std.num.max(6u64, (size * scale / of.to_f32() + 0.5).to_u64())
+        let got: u64 = load_pixels(mut app, if family.is_empty() { "Cascadia Mono" } else { family }, file, tall)
+        if got > 0u64 {
+            app.mono = MONO
+            app.bold = ui.FACE_USER
+            app.pixel_size = (got * of).to_f32() / scale
+            app.font = app.pixel_size
+        } else {
+            app.m.note = if file.is_empty() { "Could not make a pixel font" } else { "Not a BDF font: ${untrusted_text(file, 60u64)}" }
+        }
+    }
+    if app.mono == ui.FACE_MONO {
+        if !family.is_empty() && family != "Cascadia Mono" && app.sh.font(MONO, family, 0u8) { app.mono = MONO } else if !app.settings.family.is_empty() && family != "Cascadia Mono" {
+            app.m.note = "No font called ${untrusted_text(family, 40u64)}"
+        }
+        let bold: str = if app.mono == MONO { family } else { "Cascadia Mono" }
+        app.bold = if app.sh.font(ui.FACE_USER, bold, 3u8) { ui.FACE_USER } else { app.mono }
+    }
+    let named: bool = !tab.is_empty() && tab != "Segoe UI"
+    app.m.look.tab_face = if named && app.sh.font(TAB, tab, 0u8) { TAB } else { ui.FACE_REGULAR }
+    app.m.look.tab_bold = if app.m.look.tab_face == TAB && app.sh.font(TAB_BOLD, tab, 2u8) { TAB_BOLD } else if app.m.look.tab_face == TAB { TAB } else { ui.FACE_MEDIUM }
+}

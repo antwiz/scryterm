@@ -1,0 +1,525 @@
+/// The editor's files: opening them, writing them back in place, following what
+/// others do to them on disk, and asking Git what they were.
+namespace scry
+
+priv const LOOK_EVERY: u64 = 700u64 * MS
+
+/// Reads a file to edit, or says why not.
+priv fn load_page(path: str) -> Result<TextPage, str> needs { std.sys.Fs } {
+    let stamp: i64 = written_at(path)
+    let name: str = untrusted_text(folder_name(path) ?? path, 200u64)
+    let bytes: Vec<u8> = try { std.sys.Fs.read_regular_bounded(path, TEXT_MAX)?.view_of().to_vec() } catch { std.sys.IoError { .. } => return .Err("$name could not be read, or is over 16 MB") }
+    let .Some(file) = read_text(bytes.view_of()) else { return .Err("$name is not a text file") }
+    .Ok(TextPage.new(path, name, move file, move bytes, stamp))
+}
+
+/// A repository's log for the branch it is on, which every commit adds to.
+priv fn log_of(dir: str) -> i64 needs { std.sys.Fs } {
+    match find_repo(dir) { .Some((_, git)) => written_at("$git\\logs\\HEAD"), .None => 0i64 }
+}
+
+/// Opens a file at a line, counted from one, or at its first change. It goes in
+/// an editor in this tab with nothing unsaved, or beside the pane in front.
+/// Returns why not, if it did not.
+pub fn edit_file(mut app: App, path: str, line: Option<u64>, col: Option<u64>, seek: bool, now: u64) -> str needs { Desk } {
+    for t in 0..app.m.tabs.len() {
+        for p in 0..app.m.tabs[t].panes.len() {
+            let same: bool = app.m.tabs[t].panes[p].is_text() && std.text.ascii_lower_str(app.m.tabs[t].panes[p].text[0u64].path) == std.text.ascii_lower_str(path)
+            if same {
+                go(mut app, t, p, now)
+                go_to(mut app, t, p, line, col, seek)
+                return ""
+            }
+        }
+    }
+    let page: TextPage = match load_page(path) {
+        .Ok(x) => move x,
+        .Err(why) => return why,
+    }
+    let id: u64 = show_page(mut app, move page, now)
+    if app.m.find(id) is .Some((t, p)) { go_to(mut app, t, p, line, col, seek) }
+    ""
+}
+
+/// Opens a file that is no longer there, for what was being written in it.
+pub fn edit_gone(mut app: App, path: str, now: u64) -> bool needs { Desk } {
+    if written_at(path) != 0i64 { return false }
+    let page: TextPage = TextPage.new(path, untrusted_text(folder_name(path) ?? path, 200u64), TextFile { encoding: .Utf8, lines: cut_lines("") }, [], 0i64)
+    page.trouble = .Gone
+    let _ = show_page(mut app, move page, now)
+    true
+}
+
+/// Puts a page in a pane, and says which.
+priv fn show_page(mut app: App, move page: TextPage, now: u64) -> u64 needs { Desk } {
+    let ti: u64 = app.m.active
+    let path: str = page.path.clone()
+    let title: str = page.name.clone()
+    let dir: str = folder_of(path)
+    let free: Option<u64> = app.m.tabs[ti].panes.find_index(|p| p.is_text() && p.text[0u64].buf.is_saved())
+    if free is .Some(pi) {
+        app.m.tabs[ti].panes[pi].text = [move page]
+        app.m.tabs[ti].panes[pi].title = title
+        app.m.tabs[ti].panes[pi].dir = dir
+        place_pane(mut app.m.tabs[ti].panes[pi])
+        go(mut app, ti, pi, now)
+        return app.m.tabs[ti].panes[pi].id
+    }
+    let pane: Pane = page_pane(mut app, .Text, title, now)
+    pane.text = [move page]
+    pane.dir = dir
+    place_pane(mut pane)
+    let id: u64 = pane.id
+    let here: u64 = app.m.tabs[ti].panes[app.m.tabs[ti].focus].id
+    if app.m.tabs[ti].panes.len() >= PANES_MAX {
+        app.m.tabs.push(Tab { id, panes: [move pane], slots: [Slot.Leaf(id)] })
+        app.m.active = app.m.tabs.len() - 1u64
+    } else {
+        let down: bool = false
+        for s in placed(app.m.tabs[ti].slots, app.m.rooms().panes, app.m.look.gap) {
+            if s.pane == here { down = s.area.w < 760.0 && s.area.h > 300.0 }
+        }
+        let slots: Vec<Slot> = cut(app.m.tabs[ti].slots, here, id, down)
+        put_in(mut app, move pane, ti, slots)
+    }
+    app.panel_follow()
+    arrange(mut app, now)
+    id
+}
+
+/// Asks Git which lines of an open file a commit wrote, to light them.
+pub fn ask_who(mut app: App, hash: str, says: str, root: str, path: str, whole: str, now: u64) needs { Desk } {
+    let (t, p): (u64, u64) = (app.m.active, app.m.tabs[app.m.active].focus)
+    if !app.m.tabs[t].panes[p].is_text() { return }
+    app.m.tabs[t].panes[p].text[0u64].wrote = hash.clone()
+    app.m.tabs[t].panes[p].text[0u64].wrote_says = says.clone()
+    app.m.tabs[t].panes[p].text[0u64].wrote_lines = []
+    app.m.tabs[t].panes[p].text[0u64].wrote_rev = app.m.tabs[t].panes[p].text[0u64].buf.rev + 1u64
+    // By number, and so in the source.
+    app.m.tabs[t].panes[p].text[0u64].formatted = false
+    let _ = begin(mut app.errands, .Blame, "$hash|$whole", "git", git_args(root, ["blame", "--incremental", "--no-textconv", "--", path.clone()]), now)
+}
+
+pub fn take_blame(mut app: App, a: Answer) needs { Desk } {
+    let cut: u64 = a.root.find("|") ?? a.root.len()
+    if cut == a.root.len() { return }
+    let (hash, path): (str, str) = (a.root[0u64..cut].clone(), a.root[cut + 1u64..].clone())
+    for t in 0..app.m.tabs.len() {
+        for p in 0..app.m.tabs[t].panes.len() {
+            if !app.m.tabs[t].panes[p].is_text() || app.m.tabs[t].panes[p].text[0u64].wrote != hash || app.m.tabs[t].panes[p].text[0u64].path != path { continue }
+            let lines: Vec<u64> = []
+            // Counted in the file as it is on disk, which is not what has been
+            // edited here.
+            if a.ok && app.m.tabs[t].panes[p].text[0u64].buf.is_saved() { for n in read_blame(a.text, hash) { lines.push(n - 1u64) } }
+            let first: Option<u64> = if lines.is_empty() { .None } else { .Some(lines[0u64] + 1u64) }
+            app.m.tabs[t].panes[p].text[0u64].wrote_lines = lines
+            app.m.tabs[t].panes[p].text[0u64].wrote_rev = app.m.tabs[t].panes[p].text[0u64].buf.rev
+            if first is .Some(_) { go_to(mut app, t, p, first, .None, false) }
+            app.m.dirty = true
+        }
+    }
+}
+
+priv fn go_to(mut app: App, ti: u64, pi: u64, line: Option<u64>, col: Option<u64>, seek: bool) needs { Desk } {
+    if !app.m.tabs[ti].panes[pi].is_text() { return }
+    if line is .Some(n) {
+        let at: u64 = std.num.min(std.num.max(n, 1u64), app.m.tabs[ti].panes[pi].text[0u64].buf.lines.len()) - 1u64
+        let byte: u64 = at_col(app.m.tabs[ti].panes[pi].text[0u64].buf.lines[at].text, (std.num.max(col ?? 1u64, 1u64) - 1u64).to_f32())
+        app.m.tabs[ti].panes[pi].text[0u64].put_caret(Spot { line: at, at: byte }, false)
+        // A line is asked for by its number in the source.
+        app.m.tabs[ti].panes[pi].text[0u64].formatted = false
+    }
+    if seek {
+        app.m.tabs[ti].panes[pi].text[0u64].seek_change = true
+        app.m.tabs[ti].panes[pi].text[0u64].marked = .None
+    }
+    settle_page(mut app, ti, pi, true)
+}
+
+/// Lays the page out if it has to be, and shows the caret if it moved.
+pub fn settle_page(mut app: App, ti: u64, pi: u64, show: bool) needs { ui.WindowHost } {
+    let a: Area = app.m.page_body(ti, app.m.tabs[ti].panes[pi].id)
+    let (cw, ch): (f32, f32) = (app.metrics.cell_w, app.metrics.cell_h)
+    if app.m.tabs[ti].panes[pi].text[0u64].formatted {
+        lay_out(mut app.m.tabs[ti].panes[pi].text[0u64], app.sh, a.w, app.font)
+        app.m.tabs[ti].panes[pi].text[0u64].settle(false)
+        place_caret(mut app.m.tabs[ti].panes[pi].text[0u64], app.sh)
+    }
+    if show { app.m.tabs[ti].panes[pi].text[0u64].reveal(a.w, a.h, cw, ch) } else {
+        let top: f32 = app.m.tabs[ti].panes[pi].text[0u64].top
+        app.m.tabs[ti].panes[pi].text[0u64].scroll_to(top, a.h, ch)
+    }
+    app.m.dirty = true
+}
+
+/// Gets the pages on screen ready to be drawn.
+pub fn ready_pages(mut app: App) needs { ui.WindowHost } {
+    let ti: u64 = app.m.active
+    for pi in 0..app.m.tabs[ti].panes.len() {
+        if !app.m.tabs[ti].panes[pi].is_text() { continue }
+        let a: Area = app.m.page_body(ti, app.m.tabs[ti].panes[pi].id)
+        if app.m.tabs[ti].panes[pi].text[0u64].formatted { lay_out(mut app.m.tabs[ti].panes[pi].text[0u64], app.sh, a.w, app.font) } else {
+            let last: u64 = ((app.m.tabs[ti].panes[pi].text[0u64].top + a.h) / app.metrics.cell_h).to_u64() + 2u64
+            app.m.tabs[ti].panes[pi].text[0u64].colour_to(last)
+        }
+    }
+}
+
+// ---- saving
+
+/// Writes a page over its file, in place, so that whoever has the file open and
+/// whatever Windows keeps about it are left alone. Says whether it did.
+pub fn save_page(mut app: App, ti: u64, pi: u64, now: u64) -> bool needs { Desk } {
+    app.m.dirty = true
+    look_at_disk(mut app.m.tabs[ti].panes[pi].text[0u64])
+    let t: view TextPage = app.m.tabs[ti].panes[pi].text[0u64]
+    if t.trouble == Trouble.Changed && !t.insist { return false }
+    if t.buf.is_saved() && t.trouble == Trouble.No { return true }
+    let path: str = t.path.clone()
+    let bytes: Option<Vec<u8>> = write_text(t.buf.lines, t.encoding)
+    let name: str = t.name.clone()
+    let why: str = match bytes {
+        .None => "$name's encoding cannot hold a character you typed, so it was not saved",
+        .Some(b) => {
+            let ok: bool = try { std.sys.Fs.write(path, b)?; true } catch { std.sys.IoError { .. } => false }
+            if ok {
+                app.m.tabs[ti].panes[pi].text[0u64].disk = b.clone()
+                ""
+            } else { "$name could not be written. It may be read-only, or open in another program" }
+        }
+    }
+    if !why.is_empty() {
+        app.m.tabs[ti].panes[pi].text[0u64].note = why
+        return false
+    }
+    app.m.tabs[ti].panes[pi].text[0u64].note = ""
+    app.m.tabs[ti].panes[pi].text[0u64].buf.now_saved()
+    app.m.tabs[ti].panes[pi].text[0u64].trouble = .No
+    app.m.tabs[ti].panes[pi].text[0u64].insist = false
+    app.m.tabs[ti].panes[pi].text[0u64].stamp = written_at(path)
+    // The changes panel should know at once.
+    app.due[CHANGES] = now
+    true
+}
+
+// ---- the file as others leave it
+
+/// Notices what has become of a file. One that is not being edited simply
+/// follows it; edits are never written over by either side unasked.
+priv fn look_at_disk(mut t: TextPage) needs { std.sys.Fs } {
+    let stamp: i64 = written_at(t.path)
+    if stamp == t.stamp && t.trouble != Trouble.Gone { return }
+    if stamp == 0i64 {
+        t.trouble = .Gone
+        return
+    }
+    let bytes: Vec<u8> = try { std.sys.Fs.read_regular_bounded(t.path, TEXT_MAX)?.view_of().to_vec() } catch { std.sys.IoError { .. } => return }
+    t.stamp = stamp
+    if t.trouble == Trouble.Gone { t.trouble = .No }
+    if bytes == t.disk { return }
+    if !t.buf.is_saved() {
+        t.disk = bytes
+        t.trouble = .Changed
+        t.insist = false
+        return
+    }
+    t.disk = bytes
+    take_disk(mut t)
+}
+
+/// Shows the file as it is now, with the caret and the scroll where they were.
+priv fn take_disk(mut t: TextPage) {
+    t.trouble = .No
+    t.insist = false
+    let .Some(file) = read_text(t.disk.view_of()) else {
+        t.note = "${t.name} is no longer text, so this is how it was"
+        return
+    }
+    let rev: u64 = t.buf.rev
+    t.encoding = file.encoding
+    t.buf = Buffer.new(move file.lines)
+    t.buf.rev = rev + 1u64
+    t.states = []
+    t.marked = .None
+    t.caret = t.buf.snap(t.caret)
+    t.anchor = t.buf.snap(t.anchor)
+}
+
+pub fn use_theirs(mut app: App, ti: u64, pi: u64) needs { Desk } {
+    take_disk(mut app.m.tabs[ti].panes[pi].text[0u64])
+    settle_page(mut app, ti, pi, false)
+}
+
+pub fn use_mine(mut app: App, ti: u64, pi: u64) {
+    if app.m.tabs[ti].panes[pi].text[0u64].note.is_empty() {
+        app.m.tabs[ti].panes[pi].text[0u64].insist = app.m.tabs[ti].panes[pi].text[0u64].trouble == Trouble.Changed
+        app.m.tabs[ti].panes[pi].text[0u64].trouble = .No
+    }
+    app.m.tabs[ti].panes[pi].text[0u64].note = ""
+    app.m.dirty = true
+}
+
+priv fn mark_changes(mut t: TextPage) {
+    if t.marked == .Some(t.buf.rev) { return }
+    t.marked = .Some(t.buf.rev)
+    t.marks = match t.base { .Some(b) => against(b, t.buf.lines), .None => Against { lines: [], gone: [] } }
+}
+
+/// Looks after every open file, a few times a second.
+pub fn tend_pages(mut app: App, now: u64) needs { Desk } {
+    let look: bool = since(app.looked_at_files, now) >= LOOK_EVERY
+    if look { app.looked_at_files = now }
+    for ti in 0..app.m.tabs.len() {
+        for pi in 0..app.m.tabs[ti].panes.len() {
+            if !app.m.tabs[ti].panes[pi].is_text() { continue }
+            if look {
+                let (rev, was): (u64, Trouble) = (app.m.tabs[ti].panes[pi].text[0u64].buf.rev, app.m.tabs[ti].panes[pi].text[0u64].trouble)
+                look_at_disk(mut app.m.tabs[ti].panes[pi].text[0u64])
+                if app.m.tabs[ti].panes[pi].text[0u64].buf.rev != rev || app.m.tabs[ti].panes[pi].text[0u64].trouble != was { settle_page(mut app, ti, pi, false) }
+                let log: i64 = log_of(app.m.tabs[ti].panes[pi].dir)
+                if log != app.m.tabs[ti].panes[pi].text[0u64].log_stamp {
+                    app.m.tabs[ti].panes[pi].text[0u64].log_stamp = log
+                    app.m.tabs[ti].panes[pi].text[0u64].base_due = true
+                }
+            }
+            if app.m.tabs[ti].panes[pi].text[0u64].base_due && !is_running(app.errands, .Base) {
+                app.m.tabs[ti].panes[pi].text[0u64].base_due = false
+                let path: str = app.m.tabs[ti].panes[pi].text[0u64].path.clone()
+                if in_repo(path) is .Some((root, rel)) { let _ = begin(mut app.errands, .Base, path, "git", git_args(root, ["show", "HEAD:$rel"]), now) }
+            }
+            if app.m.tabs[ti].panes[pi].text[0u64].marked != .Some(app.m.tabs[ti].panes[pi].text[0u64].buf.rev) {
+                mark_changes(mut app.m.tabs[ti].panes[pi].text[0u64])
+                app.m.dirty = true
+            }
+        }
+    }
+}
+
+/// A file's repository, and its path there as Git writes it.
+pub fn in_repo(path: str) -> Option<(str, str)> needs { std.sys.Fs } {
+    let .Some((root, _)) = find_repo(folder_of(path)) else { return .None }
+    if path.len() <= root.len() + 1u64 { return .None }
+    let rel: str = path[root.len() + 1u64..].clone()
+    .Some((root, std.text.replace(rel, "\\", "/")))
+}
+
+/// Git has said what a file was in the last commit, or that it was not there.
+pub fn take_base(mut app: App, a: Answer) needs { Desk } {
+    for ti in 0..app.m.tabs.len() {
+        for pi in 0..app.m.tabs[ti].panes.len() {
+            if !app.m.tabs[ti].panes[pi].is_text() || app.m.tabs[ti].panes[pi].text[0u64].path != a.root { continue }
+            app.m.tabs[ti].panes[pi].text[0u64].new_file = !a.ok
+            let file: Option<TextFile> = if a.ok { read_text(std.bytes.of_str(a.text)) } else { .None }
+            app.m.tabs[ti].panes[pi].text[0u64].base = match move file { .Some(f) => .Some(f.lines), .None => .None }
+            app.m.tabs[ti].panes[pi].text[0u64].marked = .None
+            mark_changes(mut app.m.tabs[ti].panes[pi].text[0u64])
+            if app.m.tabs[ti].panes[pi].text[0u64].seek_change {
+                app.m.tabs[ti].panes[pi].text[0u64].seek_change = false
+                if app.m.tabs[ti].panes[pi].text[0u64].marks.first() is .Some(line) {
+                    app.m.tabs[ti].panes[pi].text[0u64].put_caret(Spot { line, at: 0u64 }, false)
+                    settle_page(mut app, ti, pi, true)
+                }
+            }
+            app.m.dirty = true
+        }
+    }
+}
+
+// ---- keys and the mouse
+
+priv fn paste_page(mut app: App, ti: u64, pi: u64) needs { Desk } {
+    if paste_in(app) is .Some(text) {
+        app.m.tabs[ti].panes[pi].text[0u64].insert(text)
+        app.m.tabs[ti].panes[pi].text[0u64].buf.joins = false
+    }
+}
+
+/// Keys and typing in a file's pane.
+pub fn type_page(mut app: App, ti: u64, pi: u64, ev: ui.engine.HostEvent, ime: str, now: u64) needs { Desk } {
+    let mods: vt.KeyMods = ui.terminal.mods_from_host_for(ev.mods, ui.terminal.HostPlatform.Other)
+    let finding: bool = app.m.tabs[ti].panes[pi].text[0u64].find is .Some(_)
+    if ev.kind == ui.engine.EV_PREEDIT {
+        app.m.tabs[ti].panes[pi].text[0u64].composing = ime.clone()
+        app.m.dirty = true
+        return
+    }
+    let typed: str = if ev.kind == ui.engine.EV_COMMIT { ime.clone() } else if ev.kind == ui.engine.EV_TEXT && ev.b >= 32i32 && ev.b != 127i32 && (!mods.ctrl || mods.alt) { std.text.from_scalar(ev.b.to_u32()) } else { "" }
+    if ev.kind == ui.engine.EV_COMMIT { app.m.tabs[ti].panes[pi].text[0u64].composing = "" }
+    if !typed.is_empty() {
+        if finding {
+            let what: str = "${app.m.tabs[ti].panes[pi].text[0u64].find ?? ""}$typed"
+            app.m.tabs[ti].panes[pi].text[0u64].find = .Some(what)
+            app.m.tabs[ti].panes[pi].text[0u64].seek(false, false)
+        } else { app.m.tabs[ti].panes[pi].text[0u64].insert(typed) }
+        settle_page(mut app, ti, pi, true)
+        return
+    }
+    if ev.kind != ui.engine.EV_KEY { return }
+    let key: i32 = ev.a
+    if finding {
+        // For F3, once the line to type it in has gone.
+        if key == ui.engine.HOST_KEY_ESCAPE || key == ui.engine.HOST_KEY_ENTER { app.last_find = match app.m.tabs[ti].panes[pi].text[0u64].find { .Some(what) => what.clone(), .None => "" } }
+        if key == ui.engine.HOST_KEY_ESCAPE { app.m.tabs[ti].panes[pi].text[0u64].find = .None } else if key == ui.engine.HOST_KEY_ENTER { app.m.tabs[ti].panes[pi].text[0u64].seek(mods.shift, true) } else if key == ui.engine.HOST_KEY_BACKSPACE {
+            let what: str = (app.m.tabs[ti].panes[pi].text[0u64].find ?? "").clone()
+            app.m.tabs[ti].panes[pi].text[0u64].find = .Some(drop_last(what))
+            app.m.tabs[ti].panes[pi].text[0u64].seek(false, false)
+        } else if mods.ctrl && key == 118i32 {
+            if paste_in(app) is .Some(text) {
+                app.m.tabs[ti].panes[pi].text[0u64].find = .Some("${app.m.tabs[ti].panes[pi].text[0u64].find ?? ""}${cut_lines(text)[0u64].text}")
+                app.m.tabs[ti].panes[pi].text[0u64].seek(false, false)
+            }
+        } else if !(mods.ctrl && key == 115i32) { return }
+        if mods.ctrl && key == 115i32 { let _ = save_page(mut app, ti, pi, now) }
+        settle_page(mut app, ti, pi, true)
+        return
+    }
+    if key == ui.engine.HOST_KEY_F3 && app.last_find.len() > 0u64 {
+        app.m.tabs[ti].panes[pi].text[0u64].find = .Some(app.last_find.clone())
+        app.m.tabs[ti].panes[pi].text[0u64].seek(mods.shift, true)
+        settle_page(mut app, ti, pi, true)
+        return
+    }
+    if key == ui.engine.HOST_KEY_ESCAPE {
+        let at: Spot = app.m.tabs[ti].panes[pi].text[0u64].caret
+        app.m.tabs[ti].panes[pi].text[0u64].put_caret(at, false)
+        app.m.dirty = true
+        return
+    }
+    if mods.ctrl && key == 102i32 {
+        find_in_page(mut app, ti, pi)
+        return
+    }
+    let caret: Spot = app.m.tabs[ti].panes[pi].text[0u64].caret
+    let whole: bool = app.m.tabs[ti].panes[pi].text[0u64].anchor != caret
+    // What is not drawn is taken off whole: a heading's marks, or a bullet.
+    if key == ui.engine.HOST_KEY_BACKSPACE && !whole && app.m.tabs[ti].panes[pi].text[0u64].formatted {
+        let start: u64 = app.m.tabs[ti].panes[pi].text[0u64].text_start(caret.line)
+        if start > 0u64 && start == caret.at { app.m.tabs[ti].panes[pi].text[0u64].anchor = Spot { line: caret.line, at: 0u64 } }
+    }
+    let rows: u64 = std.f32.max(1.0, app.m.page_body(ti, app.m.tabs[ti].panes[pi].id).h / app.metrics.cell_h - 2.0).to_u64()
+    match app.m.tabs[ti].panes[pi].text[0u64].press(key, mods.ctrl, mods.shift, mods.alt, rows) {
+        .Unknown => return,
+        .Nothing => {}
+        .Save => { let _ = save_page(mut app, ti, pi, now) }
+        .Copy | .Cut => {
+            let text: str = app.m.tabs[ti].panes[pi].text[0u64].selected()
+            if text.is_empty() { return }
+            copy_out(mut app, text)
+            if key == 120i32 { app.m.tabs[ti].panes[pi].text[0u64].insert("") }
+        }
+        .Paste => paste_page(mut app, ti, pi),
+        .Vertical(by, keep) => if app.m.tabs[ti].panes[pi].text[0u64].formatted { reading_vertical(mut app.m.tabs[ti].panes[pi].text[0u64], app.sh, by, keep) } else { app.m.tabs[ti].panes[pi].text[0u64].vertical(by, keep) },
+    }
+    let back: bool = key == ui.engine.HOST_KEY_LEFT || key == ui.engine.HOST_KEY_BACKSPACE
+    if app.m.tabs[ti].panes[pi].text[0u64].formatted {
+        let w: f32 = app.m.page_body(ti, app.m.tabs[ti].panes[pi].id).w
+        lay_out(mut app.m.tabs[ti].panes[pi].text[0u64], app.sh, w, app.font)
+        app.m.tabs[ti].panes[pi].text[0u64].settle(back)
+    }
+    settle_page(mut app, ti, pi, key != 99i32 && key != 115i32)
+}
+
+pub fn drop_last(text: str) -> str {
+    let n: u64 = text.len()
+    if n == 0u64 { return "" }
+    n -= 1u64
+    while n > 0u64 && (text.byte(n) & 0xC0u8) == 0x80u8 { n -= 1u64 }
+    text[0u64..n].clone()
+}
+
+/// Opens the find bar, with what is selected in it.
+pub fn find_in_page(mut app: App, ti: u64, pi: u64) needs { Desk } {
+    let some: str = app.m.tabs[ti].panes[pi].text[0u64].selected()
+    let what: str = if some.is_empty() || some.contains("\n") { "" } else { some }
+    app.m.tabs[ti].panes[pi].text[0u64].find = .Some(what)
+    app.m.tabs[ti].panes[pi].text[0u64].missed = false
+    settle_page(mut app, ti, pi, false)
+}
+
+priv const DOUBLE: u64 = 450u64 * MS
+
+/// The mouse in a file's text: `ev` is a press, a drag or a release.
+pub fn point_page(mut app: App, ti: u64, pi: u64, ev: ui.engine.HostEvent, now: u64) needs { Desk } {
+    let a: Area = app.m.page_body(ti, app.m.tabs[ti].panes[pi].id)
+    let mods: vt.KeyMods = ui.terminal.mods_from_host_for(ev.mods, ui.terminal.HostPlatform.Other)
+    let (x, y): (f32, f32) = (app.px - a.x, app.py - a.y)
+    let held: bool = app.hold is .Page(_)
+    if ev.kind == ui.engine.EV_UP || (ev.kind == ui.engine.EV_MOVE && !held) { return }
+    if ev.kind == ui.engine.EV_MOVE && (y < 0.0 || y > a.h) {
+        let top: f32 = app.m.tabs[ti].panes[pi].text[0u64].top + (if y < 0.0 { y } else { y - a.h }) * 0.5
+        app.m.tabs[ti].panes[pi].text[0u64].scroll_to(top, a.h, app.metrics.cell_h)
+    }
+    let inside: f32 = std.f32.max(0.0, std.f32.min(a.h - 1.0, y))
+    let spot: Spot = if app.m.tabs[ti].panes[pi].text[0u64].formatted { reading_spot(app.m.tabs[ti].panes[pi].text[0u64], app.sh, x, inside) } else { app.m.tabs[ti].panes[pi].text[0u64].spot_at(x, inside, app.metrics.cell_w, app.metrics.cell_h) }
+    if ev.kind == ui.engine.EV_MOVE {
+        if app.m.tabs[ti].panes[pi].text[0u64].clicks < 2u64 { app.m.tabs[ti].panes[pi].text[0u64].put_caret(spot, true) }
+        settle_page(mut app, ti, pi, false)
+        return
+    }
+    if mods.ctrl && app.m.tabs[ti].panes[pi].text[0u64].link_at(spot) is .Some(to) {
+        let dir: str = app.m.tabs[ti].panes[pi].dir.clone()
+        let target: ui.terminal.LinkTarget = if to.contains("://") || to.starts_with("mailto:") { ui.terminal.LinkTarget.Url(to) } else { ui.terminal.LinkTarget.File { path: std.text.replace(to, "/", "\\"), line: .None, col: .None } }
+        follow_link(mut app, target, dir)
+        return
+    }
+    let again: bool = since(app.m.tabs[ti].panes[pi].text[0u64].click_at, now) < DOUBLE && app.m.tabs[ti].panes[pi].text[0u64].caret.line == spot.line
+    let clicks: u64 = if again { app.m.tabs[ti].panes[pi].text[0u64].clicks % 3u64 + 1u64 } else { 1u64 }
+    app.m.tabs[ti].panes[pi].text[0u64].clicks = clicks
+    app.m.tabs[ti].panes[pi].text[0u64].click_at = now
+    app.m.tabs[ti].panes[pi].text[0u64].put_caret(spot, mods.shift)
+    if clicks == 2u64 {
+        let (from, to): (Spot, Spot) = app.m.tabs[ti].panes[pi].text[0u64].buf.word_at(spot)
+        app.m.tabs[ti].panes[pi].text[0u64].anchor = from
+        app.m.tabs[ti].panes[pi].text[0u64].caret = to
+    } else if clicks == 3u64 {
+        let end: u64 = app.m.tabs[ti].panes[pi].text[0u64].buf.lines[spot.line].text.len()
+        app.m.tabs[ti].panes[pi].text[0u64].anchor = Spot { line: spot.line, at: 0u64 }
+        app.m.tabs[ti].panes[pi].text[0u64].caret = Spot { line: spot.line, at: end }
+    }
+    settle_page(mut app, ti, pi, false)
+}
+
+/// Scrolls a file by what the wheel reports; with Shift, across.
+pub fn scroll_page(mut app: App, ti: u64, pi: u64, ev: ui.engine.HostEvent) {
+    let a: Area = app.m.page_body(ti, app.m.tabs[ti].panes[pi].id)
+    let by: f32 = ev.b.to_f32() / 16.0
+    let across: f32 = ev.a.to_f32() / 16.0
+    let mods: vt.KeyMods = ui.terminal.mods_from_host_for(ev.mods, ui.terminal.HostPlatform.Other)
+    if mods.shift && across == 0.0 {
+        across = by
+        by = 0.0
+    }
+    let top: f32 = app.m.tabs[ti].panes[pi].text[0u64].top - by
+    app.m.tabs[ti].panes[pi].text[0u64].scroll_to(top, a.h, app.metrics.cell_h)
+    app.m.tabs[ti].panes[pi].text[0u64].left = std.f32.max(0.0, app.m.tabs[ti].panes[pi].text[0u64].left - across)
+    app.m.dirty = true
+}
+
+/// Turns a Markdown page between how it reads and its source.
+pub fn turn_page(mut app: App, ti: u64, pi: u64) needs { Desk } {
+    if app.m.tabs[ti].panes[pi].text[0u64].lang.family != Family.Markdown { return }
+    app.m.tabs[ti].panes[pi].text[0u64].formatted = !app.m.tabs[ti].panes[pi].text[0u64].formatted
+    app.m.tabs[ti].panes[pi].text[0u64].top = 0.0
+    settle_page(mut app, ti, pi, true)
+}
+
+// ---- finding a file by name
+
+priv const LISTED: u64 = 20_000u64
+
+/// Every file below a folder that is in no repository, as far as is sensible.
+pub fn list_files(top: str) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    let todo: Vec<(str, u64)> = [("", 0u64)]
+    while out.len() < LISTED / 4u64 && todo.try_pop() is .Some((inside, deep)) {
+        let dir: str = if inside.is_empty() { top.clone() } else { "$top\\${std.text.replace(inside, "/", "\\")}" }
+        let all: Vec<std.sys.DirEntry> = try { std.sys.Fs.list(dir)? } catch { std.sys.IoError { .. } => continue }
+        for e in all {
+            if e.name.starts_with(".") || e.name == "node_modules" { continue }
+            let path: str = if inside.is_empty() { e.name.clone() } else { "$inside/${e.name}" }
+            if e.kind == std.sys.FileKind.Dir { if deep < 6u64 { todo.push((path, deep + 1u64)) } } else { out.push(path) }
+        }
+    }
+    out.sort()
+    out
+}

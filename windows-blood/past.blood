@@ -1,0 +1,387 @@
+/// The repository's commits in pixels: a skyline of how big each was, the lines
+/// of descent with a coin for each, and the files of the one that is picked.
+///
+/// A hash is all that a commit gives to a command line. Everything else in it is
+/// text from the repository, and only ever drawn.
+namespace scry
+
+pub struct Past {
+    pub log: Vec<Commit> = [],
+    pub lanes: Vec<Lanes> = [],
+    pub wide: u64 = 1u64,
+    /// Where HEAD was when this was read.
+    pub head: str = "",
+    /// The commit that is open, those that show every file, and the files of
+    /// those that have been looked at.
+    pub picked: str = "",
+    pub all: Vec<str> = [],
+    pub files: Vec<(str, Vec<Changed>)> = [],
+}
+
+pub const PAST_MAX: u64 = 150u64
+priv const PX: f32 = 2.0
+priv const ROW: f32 = 26.0
+priv const LANE: i64 = 6i64
+priv const SKY: i64 = 16i64
+pub const SKY_H: f32 = 44.0
+priv const FILE_ROW: f32 = 18.0
+priv const FEW: u64 = 10u64
+
+pub fn Past.take(mut h: Past, text: str) {
+    h.log = read_log(text)
+    h.lanes = lanes_of(h.log)
+    h.wide = std.num.min(12u64, lanes_wide(h.lanes))
+    if h.log.find_index(|c| c.hash == h.picked) is .None { h.picked = "" }
+}
+
+/// Opens a commit, or closes the one that is.
+pub fn Past.pick(mut h: Past, hash: str) { h.picked = if h.picked == hash { "" } else { hash.clone() } }
+
+/// The picked commit's files, if Git has said.
+pub fn Past.picked_files(h: Past) -> Option<u64> {
+    if h.picked.is_empty() { return .None }
+    h.files.find_index(|f| f.0 == h.picked)
+}
+
+priv fn shown_files(h: Past, n: u64) -> u64 { if h.all.contains(h.picked) || n <= FEW + 1u64 { n } else { FEW } }
+
+priv fn mosaic_tall(w: f32) -> f32 { if w > 520.0 { 60.0 } else { 32.0 } }
+
+priv fn detail_tall(h: Past, w: f32) -> f32 {
+    if h.picked.is_empty() { return 0.0 }
+    let .Some(i) = h.picked_files() else { return ROW }
+    let n: u64 = h.files[i].1.len()
+    let shown: u64 = shown_files(h, n)
+    mosaic_tall(w) + 6.0 + shown.to_f32() * FILE_ROW + (if shown < n { FILE_ROW } else { 0.0 }) + 24.0
+}
+
+/// How tall all of it is.
+pub fn past_tall(m: Model, w: f32) -> f32 {
+    let h: view Past = m.panel.past
+    SKY_H + (h.log.len() + (if m.panel.changes.is_empty() { 0u64 } else { 1u64 })).to_f32() * ROW + detail_tall(h, w)
+}
+
+/// Where a commit's row begins, from the top of what scrolls.
+pub fn past_row(m: Model, i: u64, w: f32) -> f32 {
+    let h: view Past = m.panel.past
+    let y: f32 = (i + (if m.panel.changes.is_empty() { 0u64 } else { 1u64 })).to_f32() * ROW
+    if h.log.find_index(|c| c.hash == h.picked) is .Some(k) && k < i { y + detail_tall(h, w) } else { y }
+}
+
+/// A storey for each doubling, so that a fix of three lines shows beside one of
+/// a thousand.
+pub fn storeys(lines: u64) -> i64 {
+    if lines == 0u64 { return 1i64 }
+    std.num.min(SKY - 2i64, 1i64 + std.f32.round(std.f32.ln((lines + 1u64).to_f32()) / 0.693147 * 1.3).to_i64())
+}
+
+// ---- pixels
+
+/// Pixels of two points, counted from a corner.
+@derive(Copy)
+priv struct Grid { x: f32, y: f32 }
+
+priv fn Grid.put(g: Grid, mut v: ui.View<Msg>, x: i64, y: i64, w: i64, h: i64, colour: ui.Color) {
+    if w > 0i64 && h > 0i64 { fill(mut v, g.x + x.to_f32() * PX, g.y + y.to_f32() * PX, w.to_f32() * PX, h.to_f32() * PX, colour) }
+}
+
+priv fn away(a: i64, b: i64) -> i64 { if a > b { a - b } else { b - a } }
+
+/// A line from one pixel to another (Bresenham).
+priv fn Grid.line(g: Grid, mut v: ui.View<Msg>, x0: i64, y0: i64, x1: i64, y1: i64, colour: ui.Color) {
+    let (x, y): (i64, i64) = (x0, y0)
+    let (dx, dy): (i64, i64) = (away(x1, x0), 0i64 - away(y1, y0))
+    let (sx, sy): (i64, i64) = (if x0 < x1 { 1i64 } else { -1i64 }, if y0 < y1 { 1i64 } else { -1i64 })
+    let off: i64 = dx + dy
+    for _ in 0..200u64 {
+        g.put(mut v, x, y, 1i64, 1i64, colour)
+        if x == x1 && y == y1 { break }
+        let twice: i64 = off * 2i64
+        if twice >= dy {
+            off += dy
+            x += sx
+        }
+        if twice <= dx {
+            off += dx
+            y += sy
+        }
+    }
+}
+
+priv fn Grid.art(g: Grid, mut v: ui.View<Msg>, rows: Vec<str>, x: i64, y: i64, inks: [(u8, u32)]) {
+    for r in 0..rows.len() {
+        let row: str = rows[r].clone()
+        for c in 0..row.len() {
+            for k in inks { if k.0 == row.byte(c) { g.put(mut v, x + c.to_i64(), y + r.to_i64(), 1i64, 1i64, ink(k.1, 1.0)) } }
+        }
+    }
+}
+
+priv fn coin() -> Vec<str> { [".aaa.", "acbba", "abbba", "abbba", ".aaa."] }
+priv fn spark_art() -> Vec<str> { ["...a...", "..aba..", ".abcba.", "abcbbba", ".abbba.", "..aba..", "...a..."] }
+priv fn ring_art() -> Vec<str> { [".aaa.", "abbba", "abdba", "abbba", ".aaa."] }
+priv fn dashed_art() -> Vec<str> { ["aa.aa", "a...a", ".....", "a...a", "aa.aa"] }
+priv fn page_art() -> Vec<str> { ["aaa..", "abbaa", "abbba", "accca", "abbba", "accca", "aaaaa"] }
+
+priv fn centre(lane: u64) -> i64 { std.num.min(lane, 11u64).to_i64() * LANE + LANE / 2i64 }
+
+priv fn lane_ink(p: Palette, lane: u64) -> ui.Color { if lane == 0u64 { ink(p.accent, 0.75) } else { faint(p, 0.35) } }
+
+priv fn draw_node(m: Model, part: str, art: Vec<str>, g: Grid, lane: u64, body: u32, mut v: ui.View<Msg>) {
+    let p: view Palette = m.palette
+    let inks: [(u8, u32); 4] = [('a', mix(p.bar, body, 0.55)), ('b', body), ('c', mix(body, 0xFFFFFFu32, 0.45)), ('d', p.bar)]
+    let roles: Vec<(u8, u32)> = []
+    for k in inks { roles.push(k) }
+    if m.skin.icons is .Some(_) && paint_icon(m, part, 0u64, roles, g.x + centre(lane).to_f32() * PX + 1.0, g.y + 13.0, ROW, mut v) { return }
+    let n: i64 = art.len().to_i64()
+    g.art(mut v, art, centre(lane) - n / 2i64, 6i64 - n / 2i64, inks)
+}
+
+/// Up to five bricks by how much changed, green for what came and red for what
+/// went. Returns where they begin.
+priv fn draw_bricks(p: Palette, added: u64, removed: u64, right: f32, y: f32, mut v: ui.View<Msg>) -> f32 {
+    let all: u64 = added + removed
+    if all == 0u64 { return right }
+    let n: u64 = 0u64
+    for least in [1u64, 10u64, 50u64, 200u64, 1000u64] { if all >= least { n += 1u64 } }
+    let green: u64 = std.num.max(if added > 0u64 { 1u64 } else { 0u64 }, std.num.min(n - (if removed > 0u64 { 1u64 } else { 0u64 }), std.f32.round(n.to_f32() * added.to_f32() / all.to_f32()).to_u64()))
+    let g: Grid = Grid { x: right - n.to_f32() * 4.0 * PX, y }
+    for k in 0..n {
+        let c: u32 = if k < green { p.good } else { p.bad }
+        let x: i64 = k.to_i64() * 4i64
+        g.put(mut v, x, 5i64, 3i64, 3i64, ink(c, 1.0))
+        g.put(mut v, x, 5i64, 3i64, 1i64, ink(mix(c, 0xFFFFFFu32, 0.35), 1.0))
+        g.put(mut v, x, 7i64, 3i64, 1i64, ink(mix(c, 0u32, 0.3), 1.0))
+    }
+    g.x
+}
+
+/// A branch as a flag, filled when it is checked out, and a tag with its point
+/// and hole. Returns how wide it came out.
+priv fn draw_flag(p: Palette, kind: RefKind, name: str, x: f32, y: f32, room: f32, mut v: ui.View<Msg>) -> f32 {
+    let tag: bool = kind == RefKind.Tag
+    let full: Option<u32> = match kind { .Head => .Some(p.accent), .Tag => .Some(p.warn), _ => .None }
+    let font: ui.Font = ui.Font.sized(9.5, ui.FACE_MEDIUM)
+    let shown: str = ui.tokens.fit(name, 40u64, .Right)
+    let wide: f32 = std.f32.min(v.measure_text(shown, font), std.f32.max(20.0, room))
+    let notch: i64 = if tag { 2i64 } else { 0i64 }
+    let lead: f32 = if tag { 6.0 } else { 0.0 }
+    let w: i64 = std.f32.ceil((wide + 8.0 + lead) / PX).to_i64()
+    let g: Grid = Grid { x, y: y + 4.0 }
+    let edge: ui.Color = match full { .Some(c) => ink(c, 1.0), .None => faint(p, if kind == RefKind.Remote { 0.28 } else { 0.48 }) }
+    // The corners are cut: each leaves out its own pixel.
+    if full is .Some(_) { g.put(mut v, notch, 1i64, w - notch, 7i64, edge) }
+    g.put(mut v, notch + 1i64, 0i64, w - notch - 2i64, 1i64, edge)
+    g.put(mut v, notch + 1i64, 8i64, w - notch - 2i64, 1i64, edge)
+    if full is .None {
+        g.put(mut v, notch, 1i64, 1i64, 7i64, edge)
+        g.put(mut v, w - 1i64, 1i64, 1i64, 7i64, edge)
+    }
+    if tag {
+        g.put(mut v, 1i64, 2i64, 1i64, 5i64, edge)
+        g.put(mut v, 0i64, 3i64, 1i64, 3i64, edge)
+        g.put(mut v, 3i64, 4i64, 1i64, 1i64, ink(p.bar, 1.0))
+    }
+    let colour: ui.Color = match full { .Some(c) => ink(stand(p.bar, c, 4.5), 1.0), .None => faint(p, if kind == RefKind.Remote { 0.6 } else { 0.85 }) }
+    let _ = put(mut v, shown, x + lead + 4.0, y + 13.0, wide + 1.0, colour, 9.5, ui.FACE_MEDIUM)
+    w.to_f32() * PX
+}
+
+// ---- drawing
+
+priv fn about(m: Model, c: Commit) -> str {
+    let with: str = if c.agent.is_empty() { "" } else { " with ${c.agent}" }
+    "${c.subject}, ${c.hash[0u64..7u64].clone()} by ${c.author}$with, ${age_of(c.when, m.wall)}, ${c.files} files, ${c.added} added, ${c.removed} removed"
+}
+
+priv fn draw_sky(m: Model, w: f32, mut v: ui.View<Msg>) -> Vec<Hit> {
+    let p: view Palette = m.palette
+    let h: view Past = m.panel.past
+    let out: Vec<Hit> = []
+    let g: Grid = Grid { x: 12.0, y: 6.0 }
+    let room: u64 = std.f32.max(0.0, (w - 24.0) / (PX * 3.0)).to_u64()
+    let open: bool = !m.panel.changes.is_empty()
+    let n: u64 = std.num.min(h.log.len(), room.saturating_sub(if open { 1u64 } else { 0u64 }))
+    g.put(mut v, 0i64, SKY, room.to_i64() * 3i64, 1i64, faint(p, 0.14))
+    for k in 0..n {
+        // The oldest at the left.
+        let i: u64 = n - 1u64 - k
+        let c: view Commit = h.log[i]
+        let x: i64 = k.to_i64() * 3i64
+        let tall: i64 = storeys(c.added + c.removed)
+        let lit: bool = c.hash == h.picked
+        let colour: u32 = if c.is_merge() { mix(p.bar, p.tab_text, 0.28) } else if !c.agent.is_empty() { p.accent } else { mix(p.bar, p.tab_text, if lit { 0.85 } else { 0.55 }) }
+        g.put(mut v, x, SKY - tall, 2i64, tall, ink(colour, if lit { 1.0 } else { 0.85 }))
+        // A lit window in each storey.
+        if tall >= 4i64 {
+            let y: i64 = SKY - tall + 1i64
+            while y < SKY - 1i64 {
+                g.put(mut v, x, y, 1i64, 1i64, ink(p.bar, 0.35))
+                y += 3i64
+            }
+        }
+        if lit {
+            g.put(mut v, x, SKY + 2i64, 2i64, 1i64, ink(p.accent, 1.0))
+            g.put(mut v, x, SKY + 3i64, 2i64, 1i64, ink(p.accent, 0.5))
+        }
+        out.push(Hit { at: Area { x: g.x + x.to_f32() * PX, y: 2.0, w: PX * 3.0, h: SKY_H - 6.0 }, msg: .CommitColumn(i), says: about(m, c) })
+    }
+    if open {
+        let (added, removed): (u64, u64) = totals(m.panel.changes)
+        let y: i64 = SKY - storeys(added + removed)
+        while y < SKY {
+            g.put(mut v, n.to_i64() * 3i64, y, 2i64, 1i64, ink(p.warn, 1.0))
+            y += 2i64
+        }
+    }
+    out
+}
+
+priv fn draw_commit(m: Model, i: u64, y: f32, w: f32, mut v: ui.View<Msg>) {
+    let p: view Palette = m.palette
+    let h: view Past = m.panel.past
+    let c: view Commit = h.log[i]
+    let r: view Lanes = h.lanes[i]
+    let picked: bool = c.hash == h.picked
+    if picked { fill(mut v, 4.0, y, w - 8.0, ROW, faint(p, 0.07)) }
+    let g: Grid = Grid { x: 12.0, y }
+    for lane in r.through { g.put(mut v, centre(lane), 0i64, 1i64, 13i64, lane_ink(p, lane)) }
+    for lane in r.arriving { g.line(mut v, centre(lane), 0i64, centre(r.lane), 6i64, lane_ink(p, lane)) }
+    for lane in r.leaving { g.line(mut v, centre(r.lane), 6i64, centre(lane), 12i64, lane_ink(p, lane)) }
+    let body: u32 = if c.agent.is_empty() { mix(p.bar, p.tab_text, 0.85) } else { p.accent }
+    if c.is_merge() { draw_node(m, "merge", ring_art(), g, r.lane, body, mut v) } else if !c.agent.is_empty() { draw_node(m, "commit-agent", spark_art(), g, r.lane, body, mut v) } else { draw_node(m, "commit", coin(), g, r.lane, body, mut v) }
+    let mid: f32 = y + ROW / 2.0
+    let _ = put_right(mut v, age_of(c.when, m.wall), w - 12.0, mid, faint(p, 0.5), 10.0, ui.FACE_MEDIUM)
+    let right: f32 = draw_bricks(p, c.added, c.removed, w - 12.0 - 34.0, y, mut v)
+    let x: f32 = 12.0 + h.wide.to_f32() * LANE.to_f32() * PX + 6.0
+    for k in 0..std.num.min(2u64, c.refs.len()) { if right - x > 60.0 { x += draw_flag(p, c.refs[k].0, c.refs[k].1, x, y, right - x - 48.0, mut v) + 4.0 } }
+    if c.refs.len() > 2u64 { x += put(mut v, "+${c.refs.len() - 2u64}", x, mid, 30.0, faint(p, 0.5), 9.5, ui.FACE_MEDIUM) + 4.0 }
+    let _ = put(mut v, c.subject, x, mid, right - 8.0 - x, faint(p, if picked { 0.97 } else { 0.85 }), 11.5, if picked { ui.FACE_MEDIUM } else { ui.FACE_REGULAR })
+}
+
+priv fn file_ink(p: Palette, f: Changed) -> u32 { grown(f, p) }
+
+priv fn draw_detail(m: Model, i: u64, top: f32, w: f32, mut v: ui.View<Msg>) -> Vec<Hit> {
+    let p: view Palette = m.palette
+    let h: view Past = m.panel.past
+    let out: Vec<Hit> = []
+    let left: f32 = 12.0 + h.wide.to_f32() * LANE.to_f32() * PX + 6.0
+    let tall: f32 = detail_tall(h, w)
+    for lane in h.lanes[i].through { fill(mut v, 12.0 + centre(lane).to_f32() * PX, top, PX, tall, lane_ink(p, lane)) }
+    for lane in h.lanes[i].leaving { if !h.lanes[i].through.contains(lane) { fill(mut v, 12.0 + centre(lane).to_f32() * PX, top, PX, tall, lane_ink(p, lane)) } }
+    let .Some(at) = h.picked_files() else {
+        let _ = put(mut v, "Reading…", left, top + 13.0, 100.0, faint(p, 0.5), 10.5, ui.FACE_REGULAR)
+        return out
+    }
+    let files: view Vec<Changed> = h.files[at].1
+    let y: f32 = top + PX
+    // The files as a mosaic, each tile on whole pixels.
+    let (cols, rows): (f32, f32) = (std.f32.floor((w - left - 12.0) / PX), mosaic_tall(w) / PX)
+    let (_, tiles): (Vec<Plot>, Vec<Tile>) = folder_map(files, Area { x: 0.0, y: 0.0, w: cols, h: rows }, 200u64, 0.0, 0.0)
+    let g: Grid = Grid { x: left, y }
+    for t in tiles {
+        let (x0, y0): (i64, i64) = (std.f32.round(t.area.x).to_i64(), std.f32.round(t.area.y).to_i64())
+        let (tw, th): (i64, i64) = (std.num.max(1i64, std.f32.round(t.area.x + t.area.w).to_i64() - x0 - 1i64), std.num.max(1i64, std.f32.round(t.area.y + t.area.h).to_i64() - y0 - 1i64))
+        let c: u32 = file_ink(p, files[t.file])
+        g.put(mut v, x0, y0, tw, th, ink(c, 0.85))
+        if th > 2i64 {
+            g.put(mut v, x0, y0, tw, 1i64, ink(mix(c, 0xFFFFFFu32, 0.35), 1.0))
+            g.put(mut v, x0, y0 + th - 1i64, tw, 1i64, ink(mix(c, 0u32, 0.3), 1.0))
+        }
+        out.push(Hit { at: Area { x: left + x0.to_f32() * PX, y: y + y0.to_f32() * PX, w: tw.to_f32() * PX, h: th.to_f32() * PX }, msg: .CommitFile(t.file), says: untrusted_text(files[t.file].path, 300u64) })
+    }
+    y += mosaic_tall(w) + 4.0
+    let shown: u64 = shown_files(h, files.len())
+    for k in 0..shown {
+        let f: view Changed = files[k]
+        let c: u32 = file_ink(p, f)
+        let inks: [(u8, u32); 3] = [('a', c), ('b', mix(p.bar, c, 0.35)), ('c', p.bar)]
+        Grid { x: left, y }.art(mut v, page_art(), 0i64, 1i64, inks)
+        let right: f32 = draw_bricks(p, f.added, f.removed, w - 12.0, y - 4.0, mut v)
+        let (x, mid): (f32, f32) = (left + 14.0, y + FILE_ROW / 2.0)
+        let used: f32 = put(mut v, untrusted_text(path_name(f.path), 120u64), x, mid, right - 8.0 - x, faint(p, if f.kind == Change.Deleted { 0.55 } else { 0.85 }), 11.0, ui.FACE_REGULAR)
+        let _ = put_cut(mut v, untrusted_text(path_folder(f.path), 160u64), x + used + 6.0, mid, right - 14.0 - x - used, faint(p, 0.45), 10.0, ui.FACE_REGULAR, .Left)
+        out.push(Hit { at: Area { x: left - 2.0, y, w: w - left - 10.0, h: FILE_ROW }, msg: .CommitFile(k), says: "${untrusted_text(f.path, 300u64)}, ${f.added} added, ${f.removed} removed" })
+        y += FILE_ROW
+    }
+    let blue: ui.Color = ink(stand(p.accent, p.bar, 4.5), 1.0)
+    if shown < files.len() {
+        let wide: f32 = put(mut v, "Show all ${files.len()} files", left + 14.0, y + 9.0, w - left - 26.0, blue, 10.5, ui.FACE_REGULAR)
+        out.push(Hit { at: Area { x: left, y, w: wide + 20.0, h: FILE_ROW }, msg: .CommitAll, says: "Show all ${files.len()} files" })
+        y += FILE_ROW
+    }
+    let x: f32 = left
+    for (name, msg) in [("Show whole commit", Msg.CommitWhole), ("Copy hash", Msg.CommitHash)] {
+        let wide: f32 = put(mut v, name, x, y + 11.0, w - x - 12.0, blue, 10.5, ui.FACE_REGULAR)
+        out.push(Hit { at: Area { x: x - 3.0, y: y + 1.0, w: wide + 6.0, h: 20.0 }, msg, says: name.clone() })
+        x += wide + 14.0
+    }
+    out
+}
+
+pub fn draw_past(m: Model, a: Area, mut v: ui.View<Msg>) -> Vec<Hit> {
+    let p: view Palette = m.palette
+    let h: view Past = m.panel.past
+    if h.log.is_empty() {
+        draw_nothing(m, HISTORY, a, mut v)
+        return []
+    }
+    let out: Vec<Hit> = draw_sky(m, a.w, mut v)
+    // Cut off under the skyline, which stays put.
+    let clip: ui.StyleId = v.style(ui.Style { clip_children: true })
+    let low: Area = Area { x: 0.0, y: SKY_H, w: a.w, h: std.f32.max(1.0, a.h - SKY_H) }
+    let down: Vec<Hit> = []
+    v.col("low", ui.Box { w: .Fill, h: .Fill, pad: at(low) }) { mut v =>
+        v.stack("rows", ui.Box { style: clip, w: .Fixed { pt: low.w }, h: .Fixed { pt: low.h } }) { mut v => down = paint_past(m, low, m.slid(HISTORY, a), mut v) }
+    }
+    for d in down {
+        let top: f32 = std.f32.max(0.0, d.at.y)
+        if d.at.y + d.at.h > top + 1.0 { out.push(Hit { at: Area { y: SKY_H + top, h: d.at.y + d.at.h - top, ..d.at }, msg: d.msg, says: d.says.clone() }) }
+    }
+    out
+}
+
+priv fn paint_past(m: Model, a: Area, slid: f32, mut v: ui.View<Msg>) -> Vec<Hit> {
+    let p: view Palette = m.palette
+    let h: view Past = m.panel.past
+    let down: Vec<Hit> = []
+    let y: f32 = 0.0 - slid
+    if !m.panel.changes.is_empty() {
+        if y + ROW > 0.0 {
+            let g: Grid = Grid { x: 12.0, y }
+            // Dotted down to HEAD: it is not history yet.
+            for dot in [9i64, 11i64] { g.put(mut v, centre(0u64), dot, 1i64, 1i64, faint(p, 0.35)) }
+            draw_node(m, "uncommitted", dashed_art(), g, 0u64, p.warn, mut v)
+            let (added, removed): (u64, u64) = totals(m.panel.changes)
+            let x: f32 = 12.0 + h.wide.to_f32() * LANE.to_f32() * PX + 6.0
+            let right: f32 = draw_bricks(p, added, removed, a.w - 46.0, y, mut v)
+            let used: f32 = put(mut v, "Uncommitted", x, y + 13.0, right - x, ink(stand(p.warn, p.bar, 4.5), 1.0), 11.5, ui.FACE_MEDIUM)
+            let n: u64 = m.panel.changes.len()
+            let _ = put(mut v, if n == 1u64 { "1 file" } else { "$n files" }, x + used + 8.0, y + 13.0, right - x - used - 16.0, faint(p, 0.55), 10.5, ui.FACE_REGULAR)
+            down.push(Hit { at: Area { x: 4.0, y, w: a.w - 8.0, h: ROW }, msg: .Uncommitted, says: "Uncommitted, $n files" })
+        }
+        y += ROW
+    }
+    for i in 0..h.log.len() {
+        if y > a.h { break }
+        if y + ROW > 0.0 {
+            draw_commit(m, i, y, a.w, mut v)
+            down.push(Hit { at: Area { x: 4.0, y, w: a.w - 8.0, h: ROW }, msg: .CommitRow(i), says: about(m, h.log[i]) })
+        }
+        y += ROW
+        if h.log[i].hash != h.picked { continue }
+        if y + detail_tall(h, a.w) > 0.0 { for d in draw_detail(m, i, y, a.w, mut v) { down.push(Hit { at: d.at, msg: d.msg, says: d.says.clone() }) } }
+        y += detail_tall(h, a.w)
+    }
+    down
+}
+
+/// Brings a commit's row into view, with what is under it.
+pub fn show_commit(mut app: App, i: u64) {
+    let .Some((s, a)) = app.m.section_at(app.px, app.py) else { return }
+    if s != HISTORY { return }
+    let (from, room): (f32, f32) = (past_row(app.m, i, a.w), a.h - SKY_H)
+    if from < app.m.panel.slid[HISTORY] || from + ROW + detail_tall(app.m.panel.past, a.w) > app.m.panel.slid[HISTORY] + room {
+        app.m.panel.slid[HISTORY] = std.f32.max(0.0, std.f32.min(past_tall(app.m, a.w) - SKY_H - room, from - ROW))
+    }
+}

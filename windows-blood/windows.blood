@@ -1,0 +1,197 @@
+/// The few things Scry asks Windows for itself, where Blood has no way to.
+namespace scry
+
+pub extern service Windows {
+    fn module_name(module: u64, @ptr mut into: [u16], room: u32) -> u32 = "GetModuleFileNameW"
+    fn active_window() -> u64 = "GetActiveWindow"
+    fn come_forward(window: u64) -> i32 = "SetForegroundWindow"
+    fn flash(window: u64, on: i32) -> i32 = "FlashWindow"
+    fn notify_icon(what: u32, @ptr data: [u8]) -> i32 = "Shell_NotifyIconW"
+    fn stock_icon(module: u64, id: u64) -> u64 = "LoadIconW"
+    fn module(name: u64) -> u64 = "GetModuleHandleW"
+    fn place_of(window: u64, @ptr mut r: [i32]) -> i32 = "GetWindowRect"
+    fn put(window: u64, after: u64, x: i32, y: i32, w: i32, h: i32, how: u32) -> i32 = "SetWindowPos"
+    fn on_screen(@ptr r: [i32], how: u32) -> u64 = "MonitorFromRect"
+    fn pointer(@ptr mut at: [i32]) -> i32 = "GetCursorPos"
+    fn under(at: u64) -> u64 = "WindowFromPoint"
+    fn top_of(window: u64, how: u32) -> u64 = "GetAncestor"
+    fn style(window: u64, what: i32) -> i64 = "GetWindowLongPtrW"
+    fn set_style(window: u64, what: i32, to: i64) -> i64 = "SetWindowLongPtrW"
+    fn event(safety: u64, by_hand: i32, on: i32, @ptr name: [u16]) -> u64 = "CreateEventW"
+    fn find_event(what: u32, inherit: i32, @ptr name: [u16]) -> u64 = "OpenEventW"
+    fn ring(event: u64) -> i32 = "SetEvent"
+    fn wait(what: u64, ms: u32) -> u32 = "WaitForSingleObject"
+    fn let_forward(process: u32) -> i32 = "AllowSetForegroundWindow"
+    fn ask_system(what: u32, n: u32, @ptr mut out: [i32], how: u32) -> i32 = "SystemParametersInfoW"
+    fn front_window() -> u64 = "GetForegroundWindow"
+    fn find_window(class: u64, @ptr name: [u16]) -> u64 = "FindWindowW"
+    fn screen_at(at: u64, how: u32) -> u64 = "MonitorFromPoint"
+    fn screen_info(screen: u64, @ptr mut info: [i32]) -> i32 = "GetMonitorInfoW"
+    fn read_registry(root: u64, @ptr key: [u16], @ptr value: [u16], flags: u32, kind: u64, @ptr mut data: [u8], mut size: u32) -> i32 = "RegGetValueW"
+}
+
+/// Where Scry's own program file is.
+pub fn program_path() -> str needs { Windows } {
+    let room: Vec<u16> = std.Vec.filled(1024u64, 0u16)
+    let n: u32 = Windows.module_name(0u64, mut room.view_of_mut(), 1024u32)
+    if n == 0u32 || n >= 1024u32 { return "" }
+    try { std.sys.utf16_slice_to_utf8(room.view_of()[0u64..n.to_u64()])? } catch { _ => "" }
+}
+
+/// Whether the user has apps light, in Windows' own settings.
+pub fn is_windows_light() -> bool needs { Windows } {
+    let data: Vec<u8> = [0u8, 0u8, 0u8, 0u8]
+    let size: u32 = 4u32
+    let key: Vec<u16> = std.sys.utf8_to_utf16_nul("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize")
+    let value: Vec<u16> = std.sys.utf8_to_utf16_nul("AppsUseLightTheme")
+    let got: i32 = Windows.read_registry(0xFFFF_FFFF_8000_0001u64, key, value, 16u32, 0u64, mut data.view_of_mut(), mut size)
+    got == 0i32 && data[0u64] != 0u8
+}
+
+/// `NOTIFYICONDATAW` on 64-bit Windows, and where its fields are.
+priv const NOTICE_SIZE: u64 = 976u64
+priv const NOTICE_FLAGS: u32 = 0x13u32
+
+priv fn put_text(mut b: Vec<u8>, at: u64, text: str, most: u64) {
+    let wide: Vec<u16> = std.sys.utf8_to_utf16_nul(text)
+    let n: u64 = std.num.min(wide.len(), most) - 1u64
+    // Half of a pair would show as a box.
+    if n > 0u64 && wide[n - 1u64] >= 0xD800u16 && wide[n - 1u64] <= 0xDBFFu16 { n -= 1u64 }
+    for i in 0..n {
+        b[at + i * 2u64] = (wide[i] & 255u16).to_u8()
+        b[at + i * 2u64 + 1u64] = (wide[i] >> 8u16).to_u8()
+    }
+}
+
+/// Shows a desktop notification. Windows asks for an icon by the clock to hang
+/// it from, which is taken away again by `clear_notice`.
+pub fn show_notice(window: u64, title: str, text: str) needs { Windows } {
+    if window == 0u64 { return }
+    let b: Vec<u8> = std.Vec.filled(NOTICE_SIZE, 0u8)
+    let icon: u64 = Windows.stock_icon(Windows.module(0u64), 1u64)
+    put_u32(mut b.view_of_mut(), 0u64, NOTICE_SIZE.to_u32())
+    put_u64(mut b.view_of_mut(), 8u64, window)
+    put_u32(mut b.view_of_mut(), 16u64, 1u32)
+    put_u32(mut b.view_of_mut(), 20u64, NOTICE_FLAGS)
+    put_u32(mut b.view_of_mut(), 24u64, NOTICE_MSG)
+    put_u64(mut b.view_of_mut(), 32u64, icon)
+    put_text(mut b, 304u64, text, 256u64)
+    put_text(mut b, 820u64, title, 64u64)
+    // No sound: a terminal full of agents would never be quiet.
+    put_u32(mut b.view_of_mut(), 948u64, 0x10u32)
+    let _ = Windows.notify_icon(0u32, b.view_of())
+    let _ = Windows.notify_icon(1u32, b.view_of())
+}
+
+pub fn clear_notice(window: u64) needs { Windows } {
+    if window == 0u64 { return }
+    let b: Vec<u8> = std.Vec.filled(NOTICE_SIZE, 0u8)
+    put_u32(mut b.view_of_mut(), 0u64, NOTICE_SIZE.to_u32())
+    put_u64(mut b.view_of_mut(), 8u64, window)
+    put_u32(mut b.view_of_mut(), 16u64, 1u32)
+    let _ = Windows.notify_icon(2u32, b.view_of())
+}
+
+priv fn put_u64(mut b: [u8], at: u64, v: u64) {
+    put_u32(mut b, at, (v & 0xFFFF_FFFFu64).to_u32())
+    put_u32(mut b, at + 4u64, (v >> 32u64).to_u32())
+}
+
+// ---- where windows are, in the screen's own pixels
+
+/// Left, top, right and bottom.
+pub fn window_place(window: u64) -> Option<[i32; 4]> needs { Windows } {
+    let r: Vec<i32> = [0i32, 0i32, 0i32, 0i32]
+    if window == 0u64 || Windows.place_of(window, mut r.view_of_mut()) == 0i32 { return .None }
+    // One that is minimised is said to be far off every screen.
+    if r[0u64] <= -32_000i32 { return .None }
+    .Some([r[0u64], r[1u64], r[2u64], r[3u64]])
+}
+
+/// What a screen has free of the taskbar, on the one the pointer is on: left,
+/// top, right and bottom.
+pub fn work_area() -> [i32; 4] needs { Windows } {
+    let (x, y): (i32, i32) = pointer_place()
+    let at: u64 = (x.to_i64() & 0xFFFF_FFFFi64).to_u64() | ((y.to_i64() & 0xFFFF_FFFFi64).to_u64() << 32u64)
+    let info: Vec<i32> = std.Vec.filled(10u64, 0i32)
+    info[0u64] = 40i32
+    if Windows.screen_info(Windows.screen_at(at, 2u32), mut info.view_of_mut()) == 0i32 { return [0i32, 0i32, 1280i32, 720i32] }
+    [info[5u64], info[6u64], info[7u64], info[8u64]]
+}
+
+/// Takes a window's title and edges away, and keeps it off the taskbar.
+pub fn bare_window(window: u64) needs { Windows } {
+    if window == 0u64 { return }
+    let _ = Windows.set_style(window, -16i32, (Windows.style(window, -16i32) & (0xFFFF_FFFFi64 ^ 0xCF_0000i64)) | 0x8000_0000i64)
+    let _ = Windows.set_style(window, -20i32, (Windows.style(window, -20i32) & (0xFFFF_FFFFi64 ^ 0x4_0000i64)) | 0x80i64)
+}
+
+/// Puts a window over all others at a place, without the keyboard.
+pub fn put_on_top(window: u64, x: i32, y: i32, w: i32, h: i32) needs { Windows } {
+    if window != 0u64 { let _ = Windows.put(window, 0xFFFF_FFFF_FFFF_FFFFu64, x, y, w, h, 0x30u32) }
+}
+
+pub fn move_to(window: u64, x: i32, y: i32) needs { Windows } {
+    if window != 0u64 { let _ = Windows.put(window, 0u64, x, y, 0i32, 0i32, 0x15u32) }
+}
+
+/// Moves a window, unless that would put its title bar off every screen.
+pub fn move_window(window: u64, x: i32, y: i32) needs { Windows } {
+    let bar: Vec<i32> = [x + 40i32, y, x + 200i32, y + 30i32]
+    if Windows.on_screen(bar, 0u32) == 0u64 { return }
+    let _ = Windows.put(window, 0u64, x, y, 0i32, 0i32, 0x15u32)
+}
+
+pub fn pointer_place() -> (i32, i32) needs { Windows } {
+    let at: Vec<i32> = [0i32, 0i32]
+    let _ = Windows.pointer(mut at.view_of_mut())
+    (at[0u64], at[1u64])
+}
+
+/// The window that is on top at a place. Windows takes the place as one number.
+pub fn window_under(x: i32, y: i32) -> u64 needs { Windows } {
+    let at: u64 = (x.to_i64() & 0xFFFF_FFFFi64).to_u64() | ((y.to_i64() & 0xFFFF_FFFFi64).to_u64() << 32u64)
+    Windows.top_of(Windows.under(at), 2u32)
+}
+
+// ---- a second Scry
+
+/// The bell's name is this user's and this settings folder's own.
+priv fn bell_name(lock: str) -> Vec<u16> { std.sys.utf8_to_utf16_nul("Local\\Scry-${digest(std.text.ascii_lower_str(lock))}") }
+
+/// Hangs the bell that a second Scry rings, or says 0.
+pub fn hang_bell(lock: str) -> u64 needs { Windows } {
+    if lock.is_empty() { return 0u64 }
+    Windows.event(0u64, 0i32, 0i32, bell_name(lock))
+}
+
+/// Has the Scry that is open open a window more, in a folder. Says whether one
+/// heard.
+pub fn ring_bell(lock: str, dir: str) -> bool needs { Windows, Processes, std.sys.Fs } {
+    let bell: u64 = Windows.find_event(2u32, 0i32, bell_name(lock))
+    if bell == 0u64 { return false }
+    if !write_file("$lock.open", dir) { return false }
+    // Only a program in front may put another there, and this one is, or was.
+    let _ = Windows.let_forward(0xFFFF_FFFFu32)
+    let rung: bool = Windows.ring(bell) != 0i32
+    let _ = Processes.close(bell)
+    rung
+}
+
+// ---- the welcome's window
+
+/// Takes away the edges and buttons that change a window's size, or gives them
+/// back.
+pub fn fix_size(window: u64, fixed: bool) needs { Windows } {
+    let sizing: i64 = 0x7_0000i64
+    let was: i64 = Windows.style(window, -16i32)
+    let _ = Windows.set_style(window, -16i32, if fixed { was & (0xFFFF_FFFFi64 ^ sizing) } else { was | sizing })
+    // Where it is and its size stay; only its frame is drawn again.
+    let _ = Windows.put(window, 0u64, 0i32, 0i32, 0i32, 0i32, 0x37u32)
+}
+
+/// Whether the user lets Windows animate.
+pub fn animates() -> bool needs { Windows } {
+    let on: Vec<i32> = [1i32]
+    Windows.ask_system(0x1042u32, 0u32, mut on.view_of_mut(), 0u32) == 0i32 || on[0u64] != 0i32
+}

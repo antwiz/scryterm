@@ -1,0 +1,371 @@
+/// All of a theme but its colours: fonts, surfaces, sparks, sprites, ornaments
+/// and icons (`docs/themes.md`). What a theme leaves out costs nothing.
+namespace scry
+
+/// What sets off a burst of a theme's own.
+@derive(Copy, Eq, Show)
+pub enum Cause { Typing, Enter, Erase, Bell, Success, Failure, Alert }
+
+pub const CAUSES: u64 = 7u64
+
+pub fn Cause.ix(c: Cause) -> u64 {
+    match c { .Typing => 0u64, .Enter => 1u64, .Erase => 2u64, .Bell => 3u64, .Success => 4u64, .Failure => 5u64, .Alert => 6u64 }
+}
+
+pub struct Burst {
+    pub how: Emitter,
+    /// Anywhere along the cursor's row, not at the cursor.
+    pub along: bool,
+    /// Line heights to an art pixel, or 0 to draw it smooth.
+    pub pixel: f32,
+}
+
+@derive(Copy, Eq, Show)
+pub enum Walk { Stay, Pace, Progress }
+
+/// A sprite in one of the places a theme can keep one.
+pub struct Cast {
+    pub art: u64,
+    pub place: str,
+    pub scale: f32,
+    pub inset: f32,
+    pub walk: Walk,
+    pub speed: f32,
+    pub alpha: f32,
+    pub throws: bool,
+    /// By mood: idle, working, waiting, done, failed.
+    pub acts: Vec<Act>,
+}
+
+pub struct Trim {
+    pub art: u64,
+    pub scale: f32,
+    pub inset: f32,
+}
+
+pub struct Skin {
+    pub family: str = "",
+    pub size: f32 = 0.0,
+    pub tab_family: str = "",
+    pub tab_size: f32 = 11.0,
+    pub bar: TabBar = TabBar {},
+    /// Between the edge of a pane and its text.
+    pub pad: f32 = 4.0,
+    /// Between panes: a line of this colour, as thick as this.
+    pub parts: Option<u32> = .None,
+    pub parts_w: f32 = 1.0,
+    pub detail_size: f32 = 11.0,
+    pub side: Option<Side> = .None,
+    /// What the theme asks of prompts, what is typed at them, output and links.
+    pub parts_of: [Role; 4] = [Role {}, Role {}, Role {}, Role {}],
+    pub least_contrast: f32 = 1.0,
+    /// Letters drawn as pixels: cut from the font, or from a font of its own.
+    /// The cut is how dark a pixel must be to count, and 0 leaves it to Windows.
+    pub pixelize: bool = false,
+    pub bitmap_font: str = "",
+    pub pixel_scale: u64 = 0u64,
+    pub pixel_cut: u32 = 0u32,
+    pub glow: f32 = 0.0,
+    /// How fast a glow settles, per second.
+    pub glow_decay: f32 = 3.0,
+    /// How much an unfocused pane is dimmed.
+    pub dim: f32 = 0.0,
+    pub paper: f32 = 0.0,
+    pub vignette: f32 = 0.0,
+    pub vignette_ink: u32 = 0u32,
+    pub arts: Vec<Art> = [],
+    pub bursts: Vec<Option<Burst>> = [],
+    pub on_pane: Option<Cast> = .None,
+    pub on_tab: Option<Cast> = .None,
+    pub on_window: Option<Cast> = .None,
+    pub frame: Option<Trim> = .None,
+    pub divider: Option<Trim> = .None,
+    pub between: Option<Trim> = .None,
+    pub seam: Option<Trim> = .None,
+    pub icons: Option<u64> = .None,
+    /// How far a tab's work is: known, unknown, failed and paused.
+    pub tracks: [Track; 4] = [Track {}, Track {}, Track {}, Track {}],
+    /// Whether the theme's own marks stand for how a tab is doing.
+    pub pixel_marks: bool = false,
+    /// The status symbols the user chose, as the settings name them.
+    pub symbols: str = "",
+    pub symbol: [str; 4] = ["", "", "", ""],
+    pub cloud: u32 = 0u32,
+    pub cloud_ink: u32 = 0u32,
+    pub cloud_edge: u32 = 0u32,
+    pub cloud_size: f32 = 11.0,
+    pub cloud_for: f32 = 5.0,
+    pub cloud_wide: f32 = 180.0,
+}
+
+/// Fonts a theme names that a Mac has and Windows does not, and the nearest
+/// there is.
+pub fn windows_font(name: str) -> str {
+    match name {
+        "Menlo" | "SF Mono" | "Monaco" => "Cascadia Mono",
+        "Courier" => "Courier New",
+        "Palatino" => "Palatino Linotype",
+        "Avenir Next" | "Avenir" | "Helvetica Neue" | "Helvetica" | "SF Pro" => "Segoe UI",
+        _ => name.clone(),
+    }
+}
+
+/// Reads a drawing, once however many rules name it. Loud only through what is
+/// missing: a theme with a bad sprite is still a theme.
+priv fn Skin.art(mut k: Skin, mut read: Vec<(str, u64)>, file: Option<str>) -> Option<u64> needs { std.sys.Fs } {
+    let .Some(path) = file else { return .None }
+    if path.is_empty() { return .None }
+    if read.find_index(|r| r.0 == path) is .Some(i) { return .Some(read[i].1) }
+    let .Some(a) = Art.read(read_file(path)) else { return .None }
+    let at: u64 = k.arts.len()
+    k.arts.push(a)
+    read.push((path.clone(), at))
+    .Some(at)
+}
+
+priv fn cast(s: Sheet, rule: str, art: u64, scale: f32) -> Cast {
+    let acts: Vec<Act> = []
+    for mood in ["idle", "working", "waiting", "done", "failed"] {
+        let rules: Vec<str> = ["$rule:$mood", rule.clone()]
+        // A rest belongs to the act it is written with.
+        let own: bool = s.value("$rule:$mood", "animation") is .Some(_)
+        acts.push(Act {
+            name: s.word(rules, "animation", "none"),
+            loops: if own { s.yes(["$rule:$mood"], "loop") } else { s.yes(rules, "loop") },
+            rest: s.number(if own { ["$rule:$mood"] } else { rules }, "rest", 0.0, 0.0, 600.0),
+        })
+    }
+    Cast {
+        art,
+        place: s.word([rule.clone()], "position", "bottom-right"),
+        scale: s.number([rule.clone()], "scale", 1.0, 0.25, 8.0) * scale,
+        inset: s.number([rule.clone()], "inset", 0.0, 0.0, 64.0),
+        walk: match s.word([rule.clone()], "track", "none") { "pace" => Walk.Pace, "progress" => Walk.Progress, _ => Walk.Stay },
+        speed: s.number([rule.clone()], "speed", 30.0, 1.0, 400.0),
+        alpha: s.number([rule.clone()], "opacity", 1.0, 0.0, 1.0),
+        throws: s.value(rule, "particles") != .Some("false"),
+        acts: move acts,
+    }
+}
+
+priv fn burst(s: Sheet, name: str) -> Option<Burst> {
+    let own: str = "particles.$name"
+    let rules: Vec<str> = [own.clone(), "particles"]
+    let count: f32 = s.number([own], "count", 0.0, 0.0, 64.0)
+    if count < 1.0 { return .None }
+    let inks: Vec<u32> = s.colours(rules, "color")
+    if inks.is_empty() { inks.push(s.of("cursor", "background", 0xFFFFFFu32)) }
+    let size: f32 = s.number(rules, "size", 0.2, 0.01, 2.0)
+    let life: f32 = s.number(rules, "lifetime", 0.6, 0.05, 5.0)
+    let speed: f32 = s.number(rules, "speed", 6.0, 0.0, 100.0)
+    let uneven: f32 = s.number(rules, "variation", 0.4, 0.0, 1.0)
+    let e: Emitter = Emitter.plain(name)
+    // Light added to the page comes to this over it.
+    if s.word(rules, "blend", "normal") == "add" {
+        let page: u32 = s.of("terminal", "background", 0u32)
+        for i in 0..inks.len() { inks[i] = with_light(inks[i], page) }
+    }
+    e.inks = move inks
+    e.count = count.to_u64()
+    e.life = (life * (1.0 - uneven * 0.5), life)
+    e.speed = (speed * (1.0 - uneven), speed)
+    e.direction = s.number(rules, "direction", 270.0, -360.0, 360.0)
+    // The Mac's spread is the whole fan; a sprite's is either side.
+    e.spread = s.number(rules, "spread", 90.0, 0.0, 360.0) * 0.5
+    e.gravity = s.number(rules, "gravity", 0.0, -200.0, 200.0)
+    e.size = (size, size * std.f32.max(0.0, 1.0 + s.number(rules, "growth", -0.5, -1.0, 20.0)))
+    e.shape = shape_named(s.word(rules, "shape", "square")) ?? .Square
+    e.drag = s.number(rules, "drag", 0.0, 0.0, 50.0)
+    e.flicker = s.number(rules, "flicker", 0.0, 0.0, 1.0)
+    e.sway = s.number(rules, "wobble", 0.0, 0.0, 10.0)
+    e.variation = uneven
+    .Some(Burst { how: move e, along: s.word(rules, "origin", "cursor") == "line", pixel: s.number(rules, "pixel", 0.0, 0.0, 2.0) })
+}
+
+/// Everything but the drawings, which are only read from disk for the window's
+/// own theme. `sprites` is the user's own say: they are off unless asked for.
+pub fn Skin.read(s: Sheet, p: Palette, set: Settings) -> Skin needs { std.sys.Fs } {
+    let term: Vec<str> = ["terminal"]
+    let k: Skin = Skin {
+        family: windows_font(s.word(term, "font-family", "")),
+        size: s.number(term, "font-size", 0.0, 0.0, 72.0),
+        tab_family: windows_font(s.word(["tab"], "font-family", "")),
+        tab_size: s.number(["tab"], "font-size", 11.0, 6.0, 72.0),
+        bar: TabBar.read(s),
+        // A theme counts the pixels of a screen with two to a point.
+        pad: s.number(term, "padding", 8.0, 0.0, 200.0) * 0.5,
+        parts: s.ink(["divider"], "background"),
+        parts_w: s.number(["divider"], "thickness", 1.0, 0.0, 32.0),
+        detail_size: s.number(["tab-detail"], "font-size", 11.0, 8.0, 24.0),
+        side: match s.word(["tabbar"], "position", "") { "left" => .Some(Side.Left), "top" => .Some(Side.Top), "bottom" => .Some(Side.Bottom), _ => .None },
+        parts_of: read_parts(s),
+        pixelize: s.word(term, "pixel-mode", "") == "threshold",
+        bitmap_font: if s.word(term, "pixel-mode", "") == "bitmap" { s.value("terminal", "bitmap-font") ?? "" } else { "" },
+        pixel_scale: s.number(term, "pixel-scale", 0.0, 0.0, 8.0).to_u64(),
+        pixel_cut: s.number(term, "pixel-threshold", 0.0, 0.0, 254.0).to_u32(),
+        least_contrast: s.number(term, "min-contrast", 1.0, 1.0, 21.0),
+        glow: s.number(term, "recency-glow", 0.0, 0.0, 4.0),
+        glow_decay: s.number(term, "recency-decay", 3.0, 0.1, 60.0),
+        dim: 1.0 - s.number(["pane"], "opacity", 1.0, 0.15, 1.0) / std.f32.max(0.15, s.number(["pane:focused", "pane"], "opacity", 1.0, 0.15, 1.0)),
+        paper: if s.word(term, "texture", "none") == "paper" { s.number(term, "texture-strength", 1.0, 0.0, 1.0) } else { 0.0 },
+        vignette: s.number(term, "vignette", 0.0, 0.0, 1.0),
+        vignette_ink: s.of("terminal", "vignette-color", 0u32),
+        pixel_marks: s.word(["tabbar"], "marks", "") == "pixel",
+        cloud: s.of("bubble", "background", p.raised),
+        cloud_ink: s.of("bubble", "color", p.text),
+        cloud_edge: s.of("bubble", "border-color", p.accent),
+        cloud_size: s.number(["bubble"], "font-size", 11.0, 8.0, 24.0),
+        cloud_for: s.number(["bubble"], "duration", 5.0, 1.0, 60.0),
+        cloud_wide: s.number(["bubble"], "max-width", 180.0, 80.0, 480.0),
+    }
+    k.cloud_ink = stand(k.cloud_ink, k.cloud, 4.5)
+    k.symbols = set.symbols.clone()
+    k.tracks = read_tracks(s)
+    k.symbol = set.symbol.clone()
+    if set.contrast > 0.0 { k.least_contrast = set.contrast }
+    if set.glow >= 0.0 { k.glow = set.glow }
+    if set.glow_decay > 0.0 { k.glow_decay = set.glow_decay }
+    for name in ["typing", "enter", "erase", "bell", "success", "failure", "alert"] { k.bursts.push(burst(s, name)) }
+    let read: Vec<(str, u64)> = []
+    if set.sprites {
+        let scale: f32 = set.sprite_scale * s.number(term, "sprite-scale", 1.0, 0.25, 8.0)
+        if k.art(mut read, s.value("sprite.pane", "source")) is .Some(a) { k.on_pane = .Some(cast(s, "sprite.pane", a, scale)) }
+        if k.art(mut read, s.value("sprite.tab", "source")) is .Some(a) { k.on_tab = .Some(cast(s, "sprite.tab", a, scale)) }
+        if k.art(mut read, s.value("sprite.window", "source")) is .Some(a) { k.on_window = .Some(cast(s, "sprite.window", a, scale)) }
+    }
+    k.frame = k.trim(mut read, s, "ornament.window")
+    k.divider = k.trim(mut read, s, "ornament.divider")
+    k.between = k.trim(mut read, s, "ornament.tab")
+    k.seam = k.trim(mut read, s, "ornament.tabbar")
+    k.icons = k.art(mut read, s.value("icons", "source"))
+    k
+}
+
+priv fn Skin.trim(mut k: Skin, mut read: Vec<(str, u64)>, s: Sheet, rule: str) -> Option<Trim> needs { std.sys.Fs } {
+    let .Some(art) = k.art(mut read, s.value(rule, "source")) else { return .None }
+    .Some(Trim { art, scale: s.number([rule.clone()], "scale", 1.0, 0.25, 8.0), inset: s.number([rule.clone()], "inset", 0.0, 0.0, 64.0) })
+}
+
+/// How thick a part is, across the way it runs.
+pub fn Skin.thick(k: Skin, t: Option<Trim>, part: str, down: bool) -> f32 {
+    let .Some(trim) = t else { return 0.0 }
+    let .Some(i) = k.arts[trim.art].find(part) else { return 0.0 }
+    (if down { k.arts[trim.art].anims[i].h } else { k.arts[trim.art].anims[i].w }).to_f32() * trim.scale
+}
+
+// ---- themes by where a pane is
+
+/// `theme-rule = host|directory|command PATTERN -> theme`.
+pub struct ThemeRule {
+    pub about: str,
+    pub pattern: str,
+    pub theme: str,
+}
+
+pub fn read_rule(text: str) -> Option<ThemeRule> {
+    let at: u64 = text.find("->") ?? text.len()
+    if at == text.len() { return .None }
+    let left: str = text[0u64..at].trim().clone()
+    let theme: str = text[at + 2u64..].trim().clone()
+    let gap: u64 = left.find(" ") ?? left.len()
+    if gap == left.len() || !is_theme_name(theme) { return .None }
+    let about: str = std.text.ascii_lower_str(left[0u64..gap].clone())
+    if about != "host" && about != "directory" && about != "command" { return .None }
+    .Some(ThemeRule { about, pattern: left[gap..].trim().clone(), theme })
+}
+
+/// A shell's glob: `*`, `?` and `[a-z]`.
+pub fn glob(pattern: str, text: str) -> bool {
+    let (p, t): (u64, u64) = (0u64, 0u64)
+    let star: Option<(u64, u64)> = .None
+    while t < text.len() {
+        let next: u64 = p
+        let hit: bool = false
+        if p < pattern.len() {
+            let b: u8 = pattern.byte(p)
+            if b == '*' {
+                star = .Some((p, t))
+                p += 1u64
+                continue
+            }
+            if b == '[' {
+                let shut: u64 = std.text.find_from(pattern, "]", p + 2u64) ?? pattern.len()
+                if shut < pattern.len() {
+                    let other: bool = pattern.byte(p + 1u64) == '!' || pattern.byte(p + 1u64) == '^'
+                    let i: u64 = if other { p + 2u64 } else { p + 1u64 }
+                    let c: u8 = text.byte(t)
+                    while i < shut {
+                        if i + 2u64 < shut && pattern.byte(i + 1u64) == '-' {
+                            if c >= pattern.byte(i) && c <= pattern.byte(i + 2u64) { hit = true }
+                            i += 3u64
+                        } else {
+                            if c == pattern.byte(i) { hit = true }
+                            i += 1u64
+                        }
+                    }
+                    hit = hit != other
+                    next = shut + 1u64
+                }
+            }
+            if next == p && (b == '?' || b == text.byte(t)) {
+                hit = true
+                next = p + 1u64
+            }
+        }
+        if hit {
+            p = next
+            t += 1u64
+            continue
+        }
+        let .Some((sp, st)) = star else { return false }
+        star = .Some((sp, st + 1u64))
+        p = sp + 1u64
+        t = st + 1u64
+    }
+    while p < pattern.len() && pattern.byte(p) == '*' { p += 1u64 }
+    p == pattern.len()
+}
+
+/// Windows does not tell capitals apart in names of folders and programs, and
+/// nobody does in hosts.
+pub fn ThemeRule.fits(r: ThemeRule, host: str, dir: str, command: str, home: str) -> bool {
+    let pattern: str = std.text.ascii_lower_str(r.pattern)
+    match r.about {
+        "host" => !host.is_empty() && glob(pattern, std.text.ascii_lower_str(host)),
+        "command" => !command.is_empty() && glob(pattern, std.text.ascii_lower_str(command)),
+        _ => {
+            if dir.is_empty() { return false }
+            let want: str = std.text.replace(pattern, "/", "\\")
+            if want.starts_with("~") { want = "${std.text.ascii_lower_str(home)}${want[1u64..]}" }
+            while want.len() > 3u64 && want.ends_with("\\") { want = want[0u64..want.len() - 1u64].clone() }
+            let at: str = std.text.ascii_lower_str(dir)
+            while at.len() > 1u64 {
+                if glob(want, at) { return true }
+                at = folder_of(at)
+            }
+            false
+        }
+    }
+}
+
+/// The machine an `ssh` command line goes to, as it was typed.
+pub fn ssh_host(line: str) -> str {
+    let words: Vec<str> = std.text.split_whitespace(line)
+    if words.is_empty() { return "" }
+    let name: str = std.text.ascii_lower_str(words[0u64])
+    if name.ends_with(".exe") { name = name[0u64..name.len() - 4u64].clone() }
+    if name.contains("\\") { name = name[folder_of(name).len() + 1u64..].clone() }
+    if name != "ssh" && name != "mosh" && name != "et" { return "" }
+    let i: u64 = 1u64
+    while i < words.len() {
+        let w: str = words[i].clone()
+        if w.starts_with("-") {
+            // These take a word of their own after them.
+            i += if w.len() == 2u64 && "bcDEeFIiJLlmOopQRSWw".contains(w[1u64..]) { 2u64 } else { 1u64 }
+            continue
+        }
+        let at: u64 = w.find("@") ?? w.len()
+        return if at < w.len() { w[at + 1u64..].clone() } else { w }
+    }
+    ""
+}

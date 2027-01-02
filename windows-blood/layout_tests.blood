@@ -1,0 +1,73 @@
+namespace scry
+
+priv const ROOM: Area = Area { x: 0.0, y: 0.0, w: 801.0, h: 601.0 }
+
+priv fn three() -> Vec<Slot> { cut(cut([Slot.Leaf(1u64)], 1u64, 2u64, false), 2u64, 3u64, true) }
+
+test "cuts nest, and the parts fill the room without overlapping" {
+    let all: Vec<Placed> = placed(three(), ROOM, GAP)
+    assert all.len() == 3u64
+    assert all[0u64].area.w == 400.0 && all[0u64].area.h == 601.0
+    assert all[1u64].area.x == 401.0 && all[1u64].area.h == 300.0
+    assert all[2u64].area.y == 301.0 && all[2u64].area.y + all[2u64].area.h == 601.0
+    assert dividers(three(), ROOM, GAP).len() == 2u64
+}
+
+test "closing a pane gives its room to its other half" {
+    let a: Vec<Placed> = placed(without(three(), 1u64), ROOM, GAP)
+    assert a.len() == 2u64 && a[0u64].area.w == 801.0 && a[0u64].area.h == 300.0
+    let b: Vec<Placed> = placed(without(three(), 3u64), ROOM, GAP)
+    assert b.len() == 2u64 && b[1u64].pane == 2u64 && b[1u64].area.h == 601.0
+    assert without(without(three(), 1u64), 2u64).len() == 1u64
+}
+
+test "focus moves to the pane that way" {
+    let all: Vec<Placed> = placed(three(), ROOM, GAP)
+    assert toward(all, 1u64, .Right) is .Some(_)
+    assert toward(all, 3u64, .Up) == .Some(2u64)
+    assert toward(all, 2u64, .Down) == .Some(3u64)
+    assert toward(all, 3u64, .Left) == .Some(1u64)
+    assert toward(all, 1u64, .Left) == .None
+}
+
+test "an arrangement reads back, and a broken one is refused" {
+    let text: str = layout_text(three(), [1u64, 2u64, 3u64])
+    assert text == "r50 0 d50 1 2"
+    let .Some(back) = read_layout(text, [7u64, 8u64, 9u64]) else { fail_here(); return }
+    assert layout_text(back, [7u64, 8u64, 9u64]) == text
+    for bad in ["", "r50 0", "0 1", "r50 0 0", "r0 0 1", "r50 0 5", "x"] {
+        assert read_layout(bad, [1u64, 2u64]) is .None
+    }
+}
+
+priv fn fail_here() { assert false }
+
+test "a dragged divider keeps both halves usable" {
+    let d: Divider = dividers(three(), ROOM, GAP)[0u64]
+    assert d.share_at(400.5, 0.0) == 0.5
+    assert d.share_at(-50.0, 0.0) > 0.0 && d.share_at(5000.0, 0.0) < 1.0
+}
+
+test "a pane moves to a side of another, and one already there stays as it is" {
+    let a: Vec<Slot> = moved(three(), 1u64, 3u64, .Left)
+    assert layout_text(a, [1u64, 2u64, 3u64]) == "d50 1 r50 0 2"
+    let wide: Vec<Slot> = [Slot.Cut { down: false, share: 0.7 }, Slot.Leaf(1u64), Slot.Leaf(2u64)]
+    assert layout_text(moved(wide, 1u64, 2u64, .Left), [1u64, 2u64]) == "r70 0 1"
+    assert layout_text(moved(wide, 1u64, 2u64, .Right), [1u64, 2u64]) == "r50 1 0"
+    assert layout_text(moved(wide, 1u64, 1u64, .Right), [1u64, 2u64]) == "r70 0 1"
+}
+
+test "two arrangements become one" {
+    let all: Vec<Slot> = joined([Slot.Leaf(9u64)], three())
+    assert layout_text(all, [1u64, 2u64, 3u64, 9u64]) == "r50 3 r50 0 d50 1 2"
+    assert layout_text(beside([Slot.Leaf(9u64)], three(), 9u64, .Up), [1u64, 2u64, 3u64, 9u64]) == "d50 r50 0 d50 1 2 3"
+}
+
+test "a drop near an edge goes beside, and in the middle trades places" {
+    let a: Area = Area { x: 100.0, y: 0.0, w: 400.0, h: 200.0 }
+    assert a.edge_at(110.0, 100.0, true) == .Some(Way.Left)
+    assert a.edge_at(300.0, 190.0, true) == .Some(Way.Down)
+    assert a.edge_at(300.0, 100.0, true) == .None
+    assert a.edge_at(330.0, 100.0, false) is .Some(_)
+    assert a.half(.Right).x == 300.0 && a.half(.Right).w == 200.0
+}

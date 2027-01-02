@@ -1,0 +1,35 @@
+namespace scry
+
+priv fn inks(file: str, lines: Vec<str>) -> str {
+    let l: Language = language_of(file)
+    let state: u8 = 0u8
+    let out: str = ""
+    for line in lines {
+        let found: Vec<Token> = []
+        state = read_line(l, line, state, true, mut found)
+        for t in found { out.push("${std.text.show(t.ink)["Ink.".len()..]}:${line[t.from..t.to]} ") }
+    }
+    out.trim()
+}
+
+test "code is coloured, and a comment goes on over lines" {
+    assert inks("a.ts", ["const x = 'a // b' // hi"]) == "Keyword:const Text:'a // b' Comment:// hi"
+    assert inks("a.rs", ["/* one", "two */ let n: u8 = 0x1F"]) == "Comment:/* one Comment:two */ Keyword:let Keyword:u8 Number:0x1F"
+    assert inks("x.py", ["'''a", "b''' + None"]) == "Text:'''a Text:b''' Literal:None"
+    assert inks("x.ps1", ["If ($$a -eq 1) { } # no"]) == "Keyword:If Attribute:$$a Number:1 Comment:# no"
+    assert inks("notes.unknown", ["if x 1"]) == "Number:1"
+}
+
+test "data and markup show their keys" {
+    assert inks("a.json", ["  \"k\": \"v\", 1, true"]) == "Property:\"k\" Text:\"v\" Number:1 Literal:true"
+    assert inks("a.yaml", ["- name: don't # x"]) == "Property:name Comment:# x"
+    assert inks("a.toml", ["[a.b]", "key = \"v\""]) == "Heading:[a.b] Property:key Text:\"v\""
+    assert inks("a.html", ["<a href=\"x\">hi</a>"]) == "Keyword:<a Property:href Text:\"x\" Keyword:</a"
+}
+
+test "Markdown's marks are told from its words" {
+    assert inks("a.md", ["# Hi", "- a **b** `c` _d_ snake_case_x [e](f)"]) == "Heading:# Hi Marker:- Strong:**b** Code:`c` Emphasis:_d_ Link:[e](f)"
+    assert inks("a.md", ["```sh", "# not a heading", "```", "x"]) == "Code:```sh Code:# not a heading Code:```"
+    assert spans_of("a **b** c", 0u64) == [Span { from: 2u64, to: 7u64, inner: 4u64, inner_end: 5u64, ink: .Strong }]
+    assert item_of("  12. x") == .Some((2u64, 6u64)) && item_of("-x") is .None && heading_of("####### x") == 0u64
+}

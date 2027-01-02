@@ -1,0 +1,33 @@
+namespace scry
+
+test "a container's ports on this PC, and whether it holds a volume someone named" {
+    let all: Vec<Container> = read_containers("{\"ID\":\"abc123def456\",\"Names\":\"db\",\"State\":\"running\",\"Ports\":\"0.0.0.0:8080->80/tcp, [::]:8080->80/tcp, 5432/tcp, 0.0.0.0:53->53/udp, 127.0.0.1:9000->9000/tcp\",\"Mounts\":\"pgdata\"}\n{\"ID\":\"abc123def457\",\"Names\":\"b\",\"Mounts\":\"0f3c9a1b2c3d4e…,/c/src\"}")
+    assert all.len() == 2u64
+    assert all[0u64].ports.len() == 2u64 && all[0u64].ports[0u64] == 8080u32 && all[0u64].ports[1u64] == 9000u32
+    assert all[0u64].holds && !all[1u64].holds && all[1u64].ports.is_empty()
+}
+
+test "a path typed at a prompt is one word to its shell" {
+    assert typed_path("C:\\src\\a.txt", false) == "C:\\src\\a.txt"
+    assert typed_path("C:\\my src\\a.txt", false) == "'C:\\my src\\a.txt'"
+    assert typed_path("C:\\it's;calc", false) == "'C:\\it''s;calc'"
+    assert typed_path("C:\\a & b", true) == "\"C:\\a & b\""
+}
+
+test "a built-in privacy rule is switched off by a line of its own, and back on" {
+    let s: Sheets = Sheets { page: 4u64, lines: [] }
+    let all: Vec<Opt> = options(s)
+    let i: u64 = all.find_index(|o| o.key == "companion-secret-file") ?? 0u64
+    let .Add(k, v) = edit_for(s, all[i], BUILT, 0.0) else { assert false; return }
+    assert k == "companion-secret-file" && v == "-.env"
+    let off: Sheets = Sheets { page: 4u64, lines: [(k.clone(), "-  .env")] }
+    let .Drop(_, line) = edit_for(off, all[i], BUILT, 0.0) else { assert false; return }
+    assert line == "-  .env"
+    assert edit_for(off, all[i], BUILT + 5000u64, 0.0) is .Nothing
+}
+
+test "who may use scry-ctl" {
+    assert Settings.read("control = all").control_all && Settings.read("control = all").control
+    assert !Settings.read("control = panes").control_all && !Settings.read("control = off").control
+    assert !Settings.read("control = everyone").problem.is_empty()
+}

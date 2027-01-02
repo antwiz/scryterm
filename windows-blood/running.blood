@@ -1,0 +1,406 @@
+/// How the servers and containers look: each server as a small tower with a
+/// light for each drive, each container as a shipping box.
+namespace scry
+
+priv const TOWER: [str; 16] = [
+    "aaaaaaaaaaaa", "abbbbbbbbbba", "abccccccccba", "abclcdddddba", "abccccccccba", "abbbbbbbbbba", "abccccccccba", "abcmcdddddba",
+    "abccccccccba", "abbbbbbbbbba", "abccccccccba", "abcncdddddba", "abccccccccba", "abbbbbbbbbba", "aaaaaaaaaaaa", ".aa......aa.",
+]
+priv const CRATE: [str; 11] = [
+    "aaaaaaaaaaaaaaaa", "adddddddddddddda", "acbcbcbcbcbeebea", "acbcbcbcbcbeebea", "acbcbcbcbcbeefea", "acbcbcbcbcbeefea",
+    "acbcbcbcbcbeebea", "acbcbcbcbcbeebea", "abbbbbbbbbbbbbba", "aaaaaaaaaaaaaaaa", ".aa..........aa.",
+]
+/// A box that is still being packed.
+priv const PACKING: [str; 11] = [
+    "aaaaaaaaaaaaaaaa", "a..............a", "a..............a", "a..............a", "a..............a", "acbcbcbcbcbeefea",
+    "acbcbcbcbcbeebea", "acbcbcbcbcbeebea", "abbbbbbbbbbbbbba", "aaaaaaaaaaaaaaaa", ".aa..........aa.",
+]
+priv const SERVER_H: f32 = 44.0
+priv const BOX_H: f32 = 30.0
+/// How long what has changed is drawn moving.
+priv const BURST: u64 = 2_500_000_000u64
+
+/// A theme's picture, its top left corner at `x` and its middle at `mid`. How
+/// wide it came out, or nothing when the theme has none.
+pub fn paint_part(m: Model, part: str, roles: Vec<(u8, u32)>, x: f32, mid: f32, px: f32, much: f32, mut v: ui.View<Msg>) -> f32 {
+    let .Some(a) = m.skin.icons else { return 0.0 }
+    let art: view Art = m.skin.arts[a]
+    let .Some(i) = art.find(part) else { return 0.0 }
+    let n: view Anim = art.anims[i]
+    if n.frames.is_empty() { return 0.0 }
+    let keys: Vec<(u8, u32)> = []
+    for r in roles { keys.push(r) }
+    for k in 0..art.keys.len() { if keys.find_index(|q| q.0 == art.keys.byte(k)) is .None { keys.push((art.keys.byte(k), mix(m.palette.bar, art.inks[k], much))) } }
+    paint_art(n.frames[0u64].rows, keys, x, mid, px, mut v)
+    n.w.to_f32() * px
+}
+
+pub fn paint_art(rows: [str], keys: Vec<(u8, u32)>, x: f32, mid: f32, px: f32, mut v: ui.View<Msg>) {
+    let top: f32 = std.f32.round((mid - rows.len().to_f32() * px / 2.0) * 2.0) / 2.0
+    for r in 0..rows.len() {
+        let c: u64 = 0u64
+        while c < rows[r].len() {
+            let key: u8 = rows[r].byte(c)
+            let from: u64 = c
+            while c < rows[r].len() && rows[r].byte(c) == key { c += 1u64 }
+            if keys.find_index(|q| q.0 == key) is .Some(k) { fill(mut v, x + from.to_f32() * px, top + r.to_f32() * px, (c - from).to_f32() * px, px, ink(keys[k].1, 1.0)) }
+        }
+    }
+}
+
+// ---- servers
+
+/// The panes with something to say, and the heights of what each says.
+priv fn net_panes(m: Model) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for t in m.tabs { for p in t.panes { if m.panel.served.find_index(|s| s.pane == p.id) is .Some(_) || m.panel.nets.find_index(|n| n.pane == p.id) is .Some(_) { out.push(p.id) } } }
+    out
+}
+
+pub fn running_tall(m: Model) -> f32 {
+    let out: f32 = 10.0
+    for id in net_panes(m) {
+        out += 26.0
+        for s in m.panel.served { if s.pane == id { out += SERVER_H + 4.0 } }
+        if m.panel.nets.find_index(|n| n.pane == id) is .Some(i) {
+            let n: view Net = m.panel.nets[i]
+            if n.conflict != 0u32 { out += 32.0 }
+            out += n.peers.len().to_f32() * 20.0
+            if !n.hosts.is_empty() { out += 20.0 + (if m.panel.hosts_open { n.hosts.len().to_f32() * 18.0 } else { 0.0 }) }
+        }
+    }
+    if out < 20.0 { ROW_H + 8.0 } else { out }
+}
+
+priv fn pane_title(m: Model, id: u64) -> str {
+    match m.find(id) { .Some((ti, pi)) => m.tabs[ti].panes[pi].name(), .None => "another window" }
+}
+
+/// Who has a port of this PC.
+priv fn holder_of(m: Model, port: u32, but: u64) -> str {
+    for s in m.panel.served { if s.port == port && s.pane != but && !s.starting { return untrusted_text(pane_title(m, s.pane), 40u64) } }
+    for c in m.panel.containers { if c.up && c.ports.contains(port) { return "${if c.service.is_empty() { c.name } else { c.service }} (container)" } }
+    ""
+}
+
+priv fn draw_tower(m: Model, x: f32, mid: f32, px: f32, light: u32, fading: bool, mut v: ui.View<Msg>) -> f32 {
+    let p: view Palette = m.palette
+    let (two, three): (u32, u32) = if fading { (mix(p.bar, light, 0.6), mix(p.bar, light, 0.35)) } else { (light, light) }
+    let wide: f32 = paint_part(m, "server", [('l', light), ('m', two), ('n', three)], x, mid, px, 1.0, mut v)
+    if wide > 0.0 { return wide }
+    paint_art(TOWER, [('a', mix(p.bar, p.tab_text, 0.18)), ('b', mix(p.bar, p.tab_text, 0.34)), ('c', mix(p.bar, p.tab_text, 0.5)), ('d', mix(p.bar, p.tab_text, 0.12)), ('l', light), ('m', two), ('n', three)], x, mid, px, mut v)
+    12.0 * px
+}
+
+/// Who can reach it, in a word with a small picture.
+priv fn draw_reach(m: Model, s: Served, x: f32, mid: f32, mut v: ui.View<Msg>) -> f32 {
+    let p: view Palette = m.palette
+    let (label, colour): (str, u32) = match s.reach { .Local => ("local", mix(p.bar, p.tab_text, 0.5)), .Network => ("network", stand(p.warn, p.bar, 4.5)), .Public(_) => ("public", stand(p.bad, p.bar, 4.5)) }
+    let c: ui.Color = ink(colour, 1.0)
+    let wide: f32 = v.measure_text(label, ui.Font.sized(9.5, ui.FACE_SEMIBOLD)) + 19.0
+    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x, mid - 7.5, wide, 15.0), fill: ink(mix(p.bar, colour, 0.16), 1.0), radius: 4.0 })
+    let (gx, gy): (f32, f32) = (x + 4.0, mid - 4.0)
+    match s.reach {
+        .Local => {
+            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(gx + 1.0, gy + 3.0, 6.0, 5.0), fill: ui.Color.clear(), border_w: 1.0, border_color: c })
+            for k in 0..4u64 { fill(mut v, gx + 3.0 - k.to_f32(), gy + k.to_f32(), 2.0 + k.to_f32() * 2.0, 1.0, c) }
+        }
+        .Network => for k in 0..3u64 {
+            let h: f32 = 3.0 + k.to_f32() * 2.5
+            fill(mut v, gx + k.to_f32() * 3.0, gy + 8.0 - h, 2.0, h, c)
+        },
+        .Public(_) => {
+            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(gx, gy, 8.0, 8.0), fill: ui.Color.clear(), radius: 4.0, border_w: 1.0, border_color: c })
+            fill(mut v, gx, gy + 3.5, 8.0, 1.0, c)
+            fill(mut v, gx + 3.5, gy, 1.0, 8.0, c)
+        }
+    }
+    let _ = put(mut v, label, x + 15.0, mid, wide, c, 9.5, ui.FACE_SEMIBOLD)
+    wide
+}
+
+/// An address without what it starts with: `localhost:5173/app/`.
+priv fn short_url(url: str) -> str {
+    let out: str = url[(url.find("://") ?? 0u64) + 3u64..].clone()
+    untrusted_text(if out.ends_with("/") && (out.find("/") ?? 0u64) + 1u64 == out.len() { out[0u64..out.len() - 1u64].clone() } else { out }, 60u64)
+}
+
+priv fn draw_server(m: Model, i: u64, y: f32, w: f32, mut v: ui.View<Msg>) -> Vec<Hit> {
+    let p: view Palette = m.palette
+    let s: view Served = m.panel.served[i]
+    let out: Vec<Hit> = []
+    let (left, right, mid): (f32, f32, f32) = (SIDE_PAD, w - SIDE_PAD, y + SERVER_H / 2.0)
+    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(left, y, right - left, SERVER_H), fill: faint(p, if s.dev { 0.07 } else { 0.04 }), radius: 7.0 })
+    let cable: f32 = left + 8.0 + draw_tower(m, left + 8.0, mid, 2.0, if s.starting { p.warn } else { p.good }, true, mut v) + 3.0
+    for k in 0..3u64 { fill(mut v, cable + k.to_f32() * 6.0, mid, if k == 2u64 { 2.0 } else { 4.0 }, 2.0, faint(p, 0.22)) }
+    let moved: u64 = since(s.stirred, m.now)
+    if s.stirred != 0u64 && moved < BURST && !m.calm {
+        let left_of: f32 = 1.0 - moved.to_f32() / BURST.to_f32()
+        for k in 0..2u64 {
+            let t: f32 = (1.0 - left_of) * 4.0 + k.to_f32() * 0.5
+            t -= std.f32.floor(t)
+            fill(mut v, std.f32.round(cable + t * 12.0), mid - 1.0, 4.0, 4.0, ink(mix(p.bar, p.good, left_of), 1.0))
+        }
+    }
+    let x: f32 = cable + 20.0
+    let top: f32 = y + 14.0
+    let note: str = if s.starting { "starting" } else if s.conns > 0u64 { "${s.conns} conn" } else { "" }
+    let noted: f32 = if note.is_empty() { 0.0 } else { put_right(mut v, note, right - 9.0, top, faint(p, 0.55), 10.5, ui.FACE_REGULAR) }
+    if s.conns > 0u64 && !s.starting { out.push(Hit { at: Area { x: right - 13.0 - noted, y, w: noted + 8.0, h: 22.0 }, msg: .Nothing, says: s.clients.clone(), lights: false }) }
+    let named: f32 = put(mut v, s.label, x, top, std.f32.max(20.0, right - x - noted - 90.0), faint(p, 0.9), 12.0, ui.FACE_SEMIBOLD)
+    let _ = draw_reach(m, s, x + named + 8.0, top, mut v)
+    let line: f32 = y + 31.0
+    if s.url.is_empty() {
+        let _ = put(mut v, ":${s.port}", x, line, right - x, faint(p, 0.6), 11.0, ui.FACE_MONO)
+        return out
+    }
+    let wide: f32 = put(mut v, short_url(s.url), x, line, right - x - 6.0, if s.starting { faint(p, 0.45) } else { ink(stand(p.accent, p.bar, 4.5), 1.0) }, 11.0, ui.FACE_MONO)
+    out.push(Hit { at: Area { x: x - 3.0, y: line - 9.0, w: wide + 6.0, h: 18.0 }, msg: .PortRow(i), says: "Open ${untrusted_text(s.url, 120u64)}" })
+    let far: str = far_url(m, i)
+    if !far.is_empty() && right - x - wide > 40.0 {
+        let more: f32 = put(mut v, short_url(far), x + wide + 10.0, line, right - x - wide - 16.0, faint(p, 0.6), 11.0, ui.FACE_MONO)
+        out.push(Hit { at: Area { x: x + wide + 7.0, y: line - 9.0, w: more + 6.0, h: 18.0 }, msg: .PortFar(i), says: "Open $far, as others reach it" })
+    }
+    out
+}
+
+/// Where others find a server, if they can.
+pub fn far_url(m: Model, i: u64) -> str {
+    if i >= m.panel.served.len() || m.panel.served[i].url.is_empty() { return "" }
+    match m.panel.served[i].reach { .Local => "", .Network => if m.panel.lan.is_empty() { "" } else { "http://${m.panel.lan}:${m.panel.served[i].port}/" }, .Public(u) => u.clone() }
+}
+
+pub fn draw_running(m: Model, a: Area, mut v: ui.View<Msg>) -> Vec<Hit> {
+    let p: view Palette = m.palette
+    let out: Vec<Hit> = []
+    let panes: Vec<u64> = net_panes(m)
+    if panes.is_empty() { draw_nothing(m, PORTS, a, mut v) }
+    let y: f32 = 6.0 - m.slid(PORTS, a)
+    let wide: f32 = a.w - SIDE_PAD * 2.0
+    for id in panes {
+        let _ = put(mut v, untrusted_text(pane_title(m, id), 80u64), SIDE_PAD, y + 9.0, wide, faint(p, 0.45), 11.0, ui.FACE_REGULAR)
+        out.push(Hit { at: Area { x: 6.0, y, w: a.w - 12.0, h: 18.0 }, msg: .Focus(id), says: "Go to ${pane_title(m, id)}" })
+        y += 20.0
+        for i in 0..m.panel.served.len() {
+            if m.panel.served[i].pane != id { continue }
+            for h in draw_server(m, i, y, a.w, mut v) { out.push(Hit { at: h.at, msg: h.msg, says: h.says.clone(), lights: h.lights }) }
+            y += SERVER_H + 4.0
+        }
+        if m.panel.nets.find_index(|n| n.pane == id) is .Some(k) {
+            let n: view Net = m.panel.nets[k]
+            if n.conflict != 0u32 {
+                let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(SIDE_PAD, y, wide, 28.0), fill: ink(mix(p.bar, p.bad, 0.2), 1.0), radius: 6.0 })
+                let drawn: f32 = draw_tower(m, SIDE_PAD + 8.0, y + 14.0, 1.0, p.bad, false, mut v)
+                let who: str = holder_of(m, n.conflict, id)
+                let _ = put(mut v, ":${n.conflict} in use · held by ${if who.is_empty() { "another program" } else { who }}", SIDE_PAD + drawn + 16.0, y + 14.0, wide - drawn - 24.0, faint(p, 0.85), 11.5, ui.FACE_REGULAR)
+                y += 32.0
+            }
+            for q in n.peers {
+                let who: str = holder_of(m, q.0, 0u64)
+                let _ = put(mut v, "→  :${q.0}  ${if who.is_empty() { "localhost" } else { who }}${if q.1 > 1u64 { "  ×${q.1}" } else { "" }}", SIDE_PAD + 8.0, y + 9.0, wide - 8.0, faint(p, 0.65), 11.0, ui.FACE_MONO)
+                y += 20.0
+            }
+            if !n.hosts.is_empty() {
+                let all: u64 = 0u64
+                for h in n.hosts { all += h.1 }
+                let _ = put(mut v, "${if m.panel.hosts_open { "▾" } else { "▸" }} Other hosts · ${n.hosts.len()}${if all > n.hosts.len() { " ($all connections)" } else { "" }}", SIDE_PAD + 2.0, y + 9.0, wide, faint(p, 0.45), 11.0, ui.FACE_REGULAR)
+                out.push(Hit { at: Area { x: 6.0, y, w: a.w - 12.0, h: 18.0 }, msg: .HostsFold, says: "Other hosts, ${n.hosts.len()}" })
+                y += 20.0
+                // As numbers: to ask for the name of each would announce it.
+                if m.panel.hosts_open {
+                    for h in n.hosts {
+                        let _ = put(mut v, "${h.0}${if h.1 > 1u64 { "  ×${h.1}" } else { "" }}", SIDE_PAD + 16.0, y + 8.0, wide - 16.0, faint(p, 0.55), 10.5, ui.FACE_MONO)
+                        y += 18.0
+                    }
+                }
+            }
+        }
+        y += 6.0
+    }
+    out
+}
+
+pub fn running_mark(m: Model) -> Mark {
+    let (taken, waits): (bool, bool) = (false, false)
+    for n in m.panel.nets { if n.conflict != 0u32 { taken = true } }
+    for s in m.panel.served { if s.starting { waits = true } }
+    let n: u64 = m.panel.served.len()
+    Mark { mood: if taken { Mood.Failed } else if waits { Mood.Working } else { Mood.Idle }, label: if n == 0u64 { "" } else if n == 1u64 { ":${m.panel.served[0u64].port}" } else { "$n ports" } }
+}
+
+// ---- containers
+
+pub fn Container.is_failing(c: Container) -> bool { c.state == "restarting" || c.state == "dead" || c.status.contains("(unhealthy)") }
+pub fn Container.is_starting(c: Container) -> bool { c.state == "created" || c.status.contains("health: starting") }
+
+/// The containers worth a row, by project: this repository's first, and those
+/// of none last.
+pub fn container_groups(m: Model) -> Vec<(str, Vec<u64>)> {
+    let out: Vec<(str, Vec<u64>, u64)> = []
+    for i in 0..m.panel.containers.len() {
+        let c: view Container = m.panel.containers[i]
+        if c.project.is_empty() && !c.up && !c.is_failing() { continue }
+        if out.find_index(|g| g.0 == c.project) is .Some(k) {
+            out[k].1.push(i)
+            continue
+        }
+        let dir: str = std.text.ascii_lower_str(std.text.replace(c.dir, "/", "\\"))
+        let root: str = std.text.ascii_lower_str(m.panel.root)
+        let here: bool = !root.is_empty() && (dir == root || dir.starts_with("$root\\"))
+        out.push((c.project.clone(), [i], if c.project.is_empty() { 2u64 } else if here { 0u64 } else { 1u64 }))
+    }
+    out.sort_by(|a, b| if a.2 < b.2 || (a.2 == b.2 && a.0 < b.0) { std.Ordering.Less } else { std.Ordering.Greater })
+    let groups: Vec<(str, Vec<u64>)> = []
+    for g in out { groups.push((if g.2 == 2u64 { "Other containers" } else if g.2 == 0u64 { "${untrusted_text(g.0, 60u64)} · this repository" } else { untrusted_text(g.0, 60u64) }, g.1.clone())) }
+    groups
+}
+
+pub fn containers_tall(m: Model) -> f32 {
+    let out: f32 = 14.0
+    for g in container_groups(m) { out += 20.0 + g.1.len().to_f32() * (BOX_H + 2.0) }
+    if m.panel.images[0u64] > 0u64 { out += 24.0 }
+    if out < 20.0 { ROW_H + 8.0 } else { out }
+}
+
+pub fn containers_mark(m: Model) -> Mark {
+    let (bad, waits, up): (bool, bool, u64) = (false, false, 0u64)
+    for c in m.panel.containers {
+        if c.is_failing() { bad = true }
+        if c.up && c.is_starting() { waits = true }
+        if c.up { up += 1u64 }
+    }
+    Mark { mood: if bad { Mood.Failed } else if waits { Mood.Working } else { Mood.Idle }, label: if up == 0u64 { "" } else { "$up" }, badge: m.panel.engine.clone() }
+}
+
+priv fn draw_box(m: Model, c: Container, x: f32, mid: f32, mut v: ui.View<Msg>) {
+    let p: view Palette = m.palette
+    let px: f32 = 1.5
+    let moved: u64 = since(c.stirred, m.now)
+    let t: f32 = if c.stirred == 0u64 || m.calm { 1.0 } else { std.f32.min(1.0, moved.to_f32() / BURST.to_f32()) }
+    let (bad, waits): (bool, bool) = (c.is_failing(), c.is_starting())
+    let at: f32 = x + (if bad && t < 1.0 { [0.0f32, -1.5, 1.5, 0.0][(t * 12.0).to_u64() % 4u64] } else { 0.0 })
+    let part: str = if bad { "container-failed" } else if waits { "container-starting" } else if c.up { "container" } else { "container-stopped" }
+    let drawn: f32 = paint_part(m, part, [], at, mid, px, 1.0, mut v)
+    // A sheet with only the one that runs says the rest by fading it.
+    if drawn == 0.0 { drawn = paint_part(m, "container", [], at, mid, px, if c.up && !waits { 1.0 } else { 0.45 }, mut v) }
+    let ramp: Vec<(u8, u32)> = if bad { [('a', 0x7f1d1du32), ('b', 0xb91c1cu32), ('c', 0xef4444u32), ('d', 0xfca5a5u32), ('e', 0x991b1bu32), ('f', 0xfecacau32)] } else if c.up || waits {
+        [('a', 0x1e3a8au32), ('b', 0x2563ebu32), ('c', 0x3b82f6u32), ('d', 0x93c5fdu32), ('e', 0x1d4ed8u32), ('f', 0xbfdbfeu32)]
+    } else { [('a', 0x3f3f46u32), ('b', 0x52525bu32), ('c', 0x71717au32), ('d', 0xa1a1aau32), ('e', 0x4b4b53u32), ('f', 0xd4d4d8u32)] }
+    if drawn == 0.0 { paint_art(if waits { PACKING } else { CRATE }, ramp, at, mid, px, mut v) }
+    if t >= 1.0 || bad || !(c.up || waits) { return }
+    // A few pixels rise off the lid.
+    for k in 0..3u64 {
+        let s: f32 = t - k.to_f32() * 0.12
+        if s <= 0.0 || s >= 0.85 { continue }
+        let up: f32 = std.f32.round(s * 26.0 / px) * px
+        let aside: f32 = (k.to_f32() - 1.0) * std.f32.round(s * 6.0 / px) * px
+        fill(mut v, at + [3.0f32, 8.0, 12.0][k] * px + aside, mid - 5.5 * px - px - up, px * 1.5, px * 1.5, ink(mix(p.bar, if k == 1u64 { 0xbfdbfeu32 } else { 0x93c5fdu32 }, 1.0 - s), 1.0))
+    }
+}
+
+/// `Exited (137) 2 hours ago`
+priv fn exit_of(status: str) -> str {
+    let (from, to): (u64, u64) = (status.find("(") ?? status.len(), status.find(")") ?? status.len())
+    if from < to && to < status.len() { " ${status[from + 1u64..to].clone()}" } else { "" }
+}
+
+pub fn size_words(bytes: u64) -> str {
+    let n: f64 = bytes.to_f64()
+    for (unit, of) in [("GB", 1_000_000_000.0f64), ("MB", 1_000_000.0), ("KB", 1_000.0)] {
+        if n >= of {
+            let tenths: u64 = (n / of * 10.0 + 0.5).to_u64()
+            return if tenths >= 100u64 || tenths % 10u64 == 0u64 { "${(tenths + 5u64) / 10u64} $unit" } else { "${tenths / 10u64}.${tenths % 10u64} $unit" }
+        }
+    }
+    "$bytes bytes"
+}
+
+pub fn draw_containers(m: Model, a: Area, mut v: ui.View<Msg>) -> Vec<Hit> {
+    let p: view Palette = m.palette
+    let out: Vec<Hit> = []
+    let groups: Vec<(str, Vec<u64>)> = container_groups(m)
+    if groups.is_empty() && m.panel.images[0u64] == 0u64 { draw_nothing(m, CONTAINERS, a, mut v) }
+    let y: f32 = 6.0 - m.slid(CONTAINERS, a)
+    let wide: f32 = a.w - SIDE_PAD * 2.0
+    for g in groups {
+        let _ = put(mut v, g.0, SIDE_PAD, y + 9.0, wide, faint(p, 0.45), 11.0, ui.FACE_REGULAR)
+        y += 20.0
+        for i in g.1 {
+            let c: view Container = m.panel.containers[i]
+            let mid: f32 = y + BOX_H / 2.0
+            let bad: bool = c.is_failing()
+            if bad { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(SIDE_PAD - 6.0, y, wide + 12.0, BOX_H), fill: ink(mix(p.bar, p.bad, 0.2), 1.0), radius: 5.0 }) }
+            draw_box(m, c, SIDE_PAD, mid, mut v)
+            let right: f32 = a.w - SIDE_PAD
+            if c.up {
+                for k in 0..std.num.min(2u64, c.ports.len()) {
+                    right -= put_right(mut v, ":${c.ports[std.num.min(2u64, c.ports.len()) - 1u64 - k]}", right, mid, ink(stand(p.accent, p.bar, 4.5), 1.0), 11.0, ui.FACE_MONO) + 8.0
+                }
+            }
+            let x: f32 = SIDE_PAD + 34.0
+            x += put(mut v, if c.service.is_empty() { c.name } else { c.service }, x, mid, std.f32.max(20.0, (right - x) * 0.7), faint(p, if c.up { 0.88 } else { 0.55 }), 12.0, ui.FACE_REGULAR) + 8.0
+            let slash: u64 = 0u64
+            for k in 0..c.image.len() { if c.image.byte(k) == '/' { slash = k + 1u64 } }
+            let says: str = if bad { if c.state == "restarting" { "restarting" } else if c.state == "dead" { "dead" } else { "unhealthy" } } else if c.state == "exited" { "exited${exit_of(c.status)}" } else { c.image[slash..].clone() }
+            if right - x > 20.0 { let _ = put(mut v, says, x, mid, right - x, if bad { ink(stand(p.bad, p.bar, 4.5), 1.0) } else { faint(p, 0.42) }, 10.5, ui.FACE_REGULAR) }
+            out.push(Hit { at: Area { x: SIDE_PAD - 6.0, y, w: wide + 12.0, h: BOX_H }, msg: .ContainerRow(i), says: "${c.name} · ${c.image} · ${c.status}" })
+            y += BOX_H + 2.0
+        }
+    }
+    let (n, bytes, loose, loose_bytes): (u64, u64, u64, u64) = (m.panel.images[0u64], m.panel.images[1u64], m.panel.images[2u64], m.panel.images[3u64])
+    if n > 0u64 {
+        let _ = put(mut v, "Images · $n · ${size_words(bytes)}${if loose > 0u64 { ", ${size_words(loose_bytes)} dangling" } else { "" }}", SIDE_PAD, y + 13.0, wide, faint(p, 0.45), 11.0, ui.FACE_REGULAR)
+        out.push(Hit { at: Area { x: 6.0, y: y + 4.0, w: a.w - 12.0, h: 18.0 }, msg: .ImagesRow, says: "$n images, $loose dangling", lights: false })
+    }
+    out
+}
+
+/// Whether anything here is drawn moving.
+pub fn Panel.is_stirring(p: Panel, now: u64) -> bool {
+    for s in p.served { if s.stirred != 0u64 && since(s.stirred, now) < BURST { return true } }
+    for c in p.containers { if c.stirred != 0u64 && since(c.stirred, now) < BURST { return true } }
+    false
+}
+
+// ---- images
+
+@derive(std.Json)
+priv struct ImageLine { ID: str = "", Repository: str = "", Tag: str = "", Size: str = "" }
+
+/// How many images there are and how much they hold, and the same of those with
+/// no name that nothing uses. `docker images --format "{{json .}}"`.
+pub fn read_images(text: str) -> [u64; 4] {
+    let seen: Vec<str> = []
+    let (n, bytes, loose, loose_bytes): (u64, u64, u64, u64) = (0u64, 0u64, 0u64, 0u64)
+    for line in std.text.lines(text) {
+        if line.trim().is_empty() { continue }
+        let d: Option<ImageLine> = try { .Some(std.json.decode<ImageLine>(line)?) } catch { std.json.Bad { .. } => .None }
+        let .Some(i) = move d else { continue }
+        if seen.contains(i.ID) { continue }
+        seen.push(i.ID.clone())
+        let size: u64 = read_size(i.Size)
+        n += 1u64
+        bytes += size
+        if i.Repository == "<none>" && i.Tag == "<none>" {
+            loose += 1u64
+            loose_bytes += size
+        }
+    }
+    [n, bytes, loose, loose_bytes]
+}
+
+/// `1.24GB`
+pub fn read_size(text: str) -> u64 {
+    let end: u64 = 0u64
+    while end < text.len() && ((text.byte(end) >= '0' && text.byte(end) <= '9') || text.byte(end) == '.') { end += 1u64 }
+    let dot: u64 = text[0u64..end].find(".") ?? end
+    let whole: u64 = std.num.parse_u64(text[0u64..dot].clone()) ?? 0u64
+    let part: str = if dot < end { text[dot + 1u64..end].clone() } else { "" }
+    let of: u64 = match std.text.ascii_lower_str(text[end..].trim().clone()) { "kb" => 1_000u64, "mb" => 1_000_000u64, "gb" => 1_000_000_000u64, "tb" => 1_000_000_000_000u64, _ => 1u64 }
+    let out: u64 = std.num.min(whole, 1_000_000u64) * of
+    for k in 0..std.num.min(part.len(), 3u64) {
+        of = of / 10u64
+        out += (part.byte(k) - '0').to_u64() * of
+    }
+    out
+}

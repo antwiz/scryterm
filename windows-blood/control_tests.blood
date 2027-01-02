@@ -1,0 +1,16 @@
+namespace scry
+
+test "several words are typed as several words" {
+    assert shell_line(["npm", "test"], false) == "npm test"
+    assert shell_line(["npm i; npm test"], false) == "npm i; npm test"
+    assert shell_line(["grep", "a b", "it's"], false) == "grep 'a b' 'it''s'"
+    assert shell_line(["C:\\Program Files\\x.exe", "$(calc)"], false) == "& 'C:\\Program Files\\x.exe' '$(calc)'"
+    assert shell_line(["echo", "\u{2019}; calc"], false) == "echo '\u{2019}\u{2019}; calc'"
+    assert shell_line(["echo", "a b"], true) == "echo \"a b\""
+    assert shell_line([], false) == ""
+}
+
+test "what is typed for a program is one line" {
+    assert as_typed("") == "" && as_typed("npm test") == "npm test\r"
+    assert as_typed("a\r\nb\x1b[A") == "ab[A\r"
+}

@@ -1,0 +1,84 @@
+namespace scry
+
+priv const P: str = "\x1b]133;A\x1b\\PS> \x1b]133;B\x1b\\"
+priv const C: str = "\x1b]133;C\x1b\\"
+
+priv fn told_by(text: str) -> ui.terminal.PaneState {
+    let s: ui.terminal.PaneState = ui.terminal.PaneState.new(10u64, 20u64, ui.terminal.ThemeKind.Dark)
+    let ignored: Vec<ui.terminal.PaneAction> = []
+    s.feed(std.bytes.of_str(text), 1u64, mut ignored)
+    s.flush_snapshot()
+    s
+}
+
+test "what a command printed is from its start to the next prompt" {
+    let s: ui.terminal.PaneState = told_by("${P}dir\r\n${C}one\r\n  two   \r\n\r\nthree\r\n${P}")
+    let (out, cut, _): (Option<str>, bool, u64) = printed_since(s.term, 0u64, .None)
+    assert out == .Some("one\n  two\n\nthree") && !cut
+}
+
+test "a command still running has what it printed so far" {
+    let s: ui.terminal.PaneState = told_by("${P}serve\r\n${C}listening\r\nhalf a li")
+    let (out, _, _): (Option<str>, bool, u64) = printed_since(s.term, 0u64, .None)
+    assert out == .Some("listening\nhalf a li")
+}
+
+test "output with no last newline stops where the prompt starts" {
+    let s: ui.terminal.PaneState = told_by("${P}x\r\n${C}no newline${P}")
+    let (out, _, _): (Option<str>, bool, u64) = printed_since(s.term, 0u64, .None)
+    assert out == .Some("no newline")
+}
+
+test "a line too long for the pane is one line" {
+    let s: ui.terminal.PaneState = told_by("${P}x\r\n${C}abcdefghijklmnopqrstuvwxyz0123\r\nend\r\n${P}")
+    let (out, _, _): (Option<str>, bool, u64) = printed_since(s.term, 0u64, .None)
+    assert out == .Some("abcdefghijklmnopqrstuvwxyz0123\nend")
+}
+
+test "a long output is its end, and says so" {
+    let lines: str = ""
+    for i in 0..600u64 { lines.push("line $i\r\n") }
+    let s: ui.terminal.PaneState = told_by("${P}x\r\n$C$lines$P")
+    let (out, cut, _): (Option<str>, bool, u64) = printed_since(s.term, 0u64, .None)
+    let text: str = out ?? ""
+    assert cut && text.starts_with("line 200\n") && text.ends_with("line 599")
+}
+
+test "one command's output is never given as another's" {
+    let first: str = "${P}cat .env\r\n${C}SECRET\r\n$P"
+    let s: ui.terminal.PaneState = told_by(first)
+    let (_, _, used): (Option<str>, bool, u64) = printed_since(s.term, 0u64, .None)
+    assert used > 0u64
+    // Nothing since.
+    let (none, _, _): (Option<str>, bool, u64) = printed_since(s.term, used, .None)
+    assert none is .None
+    // The next clears the screen, and its own mark with it.
+    let ignored: Vec<ui.terminal.PaneAction> = []
+    s.feed(std.bytes.of_str("cls\r\n$C\x1b[2J\x1b[3J\x1b[H$P"), 2u64, mut ignored)
+    let (after, _, _): (Option<str>, bool, u64) = printed_since(s.term, used, .None)
+    assert !(after ?? "").contains("SECRET")
+}
+
+test "after a change of width, output is shared only below the line that was typed" {
+    let s: ui.terminal.PaneState = told_by("${P}dir x\r\n${C}one\r\n$P")
+    let (out, _, _): (Option<str>, bool, u64) = printed_since(s.term, 0u64, .Some("dir x"))
+    assert out == .Some("one")
+    let (none, _, _): (Option<str>, bool, u64) = printed_since(s.term, 0u64, .Some("type .env"))
+    let (unsaid, _, _): (Option<str>, bool, u64) = printed_since(s.term, 0u64, .Some(""))
+    assert none is .None && unsaid is .None
+}
+
+test "Command Prompt's line is read from its screen, whole or not at all" {
+    let s: ui.terminal.PaneState = told_by("${P}dir x\r\none\r\ntwo\r\n\r\n$P")
+    assert typed_since(s.term, 0u64) == .Some(("dir x", "one\ntwo", false))
+    // The next begins at its own prompt, and has not been typed.
+    assert typed_since(s.term, last_input(s.term)) is .None
+    // A leading space is how the user says not to share it.
+    let spaced: ui.terminal.PaneState = told_by("${P} set\r\nA=b\r\n$P")
+    assert typed_since(spaced.term, 0u64) == .Some((" set", "A=b", false))
+    // Over two rows, of 20, and one that does not say it goes on.
+    let long: ui.terminal.PaneState = told_by("${P}abcdefghijklmnopqrstuvwxyz\r\nout\r\n$P")
+    assert typed_since(long.term, 0u64) == .Some(("abcdefghijklmnopqrstuvwxyz", "out", false))
+    let broken: ui.terminal.PaneState = told_by("${P}abcdefghijklmnop\r\nqrstuvwxyz\r\nout\r\n$P")
+    assert typed_since(broken.term, 0u64) is .None
+}

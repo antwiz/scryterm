@@ -1,0 +1,117 @@
+/// Starting a shell in a pane.
+namespace scry
+
+/// What to start in a pane: a shell, and a command for it to run first.
+pub struct Start {
+    pub cmd_shell: bool = false,
+    pub command: str = "",
+    /// Beside the focused pane, or below it, rather than in a tab of its own.
+    pub split: bool = false,
+    pub down: bool = false,
+    /// Where, when not wherever the focused pane is.
+    pub dir: str = "",
+    /// To type at its first prompt, and what to show above that prompt.
+    pub first: str = "",
+    pub before: str = "",
+    /// By a program in another pane, and not the user.
+    pub opened: bool = false,
+}
+
+/// Has PowerShell say that it is at a prompt (`PROMPT_MARK`), how the last
+/// command ended, and where it is (OSC 9;9), and mark where the prompt begins
+/// (OSC 133), for going from one to the next. The user's own prompt may show the
+/// last command's status, so `$?` is put back to what it was before that runs. The
+/// host writes it all, not `[Console]`, whose code page would lose a folder's name.
+priv const POWERSHELL_PROMPT: str = r#"$global:__scryPrompt=$function:prompt;function global:prompt{$k=$?;if($global:__scryColumn){return [string][char]27+'['+$global:__scryColumn+'G'};$c=$global:LASTEXITCODE;$n=if($k){0}elseif($c){$c}else{1};if(!$k){Write-Error '' -ErrorAction Ignore};$o=& $global:__scryPrompt;$global:LASTEXITCODE=$c;$l=$ExecutionContext.SessionState.Path.CurrentLocation;$e=[string][char]27;$Host.UI.Write($e+']777;scry;prompt;'+$n+$e+'\'+$e+']133;A'+$e+'\');if($l.Provider.Name -eq 'FileSystem'){$Host.UI.Write($e+']9;9;'+$l.ProviderPath+$e+'\')};$o}"#
+
+/// PowerShell's line editor remembers the column its line began in, and keeps
+/// it when a new width wraps the prompt elsewhere: what is typed next lands
+/// beside or on top of the prompt (PowerShell/PSReadLine#3637). The console's
+/// cursor did move with the text, so on `REFLOWED_KEY` this counts back from it
+/// to where the line begins now. The editor learns a column only by drawing a
+/// prompt, so it is given one that just goes there. Text beyond ASCII is left
+/// alone: its width, and so where the line began, is not known.
+priv const POWERSHELL_REFLOW: str = r#"if(Get-Module PSReadLine){Set-PSReadLineKeyHandler -Chord 'Ctrl+Alt+F24' -BriefDescription ScryReflowed -ScriptBlock {$t='';$c=0;[Microsoft.PowerShell.PSConsoleReadLine]::GetBufferState([ref]$t,[ref]$c);if($t -notmatch '[^ -~]'){$w=[Console]::BufferWidth;$at=[Console]::CursorTop*$w+[Console]::CursorLeft-$c;$x=$at%$w;$global:__scryColumn=$x+1;try{[Microsoft.PowerShell.PSConsoleReadLine]::InvokePrompt($null,($at-$x)/$w)}finally{$global:__scryColumn=0}}}}"#
+
+/// Has PowerShell say each line it is about to run, just as it was typed, and
+/// mark where its output begins (OSC 133;C). Too long a line is said to be one.
+priv const POWERSHELL_READ: str = r#"if($function:PSConsoleHostReadLine){$global:__scryRead=$function:PSConsoleHostReadLine;function global:PSConsoleHostReadLine{$l=& $global:__scryRead;$t=[string]$l;$e=[string][char]27;$b=if($t.Length -gt 1500){'!'}else{[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($t))};$Host.UI.Write($e+']777;scry;run;'+$b+$e+'\'+$e+']133;C'+$e+'\');$l}}"#
+
+/// Ctrl+Alt+F24 pressed and released, as the console takes keys that have no
+/// older code. No keyboard has it, so it takes nothing from the user.
+pub const REFLOWED_KEY: str = "\x1b[135;0;0;1;10;1_\x1b[135;0;0;0;10;1_"
+
+/// How long the console is given to move its text before the editor is told.
+/// It takes sizes and keys from two different pipes.
+priv const REFLOW_TIME: u64 = 100_000_000u64
+
+/// Whether PowerShell is reading a line in a pane, and has yet to be told that
+/// the pane's width changed. A program it runs must never be sent the key.
+pub struct LineEditor {
+    priv reading: bool = false,
+    priv resized_at: Option<u64> = .None,
+}
+
+pub fn LineEditor.prompted(mut l: LineEditor) { l.reading = true }
+
+/// Whether the shell is waiting for a command, as far as it has said.
+pub fn LineEditor.is_reading(l: LineEditor) -> bool { l.reading }
+
+pub fn LineEditor.entered(mut l: LineEditor) {
+    l.reading = false
+    l.resized_at = .None
+}
+
+pub fn LineEditor.resized(mut l: LineEditor, now: u64) {
+    if l.reading { l.resized_at = .Some(now) }
+}
+
+/// Whether to send the key now. A key of the user's own cannot wait for it.
+pub fn LineEditor.take_due(mut l: LineEditor, now: u64, typing: bool) -> bool {
+    let .Some(at) = l.resized_at else { return false }
+    if !typing && now < at + REFLOW_TIME { return false }
+    l.resized_at = .None
+    true
+}
+
+/// The same for Command Prompt, whose prompt is a variable. It cannot say what it
+/// was told to run, so what is typed begins with a mark (OSC 133;B), and a
+/// companion reads the line from the screen.
+pub fn cmd_prompt(theirs: str) -> str {
+    let ours: str = r"$e]777;scry;prompt$e\$e]133;A$e\$e]9;9;$P$e\"
+    if theirs.starts_with(ours) { theirs.clone() } else { "$ours$theirs${r"$e]133;B$e\"}" }
+}
+
+priv fn system_program(name: str) -> str needs { std.sys.Env } {
+    let root: str = std.sys.Env.var_non_empty("SystemRoot") ?? "C:\\Windows"
+    "$root\\System32\\$name"
+}
+
+pub fn start_session(start: Start, dir: str, size: vt.GridSize, integration: bool, more: Vec<(str, str)>, driven: bool) -> ui.terminal.LocalSession
+    needs { pty.PtySys, std.os.Libc, std.sys.Env } fails { std.sys.IoError }
+{
+    let env: Vec<(str, str)> = [("TERM_PROGRAM", "Scry"), ("TERM_PROGRAM_VERSION", "0.1.1")]
+    env.append_cloned(more)
+    if start.cmd_shell {
+        if integration { env.push(("PROMPT", cmd_prompt(std.sys.Env.var_non_empty("PROMPT") ?? r"$P$G"))) }
+        let raw: Option<str> = if start.command.is_empty() { .None } else { .Some("/d /k ${start.command}") }
+        return ui.terminal.LocalSession.spawn_with_env(system_program("cmd.exe"), [], dir, size, env, raw)?
+    }
+    let first: str = if integration { "$POWERSHELL_PROMPT;$POWERSHELL_REFLOW;$POWERSHELL_READ" } else { "" }
+    if !start.command.is_empty() {
+        first = if first.is_empty() { start.command.clone() } else { "$first;${start.command}" }
+    }
+    if driven {
+        // What a test types is neither kept in the user's own history nor taken
+        // from it.
+        let apart: str = "if(Get-Module PSReadLine){Set-PSReadLineOption -HistorySaveStyle SaveNothing -HistorySavePath (Join-Path ([IO.Path]::GetTempPath()) 'scry-no-history')}"
+        first = if first.is_empty() { apart } else { "$apart;$first" }
+    }
+    let args: Vec<str> = ["-NoLogo"]
+    if !first.is_empty() {
+        args.push("-NoExit")
+        args.push("-Command")
+        args.push(first)
+    }
+    ui.terminal.LocalSession.spawn_with_env(system_program("WindowsPowerShell\\v1.0\\powershell.exe"), args, dir, size, env)?
+}

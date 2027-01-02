@@ -1,0 +1,14 @@
+namespace scry
+
+test "a file's bytes have one name, and others another" {
+    // The published value of this hash for the letter a.
+    assert fingerprint(std.bytes.of_str("a")) == "12638187200555641996-1"
+    assert fingerprint(std.bytes.of_str("a")) != fingerprint(std.bytes.of_str("b"))
+    assert fingerprint([]) != fingerprint(std.bytes.of_str("a"))
+}
+
+test "a draft reads back whatever it holds" {
+    let d: SavedDraft = SavedDraft { version: 1u64, path: "C:\\a\\日本.txt", text: "one\r\ntwo \"2\"\n\t\\ 😀", base: "1-2", tab: 3u64 }
+    let back: Option<SavedDraft> = try { .Some(std.json.decode<SavedDraft>(std.json.encode(d))?) } catch { std.json.Bad { .. } => .None }
+    assert back == .Some(d)
+}

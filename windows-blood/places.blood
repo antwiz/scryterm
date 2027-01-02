@@ -1,0 +1,291 @@
+/// Where Scry keeps things between runs, and reading and writing there.
+namespace scry
+
+/// Each is empty when Windows names no folder for it.
+pub struct Places {
+    pub config: str = "",
+    pub session: str = "",
+    /// There once Scry has greeted this user.
+    pub welcomed: str = "",
+    pub drafts: str = "",
+    /// How a program outside Scry may reach it, when the user lets one.
+    pub outside: str = "",
+    pub lock: str = "",
+    /// What each pane had printed, a file each.
+    pub scrollback: str = "",
+    /// What can be made again: pixel fonts.
+    pub cache: str = "",
+    pub home: str = "",
+    /// The scheduled jobs, how they went, and what each run is to be asked.
+    pub jobs: str = "",
+    pub ledger: str = "",
+    pub prompts: str = "",
+    /// The user's own themes, then those that came with Scry.
+    pub themes: Vec<str> = [],
+    /// Settings given as Scry was started, as lines of the file: they are over it.
+    pub over: str = "",
+}
+
+priv const FILE_MAX: u64 = 1_048_576u64
+
+pub fn Places.find(program: str) -> Places needs { std.sys.Env } {
+    let own: str = "${folder_of(program)}\\themes"
+    // One folder for all of it, for trying Scry without touching the user's own.
+    if std.sys.Env.var_non_empty("SCRY_HOME") is .Some(home) {
+        return Places { config: "$home\\config", session: "$home\\session.json", welcomed: "$home\\welcomed", drafts: "$home\\drafts", outside: "$home\\control", lock: "$home\\session.lock", scrollback: "$home\\scrollback", cache: "$home\\cache", jobs: "$home\\jobs", ledger: "$home\\jobs.json", prompts: "$home\\prompts", home: std.sys.Env.var_non_empty("USERPROFILE") ?? "", themes: ["$home\\themes", own] }
+    }
+    let p: Places = Places { home: std.sys.Env.var_non_empty("USERPROFILE") ?? "" }
+    if std.sys.Env.var_non_empty("APPDATA") is .Some(roaming) {
+        p.config = "$roaming\\Scry\\config"
+        p.themes.push("$roaming\\Scry\\themes")
+        p.jobs = "$roaming\\Scry\\jobs"
+    }
+    p.themes.push(own)
+    // The session names folders of this PC, so it stays on it.
+    if std.sys.Env.var_non_empty("LOCALAPPDATA") is .Some(here) {
+        p.session = "$here\\Scry\\session.json"
+        p.welcomed = "$here\\Scry\\welcomed"
+        p.drafts = "$here\\Scry\\drafts"
+        p.outside = "$here\\Scry\\control"
+        p.lock = "$here\\Scry\\session.lock"
+        p.scrollback = "$here\\Scry\\scrollback"
+        p.cache = "$here\\Scry\\cache"
+        p.ledger = "$here\\Scry\\jobs.json"
+        p.prompts = "$here\\Scry\\prompts"
+    }
+    p
+}
+
+pub fn read_file(path: str) -> str needs { std.sys.Fs } {
+    if path.is_empty() { return "" }
+    try { std.sys.Fs.read_regular_bounded(path, FILE_MAX)?.to_str() ?? "" } catch { std.sys.IoError { .. } => "" }
+}
+
+/// As `read_file`, for a font, which can be larger.
+pub fn read_big(path: str) -> str needs { std.sys.Fs } {
+    if path.is_empty() { return "" }
+    try { std.sys.Fs.read_regular_bounded(path, FILE_MAX * 24u64)?.to_str() ?? "" } catch { std.sys.IoError { .. } => "" }
+}
+
+pub fn write_bytes(path: str, bytes: Vec<u8>) -> bool needs { std.sys.Fs } {
+    try { std.sys.Fs.write(path, bytes)?; true } catch { std.sys.IoError { .. } => false }
+}
+
+/// The folder a file is in.
+pub fn folder_of(path: str) -> str {
+    let cut: u64 = 0u64
+    for i in 0..path.len() {
+        if path.byte(i) == '\\' { cut = i }
+    }
+    path[0u64..cut].clone()
+}
+
+pub fn Places.settings(p: Places) -> Settings needs { std.sys.Fs } {
+    let text: str = read_file(p.config)
+    Settings.read(if p.over.is_empty() { text } else { "$text\n${p.over}" })
+}
+
+/// A theme's rules by its name, the user's own before Scry's, over those of
+/// `under`. A name ending `-day` or `-night` keeps to that half.
+pub fn Places.sheet(p: Places, name: str, under: Option<Sheet>, light: bool) -> Option<Sheet> needs { std.sys.Fs } {
+    if !is_theme_name(name) && theme_path(name) is .None { return .None }
+    let .Some(file) = p.theme_file(name) else {
+        for (end, half) in [("-day", true), ("-night", false)] {
+            if name.ends_with(end) && name.len() > end.len() && p.theme_file(name[0u64..name.len() - end.len()].clone()) is .Some(_) {
+                return p.sheet(name[0u64..name.len() - end.len()].clone(), under, half)
+            }
+        }
+        return .None
+    }
+    let dir: str = folder_of(file)
+    let text: str = read_file(file)
+    let base: str = match theme_base(text) { .Some(b) => read_file("$dir\\$b"), .None => "" }
+    let s: Sheet = Sheet.read(base, text, dir, light)
+    if under is .Some(u) {
+        let all: Vec<Decl> = u.all.clone()
+        all.append_move(move s.all)
+        return .Some(Sheet { all: move all, light })
+    }
+    .Some(s)
+}
+
+pub fn Places.theme_file(p: Places, name: str) -> Option<str> needs { std.sys.Fs } {
+    if theme_path(name) is .Some(path) { return if is_file(path) { .Some(path) } else { .None } }
+    for dir in p.themes {
+        if written_at("$dir\\$name.css") != 0i64 { return .Some("$dir\\$name.css") }
+    }
+    .None
+}
+
+/// When a theme, or what it builds on, was last written.
+pub fn Places.theme_at(p: Places, name: str) -> i64 needs { std.sys.Fs } {
+    let .Some(file) = p.theme_file(name) else { return 0i64 }
+    let base: i64 = match theme_base(read_file(file)) { .Some(b) => written_at("${folder_of(file)}\\$b"), .None => 0i64 }
+    written_at(file) + base
+}
+
+/// Every theme there is, by name, each once.
+pub fn Places.theme_names(p: Places) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    for dir in p.themes {
+        let entries: Vec<std.sys.DirEntry> = try { std.sys.Fs.list(dir)? } catch { std.sys.IoError { .. } => [] }
+        for e in entries {
+            if !is_theme_file(e.name) { continue }
+            let name: str = e.name[0u64..e.name.len() - 4u64].clone()
+            if !out.contains(name) { out.push(name) }
+        }
+    }
+    out.sort()
+    out
+}
+
+/// What a theme calls itself, or its file's name.
+pub fn Places.theme_title(p: Places, name: str) -> str needs { std.sys.Fs } {
+    let .Some(s) = p.sheet(name, .None, false) else { return name.clone() }
+    let title: str = untrusted_text(s.value("@", "@theme") ?? "", 40u64)
+    if title.is_empty() { name.clone() } else { title }
+}
+
+/// When a file was last written, or 0 when it is not there.
+pub fn written_at(path: str) -> i64 needs { std.sys.Fs } {
+    if path.is_empty() { return 0i64 }
+    try { std.sys.Fs.stat(path)?.modified.ns } catch { std.sys.IoError { .. } => 0i64 }
+}
+
+pub fn is_file(path: str) -> bool needs { std.sys.Fs } {
+    try { std.sys.Fs.stat(path)?.kind == std.sys.FileKind.File } catch { std.sys.IoError { .. } => false }
+}
+
+pub fn make_parent(path: str) -> bool needs { std.sys.Fs } {
+    let cut: u64 = 0u64
+    for i in 0..path.len() {
+        if path.byte(i) == '\\' { cut = i }
+    }
+    if cut == 0u64 { return false }
+    try { std.sys.Fs.make_dir_all(path[0u64..cut].clone())?; true } catch { std.sys.IoError { .. } => false }
+}
+
+pub fn write_file(path: str, text: str) -> bool needs { std.sys.Fs } {
+    if !make_parent(path) { return false }
+    try { std.sys.Fs.write_atomic(path, std.bytes.of_str(text))?; true } catch { std.sys.IoError { .. } => false }
+}
+
+/// When in doubt, yes: what cannot be looked at must not be written over.
+priv fn is_there(path: str) -> bool needs { std.sys.Fs } {
+    try { std.sys.Fs.exists(path)? } catch { std.sys.IoError { .. } => true }
+}
+
+/// Not there at all, or there with nothing in it.
+priv fn is_blank(path: str) -> bool needs { std.sys.Fs } {
+    if !is_there(path) { return true }
+    try { std.sys.Fs.stat(path)?.len == 0u64 } catch { std.sys.IoError { .. } => false }
+}
+
+/// Puts one setting into the settings file. A file that is there and cannot be
+/// read is left alone, never replaced by the one setting.
+pub fn Places.keep(p: Places, key: str, value: str) -> bool needs { std.sys.Fs } {
+    if p.config.is_empty() { return false }
+    let text: str = read_file(p.config)
+    if text.is_empty() && !is_blank(p.config) { return false }
+    write_file(p.config, with_setting(text, key, value))
+}
+
+/// As `keep`, for any change to the file's text.
+pub fn Places.rewrite(p: Places, e: FileEdit) -> bool needs { std.sys.Fs } {
+    if p.config.is_empty() { return false }
+    let text: str = read_file(p.config)
+    if text.is_empty() && !is_blank(p.config) { return false }
+    let to: str = match e {
+        .Set(key, value) => with_setting(text, key, value),
+        .Unset(key) => without_setting(text, key, .None),
+        .Add(key, value) => with_line(text, key, value),
+        .Drop(key, value) => without_setting(text, key, .Some(value.clone())),
+        .Nothing => return true,
+    }
+    write_file(p.config, to)
+}
+
+/// Shows the settings file in its folder, first writing one that says what
+/// there is to set.
+pub fn Places.make_config(p: Places) needs { std.sys.Fs } {
+    if !p.config.is_empty() && !is_there(p.config) { let _ = write_file(p.config, NEW_CONFIG) }
+}
+
+pub fn Places.show_config(p: Places) needs { std.sys.Fs, WindowsShell, std.sys.Env } {
+    if p.config.is_empty() { return }
+    if !is_there(p.config) { let _ = write_file(p.config, NEW_CONFIG) }
+    open_link(.File { path: p.config.clone(), line: .None, col: .None }, "")
+}
+
+/// A session may hold whatever stopped Scry, and would stop it again at every
+/// start. So each start that is about to open one is noted until something has
+/// been saved after it.
+priv const STARTS: u64 = 2u64
+
+pub fn Places.aside(p: Places) -> str { "${folder_of(p.session)}\\session-set-aside" }
+
+priv fn Places.attempts(p: Places) -> str { "${p.session}.attempts" }
+
+/// Whether the last session may be opened. One that Scry has stopped twice while
+/// opening is moved out of the way, for the user to look at.
+pub fn Places.begin_restoring(p: Places) -> bool needs { std.sys.Fs } {
+    if p.session.is_empty() || !is_file(p.session) { return true }
+    let tried: u64 = std.num.parse_u64(read_file(p.attempts()).trim()) ?? 0u64
+    if tried < STARTS {
+        let _ = write_file(p.attempts(), "${tried + 1u64}")
+        return true
+    }
+    let to: str = p.aside()
+    let _ = try { std.sys.Fs.remove_tree(to)?; true } catch { std.sys.IoError { .. } => false }
+    let moved: bool = make_parent("$to\\session.json") && try { std.sys.Fs.rename(p.session, "$to\\session.json")?; true } catch { std.sys.IoError { .. } => false }
+    if !p.scrollback.is_empty() { let _ = try { std.sys.Fs.rename(p.scrollback, "$to\\scrollback")?; true } catch { std.sys.IoError { .. } => false } }
+    p.has_restored()
+    !moved
+}
+
+/// Scry is up, whatever it opened.
+pub fn Places.has_restored(p: Places) needs { std.sys.Fs } {
+    if p.session.is_empty() || !is_file(p.attempts()) { return }
+    let _ = try { std.sys.Fs.remove(p.attempts())?; true } catch { std.sys.IoError { .. } => false }
+}
+
+/// `dir` while it is still a folder, or else none, and a shell starts where
+/// Scry did.
+pub fn usable_dir(dir: str) -> str needs { std.sys.Fs } {
+    if dir.is_empty() { return "" }
+    let is_dir: bool = try { std.sys.Fs.stat(dir)?.kind is std.sys.FileKind.Dir } catch { std.sys.IoError { .. } => false }
+    if is_dir { dir.clone() } else { "" }
+}
+
+/// The top of the repository `dir` is in, and the folder holding its `HEAD`,
+/// which for a linked worktree is somewhere else.
+pub fn find_repo(dir: str) -> Option<(str, str)> needs { std.sys.Fs } {
+    let .Some(whole) = local_dir(dir) else { return .None }
+    let at: str = if whole.ends_with("\\") { whole[0u64..whole.len() - 1u64].clone() } else { whole }
+    for _ in 0..40u64 {
+        let git: str = "$at\\.git"
+        let kind: Option<std.sys.FileKind> = try { .Some(std.sys.Fs.stat(git)?.kind) } catch { std.sys.IoError { .. } => .None }
+        if kind is .Some(k) {
+            if k is std.sys.FileKind.Dir { return .Some((at, git)) }
+            return match git_file_target(read_file(git), at) { .Some(target) => .Some((at, target)), .None => .None }
+        }
+        let up: str = folder_of(at)
+        if up.len() < 2u64 || up == at { return .None }
+        at = up
+    }
+    .None
+}
+
+/// Has a repository pass over Scry's worktrees, by its own list, which is never
+/// committed. `git` is the folder with its `HEAD`, which for a linked worktree
+/// names the one with the list.
+pub fn exclude_scry(git: str) -> bool needs { std.sys.Fs } {
+    let shared: str = read_file("$git\\commondir").trim().clone()
+    let top: str = if shared.is_empty() { git.clone() } else { local_dir(if shared.len() > 1u64 && shared.byte(1u64) == ':' { shared } else { "$git\\$shared" }) ?? "" }
+    if top.is_empty() { return false }
+    let file: str = "$top\\info\\exclude"
+    let text: str = read_file(file)
+    if text.is_empty() && !is_blank(file) { return false }
+    let .Some(more) = excluding(text) else { return true }
+    write_file(file, more)
+}

@@ -1,0 +1,544 @@
+/// Dragging panes, tabs and the panel's sections to where they should be.
+///
+/// Nothing moves until the drop. Each move resizes panes, and a resize makes
+/// whatever runs in them draw itself again.
+namespace scry
+
+/// What a pane holds.
+pub enum Page {
+    Shell,
+    /// A section of the side panel, among the panes.
+    Section(u64),
+    /// The whole panel, in a tab of its own.
+    Board,
+    /// A file, in `Pane.text`.
+    Text,
+}
+
+@derive(Copy, Eq, Show)
+pub enum Cargo { Pane(u64), Tab(u64), Section(u64) }
+
+@derive(Copy, Eq, Show)
+pub enum Drop {
+    Nowhere,
+    Beside(u64, Way),
+    Swap(u64),
+    /// Into a tab, beside what is in it.
+    Join(u64),
+    /// Among the tabs, at this place in their order.
+    Before(u64),
+    /// Into a tab of its own.
+    Alone,
+    Panel,
+}
+
+@derive(Copy)
+pub struct Carry {
+    pub cargo: Cargo,
+    pub x: f32,
+    pub y: f32,
+    pub drop: Drop = .Nowhere,
+    /// Where it would land, to show.
+    pub slot: Area,
+    /// The tab under the pointer, and since when: waiting brings it forward.
+    pub over: Option<u64> = .None,
+    pub since: u64 = 0u64,
+    /// The tab that was in front when the drag began, to go back to.
+    pub home: u64,
+}
+
+/// Where a press was, in case it becomes a drag.
+@derive(Copy)
+pub struct Grip {
+    pub cargo: Cargo,
+    pub x: f32,
+    pub y: f32,
+}
+
+priv const DRAG_FROM: f32 = 6.0
+priv const WAIT_ON_TAB: u64 = 450_000_000u64
+
+pub fn Page.is_main(p: Page) -> bool { !(p is .Section(_)) }
+
+pub fn Pane.is_shell(p: Pane) -> bool { p.page is .Shell }
+
+pub fn Pane.is_text(p: Pane) -> bool { p.page is .Text && !p.text.is_empty() }
+
+/// A tab is kept open by its shells and files, not by a section beside them.
+pub fn Tab.mains(t: Tab) -> u64 {
+    let n: u64 = 0u64
+    for p in t.panes {
+        if p.page.is_main() { n += 1u64 }
+    }
+    n
+}
+
+pub fn Model.tab_at(m: Model, id: u64) -> Option<u64> { m.tabs.find_index(|t| t.id == id) }
+
+pub fn Grip.is_dragged(g: Grip, x: f32, y: f32) -> bool {
+    let (dx, dy): (f32, f32) = (x - g.x, y - g.y)
+    dx * dx + dy * dy > DRAG_FROM * DRAG_FROM
+}
+
+/// Each tab's place in the bar, as last drawn.
+priv fn tab_rects(app: App) -> Vec<(u64, Area)> {
+    let bar: ui.Id = ui.Id.root().child("root").child("tabs").child("bar")
+    let inside: ui.Id = if app.m.look.tabs == Side.Left { bar.child("tabs") } else { bar }
+    let out: Vec<(u64, Area)> = []
+    for t in app.m.tabs {
+        if app.scene.rect_of(inside.index(t.id)) is .Some(r) { out.push((t.id, Area { x: r.x, y: r.y, w: r.w, h: r.h })) }
+    }
+    out
+}
+
+pub fn tab_place(app: App, id: u64) -> Option<Area> {
+    for (k, a) in tab_rects(app) { if k == id { return .Some(a) } }
+    .None
+}
+
+pub fn tab_under(app: App, x: f32, y: f32) -> Option<u64> {
+    if !app.m.rooms().bar.contains(x, y) { return .None }
+    for (id, a) in tab_rects(app) {
+        if a.contains(x, y) { return .Some(id) }
+    }
+    .None
+}
+
+/// What a press here would take hold of. The buttons at the end of a tab and of
+/// a pane's header are not part of it.
+pub fn grip_at(app: App, x: f32, y: f32) -> Option<Grip> {
+    for (id, a) in tab_rects(app) {
+        if app.m.rooms().bar.contains(x, y) && a.contains(x, y) && x < a.x + a.w - 24.0 { return .Some(Grip { cargo: .Tab(id), x, y }) }
+    }
+    if app.m.look.heads && app.m.active < app.m.tabs.len() {
+        for s in app.m.shown(app.m.active) {
+            let head: Area = Area { h: HEAD_H, w: s.area.w - 68.0, y: if app.m.look.heads_below && app.m.find(s.pane) is .Some((t, p)) && app.m.tabs[t].panes[p].is_shell() { s.area.y + s.area.h - HEAD_H } else { s.area.y }, ..s.area }
+            if head.contains(x, y) { return .Some(Grip { cargo: .Pane(s.pane), x, y }) }
+        }
+    }
+    if app.m.panel.open && app.m.rooms().panel.contains(x, y) {
+        for s in app.m.places() {
+            if s.head.contains(x, y) && x < s.head.x + s.head.w - 30.0 { return .Some(Grip { cargo: .Section(s.section), x, y }) }
+        }
+    }
+    .None
+}
+
+priv fn cargo_tab(m: Model, c: Cargo) -> Option<u64> {
+    match c {
+        .Pane(id) => match m.find(id) { .Some((ti, _)) => .Some(m.tabs[ti].id), .None => .None },
+        .Tab(id) => .Some(id),
+        .Section(_) => .None,
+    }
+}
+
+priv fn cargo_section(m: Model, c: Cargo) -> Option<u64> {
+    match c {
+        .Section(i) => .Some(i),
+        .Pane(id) => match m.find(id) {
+            .Some((ti, pi)) => match m.tabs[ti].panes[pi].page { .Section(i) => .Some(i), _ => .None },
+            .None => .None,
+        },
+        .Tab(_) => .None,
+    }
+}
+
+priv fn room_for(m: Model, ti: u64, c: Cargo) -> bool {
+    let more: u64 = match c {
+        .Tab(id) => match m.tab_at(id) { .Some(i) => m.tabs[i].panes.len(), .None => 0u64 },
+        .Pane(id) => match m.find(id) { .Some((t, _)) => if t == ti { 0u64 } else { 1u64 }, .None => 0u64 },
+        .Section(_) => 1u64,
+    }
+    m.tabs[ti].panes.len() + more <= PANES_MAX
+}
+
+/// Where what is carried would go if it were let go here.
+priv fn drop_here(app: App, c: Cargo, x: f32, y: f32) -> (Drop, Area) {
+    let m: view Model = app.m
+    let none: Area = Area { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+    let r: Rooms = m.rooms()
+    let own: Option<u64> = cargo_tab(m, c)
+    if r.bar.contains(x, y) {
+        let all: Vec<(u64, Area)> = tab_rects(app)
+        for i in 0..all.len() {
+            let (id, a): (u64, Area) = all[i]
+            if !a.contains(x, y) { continue }
+            if c is .Tab(mine) {
+                let side: bool = m.look.tabs == Side.Left
+                let part: f32 = if side { (y - a.y) / a.h } else { (x - a.x) / a.w }
+                let after: bool = part > 0.5
+                if id == mine { return (.Nowhere, none) }
+                if part < 0.3 || part > 0.7 {
+                    let line: f32 = if side { if after { a.y + a.h } else { a.y - 2.0 } } else if after { a.x + a.w } else { a.x - 2.0 }
+                    let mark: Area = if side { Area { y: line, h: 2.0, ..a } } else { Area { x: line, w: 2.0, ..a } }
+                    return (.Before(if after { i + 1u64 } else { i }), mark)
+                }
+            }
+            if own == .Some(id) { return (.Nowhere, none) }
+            let .Some(ti) = m.tab_at(id) else { return (.Nowhere, none) }
+            return if room_for(m, ti, c) { (.Join(id), a) } else { (.Nowhere, none) }
+        }
+        if c is .Tab(_) { return (.Before(m.tabs.len()), none) }
+        // A section has no tab of its own, and a tab's only pane has one already.
+        if cargo_section(m, c) is .Some(_) { return (.Nowhere, none) }
+        if own is .Some(id) && m.tab_at(id) is .Some(ti) && m.tabs[ti].mains() < 2u64 { return (.Nowhere, none) }
+        return (.Alone, r.bar)
+    }
+    if r.panes.contains(x, y) {
+        for s in m.shown(m.active) {
+            if !s.area.contains(x, y) { continue }
+            if c == .Pane(s.pane) || own == .Some(m.tabs[m.active].id) && c is .Tab(_) { return (.Nowhere, none) }
+            if m.find(s.pane) is .Some((ti, pi)) && m.tabs[ti].panes[pi].page is .Board { return (.Nowhere, none) }
+            if !room_for(m, m.active, c) { return (.Nowhere, none) }
+            let swaps: bool = c is .Pane(_)
+            return match s.area.edge_at(x, y, swaps) {
+                .Some(way) => (.Beside(s.pane, way), s.area.half(way)),
+                .None => (.Swap(s.pane), s.area),
+            }
+        }
+        return (.Nowhere, none)
+    }
+    if c is .Pane(_) && cargo_section(m, c) is .Some(_) { return (.Panel, r.panel) }
+    (.Nowhere, none)
+}
+
+pub fn carry_on(mut app: App, x: f32, y: f32, now: u64) {
+    let .Some(c) = app.m.carry else { return }
+    let (drop, slot): (Drop, Area) = drop_here(app, c.cargo, x, y)
+    let over: Option<u64> = tab_under(app, x, y)
+    let since: u64 = if over == c.over { c.since } else { now }
+    app.m.carry = .Some(Carry { x, y, drop, slot, over, since, ..c })
+    app.m.dirty = true
+}
+
+/// Brings a tab forward once the pointer has waited on it.
+pub fn carry_waits(mut app: App, now: u64) needs { Desk } {
+    let .Some(c) = app.m.carry else { return }
+    if c.over is .Some(id) && since(c.since, now) >= WAIT_ON_TAB && app.m.tab_at(id) is .Some(ti) && ti != app.m.active {
+        app.m.active = ti
+        arrange(mut app, now)
+        carry_on(mut app, c.x, c.y, now)
+    }
+}
+
+/// Puts everything back.
+pub fn carry_off(mut app: App, now: u64) needs { Desk } {
+    let .Some(c) = app.m.carry else { return }
+    app.m.carry = .None
+    if app.m.tab_at(c.home) is .Some(ti) { app.m.active = ti }
+    arrange(mut app, now)
+}
+
+// ---- doing it
+
+/// Takes a pane out of its tab, which goes if that was the last thing in it.
+priv fn take_pane(mut app: App, id: u64) -> Option<Pane> {
+    let .Some((ti, pi)) = app.m.find(id) else { return .None }
+    let kept: u64 = app.m.tabs[ti].panes[app.m.tabs[ti].focus].id
+    let pane: Option<Pane> = app.m.tabs[ti].panes.try_remove(pi)
+    app.m.tabs[ti].slots = without(app.m.tabs[ti].slots, id)
+    app.m.tabs[ti].zoom = false
+    refocus(mut app.m, ti, kept)
+    // It was the companion of the tab it leaves, and the agents there.
+    let .Some(taken) = pane else { return .None }
+    taken.retire()
+    .Some(taken)
+}
+
+/// Gives the keyboard to `want` in a tab, or to the first pane that takes it.
+pub fn refocus(mut m: Model, ti: u64, want: u64) {
+    let main: u64 = m.tabs[ti].panes.find_index(|p| p.page.is_main()) ?? 0u64
+    m.tabs[ti].focus = m.tabs[ti].panes.find_index(|p| p.id == want && p.page.is_main()) ?? main
+}
+
+/// Drops tabs that hold no shell or file, their sections going back to the
+/// panel, and keeps `front` in front.
+pub fn sweep(mut app: App, front: u64) needs { ui.WindowHost } {
+    let ti: u64 = 0u64
+    let was: u64 = app.m.active
+    while ti < app.m.tabs.len() {
+        if app.m.tabs[ti].mains() > 0u64 {
+            ti += 1u64
+            continue
+        }
+        if app.m.tabs.try_remove(ti) is .Some(t) {
+            let Tab { id, panes, .. } = move t
+            for p in move panes {
+                if p.page is .Section(i) { app.m.panel.out[i] = false }
+                p.state.release_gpu_media(mut app.sh)
+            }
+            for i in 0..app.m.tabs.len() {
+                if app.m.tabs[i].opener == .Some(id) { app.m.tabs[i].opener = .None }
+            }
+            // A tab that ends behind the one in front must not move the user.
+            if was > ti { was -= 1u64 }
+        }
+    }
+    let n: u64 = app.m.tabs.len()
+    app.m.active = app.m.tab_at(front) ?? std.num.min(was, n.saturating_sub(1u64))
+}
+
+/// A section's pane, which has no shell.
+pub fn page_pane(mut app: App, move page: Page, title: str, now: u64) -> Pane {
+    let id: u64 = app.next_id
+    app.next_id += 1u64
+    Pane {
+        id, state: ui.terminal.PaneState.new(1u64, 2u64, kind_of(app.m.palette)), notices: NoticeScan.new(), subs: [], trail: Trail.new(),
+        title: title.clone(), since: now, ready: true, born: now, page: move page,
+    }
+}
+
+pub fn put_in(mut app: App, move pane: Pane, ti: u64, slots: Vec<Slot>) {
+    let id: u64 = pane.id
+    let main: bool = pane.page.is_main()
+    app.m.tabs[ti].slots = slots.clone()
+    app.m.tabs[ti].panes.push(move pane)
+    app.m.tabs[ti].zoom = false
+    if main { app.m.tabs[ti].focus = app.m.tabs[ti].panes.len() - 1u64 } else {
+        let kept: u64 = app.m.tabs[ti].panes[app.m.tabs[ti].focus].id
+        refocus(mut app.m, ti, if kept == id { 0u64 } else { kept })
+    }
+}
+
+/// Puts a section of the panel in a pane, beside another or down the right of a
+/// tab.
+pub fn section_out(mut app: App, i: u64, tab: u64, by: Option<(u64, Way)>, now: u64) needs { Desk } {
+    if app.m.panel.out[i] { return }
+    let .Some(ti) = app.m.tab_at(tab) else { return }
+    if app.m.tabs[ti].panes.len() >= PANES_MAX { return }
+    let pane: Pane = page_pane(mut app, .Section(i), section_name(i), now)
+    let part: Vec<Slot> = [Slot.Leaf(pane.id)]
+    let slots: Vec<Slot> = match by {
+        .Some((to, way)) => beside(app.m.tabs[ti].slots, part, to, way),
+        .None => {
+            // Under a section that is already there, or as wide as the panel.
+            let under: Option<u64> = .None
+            for p in app.m.tabs[ti].panes {
+                if p.page is .Section(_) { under = .Some(p.id) }
+            }
+            match under {
+                .Some(to) => beside(app.m.tabs[ti].slots, part, to, .Down),
+                .None => {
+                    let all: Vec<Slot> = joined(app.m.tabs[ti].slots, part)
+                    let room: f32 = app.m.w - (if app.m.look.tabs == Side.Left { app.m.look.tab_width } else { 0.0 })
+                    all[0u64] = Slot.Cut { down: false, share: std.f32.max(0.5, 1.0 - PANEL_W / std.f32.max(1.0, room)) }
+                    all
+                }
+            }
+        }
+    }
+    put_in(mut app, move pane, ti, slots)
+    app.m.panel.out[i] = true
+    app.m.panel.sections[i] = true
+    app.due[i] = 0u64
+    let left: u64 = 0u64
+    for o in app.m.panel.out {
+        if !o { left += 1u64 }
+    }
+    if left == 0u64 { app.m.panel.open = false }
+    arrange(mut app, now)
+}
+
+/// Gives a pane a tab of its own, after the one it was in.
+pub fn pane_alone(mut app: App, id: u64, now: u64) needs { Desk } {
+    let .Some((ti, pi)) = app.m.find(id) else { return }
+    if app.m.tabs[ti].mains() < 2u64 || !app.m.tabs[ti].panes[pi].page.is_main() { return }
+    if take_pane(mut app, id) is .Some(p) {
+        // The first pane's id is its tab's, and two tabs cannot share one.
+        let tab: u64 = app.next_id
+        app.next_id += 1u64
+        let made: Tab = Tab { id: tab, panes: [move p], slots: [Slot.Leaf(id)] }
+        try { app.m.tabs.insert(ti + 1u64, move made)? } catch { std.NotFound { .. } => {} }
+        sweep(mut app, tab)
+    }
+    app.panel_follow()
+    arrange(mut app, now)
+}
+
+/// Joins all of one tab to another.
+pub fn join_tabs(mut app: App, from: u64, to: u64, by: Option<(u64, Way)>, now: u64) needs { Desk } {
+    if from == to { return }
+    let .Some(fi) = app.m.tab_at(from) else { return }
+    if app.m.tab_at(to) is .None { return }
+    if app.m.tabs.try_remove(fi) is .Some(t) {
+        let Tab { panes, slots, focus, .. } = move t
+        let .Some(ti) = app.m.tab_at(to) else { return }
+        let kept: u64 = if focus < panes.len() { panes[focus].id } else { 0u64 }
+        app.m.tabs[ti].slots = match by {
+            .Some((pane, way)) => beside(app.m.tabs[ti].slots, slots, pane, way),
+            .None => joined(app.m.tabs[ti].slots, slots),
+        }
+        for p in move panes {
+            p.retire()
+            app.m.tabs[ti].panes.push(move p)
+        }
+        app.m.tabs[ti].zoom = false
+        for i in 0..app.m.tabs.len() {
+            if app.m.tabs[i].opener == .Some(from) { app.m.tabs[i].opener = .None }
+        }
+        app.m.active = ti
+        refocus(mut app.m, ti, kept)
+    }
+    app.panel_follow()
+    arrange(mut app, now)
+}
+
+priv fn move_pane(mut app: App, id: u64, to: u64, way: Way, now: u64) needs { Desk } {
+    let .Some((from, _)) = app.m.find(id) else { return }
+    let .Some((ti, _)) = app.m.find(to) else { return }
+    let front: u64 = app.m.tabs[ti].id
+    if from == ti {
+        app.m.tabs[ti].slots = moved(app.m.tabs[ti].slots, id, to, way)
+        refocus(mut app.m, ti, id)
+    } else if take_pane(mut app, id) is .Some(p) {
+        if app.m.tab_at(front) is .Some(at) {
+            let slots: Vec<Slot> = beside(app.m.tabs[at].slots, [Slot.Leaf(id)], to, way)
+            put_in(mut app, move p, at, slots)
+        }
+        sweep(mut app, front)
+    }
+    app.panel_follow()
+    arrange(mut app, now)
+}
+
+priv fn trade(mut app: App, a: u64, b: u64, now: u64) needs { Desk } {
+    let .Some((ta, _)) = app.m.find(a) else { return }
+    let .Some((tb, _)) = app.m.find(b) else { return }
+    if ta == tb {
+        app.m.tabs[ta].slots = swapped(app.m.tabs[ta].slots, a, b)
+    } else {
+        // Each tree takes the other's leaf where its own was.
+        let sa: Vec<Slot> = swapped(app.m.tabs[ta].slots, a, b)
+        let sb: Vec<Slot> = swapped(app.m.tabs[tb].slots, a, b)
+        let front: u64 = app.m.tabs[tb].id
+        if take_pane(mut app, a) is .Some(pa) { put_in(mut app, move pa, tb, sb) }
+        if take_pane(mut app, b) is .Some(pb) { put_in(mut app, move pb, ta, sa) }
+        // Taking the second out cut its leaf from the first's new tree.
+        app.m.tabs[tb].slots = sb
+        app.m.tabs[ta].slots = sa
+        refocus(mut app.m, tb, a)
+        sweep(mut app, front)
+    }
+    arrange(mut app, now)
+}
+
+/// Lets go of what is carried, where it is.
+/// Lets a tab or a pane go outside the window. Says whether it stays after all.
+priv fn carry_out(mut app: App, c: Cargo, out: bool, now: u64) -> bool needs { Desk } {
+    if !out || app.headless { return true }
+    let tab: u64 = match c {
+        .Section(_) => return true,
+        .Tab(id) => id,
+        .Pane(id) => {
+            let .Some((ti, _)) = app.m.find(id) else { return true }
+            if app.m.tabs[ti].mains() < 2u64 { app.m.tabs[ti].id } else {
+                pane_alone(mut app, id, now)
+                let .Some((to, _)) = app.m.find(id) else { return true }
+                app.m.tabs[to].id
+            }
+        }
+    }
+    app.wishes.push(.TabDropped(tab))
+    true
+}
+
+pub fn carry_drop(mut app: App, now: u64) needs { Desk } {
+    let .Some(c) = app.m.carry else { return }
+    if c.drop == .Nowhere {
+        let out: bool = c.x < 0.0 || c.y < 0.0 || c.x > app.m.w || c.y > app.m.h
+        let here: bool = carry_out(mut app, c.cargo, out, now)
+        if here { carry_off(mut app, now) }
+        return
+    }
+    app.m.carry = .None
+    match c.drop {
+        .Beside(to, way) => match c.cargo {
+            .Pane(id) => move_pane(mut app, id, to, way, now),
+            .Tab(id) => {
+                if app.m.find(to) is .Some((ti, _)) {
+                    let onto: u64 = app.m.tabs[ti].id
+                    join_tabs(mut app, id, onto, .Some((to, way)), now)
+                }
+            }
+            .Section(i) => {
+                let tab: u64 = app.m.tabs[app.m.active].id
+                section_out(mut app, i, tab, .Some((to, way)), now)
+            }
+        },
+        .Swap(to) => {
+            if c.cargo is .Pane(id) { trade(mut app, id, to, now) }
+        }
+        .Join(tab) => match c.cargo {
+            .Pane(id) => {
+                if app.m.tab_at(tab) is .Some(ti) {
+                    let to: u64 = app.m.tabs[ti].panes[app.m.tabs[ti].focus].id
+                    move_pane(mut app, id, to, .Right, now)
+                }
+            }
+            .Tab(id) => join_tabs(mut app, id, tab, .None, now),
+            .Section(i) => section_out(mut app, i, tab, .None, now),
+        },
+        .Before(at) => {
+            if c.cargo is .Tab(id) && app.m.tab_at(id) is .Some(from) {
+                let to: u64 = if at > from { at - 1u64 } else { at }
+                if app.m.tabs.try_remove(from) is .Some(t) { try { app.m.tabs.insert(to, move t)? } catch { std.NotFound { .. } => {} } }
+                if app.m.tab_at(c.home) is .Some(ti) { app.m.active = ti }
+            }
+            arrange(mut app, now)
+        }
+        .Alone => {
+            if c.cargo is .Pane(id) { pane_alone(mut app, id, now) }
+        }
+        .Panel => {
+            if c.cargo is .Pane(id) { close_pane(mut app, id, now) }
+        }
+        .Nowhere => {}
+    }
+}
+
+// ---- drawing
+
+priv fn cargo_name(m: Model, c: Cargo) -> str {
+    match c {
+        .Pane(id) => match m.find(id) { .Some((ti, pi)) => m.tabs[ti].panes[pi].name(), .None => "" },
+        .Tab(id) => match m.tab_at(id) { .Some(ti) => m.tabs[ti].name(), .None => "" },
+        .Section(i) => section_name(i),
+    }
+}
+
+priv fn drop_words(d: Drop) -> str {
+    match d {
+        .Nowhere => "Outside, to another window",
+        .Beside(_, _) => "Goes here",
+        .Swap(_) => "Trades places",
+        .Join(_) => "Joins this tab",
+        .Before(_) => "Moves here",
+        .Alone => "Gets its own tab",
+        .Panel => "Back to the panel",
+    }
+}
+
+pub fn draw_carry(m: Model, c: Carry, mut v: ui.View<Msg>) {
+    let p: view Palette = m.palette
+    let card: ui.StyleId = v.style(ui.Style { bg: .Some(ink(p.raised, 0.96)), border: .Some(ink(p.accent, 0.9)), border_w: 1.0, radius: 6.0, clip_children: true })
+    let name: ui.StyleId = words(mut v, stand(p.text, p.raised, 4.5), 12.0, ui.FACE_MEDIUM)
+    let dim: ui.StyleId = words(mut v, stand(p.dim, p.raised, 4.5), 11.0, ui.FACE_REGULAR)
+    v.stack("carry", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        if c.slot.w > 0.0 {
+            let thin: bool = c.slot.h < 4.0 || c.slot.w < 4.0
+            let _ = v.paint_rect(ui.PaintRect {
+                at: ui.Rect.new(c.slot.x, c.slot.y, c.slot.w, c.slot.h), fill: ink(p.accent, if thin { 1.0 } else { 0.22 }),
+                radius: if thin { 1.0 } else { 6.0 }, border_w: if thin { 0.0 } else { 2.0 }, border_color: ink(p.accent, 0.9),
+            })
+        }
+        let wide: f32 = 190.0
+        let x: f32 = std.f32.max(4.0, std.f32.min(m.w - wide - 4.0, c.x + 12.0))
+        let y: f32 = std.f32.max(4.0, std.f32.min(m.h - 46.0, c.y + 10.0))
+        v.col("at", ui.Box { w: .Fill, h: .Fill, pad: at(Area { x, y, w: wide, h: 42.0 }) }) { mut v =>
+            v.col("card", ui.Box { style: card, w: .Fixed { pt: wide }, h: .Fixed { pt: 42.0 }, gap: 6.0, justify: .Center, pad: ui.Insets { left: 10.0, right: 10.0 } }) { mut v =>
+                v.text("n", ui.tokens.fit(cargo_name(m, c.cargo), 26u64, .Right), name)
+                v.text("d", drop_words(c.drop), dim)
+            }
+        }
+    }
+}

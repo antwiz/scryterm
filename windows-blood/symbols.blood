@@ -1,0 +1,173 @@
+/// The small drawings: a tab's mark, the panel's pictures. A theme's sheet may
+/// draw any of them, and the user may choose a set of status symbols over it
+/// (`docs/themes.md`). Rows of letters: `x` and `a` at full strength, `b`, `c`
+/// and `d` fading.
+namespace scry
+
+/// A step of a spinner, which comes round in 24 of them.
+pub const STEP: u64 = 90u64
+
+priv fn part_of(mood: Mood, small: bool) -> str {
+    let end: str = match mood { .Working => "working", .Waiting => "waiting", .Done => "done", .Failed => "failed", .Idle => if small { "idle" } else { "activity" } }
+    if small { "row-$end" } else { "mark-$end" }
+}
+
+/// The outline of a square, a bright pixel running round it with a tail.
+priv fn ring(side: u64, step: u64) -> Vec<str> {
+    let last: u64 = side - 1u64
+    let path: Vec<(u64, u64)> = []
+    for i in 0..last { path.push((i, 0u64)) }
+    for i in 0..last { path.push((last, i)) }
+    for i in 0..last { path.push((last - i, last)) }
+    for i in 0..last { path.push((0u64, last - i)) }
+    let n: u64 = path.len()
+    let out: Vec<str> = []
+    for y in 0..side {
+        let row: str = ""
+        for x in 0..side {
+            let c: u8 = '.'
+            if path.find_index(|p| p.0 == x && p.1 == y) is .Some(i) {
+                c = match (step % n + n - i) % n { 0u64 => 'x', 1u64 => 'b', 2u64 => 'c', _ => 'd' }
+            }
+            row.push_byte(c)
+        }
+        out.push(row)
+    }
+    out
+}
+
+/// A symbol of a set the user chose, as it is at `step`.
+pub fn symbol(set: str, mood: Mood, small: bool, step: u64) -> Vec<str> {
+    if small {
+        return match mood {
+            .Idle => ["x"],
+            .Failed => ["x.x", ".x.", "x.x"],
+            .Working => if set == "signs" { [["xdd", "dxd", "ddx"][(step / 4u64) % 3u64].clone()] } else { ring(3u64, step) },
+            .Waiting => if set == "signs" { ["xxx", "..x", ".x."] } else { [".x.", "xxx", ".x."] },
+            .Done => if set == "signs" { ["..x", "x.x", ".x."] } else { ["xxx", "x.x", "xxx"] },
+        }
+    }
+    match mood {
+        .Idle => ["xx", "xx"],
+        .Working => match set {
+            "signs" => match (step / 3u64) % 4u64 { 0u64 => ["x....", "..c.c"], 1u64 => ["..x..", "c...c"], 2u64 => ["....x", "c.c.."], _ => [".....", "c.c.c"] },
+            "faces" => if (step / 6u64) % 2u64 == 0u64 { ["x..x.", "x..x.", ".....", ".xxx."] } else { [".x..x", ".x..x", ".....", ".xxx."] },
+            "weather" => match (step / 2u64) % 3u64 {
+                0u64 => [".xxx.", "xxxxx", "b.b..", "....b", "..b.."],
+                1u64 => [".xxx.", "xxxxx", "..b..", "b.b..", "....b"],
+                _ => [".xxx.", "xxxxx", "....b", "..b..", "b.b.."],
+            },
+            _ => ring(4u64, step),
+        },
+        .Waiting => match set {
+            "signs" => ["xxx.", "...x", ".xx.", "....", ".x.."],
+            "faces" => [".x.x.", ".....", ".xxx.", ".x.x.", ".xxx."],
+            "weather" => [".xx..", "xxxx.", "xxxxx"],
+            _ => [".xx.", "xxxx", "xxxx", ".xx."],
+        },
+        .Done => match set {
+            "signs" => ["....x", "...xx", "x.xx.", "xxx..", ".x..."],
+            "faces" => [".x.x.", ".x.x.", ".....", "x...x", ".xxx."],
+            "weather" => ["x.x.x", ".xxx.", "xxxxx", ".xxx.", "x.x.x"],
+            _ => [".xx.", "x..x", "x..x", ".xx."],
+        },
+        .Failed => match set {
+            "signs" => ["x...x", ".x.x.", "..x..", ".x.x.", "x...x"],
+            "faces" => [".x.x.", ".x.x.", ".....", ".xxx.", "x...x"],
+            "weather" => ["...xx", "..xx.", ".xxxx", "..xx.", ".x..."],
+            _ => ["x..x", ".xx.", ".xx.", "x..x"],
+        },
+    }
+}
+
+/// The set a mood's symbol is from: the user's pick for it, else their set.
+priv fn Skin.set_for(k: Skin, mood: Mood) -> str {
+    let i: u64 = match mood { .Working => 0u64, .Waiting => 1u64, .Done => 2u64, .Failed => 3u64, .Idle => return k.symbols.clone() }
+    if k.symbol[i].is_empty() { k.symbols.clone() } else { k.symbol[i].clone() }
+}
+
+/// Whether marks are drawn in pixels at all, and so turn more smoothly.
+pub fn Skin.draws_marks(k: Skin) -> bool {
+    if k.pixel_marks || (!k.symbols.is_empty() && k.symbols != "theme") { return true }
+    for s in k.symbol {
+        if !s.is_empty() && s != "theme" { return true }
+    }
+    false
+}
+
+/// A mark's pixels, or none where it stays the letter it is.
+pub fn Skin.mark(k: Skin, mood: Mood, small: bool, step: u64) -> Vec<str> {
+    let set: str = k.set_for(mood)
+    if !set.is_empty() && set != "theme" { return symbol(set, mood, small, step) }
+    k.own_mark_at(mood, small, step)
+}
+
+/// The theme's own, whatever set is chosen.
+pub fn Skin.own_mark(k: Skin, mood: Mood, step: u64) -> Vec<str> { k.own_mark_at(mood, false, step) }
+
+priv fn Skin.own_mark_at(k: Skin, mood: Mood, small: bool, step: u64) -> Vec<str> {
+    if !k.pixel_marks { return [] }
+    if k.icons is .Some(a) && k.arts[a].find(part_of(mood, small)) is .Some(i) {
+        let n: u64 = k.arts[a].anims[i].frames.len()
+        if n > 0u64 && k.arts[a].anims[i].w <= 5u64 && k.arts[a].anims[i].h <= 5u64 { return k.arts[a].anims[i].frames[step % n].rows.clone() }
+    }
+    symbol("shapes", mood, small, step)
+}
+
+/// A tab's mark in pixels, or none where the theme's are smooth or it has
+/// nothing to say: the user's symbol, else the theme's own picture, else its
+/// badge's shape.
+pub fn Skin.tab_mark(k: Skin, mood: Mood, badge: Option<Badge>, step: u64) -> Vec<str> {
+    if mood == Mood.Idle && badge is .None { return [] }
+    let set: str = k.set_for(mood)
+    if !set.is_empty() && set != "theme" && mood != Mood.Idle { return symbol(set, mood, false, step) }
+    if !k.pixel_marks && !k.draws_marks() { return [] }
+    let part: str = if mood == Mood.Idle { "mark-activity" } else { part_of(mood, false) }
+    if k.icons is .Some(a) && k.arts[a].find(part) is .Some(i) {
+        let n: u64 = k.arts[a].anims[i].frames.len()
+        if n > 0u64 && k.arts[a].anims[i].w <= 5u64 && k.arts[a].anims[i].h <= 5u64 { return k.arts[a].anims[i].frames[step % n].rows.clone() }
+    }
+    if mood == Mood.Working { return symbol("shapes", mood, false, step) }
+    match badge { .Some(b) => badge_rows(b, mood == Mood.Failed), .None => [] }
+}
+
+/// Draws rows of letters, `px` to a pixel, the middle of them at (`x`, `y`).
+pub fn paint_rows(rows: Vec<str>, x: f32, y: f32, px: f32, colour: u32, under: u32, mut v: ui.View<Msg>) {
+    let wide: u64 = 0u64
+    for r in rows { wide = std.num.max(wide, r.len()) }
+    let (left, top): (f32, f32) = (x - wide.to_f32() * px * 0.5, y - rows.len().to_f32() * px * 0.5)
+    for r in 0..rows.len() {
+        let row: str = rows[r].clone()
+        let c: u64 = 0u64
+        while c < row.len() {
+            let key: u8 = row.byte(c)
+            let from: u64 = c
+            while c < row.len() && row.byte(c) == key { c += 1u64 }
+            let much: f32 = match key { '.' => 0.0, 'b' => 0.65, 'c' => 0.4, 'd' => 0.2, _ => 1.0 }
+            if much > 0.0 { fill(mut v, left + from.to_f32() * px, top + r.to_f32() * px, (c - from).to_f32() * px, px, ink(mix(under, colour, much), 1.0)) }
+        }
+    }
+}
+
+/// A picture of the theme's for a row of the panel. `roles` are the keys that
+/// say how something stands, which Scry colours. Says whether there was one.
+pub fn paint_icon(m: Model, part: str, turn: u64, roles: Vec<(u8, u32)>, x: f32, y: f32, tall: f32, mut v: ui.View<Msg>) -> bool {
+    let .Some(a) = m.skin.icons else { return false }
+    let art: view Art = m.skin.arts[a]
+    let .Some(i) = art.find(part) else { return false }
+    let n: view Anim = art.anims[i]
+    if n.frames.is_empty() || n.h.to_f32() > tall || n.w > 18u64 { return false }
+    let (left, top): (f32, f32) = ((x - n.w.to_f32() * 0.5).to_i64().to_f32(), (y - n.h.to_f32() * 0.5).to_i64().to_f32())
+    for r in 0..n.frames[turn % n.frames.len()].rows.len() {
+        let row: str = n.frames[turn % n.frames.len()].rows[r].clone()
+        let c: u64 = 0u64
+        while c < row.len() {
+            let key: u8 = row.byte(c)
+            let from: u64 = c
+            while c < row.len() && row.byte(c) == key { c += 1u64 }
+            let colour: Option<u32> = match roles.find_index(|q| q.0 == key) { .Some(k) => .Some(roles[k].1), .None => art.ink(key) }
+            if colour is .Some(o) { fill(mut v, left + from.to_f32(), top + r.to_f32(), (c - from).to_f32(), 1.0, ink(o, 1.0)) }
+        }
+    }
+    true
+}

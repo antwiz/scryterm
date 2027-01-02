@@ -1,0 +1,349 @@
+/// The menus a right click opens: what else can be done with a file, a worktree,
+/// a build, a container, a scheduled job or a pane. A menu is drawn at the
+/// pointer and takes the keys while it is up, like the palette.
+namespace scry
+
+pub enum Deed {
+    /// Opens a file, by its path from the top.
+    Open(str),
+    Link(str),
+    GoTo(u64),
+    Take(Action),
+    /// As if that had been pressed with Ctrl.
+    Key(i32),
+    Copy(str),
+    /// Selects a path in the Explorer.
+    Reveal(str),
+    OpenTab(str),
+    /// Types a path at the focused pane's prompt.
+    Insert(str),
+    Diff(str),
+    /// All of a commit, by its hash.
+    Commit(str),
+    /// Runs a line of Scry's own in a split, where it can be seen.
+    Show(str),
+    /// Asks first: the question, what it does, the button, and the line.
+    Sure { question: str, detail: str, yes: str, line: str },
+    /// Tells Docker something that prints nothing worth a pane.
+    Docker { word: str, id: str },
+    /// A job by name, since the list may change under an open menu: one of the
+    /// `DO_` things, its file, the Recycle Bin, or a run of it.
+    JobDo { name: str, what: u64 },
+    JobFile(str),
+    JobBin(str),
+    JobRun { name: str, run: str },
+}
+
+pub struct Entry { pub name: str, pub deed: Deed }
+
+pub struct Popup {
+    pub entries: Vec<Entry>,
+    /// The one the keys are on.
+    pub at: Option<u64> = .None,
+    pub x: f32,
+    pub y: f32,
+}
+
+priv const ENTRY_H: f32 = 25.0
+priv const POPUP_W: f32 = 210.0
+
+priv fn add(mut out: Vec<Entry>, name: str, move deed: Deed) { out.push(Entry { name: name.clone(), deed: move deed }) }
+
+priv fn ci_menu(m: Model, mut out: Vec<Entry>, i: u64, k: u64, url: str) {
+    let b: view Builds = m.panel.ci
+    if !url.is_empty() { add(mut out, "Open in browser", .Link(url.clone())) }
+    if !b.signed { return }
+    if k < b.pipes[i].jobs.len() && b.pipes[i].jobs[k].state == CiState.Failed {
+        let log: str = log_line(b, i, k)
+        if !log.is_empty() { add(mut out, "Show failed log", .Show(log)) }
+    }
+    let line: str = rerun_line(b, i)
+    if !line.is_empty() { add(mut out, "Rerun failed jobs…", .Sure { question: "Rerun the failed jobs of ${b.pipes[i].name}?", detail: "This runs $line in a new split.", yes: "Rerun", line }) }
+}
+
+priv fn Model.top(m: Model) -> str {
+    if !m.panel.root.is_empty() { return m.panel.root.clone() }
+    let t: view Tab = m.tabs[m.active]
+    t.panes[t.focus].dir.clone()
+}
+
+priv fn of_file(m: Model, path: str, folder: bool) -> Vec<Entry> {
+    let out: Vec<Entry> = []
+    let whole: str = "${m.top()}\\${std.text.replace(path, "/", "\\")}"
+    let gone: bool = false
+    if m.panel.changes.find_index(|c| c.path == path) is .Some(c) {
+        gone = m.panel.changes[c].kind == Change.Deleted
+        add(mut out, "Show changes", .Diff(path.clone()))
+    }
+    if !gone {
+        if !folder { add(mut out, "Open", .Open(path.clone())) }
+        add(mut out, "Show in Explorer", .Reveal(whole.clone()))
+    }
+    add(mut out, "Copy path", .Copy(whole.clone()))
+    if m.tabs[m.active].panes[m.tabs[m.active].focus].is_shell() { add(mut out, "Insert path in pane", .Insert(whole)) }
+    out
+}
+
+/// What a right click on something that `msg` is the click of offers.
+pub fn entries_of(m: Model, msg: Msg) -> Vec<Entry> {
+    let out: Vec<Entry> = []
+    match msg {
+        .ChangedRow(i) => if i < m.panel.changes.len() { return of_file(m, m.panel.changes[i].path, false) },
+        .FileRow(i) => if i < m.panel.files.len() { return of_file(m, m.panel.files[i].path, m.panel.files[i].folder) },
+        .TreeRow(i) => if i < m.panel.trees.len() {
+            add(mut out, "New tab here", .OpenTab(m.panel.trees[i].path.clone()))
+            add(mut out, "Show in Explorer", .Reveal(m.panel.trees[i].path.clone()))
+            add(mut out, "Copy path", .Copy(m.panel.trees[i].path.clone()))
+        },
+        .CommitRow(i) | .CommitColumn(i) => if i < m.panel.past.log.len() {
+            let c: view Commit = m.panel.past.log[i]
+            add(mut out, "Show whole commit", .Commit(c.hash.clone()))
+            add(mut out, "Copy hash", .Copy(c.hash.clone()))
+        },
+        .CommitFile(k) => if m.panel.past.picked_files() is .Some(at) && k < m.panel.past.files[at].1.len() { return of_file(m, m.panel.past.files[at].1[k].path, false) },
+        .CiRow(i) => if i < m.panel.ci.pipes.len() {
+            ci_menu(m, mut out, i, m.panel.ci.pipes[i].jobs.find_index(|j| j.state == CiState.Failed) ?? m.panel.ci.pipes[i].jobs.len(), m.panel.ci.pipes[i].url)
+        },
+        .CiJobDot(i, k) => if i < m.panel.ci.pipes.len() && k < m.panel.ci.pipes[i].jobs.len() { ci_menu(m, mut out, i, k, m.panel.ci.pipes[i].jobs[k].url) },
+        .CiTick(_) => if m.panel.ci.on_clock() is .Some((i, k)) { ci_menu(m, mut out, i, k, m.panel.ci.pipes[i].jobs[k].url) },
+        .CiReview => if m.panel.ci.review is .Some(r) && !r.url.is_empty() {
+            add(mut out, "Open in browser", .Link(r.url.clone()))
+            add(mut out, "Copy address", .Copy(r.url.clone()))
+        },
+        .PortRow(i) | .PortFar(i) => if i < m.panel.served.len() {
+            let page: str = m.panel.served[i].url.clone()
+            if !page.is_empty() {
+                add(mut out, "Open in browser", .Link(page.clone()))
+                add(mut out, "Copy address", .Copy(page))
+            }
+            let far: str = far_url(m, i)
+            if !far.is_empty() { add(mut out, "Copy address for others", .Copy(far)) }
+            add(mut out, "Go to its pane", .GoTo(m.panel.served[i].pane))
+        },
+        .ContainerRow(i) => if i < m.panel.containers.len() {
+            let c: view Container = m.panel.containers[i]
+            add(mut out, "Show logs", .Show("docker logs --tail 200 -f ${c.id}"))
+            if c.up {
+                add(mut out, "Open a shell", .Show("docker exec -it ${c.id} sh"))
+                for port in c.ports { add(mut out, "Open localhost:$port", .Link("http://localhost:$port")) }
+                add(mut out, "Restart…", .Sure { question: "Restart ${c.name}?", detail: "It is restarted now.", yes: "Restart", line: "restart ${c.id}" })
+                add(mut out, "Stop…", .Sure { question: "Stop ${c.name}?", detail: "It is stopped now.", yes: "Stop", line: "stop ${c.id}" })
+            } else {
+                add(mut out, "Start", .Docker { word: "start", id: c.id.clone() })
+                // One that holds a named volume is more than a container, and the
+                // user's to remove on the command line.
+                if !c.holds { add(mut out, "Remove…", .Sure { question: "Remove ${c.name}?", detail: "The container is deleted. Its image stays.", yes: "Remove", line: "rm ${c.id}" }) }
+            }
+        },
+        // Docker says how much that frees, and asks.
+        .ImagesRow => if m.panel.images[2u64] > 0u64 { add(mut out, "Remove dangling images…", .Show("docker image prune")) },
+        .JobDo(i, _) => if i < m.jobs.list.len() && m.jobs.ours {
+            let name: str = m.jobs.list[i].name.clone()
+            if m.jobs.list[i].job is .Some(j) {
+                if !m.jobs.is_approved(i) { add(mut out, "Review and approve…", .JobDo { name: name.clone(), what: DO_OPEN }) }
+                add(mut out, "Run now", .JobDo { name: name.clone(), what: DO_RUN })
+                add(mut out, if j.paused { "Resume" } else { "Pause" }, .JobDo { name: name.clone(), what: DO_PAUSE })
+                add(mut out, "Edit…", .JobDo { name: name.clone(), what: DO_EDIT })
+            }
+            add(mut out, "Show file in Explorer", .JobFile(name.clone()))
+            add(mut out, "Move to Recycle Bin…", .JobBin(name))
+        },
+        .JobRun(i, r) => if i < m.jobs.list.len() {
+            let h: History = m.jobs.history(m.jobs.list[i].name)
+            if r >= h.runs.len() { return out }
+            let run: view Run = h.runs[r]
+            let name: str = m.jobs.list[i].name.clone()
+            if run.why.ends_with("not signed in") {
+                add(mut out, "Sign in…", .JobDo { name: name.clone(), what: DO_SIGN_IN })
+            } else if run.started != 0i64 && m.jobs.list[i].job is .Some(j) && j.agent.resume(run.session) is .Some(_) {
+                add(mut out, "Continue this run", .JobRun { name: name.clone(), run: run.id.clone() })
+            }
+            if run.tree_is == "kept" { add(mut out, "Show worktree in Explorer", .Reveal(run.tree.clone())) }
+            add(mut out, "Run again now", .JobDo { name, what: DO_RUN })
+        },
+        .JobSpot(i) => if i < m.jobs.list.len() { return entries_of(m, .JobDo(i, DO_OPEN)) },
+        .Crumb(id, part) => if m.find(id) is .Some((ti, pi)) {
+            let all: Vec<Crumb> = crumbs_of(m.tabs[ti].panes[pi].dir, m.home)
+            if part >= all.len() { return out }
+            add(mut out, "Open in Explorer", .Reveal(all[part].path.clone()))
+            add(mut out, "Copy path", .Copy(all[part].path.clone()))
+            add(mut out, "New tab here", .OpenTab(all[part].path.clone()))
+        },
+        .PaneLink(id) => if m.page_of(id) is .Some(i) {
+            let page: str = m.panel.served[i].url.clone()
+            if !page.is_empty() {
+                add(mut out, "Open in browser", .Link(page.clone()))
+                add(mut out, "Copy address", .Copy(page))
+            }
+            let far: str = far_url(m, i)
+            if !far.is_empty() { add(mut out, "Copy address for others", .Copy(far)) }
+        },
+        .Focus(id) => if m.find(id) is .Some((ti, pi)) {
+            let p: view Pane = m.tabs[ti].panes[pi]
+            let path: str = if p.is_text() { p.text[0u64].path.clone() } else if p.is_shell() { p.dir.clone() } else { "" }
+            if !path.is_empty() {
+                add(mut out, if p.is_text() { "Show in Explorer" } else { "Open in Explorer" }, .Reveal(path.clone()))
+                add(mut out, "Copy path", .Copy(path))
+            }
+        },
+        _ => {}
+    }
+    out
+}
+
+pub fn page_entries() -> Vec<Entry> {
+    let out: Vec<Entry> = []
+    for (name, key) in [("Undo", 122i32), ("Redo", 121i32), ("Cut", 120i32), ("Copy", 99i32), ("Paste", 118i32), ("Select all", 97i32)] { add(mut out, name, .Key(key)) }
+    out
+}
+
+pub fn pop_up(mut app: App, entries: Vec<Entry>, now: u64) needs { Desk } {
+    if entries.is_empty() { return }
+    let tall: f32 = entries.len().to_f32() * ENTRY_H + 10.0
+    let x: f32 = std.f32.max(4.0, std.f32.min(app.px, app.m.w - POPUP_W - 4.0))
+    // Above the pointer when there is no room below it.
+    let y: f32 = if app.py + tall > app.m.h - 4.0 { std.f32.max(4.0, app.py - tall) } else { app.py }
+    app.m.chooser = .Some(Chooser.Menu(Popup { entries: entries.clone(), x, y }))
+    arrange(mut app, now)
+}
+
+priv fn shut(mut app: App, now: u64) -> Option<Popup> needs { Desk } {
+    let was: Option<Popup> = match app.m.chooser { .Some(Chooser.Menu(p)) => .Some(p.clone()), _ => .None }
+    app.m.chooser = .None
+    arrange(mut app, now)
+    was
+}
+
+/// Does what entry `i` says.
+pub fn choose_entry(mut app: App, i: u64, now: u64) needs { Desk } {
+    let .Some(p) = shut(mut app, now) else { return }
+    if i >= p.entries.len() { return }
+    let root: str = app.m.top()
+    match p.entries[i].deed {
+        .Open(path) => follow_link(mut app, .File { path: std.text.replace(path, "/", "\\"), line: .None, col: .None }, root),
+        .Link(url) => follow_link(mut app, .Url(url.clone()), ""),
+        .GoTo(pane) => if app.m.find(pane) is .Some((ti, pi)) { go(mut app, ti, pi, now) },
+        .Take(action) => run_action(mut app, action, now),
+        .Key(key) => typed(mut app, ui.engine.HostEvent { kind: ui.engine.EV_KEY, mods: 1u32, a: key, b: 0i32, t_ns: now }, "", now),
+        .Copy(text) => copy_out(mut app, text),
+        .Reveal(path) => reveal(mut app, path),
+        .OpenTab(dir) => {
+            let cmd_shell: bool = app.settings.cmd_shell
+            open(mut app, Start { cmd_shell, dir: dir.clone() }, now)
+        }
+        .Insert(path) => {
+            let t: view Tab = app.m.tabs[app.m.active]
+            if t.panes[t.focus].is_shell() {
+                let word: str = typed_path(path, t.panes[t.focus].cmd_shell)
+                tell_pane(mut app, ui.terminal.PaneInput.Paste(word), now)
+            }
+        }
+        .Diff(path) => if app.m.panel.changes.find_index(|c| c.path == path) is .Some(c) {
+            let made: bool = app.m.panel.changes[c].kind == Change.New
+            show_diff(mut app, path.clone(), made, now)
+        },
+        .Commit(hash) => if is_hash(hash) { show_git(mut app, ["show", "--stat", "--patch", "--no-ext-diff", "--no-textconv", hash.clone()], now) },
+        .Show(line) => show_line(mut app, line, root, now),
+        .Sure { question, detail, yes, line } => {
+            app.line = line.clone()
+            app.m.chooser = .Some(Chooser.Ask { question: question.clone(), detail: detail.clone(), yes: yes.clone(), then: .RunLine, save: false })
+            arrange(mut app, now)
+        }
+        .Docker { word, id } => tell_docker(mut app, [word.clone(), id.clone()], now),
+        .JobDo { name, what } => if app.m.jobs.find(name) is .Some(k) { job_do(mut app, k, what, now) },
+        .JobFile(name) => {
+            let path: str = "${app.places.jobs}\\$name.md"
+            reveal(mut app, path)
+        }
+        .JobBin(name) => {
+            app.sched.dropping = name.clone()
+            app.m.chooser = .Some(Chooser.Ask { question: "Move “${untrusted_text(name, 64u64)}” to the Recycle Bin?", detail: "It will not run again. What its runs did is kept.", yes: "Move", then: .DropJob, save: false })
+            arrange(mut app, now)
+        }
+        .JobRun { name, run } => if app.m.jobs.history(name).runs.find_index(|r| r.id == run) is .Some(k) { reopen_run(mut app, name.clone(), k, now) },
+    }
+}
+
+/// Runs what the user has just agreed to.
+pub fn run_line(mut app: App, now: u64) needs { Desk } {
+    let line: str = std.mem.replace(mut app.line, "")
+    if line.is_empty() { return }
+    let words: Vec<str> = std.text.split(line, " ")
+    if words.len() == 2u64 {
+        tell_docker(mut app, words, now)
+        return
+    }
+    let root: str = app.m.top()
+    show_line(mut app, line, root, now)
+}
+
+pub fn show_line(mut app: App, line: str, dir: str, now: u64) needs { Desk } {
+    open(mut app, Start { command: line.clone(), split: true, down: true, dir: dir.clone() }, now)
+}
+
+priv fn tell_docker(mut app: App, words: Vec<str>, now: u64) needs { Desk } {
+    if !begin(mut app.errands, .DockerDo, "", "docker", words, now) { app.m.note = "Docker did not start" }
+    app.m.dirty = true
+}
+
+pub fn reveal(mut app: App, path: str) needs { Desk } {
+    if app.headless {
+        app.m.note = "shows $path"
+        app.m.dirty = true
+        return
+    }
+    show_in_explorer(path)
+}
+
+/// The key to go to another entry, choose one or leave.
+pub fn menu_key(mut app: App, ev: ui.engine.HostEvent, now: u64) needs { Desk } {
+    let .Some(Chooser.Menu(p)) = app.m.chooser else { return }
+    if ev.kind != ui.engine.EV_KEY { return }
+    let n: u64 = p.entries.len()
+    let at: Option<u64> = p.at
+    match ev.a {
+        ui.engine.HOST_KEY_DOWN => { at = .Some(match at { .Some(i) => (i + 1u64) % n, .None => 0u64 }) }
+        ui.engine.HOST_KEY_UP => { at = .Some(match at { .Some(i) => (i + n - 1u64) % n, .None => n - 1u64 }) }
+        ui.engine.HOST_KEY_ENTER => if at is .Some(i) {
+            choose_entry(mut app, i, now)
+            return
+        },
+        _ => {}
+    }
+    let next: Popup = p.clone()
+    next.at = at
+    app.m.chooser = .Some(Chooser.Menu(next))
+    app.m.dirty = true
+}
+
+pub fn draw_menu(m: Model, p: Popup, mut v: ui.View<Msg>) {
+    let c: view Palette = m.palette
+    let card: ui.StyleId = v.style(ui.Style { bg: .Some(ink(c.raised, 1.0)), border: .Some(ink(c.line, 1.0)), border_w: 1.0, radius: 7.0, clip_children: true })
+    let text: ui.StyleId = words(mut v, stand(c.text, c.raised, 4.5), 12.5, ui.FACE_REGULAR)
+    let on: ui.StyleId = v.style(ui.Style { bg: .Some(ink(mix(c.raised, c.accent, 0.28), 1.0)), radius: 4.0 })
+    let off: ui.StyleId = v.style(ui.Style { hover_bg: .Some(ink(mix(c.raised, c.accent, 0.28), 1.0)), radius: 4.0 })
+    v.col("menu", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: p.x, top: p.y, right: 0.0, bottom: 0.0 } }) { mut v =>
+        v.on_click(Msg.No)
+        v.col("card", ui.Box { style: card, w: .Fixed { pt: POPUP_W }, h: .Fixed { pt: p.entries.len().to_f32() * ENTRY_H + 10.0 }, pad: ui.Insets { left: 5.0, top: 5.0, right: 5.0, bottom: 5.0 } }) { mut v =>
+            v.describe_dialog()
+            for i in 0..p.entries.len() {
+                v.row_ix(i, ui.Box { style: if p.at == .Some(i) { on } else { off }, w: .Fill, h: .Fixed { pt: ENTRY_H }, align: .Center, pad: ui.Insets { left: 9.0, right: 9.0 } }) { mut v =>
+                    v.on_click(Msg.Choose(i))
+                    v.describe(0u8, p.entries[i].name)
+                    v.text("t", ui.tokens.fit(p.entries[i].name, 34u64, .Right), text)
+                }
+            }
+        }
+    }
+}
+
+/// A path as it is typed at a prompt: in quotes if it holds anything a shell
+/// would read as its own.
+pub fn typed_path(path: str, cmd_shell: bool) -> str {
+    let plain: bool = true
+    for i in 0..path.len() {
+        let b: u8 = path.byte(i)
+        if !((b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '-' || b == '_' || b == '.' || b == ':' || b == '\\') { plain = false }
+    }
+    if plain { path.clone() } else if cmd_shell { "\"$path\"" } else { shell_word(path) }
+}

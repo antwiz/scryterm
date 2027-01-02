@@ -1,0 +1,284 @@
+/// What is said to Scry, and reading the words after `scry-ctl` and
+/// `scry-status`. `control.blood` has the other side of it.
+namespace scryctl
+
+@derive(std.Json, Eq, Show)
+pub struct Request {
+    pub token: str = "",
+    pub command: str = "",
+    pub pane: str = "",
+    pub direction: str = "",
+    pub words: Vec<str> = [],
+    pub directory: str = "",
+    pub text: str = "",
+    pub lines: u64 = 0u64,
+    pub all: bool = false,
+    pub paths: Vec<str> = [],
+    pub state: str = "",
+    pub kind: str = "",
+    pub app: str = "",
+    pub id: str = "",
+    pub title: str = "",
+    pub session: str = "",
+    pub failed: bool = false,
+}
+
+@derive(std.Json)
+pub struct PaneInfo {
+    pub id: str,
+    pub window: u64,
+    pub tab: u64,
+    pub title: str,
+    pub directory: str,
+    pub program: str,
+    pub focused: bool,
+    pub visible: bool,
+    pub mood: str,
+    pub checkout: str,
+    pub worktree: str,
+    pub branch: str,
+    pub contested: Vec<str>,
+    pub companion: bool,
+}
+
+/// A command the user ran in a companion, as an agent is told of it.
+@derive(std.Json)
+pub struct CompanionRan {
+    pub command: str,
+    pub directory: str,
+    pub started: str,
+    /// Empty while it runs.
+    pub finished: str,
+    pub exitCode: Option<i64>,
+    pub output: Option<str>,
+    pub truncated: bool,
+    /// Why it was held back, or empty.
+    pub withheld: str,
+}
+
+@derive(std.Json)
+pub struct Response {
+    pub ok: bool = true,
+    pub error: str = "",
+    pub pane: str = "",
+    pub text: str = "",
+    pub mood: str = "",
+    pub exit: i64 = -1i64,
+    pub panes: Vec<PaneInfo> = [],
+    pub commands: Vec<CompanionRan> = [],
+}
+
+pub const USAGE: str = r#"usage: scry-ctl <command> [options]
+
+  list [--json]                       every pane: id, window, tab, mood, program,
+                                      worktree, directory
+  split [right|down] [--pane ID] [--cwd DIR] [-- COMMAND...]
+                                      open a pane beside ID (default: this one) and
+                                      run COMMAND in its shell; prints the new pane's id.
+                                      One quoted argument is a whole command line
+  tab [--pane ID] [--cwd DIR] [-- COMMAND...]
+                                      the same, in a new tab
+  send --pane ID [--enter] TEXT...    type TEXT into pane ID; --enter presses Enter after
+  read [--pane ID] [--lines N | --all]
+                                      what pane ID shows: its last N lines (default: a
+                                      screenful), or all it has kept
+  wait --pane ID [--timeout SECONDS] [--json]
+                                      wait until pane ID is at rest and print done, idle,
+                                      failed or waiting, with the command's exit code if
+                                      known. Exits 0 for done and idle, 1 for failed, 3 for
+                                      waiting, 4 if SECONDS ran out, and 2 if it could not wait
+  ci [--pane ID]                      the branch's CI for ID's repository, as JSON
+  ports                               what the panes' programs serve, as JSON
+  containers                          the container engine's containers, as JSON
+  companion [--count N | --last] [--failed] [--json]
+                                      the commands the user ran in this tab's companion
+                                      pane, newest last, with their exit codes and output
+                                      (default: the last 5). Secrets are blanked, and some
+                                      commands are withheld whole
+  wrote FILE...                       tell Scry this pane's agent has just written FILE
+  focus --pane ID                     bring pane ID forward
+  close --pane ID                     close pane ID, without asking
+  id                                  this pane's id
+
+ID defaults to the pane the command runs in. It works in Scry's own panes, and anywhere with `control = all` in the settings.
+"#
+
+pub struct Said {
+    pub request: Request,
+    pub json: bool = false,
+    pub timeout: Option<f64> = .None,
+    /// Why it makes no sense, if it does not.
+    pub wrong: str = "",
+}
+
+priv fn wrong(why: str) -> Said { Said { request: Request {}, wrong: why.clone() } }
+
+/// A path as Windows writes it, from `here` when it is not whole. Agents often
+/// run in Git's bash, which writes `C:\src` as `/c/src`.
+pub fn whole_path(path: str, here: str) -> str {
+    let p: str = std.text.replace(path, "/", "\\")
+    if p.len() >= 3u64 && p.byte(0u64) == '\\' && p.byte(2u64) == '\\' && p.byte(1u64) != '\\' {
+        return "${std.text.ascii_upper_str(p[1u64..2u64].clone())}:${p[2u64..]}"
+    }
+    if p.starts_with("\\") || (p.len() >= 2u64 && p.byte(1u64) == ':') { return p }
+    if p == "." || p.is_empty() { return here.clone() }
+    let base: str = here.clone()
+    while p.starts_with(".\\") || p.starts_with("..\\") || p == ".." {
+        if p.starts_with(".\\") {
+            p = p[2u64..].clone()
+            continue
+        }
+        p = if p == ".." { "" } else { p[3u64..].clone() }
+        let cut: u64 = 0u64
+        for i in 0..base.len() {
+            if base.byte(i) == '\\' { cut = i }
+        }
+        if cut >= 2u64 { base = base[0u64..cut].clone() }
+    }
+    if p.is_empty() { return if base.len() == 2u64 { "$base\\" } else { base } }
+    if base.ends_with("\\") { "$base$p" } else { "$base\\$p" }
+}
+
+pub fn read_words(args: Vec<str>, own: str, here: str) -> Said {
+    if args.is_empty() { return wrong(USAGE) }
+    let word: str = args[0u64].clone()
+    if !" list split tab send read wait ci ports containers wrote focus close companion ".contains(" $word ") { return wrong("unknown command '$word'\n\n$USAGE") }
+    let s: Said = Said { request: Request { command: word.clone(), pane: own.clone() } }
+    let given: bool = false
+    let enter: bool = false
+    let rest: Vec<str> = []
+    let after: Vec<str> = []
+    let i: u64 = 1u64
+    while i < args.len() {
+        let a: str = args[i].clone()
+        i += 1u64
+        if a == "--" {
+            while i < args.len() {
+                after.push(args[i].clone())
+                i += 1u64
+            }
+            break
+        }
+        match a {
+            "--all" => { s.request.all = true }
+            "--last" => { s.request.lines = 1u64 }
+            "--failed" => { s.request.failed = true }
+            "--json" => { s.json = true }
+            "--enter" => { enter = true }
+            "--pane" | "--cwd" | "--lines" | "--count" | "--timeout" => {
+                if i >= args.len() { return wrong("$a needs a value") }
+                let v: str = args[i].clone()
+                i += 1u64
+                match a {
+                    "--pane" => {
+                        s.request.pane = v
+                        given = true
+                    }
+                    "--cwd" => { s.request.directory = whole_path(v, here) }
+                    "--lines" | "--count" => {
+                        s.request.lines = std.num.parse_u64(v) ?? 0u64
+                        if s.request.lines == 0u64 { return wrong("$a needs a positive number") }
+                    }
+                    _ => {
+                        let t: f64 = std.num.parse_f64(v) ?? -1.0
+                        if !(t >= 0.0 && t < 1.0e9) { return wrong("--timeout needs a number of seconds") }
+                        s.timeout = .Some(t)
+                    }
+                }
+            }
+            _ => {
+                if a.starts_with("--") { return wrong("unknown option $a") }
+                rest.push(a)
+            }
+        }
+    }
+    match word {
+        "split" => {
+            s.request.direction = if rest.is_empty() { "right" } else { rest[0u64].clone() }
+            if s.request.direction != "right" && s.request.direction != "down" { return wrong("split right or down") }
+            s.request.words = move after
+        }
+        "tab" => { s.request.words = move after }
+        "send" => {
+            // Typing into the pane you are in is almost never meant: name it.
+            if !given { return wrong("send needs --pane") }
+            rest.append_cloned(after)
+            s.request.text = std.text.join(rest, " ")
+            if enter { s.request.text = "${s.request.text}\r" }
+        }
+        "wait" => {
+            // The pane you are in is working for as long as you wait.
+            if !given || s.request.pane == own { return wrong("wait needs --pane, and a pane other than this one") }
+        }
+        "focus" | "close" => {
+            if !given { return wrong("$word needs --pane") }
+        }
+        "wrote" => {
+            rest.append_cloned(after)
+            if rest.is_empty() { return wrong("wrote needs a file") }
+            for f in rest { s.request.paths.push(whole_path(f, here)) }
+        }
+        _ => {}
+    }
+    s
+}
+
+// ---- scry-status
+
+@derive(std.Json)
+priv struct ToolInput {
+    file_path: str = "",
+    notebook_path: str = "",
+}
+
+/// What an agent tells its hooks, as far as Scry cares.
+@derive(std.Json)
+pub struct HookInput {
+    session_id: str = "",
+    agent_id: str = "",
+    agent_type: str = "",
+    tool_input: ToolInput = ToolInput {},
+}
+
+pub fn HookInput.read(text: str) -> HookInput {
+    try { std.json.decode<HookInput>(text)? } catch { std.json.Bad { .. } => HookInput {} }
+}
+
+/// Whether this report is one whose hook has something to say about it on
+/// standard input. Any other caller may have left that open, and reading it
+/// would never end.
+pub fn has_input(args: Vec<str>) -> bool {
+    if args.is_empty() { return false }
+    args[0u64] == "wrote" || args[0u64] == "subagent" || (args.len() > 2u64 && args[2u64] == "claude-code")
+}
+
+/// The report to make, or nothing. It never complains: a hook that fails can
+/// stop the agent it was meant to report on.
+pub fn read_status_words(args: Vec<str>, said: HookInput, here: str) -> Option<Request> {
+    if args.is_empty() { return .None }
+    let word: str = args[0u64].clone()
+    if word == "wrote" {
+        let file: str = if said.tool_input.file_path.is_empty() { said.tool_input.notebook_path.clone() } else { said.tool_input.file_path.clone() }
+        if file.is_empty() { return .None }
+        return .Some(Request { command: "wrote", paths: [whole_path(file, here)] })
+    }
+    let r: Request = Request { command: "status", session: said.session_id.clone() }
+    if word == "subagent" {
+        if args.len() < 2u64 || said.agent_id.is_empty() { return .None }
+        r.id = "agents/${said.agent_id}"
+        r.title = said.agent_type.clone()
+        match args[1u64] {
+            "start" => { r.state = "working" }
+            "stop" => { r.state = "clear" }
+            _ => return .None,
+        }
+        if args.len() > 2u64 { r.app = args[2u64].clone() }
+        return .Some(r)
+    }
+    if !" idle working done blocked error clear ".contains(" $word ") { return .None }
+    r.state = word
+    if args.len() > 1u64 { r.kind = args[1u64].clone() }
+    if args.len() > 2u64 { r.app = args[2u64].clone() }
+    if args.len() > 3u64 { r.text = args[3u64].clone() }
+    .Some(r)
+}

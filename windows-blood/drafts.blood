@@ -1,0 +1,127 @@
+/// Edits that are not saved yet, kept aside as they are made. Windows may end
+/// Scry the moment the user logs off, without waiting to be answered, so there is
+/// no later time at which to keep them. They come back at the next start, still
+/// unsaved, and are forgotten once saved or given up.
+namespace scry
+
+priv const DRAFT_EVERY: u64 = 1_000u64 * MS
+/// A large file is written less often.
+priv const DRAFT_LARGE: u64 = 1_048_576u64
+priv const DRAFTS_MAX: u64 = 32u64
+
+@derive(std.Json, Eq, Show)
+pub struct SavedDraft {
+    pub version: u64,
+    pub path: str,
+    pub text: str,
+    /// What the file held, so that one changed since is noticed.
+    pub base: str,
+    /// Which tab of its window it was in.
+    pub tab: u64 = 0u64,
+}
+
+/// One that is on disk.
+pub struct Draft {
+    pub path: str,
+    pub rev: u64,
+    pub at: u64,
+    pub large: bool = false,
+}
+
+/// A name for some bytes, the same every time. It is no secret.
+pub fn fingerprint(bytes: [u8]) -> str {
+    let h: u64 = 14_695_981_039_346_656_037u64
+    for b in bytes { h = (h ^ b.to_u64()).wrapping_mul(1_099_511_628_211u64) }
+    "$h-${bytes.len()}"
+}
+
+priv fn draft_file(p: Places, path: str) -> str { "${p.drafts}\\${fingerprint(std.bytes.of_str(std.text.ascii_lower_str(path)))}.json" }
+
+priv fn forget_draft(p: Places, path: str) needs { std.sys.Fs } {
+    let _ = try { std.sys.Fs.remove(draft_file(p, path))?; true } catch { std.sys.IoError { .. } => false }
+}
+
+/// Writes down what has been typed, and drops what has been saved or closed.
+pub fn House.tend_drafts(mut h: House, now: u64) needs { Desk } {
+    if !h.keeps || h.places.drafts.is_empty() { return }
+    let live: Vec<str> = []
+    for i in 0..h.apps.len() {
+        if h.apps[i].m.is_greeting() { continue }
+        for ti in 0..h.apps[i].m.tabs.len() {
+            for p in h.apps[i].m.tabs[ti].panes {
+                if !p.is_text() || p.text[0u64].buf.is_saved() { continue }
+                let t: view TextPage = p.text[0u64]
+                live.push(t.path.clone())
+                let k: Option<u64> = h.drafts.find_index(|d| d.path == t.path)
+                if k is .Some(n) {
+                    if h.drafts[n].rev == t.buf.rev || since(h.drafts[n].at, now) < DRAFT_EVERY * (if h.drafts[n].large { 8u64 } else { 1u64 }) { continue }
+                }
+                let s: SavedDraft = SavedDraft { version: 1u64, path: t.path.clone(), text: t.buf.text(), base: fingerprint(t.disk.view_of()), tab: ti }
+                // One that cannot be written is tried again in its time.
+                let _ = write_file(draft_file(h.places, t.path), std.json.encode(s))
+                let d: Draft = Draft { path: t.path.clone(), rev: t.buf.rev, at: now, large: s.text.len() > DRAFT_LARGE }
+                if k is .Some(n) { h.drafts[n] = move d } else { h.drafts.push(move d) }
+            }
+        }
+    }
+    let n: u64 = 0u64
+    while n < h.drafts.len() {
+        if live.contains(h.drafts[n].path) { n += 1u64 } else {
+            forget_draft(h.places, h.drafts[n].path)
+            let _ = h.drafts.try_remove(n)
+        }
+    }
+}
+
+/// Scry was closed by the user, who has answered for every edit.
+pub fn House.drop_drafts(mut h: House) needs { std.sys.Fs } {
+    for d in h.drafts { forget_draft(h.places, d.path) }
+    h.drafts = []
+}
+
+/// Brings back what was being edited, as edits still to be saved.
+pub fn House.bring_drafts(mut h: House, now: u64) needs { Desk } {
+    if !h.keeps || h.places.drafts.is_empty() || h.front >= h.apps.len() { return }
+    let names: Vec<str> = []
+    let all: Vec<std.sys.DirEntry> = try { std.sys.Fs.list(h.places.drafts)? } catch { std.sys.IoError { .. } => [] }
+    for e in all { if e.name.ends_with(".json") { names.push(e.name.clone()) } }
+    let back: u64 = 0u64
+    for name in names {
+        if back >= DRAFTS_MAX { break }
+        let text: str = read_big("${h.places.drafts}\\$name")
+        let s: SavedDraft = try { std.json.decode<SavedDraft>(text)? } catch { std.json.Bad { .. } => continue }
+        // The file may have been touched by others, and names a file to open.
+        if s.version != 1u64 || local_dir(s.path) is .None || draft_file(h.places, s.path) != "${h.places.drafts}\\$name" { continue }
+        h.hold(h.front)
+        if edit_draft(mut h.apps[h.front], s, now) {
+            back += 1u64
+            let rev: u64 = 0u64
+            h.drafts.push(Draft { path: s.path.clone(), rev, at: now })
+        }
+    }
+    if back > 0u64 { h.apps[h.front].m.note = if back == 1u64 { "An edit that was not saved is back" } else { "$back edits that were not saved are back" } }
+}
+
+priv fn edit_draft(mut app: App, s: SavedDraft, now: u64) -> bool needs { Desk } {
+    if app.m.tabs.is_empty() { return false }
+    let was: u64 = app.m.active
+    app.m.active = std.num.min(s.tab, app.m.tabs.len() - 1u64)
+    if !edit_file(mut app, s.path, .None, .None, false, now).is_empty() && !edit_gone(mut app, s.path, now) {
+        app.m.active = was
+        return false
+    }
+    for ti in 0..app.m.tabs.len() {
+        for pi in 0..app.m.tabs[ti].panes.len() {
+            if !app.m.tabs[ti].panes[pi].is_text() || app.m.tabs[ti].panes[pi].text[0u64].path != s.path { continue }
+            let end: Spot = app.m.tabs[ti].panes[pi].text[0u64].buf.last()
+            let top: Spot = Spot { line: 0u64, at: 0u64 }
+            let _ = app.m.tabs[ti].panes[pi].text[0u64].buf.replace(top, end, s.text, top)
+            app.m.tabs[ti].panes[pi].text[0u64].put_caret(top, false)
+            let same: bool = fingerprint(app.m.tabs[ti].panes[pi].text[0u64].disk.view_of()) == s.base
+            if !same && app.m.tabs[ti].panes[pi].text[0u64].trouble == Trouble.No { app.m.tabs[ti].panes[pi].text[0u64].trouble = .Changed }
+            settle_page(mut app, ti, pi, true)
+            return true
+        }
+    }
+    false
+}

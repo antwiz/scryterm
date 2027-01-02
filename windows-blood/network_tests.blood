@@ -1,0 +1,58 @@
+namespace scry
+
+priv fn worker(pid: u32, parent: u32, line: str) -> Worker { Worker { pid, parent, name: "node", args: argv_of(line) } }
+
+test "a command line is read past what runs it" {
+    assert argv_of("\"C:\\Program Files\\nodejs\\node.exe\" \"C:\\n m\\npm-cli.js\" run dev").len() == 4u64
+    assert std.text.join(command_words(argv_of("\"C:\\Program Files\\nodejs\\node.exe\" \"C:\\n m\\npm-cli.js\" run dev")), " ") == "npm run dev"
+    assert command_words(argv_of("python.exe -m http.server 8000"))[0u64] == "http.server"
+    assert command_words(argv_of("bun.exe run dev"))[0u64] == "bun"
+    assert command_words(argv_of("bun.exe C:\\a\\vite.js"))[0u64] == "vite"
+    assert command_words([]).is_empty()
+}
+
+test "a server is named after what was typed, with the address it printed" {
+    let all: Vec<Worker> = [worker(10u32, 1u32, "node.exe C:\\x\\pnpm.cjs dev --port 5173"), worker(11u32, 10u32, "node.exe C:\\r\\node_modules\\vite\\bin\\vite.js")]
+    let waits: (Vec<Served>, Net, Vec<(u32, str)>) = read_net(7u64, all, [], "")
+    assert waits.0.len() == 1u64 && waits.0[0u64].starting && waits.0[0u64].port == 5173u32
+    let every: Vec<Wire> = [
+        Wire { pid: 11u32, listens: true, any: false, inside: true, port: 5173u32 }, Wire { pid: 11u32, listens: true, any: true, inside: false, port: 5173u32 },
+        Wire { pid: 11u32, listens: false, any: false, inside: true, port: 5173u32, far: "::1", far_inside: true, far_port: 60_000u32 },
+        Wire { pid: 11u32, listens: false, any: false, inside: true, port: 60_001u32, far: "127.0.0.1", far_inside: true, far_port: 5432u32 },
+        Wire { pid: 11u32, listens: false, any: false, inside: false, port: 60_002u32, far: "1.2.3.4", far_port: 443u32 },
+        Wire { pid: 99u32, listens: true, any: true, inside: false, port: 80u32 },
+    ]
+    let r: (Vec<Served>, Net, Vec<(u32, str)>) = read_net(7u64, all, every, "  Local: http://127.0.0.1:5173/app/, and http://localhost:9/evil")
+    assert r.0.len() == 1u64 && r.0[0u64].label == "pnpm dev" && r.0[0u64].dev && !r.0[0u64].starting && r.0[0u64].conns == 1u64
+    assert r.0[0u64].url == "http://localhost:5173/app/" && r.0[0u64].reach is .Network
+    assert r.1.peers.len() == 1u64 && r.1.peers[0u64].0 == 5432u32 && r.1.hosts.len() == 1u64
+}
+
+test "a port that was taken is read from what programs say" {
+    assert port_taken("Error: listen EADDRINUSE: address already in use :::3000") == 3000u32
+    assert port_taken("Error: listen EADDRINUSE: address already in use 127.0.0.1:8080\n  port: 1") == 8080u32
+    assert port_taken("[Errno 10048] error while attempting to bind on address ('127.0.0.1', 8000): address already in use") == 8000u32
+    assert port_taken("Port 5173 is in use, trying another one...") == 5173u32
+    assert port_taken("port 22 is open") == 0u32
+}
+
+test "a tunnel is told by its program, and only a tunnel's host is followed" {
+    let all: Vec<Worker> = [worker(1u32, 0u32, "ngrok.exe http http://localhost:5173")]
+    let r: (Vec<Served>, Net, Vec<(u32, str)>) = read_net(1u64, all, [], "Forwarding https://ab-1.ngrok-free.app -> http://localhost:5173 https://evil.example/x.ngrok.app")
+    assert r.2.len() == 1u64 && r.2[0u64].0 == 5173u32 && r.2[0u64].1 == "https://ab-1.ngrok-free.app"
+    assert public_url("https://ngrok.app.evil.example").is_empty()
+}
+
+test "Windows' table is read by its bytes" {
+    let b: Vec<u8> = std.Vec.filled(28u64, 0u8)
+    b[0u64] = 1u8
+    b[4u64] = 2u8
+    b[8u64] = 127u8
+    b[11u64] = 1u8
+    b[12u64] = 20u8
+    b[13u64] = 53u8
+    b[24u64] = 77u8
+    let w: Vec<Wire> = read_wires(b.view_of(), false)
+    assert w.len() == 1u64 && w[0u64].listens && w[0u64].inside && w[0u64].port == 5173u32 && w[0u64].pid == 77u32
+    assert read_wires(b.view_of(), true).is_empty()
+}

@@ -1,0 +1,587 @@
+/// All of Scry's windows. They are one program, so that a tab can go from one
+/// to another with its shells still running.
+///
+/// Each window is an `App`. What there is one of for all of them (the control
+/// pipe, the numbers of panes, the scheduled jobs, which files agents wrote) is
+/// the house's, and is lent to whichever window is having its turn: see `hold`.
+namespace scry
+
+/// What a window asks of the house, which sees to it between turns.
+pub enum Wish {
+    /// A window more, with a shell in this folder.
+    NewWindow(str),
+    /// A tab to a window of its own, or to the next one, or to wherever on the
+    /// screen the pointer is.
+    TabOut(u64),
+    TabNext(u64),
+    TabDropped(u64),
+    /// Shows a pane that another window has.
+    ShowPane(u64),
+    /// The quick terminal, down or back up.
+    Toggle,
+    Welcome,
+    /// The welcome is over: whether a terminal opens in its place.
+    Welcomed(bool),
+    QuitAll,
+    StayOpen,
+    /// To close, and open as the new version that is unpacked in this folder.
+    Renew(str),
+}
+
+/// A pane in another window, as far as this one needs to know.
+pub struct Elsewhere {
+    pub pane: u64,
+    pub pid: u32,
+    pub dir: str,
+    pub root: str,
+    /// Who is in it, as their card has it.
+    pub who: str,
+    pub mark: Option<u64>,
+}
+
+pub struct House {
+    pub apps: Vec<App>,
+    pub control: Control,
+    pub next_id: u64 = 1u64,
+    pub jobs: JobsUp = JobsUp {},
+    pub sched: Scheduler = Scheduler {},
+    pub written: Vec<Written> = [],
+    /// The window that has the things above just now.
+    held: Option<u64> = .None,
+    /// Whether these windows are the ones to bring back.
+    pub keeps: bool = false,
+    saved: str = "",
+    last_save: u64 = 0u64,
+    /// The word a program outside every pane gives, if any may ask.
+    pub open_word: str = "",
+    /// The window last in front.
+    pub front: u64 = 0u64,
+    pub quit: bool = false,
+    pub headless: bool = false,
+    pub driven: bool = false,
+    pub places: Places,
+    pub program: str,
+    /// What a second Scry rings to have a window opened here.
+    bell: u64 = 0u64,
+    /// Whether something has been saved since Scry came up.
+    pub settled: bool = false,
+    /// Edits kept aside, and whether Windows is ending Scry with some unsaved.
+    drafts: Vec<Draft> = [],
+    pub cut: bool = false,
+    /// Where a new version is to be put in place, once all is closed.
+    pub renew: str = "",
+    pub drop: Curtain = Curtain {},
+}
+
+/// How often a changed arrangement is written down. A crash loses this much.
+priv const SAVE_EVERY: u64 = 2000u64 * MS
+/// A pane's output pipe cannot be waited on, so it is asked. Often while a
+/// program is printing or the user typing, and rarely once it is quiet.
+priv const BUSY_WAIT_MS: u64 = 4u64
+priv const QUIET_WAIT_MS: u64 = 30u64
+priv const BUSY_FOR: u64 = 400u64 * MS
+priv const EVENTS: u64 = 128u64
+/// How far a new window is from the one it came from.
+priv const CASCADE: i32 = 32i32
+
+// ---- lending
+
+/// Gives a window its turn with what the house has one of.
+pub fn House.hold(mut h: House, i: u64) {
+    if h.held is .Some(k) && k == i { return }
+    h.let_go()
+    let others: Vec<Elsewhere> = []
+    let first: bool = !h.apps[i].m.is_greeting() && !h.apps[i].quick
+    for k in 0..h.apps.len() {
+        if k == i { continue }
+        if k < i && !h.apps[k].m.is_greeting() && !h.apps[k].quick { first = false }
+        for t in h.apps[k].m.tabs {
+            for p in t.panes { others.push(Elsewhere { pane: p.id, pid: p.pid, dir: p.dir.clone(), root: p.root.clone(), who: p.who(), mark: match p.agent { .Some(a) => .Some(a.mark), .None => .None } }) }
+        }
+    }
+    let calls: u64 = 0u64
+    for k in 0..h.apps.len() { if k != i { calls += h.apps[k].m.calling().1 } }
+    h.apps[i].m.calling_elsewhere = calls
+    let marks: Vec<u64> = []
+    for o in others { if o.mark is .Some(n) { marks.push(n) } }
+    h.apps[i].m.marks = move marks
+    let abroad: Vec<Abroad> = []
+    for o in others { if o.mark is .Some(mark) && !o.root.is_empty() { abroad.push(Abroad { pane: o.pane, mark, root: o.root.clone(), who: o.who.clone() }) } }
+    h.apps[i].m.abroad = move abroad
+    h.apps[i].m.windows = h.terminals()
+    h.apps[i].elsewhere = move others
+    h.apps[i].first = first
+    h.apps[i].next_id = h.next_id
+    h.apps[i].sched = std.mem.replace(mut h.sched, Scheduler {})
+    h.apps[i].m.jobs = std.mem.replace(mut h.jobs, JobsUp {})
+    h.apps[i].m.written = std.mem.replace(mut h.written, [])
+    if h.apps[i].m.jobs.rev != h.apps[i].jobs_seen { h.apps[i].m.dirty = true }
+    h.held = .Some(i)
+}
+
+/// Has a window's turn begin anew, once it has become another kind.
+pub fn House.hold_again(mut h: House, i: u64) {
+    h.let_go()
+    h.hold(i)
+}
+
+pub fn House.let_go(mut h: House) {
+    let .Some(i) = h.held else { return }
+    h.next_id = h.apps[i].next_id
+    h.apps[i].jobs_seen = h.apps[i].m.jobs.rev
+    h.sched = std.mem.replace(mut h.apps[i].sched, Scheduler {})
+    h.jobs = std.mem.replace(mut h.apps[i].m.jobs, JobsUp {})
+    h.written = std.mem.replace(mut h.apps[i].m.written, [])
+    h.held = .None
+}
+
+/// Which window has a pane.
+priv fn House.home(h: House, pane: u64) -> Option<u64> {
+    for i in 0..h.apps.len() {
+        if !h.apps[i].m.is_greeting() && h.apps[i].m.find(pane) is .Some(_) { return .Some(i) }
+    }
+    .None
+}
+
+priv fn House.terminals(h: House) -> u64 {
+    let n: u64 = 0u64
+    for a in h.apps { if !a.m.is_greeting() && !a.quick { n += 1u64 } }
+    n
+}
+
+// ---- windows
+
+/// A window with nothing in it yet, not shown.
+pub fn House.make(mut h: House, w: f32, tall: f32, settings: Settings, dir: str, now: u64) -> bool needs { Desk } {
+    let mode: ui.SurfaceMode = if h.headless {
+        ui.SurfaceMode.Headless { scale: ui.BackingScale.Retina2x }
+    } else {
+        ui.SurfaceMode.Standard { start_hidden: true, min_w_pt: 360.0, min_h_pt: 200.0 }
+    }
+    let sh: ui.Window = ui.Window.open(w, tall, "Scry", ui.tokens.Theme.Dark, mode)
+    if !sh.is_open() {
+        sh.close()
+        return false
+    }
+    let scene: ui.Scene<Msg> = ui.Scene.open<Msg>(4096u64, w, tall)
+    scene.prefer(.Instant)
+    let metrics: ui.terminal.CellMetrics = measure(sh, FONT_PT, ui.FACE_MONO, h.headless)
+    h.let_go()
+    h.apps.push(App {
+        sh: move sh,
+        scene: move scene,
+        m: Model { home: h.places.home.clone(), news: read_news(h.program), tabs: [], palette: Palette.plain(), panel: Panel.new(), w, h: tall, clicks: [], note: settings.problem.clone() },
+        font: FONT_PT,
+        sessions: [],
+        tracker: ui.terminal.InputTracker.new(),
+        metrics,
+        bold: ui.FACE_MONO,
+        dir: dir.clone(),
+        // The key for the whole PC is asked for by the first window alone.
+        settings: Settings { hotkey: if h.terminals() == 0u64 { "" } else { settings.hotkey.clone() }, ..settings.clone() },
+        places: h.places.clone(),
+        keeps_session: h.keeps,
+        headless: h.headless,
+        driven: h.driven,
+        program: h.program.clone(),
+        door: h.control.name.clone(),
+        errands: [],
+        told: [],
+        sched: Scheduler {},
+        config_at: written_at(h.places.config),
+    })
+    let i: u64 = h.apps.len() - 1u64
+    h.hold(i)
+    apply(mut h.apps[i], settings, now)
+    true
+}
+
+/// Puts a window on the screen, at a place or a little off the one before.
+pub fn House.show(mut h: House, i: u64, at: Option<(i32, i32)>) needs { Desk } {
+    h.front = i
+    if h.headless {
+        for k in 0..h.apps.len() { h.apps[k].m.focused = k == i }
+        return
+    }
+    let was: u64 = Windows.active_window()
+    h.apps[i].sh.set_visible(true)
+    let window: u64 = Windows.active_window()
+    if window == 0u64 || window == was { return }
+    h.apps[i].window = window
+    if at is .Some((x, y)) { move_window(window, x, y) }
+}
+
+priv fn House.beside_front(h: House) -> Option<(i32, i32)> needs { Windows } {
+    if h.front >= h.apps.len() || h.apps[h.front].window == 0u64 || h.apps[h.front].quick { return .None }
+    match window_place(h.apps[h.front].window) { .Some(r) => .Some((r[0] + CASCADE, r[1] + CASCADE)), .None => .None }
+}
+
+/// A window more, with a shell in `dir`.
+priv fn House.another(mut h: House, dir: str, now: u64) needs { Desk } {
+    let at: Option<(i32, i32)> = h.beside_front()
+    let (w, tall): (f32, f32) = h.usual_size()
+    let s: Settings = h.settings_now()
+    if !h.make(w, tall, s, dir, now) {
+        h.complain("Windows would not open another window")
+        return
+    }
+    let i: u64 = h.apps.len() - 1u64
+    size_to_cells(mut h.apps[i], now)
+    open_usual(mut h.apps[i], false, false, now)
+    h.show(i, at)
+}
+
+priv fn House.usual_size(h: House) -> (f32, f32) {
+    if h.front < h.apps.len() && !h.apps[h.front].m.is_greeting() && !h.apps[h.front].quick { (h.apps[h.front].m.w, h.apps[h.front].m.h) } else { (1180.0, 740.0) }
+}
+
+pub fn House.settings_now(h: House) -> Settings needs { std.sys.Fs } { h.places.settings() }
+
+pub fn House.complain(mut h: House, text: str) {
+    if h.front >= h.apps.len() { return }
+    h.apps[h.front].m.note = text.clone()
+    h.apps[h.front].m.dirty = true
+}
+
+/// Takes a tab from its window to another with its shells running. The side
+/// panel's sections in it stay behind, for they are about that window.
+pub fn House.carry_tab(mut h: House, from: u64, to: u64, tab: u64, now: u64) needs { Desk } {
+    if from == to || from >= h.apps.len() || to >= h.apps.len() { return }
+    h.hold(from)
+    let .Some(ti) = h.apps[from].m.tab_at(tab) else { return }
+    let gone: Vec<u64> = []
+    for p in h.apps[from].m.tabs[ti].panes { if !p.page.is_main() { gone.push(p.id) } }
+    for id in gone { close_pane(mut h.apps[from], id, now) }
+    let .Some(at) = h.apps[from].m.tab_at(tab) else { return }
+    let .Some(t) = h.apps[from].m.tabs.try_remove(at) else { return }
+    for pi in 0..t.panes.len() {
+        // A picture a program drew is on this window's card, and is sent again.
+        t.panes[pi].state.release_gpu_media(mut h.apps[from].sh)
+        if session_of(h.apps[from], t.panes[pi].id) is .Some(s) && h.apps[from].sessions.try_remove(s) is .Some(moved) { h.apps[to].sessions.push(move moved) }
+    }
+    t.opener = .None
+    for other in 0..h.apps[from].m.tabs.len() {
+        if h.apps[from].m.tabs[other].opener is .Some(o) && o == tab { h.apps[from].m.tabs[other].opener = .None }
+    }
+    if h.apps[from].m.active > at || h.apps[from].m.active >= h.apps[from].m.tabs.len() { h.apps[from].m.active = h.apps[from].m.active.saturating_sub(1u64) }
+    if h.apps[from].m.tabs.is_empty() { h.apps[from].quit = true } else {
+        h.apps[from].panel_follow()
+        arrange(mut h.apps[from], now)
+    }
+    h.hold(to)
+    h.apps[to].m.tabs.push(move t)
+    let last: u64 = h.apps[to].m.tabs.len() - 1u64
+    // Its letters are this window's from now on.
+    restyle(mut h.apps[to], now)
+    let focus: u64 = h.apps[to].m.tabs[last].focus
+    go(mut h.apps[to], last, focus, now)
+    h.apps[to].last_active = now
+    h.apps[from].last_active = now
+}
+
+priv fn House.tab_out(mut h: House, from: u64, tab: u64, at: Option<(i32, i32)>, now: u64) needs { Desk } {
+    // The only tab of a window has one of its own.
+    if h.apps[from].m.tabs.len() < 2u64 {
+        if at is .Some((x, y)) && h.apps[from].window != 0u64 { move_window(h.apps[from].window, x, y) }
+        return
+    }
+    let s: Settings = h.settings_now()
+    let (w, tall): (f32, f32) = if h.apps[from].quick { (1180.0, 740.0) } else { (h.apps[from].m.w, h.apps[from].m.h) }
+    let place: Option<(i32, i32)> = match at { .Some(p) => .Some(p), .None => h.beside_front() }
+    let dir: str = h.apps[from].dir.clone()
+    if !h.make(w, tall, s, dir, now) {
+        h.complain("Windows would not open another window")
+        return
+    }
+    let to: u64 = h.apps.len() - 1u64
+    h.carry_tab(from, to, tab, now)
+    h.show(to, place)
+}
+
+/// Sees to what the windows asked for in their turns.
+pub fn House.grant(mut h: House, now: u64) needs { Desk } {
+    let i: u64 = 0u64
+    while i < h.apps.len() {
+        if h.apps[i].m.focused { h.front = i }
+        let wishes: Vec<Wish> = std.mem.replace(mut h.apps[i].wishes, [])
+        for wish in move wishes {
+            match move wish {
+                .NewWindow(dir) => h.another(dir, now),
+                .TabOut(tab) => h.tab_out(i, tab, .None, now),
+                .TabNext(tab) => {
+                    let to: u64 = (i + 1u64) % h.apps.len()
+                    while to != i && (h.apps[to].m.is_greeting() || h.apps[to].quick) { to = (to + 1u64) % h.apps.len() }
+                    h.carry_tab(i, to, tab, now)
+                    h.come_forward(to)
+                }
+                .TabDropped(tab) => {
+                    let (x, y): (i32, i32) = pointer_place()
+                    let under: u64 = window_under(x, y)
+                    let to: Option<u64> = h.apps.find_index(|a| a.window != 0u64 && a.window == under && !a.m.is_greeting())
+                    match to {
+                        .Some(k) => if k != i {
+                            h.carry_tab(i, k, tab, now)
+                            h.come_forward(k)
+                        },
+                        .None => h.tab_out(i, tab, .Some((x - 60i32, y - 16i32)), now),
+                    }
+                }
+                .ShowPane(pane) => {
+                    if h.home(pane) is .Some(k) && h.apps[k].m.find(pane) is .Some((ti, pi)) {
+                        h.hold(k)
+                        go(mut h.apps[k], ti, pi, now)
+                        h.come_forward(k)
+                    }
+                }
+                .Toggle => h.toggle(now),
+                .Welcome => { let _ = h.welcome(false, now) }
+                .Welcomed(opens) => h.welcomed(i, opens, now),
+                .QuitAll => h.ask_all(now),
+                .Renew(folder) => {
+                    h.renew = folder.clone()
+                    h.ask_all(now)
+                }
+                .StayOpen => {
+                    h.renew = ""
+                    for k in 0..h.apps.len() { h.apps[k].agreed = false }
+                }
+            }
+        }
+        i += 1u64
+    }
+}
+
+pub fn House.come_forward(mut h: House, i: u64) needs { Desk } {
+    h.front = i
+    if h.headless {
+        for k in 0..h.apps.len() { h.apps[k].m.focused = k == i }
+        return
+    }
+    if h.apps[i].hidden {
+        h.apps[i].hidden = false
+        h.apps[i].sh.set_visible(true)
+    }
+    if h.apps[i].window != 0u64 { let _ = Windows.come_forward(h.apps[i].window) }
+}
+
+/// Asks each window in turn whether all of Scry may close, and closes it once
+/// none minds.
+priv fn House.ask_all(mut h: House, now: u64) needs { Desk } {
+    for i in 0..h.apps.len() {
+        if h.apps[i].agreed || h.apps[i].m.is_greeting() { continue }
+        h.hold(i)
+        close_or_ask(mut h.apps[i], .QuitAll, now)
+        if !h.apps[i].agreed {
+            h.drop.shown = h.drop.shown || h.apps[i].quick
+            h.come_forward(i)
+            return
+        }
+    }
+    h.quit = true
+}
+
+/// Lets go of the windows that have closed.
+pub fn House.clear_closed(mut h: House) needs { Desk } {
+    let i: u64 = 0u64
+    while i < h.apps.len() {
+        if !h.apps[i].quit {
+            i += 1u64
+            continue
+        }
+        // The last window's tabs are the ones to bring back, unless the user
+        // closed those one by one, which leaves none.
+        let last: bool = !h.apps[i].m.is_greeting() && !h.apps[i].quick && h.terminals() == 1u64
+        if last { h.save(true) }
+        h.let_go()
+        let .Some(app) = h.apps.try_remove(i) else { return }
+        if !h.apps.is_empty() {
+            let heir: u64 = h.apps.find_index(|a| !a.m.is_greeting() && !a.quick) ?? 0u64
+            hand_over(mut app.errands, mut h.apps[heir].errands)
+            if app.first { set_hotkey(mut h.apps[heir]) }
+        }
+        end_app(move app)
+        if h.front >= h.apps.len() { h.front = h.apps.len().saturating_sub(1u64) }
+        if !last { h.save(false) }
+        // The quick terminal alone is not a Scry that is open.
+        if h.apps.find_index(|a| !a.quick) is .None { h.quit = true }
+    }
+}
+
+/// Ends a window and every shell in it.
+priv fn end_app(move app: App) needs { Desk } {
+    // Gone from the screen first: ending the shells can take a moment.
+    if !app.headless { app.sh.set_visible(false) }
+    drop_notice(mut app)
+    if app.ear != 0u64 { let _ = Ears.end(app.ear) }
+    app.scene.close()
+    app.sh.close()
+    let App { sessions, errands, .. } = move app
+    abandon(move errands)
+    for s in move sessions {
+        let Session { local, .. } = move s
+        let _ = local.kill_and_close()
+    }
+}
+
+// ---- what is kept between runs
+
+/// Writes down every window's tabs, and with `all` what their panes had printed.
+pub fn House.save(mut h: House, all: bool) needs { Desk } {
+    if !h.keeps { return }
+    if !h.settled {
+        h.settled = true
+        h.places.has_restored()
+    }
+    let s: SavedSession = SavedSession { windows: [] }
+    if all && !h.places.scrollback.is_empty() { let _ = try { std.sys.Fs.remove_tree(h.places.scrollback)?; true } catch { std.sys.IoError { .. } => false } }
+    for i in 0..h.apps.len() {
+        if h.apps[i].m.is_greeting() || h.apps[i].quick { continue }
+        if i == h.front { s.front = s.windows.len() }
+        let one: Saved = h.apps[i].m.saved()
+        if h.apps[i].window != 0u64 && window_place(h.apps[i].window) is .Some(r) { one.at = [r[0], r[1]] }
+        if all { save_scrollback(h.apps[i], s.windows.len()) }
+        s.windows.push(one)
+    }
+    if s.windows.is_empty() { return }
+    let text: str = std.json.encode(s)
+    if text != h.saved && write_file(h.places.session, text) { h.saved = move text }
+}
+
+// ---- who asks
+
+/// Lets any program of the user's ask, when the settings say so: the pipe's
+/// name and a word to give are left in the user's own folder.
+pub fn House.open_up(mut h: House) needs { std.sys.Random, std.sys.Fs } {
+    if h.control.name.is_empty() || h.places.outside.is_empty() { return }
+    let word: str = random_word()
+    if !word.is_empty() && write_file(h.places.outside, "${h.control.name}\n$word\n") { h.open_word = word }
+}
+
+/// Answers what programs in the panes have asked through the pipe.
+pub fn House.answer(mut h: House, now: u64) needs { Desk } {
+    for asked in h.control.listen(now) {
+        let r: view Request = asked.request
+        let from: Option<(u64, u64)> = .None
+        for i in 0..h.apps.len() {
+            if h.apps[i].m.is_greeting() || r.token.is_empty() { continue }
+            for t in h.apps[i].m.tabs {
+                for p in t.panes { if p.token == r.token { from = .Some((i, p.id)) } }
+            }
+        }
+        // One from outside every pane is about the pane in front, or the one it
+        // names, and cannot speak for an agent.
+        let outside: bool = from is .None && !h.open_word.is_empty() && r.token == h.open_word
+        if outside {
+            let named: u64 = std.num.parse_u64(r.pane) ?? 0u64
+            let i: u64 = if r.pane.is_empty() { h.front } else { h.home(named) ?? h.front }
+            if i < h.apps.len() && !h.apps[i].m.is_greeting() && h.apps[i].m.active < h.apps[i].m.tabs.len() {
+                from = .Some((i, if h.apps[i].m.find(named) is .Some(_) { named } else { focused_id(h.apps[i].m) }))
+            }
+        }
+        let answer: Response = if outside && (r.command == "status" || r.command == "wrote") { refused("not running in a Scry pane") } else { match from {
+            .None => refused("only programs in Scry's own panes may ask"),
+            .Some((own, pane)) => {
+                if r.command == "list" {
+                    let all: Vec<PaneInfo> = []
+                    let n: u64 = 0u64
+                    for i in 0..h.apps.len() {
+                        if h.apps[i].m.is_greeting() { continue }
+                        n += 1u64
+                        h.hold(i)
+                        for p in info(h.apps[i].m, n) { all.push(p.clone()) }
+                    }
+                    Response { panes: move all }
+                } else {
+                    // What is about the asker is its own window's to answer.
+                    let to: u64 = if r.pane.is_empty() { pane } else { std.num.parse_u64(r.pane) ?? 0u64 }
+                    let about: bool = r.command == "status" || r.command == "wrote" || r.command == "companion"
+                    let at: u64 = if about { own } else { h.home(to) ?? own }
+                    h.hold(at)
+                    serve(mut h.apps[at], r, pane, now)
+                }
+            }
+        } }
+        h.control.answer(asked.door, answer, now)
+    }
+}
+
+// ---- the loop
+
+/// A window's turn: what its panes printed, and everything around them.
+pub fn House.turn(mut h: House, i: u64, now: u64) needs { Desk } {
+    h.hold(i)
+    if h.apps[i].quit { return }
+    read_panes(mut h.apps[i], now)
+    if h.apps[i].quit { return }
+    tick(mut h.apps[i], now)
+}
+
+/// Everything between the windows' turns.
+pub fn House.between(mut h: House, now: u64) needs { Desk } {
+    h.answer(now)
+    if h.bell != 0u64 && Windows.wait(h.bell, 0u32) == 0u32 {
+        let dir: str = local_dir(read_file("${h.places.lock}.open").trim()) ?? ""
+        h.another(usable_dir(dir), now)
+    }
+    h.grant(now)
+    h.tend_drop(now)
+    h.clear_closed()
+    h.tend_drafts(now)
+    if since(h.last_save, now) > SAVE_EVERY {
+        h.last_save = now
+        h.save(false)
+    }
+}
+
+pub fn House.run(mut h: House) needs { Desk } {
+    let none: ui.engine.HostEvent = ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0i32, b: 0i32, t_ns: 0u64 }
+    let events: buf<ui.engine.HostEvent> = std.buf.filled<ui.engine.HostEvent>(EVENTS, none)
+    let scratch: buf<u8> = std.buf.filled<u8>(IME_BYTES, 0u8)
+    h.bell = if h.keeps { hang_bell(h.places.lock) } else { 0u64 }
+    while !h.quit && !h.apps.is_empty() {
+        let before: u64 = std.sys.Clock.now()
+        let busy: bool = h.apps.find_index(|a| since(a.last_active, before) < BUSY_FOR || a.m.is_moving()) is .Some(_) || h.drop.is_moving()
+        for i in 0..h.apps.len() {
+            h.hold(i)
+            // Waiting on one window waits on them all.
+            let wait: u64 = if i > 0u64 { 0u64 } else if busy { BUSY_WAIT_MS } else { QUIET_WAIT_MS }
+            let count: u64 = {
+                let into: [ui.engine.HostEvent] = std.buf.slice_mut<ui.engine.HostEvent>(mut events, 0u64, EVENTS)
+                h.apps[i].sh.poll(wait, mut into)
+            }
+            let at: u64 = std.sys.Clock.now()
+            for e in 0..count {
+                let ev: ui.engine.HostEvent = events.get(e)
+                let ime: str = read_ime(h.apps[i].sh, ev.kind, mut scratch)
+                h.take(i, ev, ime, at)
+            }
+            if h.cut { return }
+            if !h.apps[i].sh.is_open() { h.apps[i].quit = true }
+            h.turn(i, at)
+            if !h.apps[i].quit { frame(mut h.apps[i], std.sys.Clock.now()) }
+        }
+        h.between(std.sys.Clock.now())
+    }
+}
+
+/// What a window was told. That Windows is ending is for all of them at once:
+/// one that closed by itself would take its tabs and its drafts with it.
+pub fn House.take(mut h: House, i: u64, ev: ui.engine.HostEvent, ime: str, now: u64) needs { Desk } {
+    if ev.kind == ui.engine.EV_QUIT && (ev.mods & ui.QUIT_APP) != 0u32 {
+        h.quit = true
+        h.cut = true
+        return
+    }
+    handle(mut h.apps[i], ev, ime, now)
+}
+
+pub fn House.end(move h: House) needs { Desk } {
+    if h.cut { h.tend_drafts(std.sys.Clock.now() + 60_000u64 * MS) } else { h.drop_drafts() }
+    if !h.apps.is_empty() { h.save(true) }
+    h.let_go()
+    h.control.close()
+    if !h.open_word.is_empty() { try { std.sys.Fs.remove(h.places.outside)? } catch { std.sys.IoError { .. } => {} } }
+    if h.bell != 0u64 { let _ = Processes.close(h.bell) }
+    let House { apps, .. } = move h
+    for a in move apps { end_app(move a) }
+}

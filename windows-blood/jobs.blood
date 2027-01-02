@@ -1,0 +1,521 @@
+/// A scheduled job: an agent, what to ask of it, and when. Each is a file in the
+/// jobs folder, `<name>.md`: lines of `key: value` between `---`, and the prompt.
+/// The file is what counts; the window only edits it.
+///
+/// A job runs while nobody is looking, with whatever its file allows, and an
+/// agent in a pane can write files. So one runs by itself only while its bytes
+/// are those the user approved. That stops accidents; it is no wall against a
+/// program that runs as the user, which could write the approval too.
+namespace scry
+
+@derive(Copy, Eq, Show)
+pub enum Helper { Claude, Codex, Gemini }
+
+@derive(Copy, Eq, Show)
+pub enum May { Read, Edit, Run }
+
+pub enum When {
+    Again(Cron),
+    /// By this PC's clock, wherever it is.
+    Once(i64),
+}
+
+pub struct Job {
+    pub name: str,
+    pub prompt: str,
+    pub agent: Helper,
+    pub model: str = "",
+    pub when: When,
+    pub folder: str,
+    /// Each run has a worktree of its own.
+    pub tree: bool = false,
+    pub may: May = .Edit,
+    /// A time missed while Scry was closed or the PC asleep is run once after.
+    pub catch_up: bool = true,
+    pub paused: bool = false,
+}
+
+pub const HELPERS: [Helper; 3] = [Helper.Claude, Helper.Codex, Helper.Gemini]
+
+pub fn Helper.word(h: Helper) -> str { match h { .Claude => "claude", .Codex => "codex", .Gemini => "gemini" } }
+pub fn Helper.label(h: Helper) -> str { match h { .Claude => "Claude Code", .Codex => "Codex", .Gemini => "Gemini CLI" } }
+pub fn May.word(m: May) -> str { match m { .Read => "read", .Edit => "edit", .Run => "run" } }
+
+/// How each agent is told what it may do. Nothing stands for a mode it lacks.
+pub fn Helper.allowed(h: Helper, may: May) -> Option<str> {
+    match h {
+        .Claude => match may { .Read => .Some("--permission-mode plan"), .Edit => .Some("--permission-mode acceptEdits"), .Run => .Some("--permission-mode auto") },
+        .Codex => match may { .Read => .Some("--sandbox read-only"), .Edit => .Some("--sandbox workspace-write"), .Run => .Some("--approve-for-me") },
+        .Gemini => match may { .Read => .Some("--approval-mode default"), .Edit => .Some("--approval-mode auto_edit"), .Run => .None },
+    }
+}
+
+/// Lower-case letters, digits and hyphens: nothing that leaves the folder, hides
+/// or needs quoting, nor a name that Windows keeps for a device.
+pub fn is_job_name(name: str) -> bool {
+    if name.is_empty() || name.len() > 64u64 || name.byte(0u64) == '-' { return false }
+    for i in 0..name.len() {
+        let b: u8 = name.byte(i)
+        if !((b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') || b == '-') { return false }
+    }
+    if " con prn aux nul ".contains(" $name ") { return false }
+    !(name.len() == 4u64 && (name.starts_with("com") || name.starts_with("lpt")) && name.byte(3u64) >= '0' && name.byte(3u64) <= '9')
+}
+
+/// A name from a prompt's first words.
+pub fn name_for(prompt: str) -> str {
+    let out: str = ""
+    let words: u64 = 0u64
+    let gap: bool = true
+    for i in 0..prompt.len() {
+        let b: u8 = prompt.byte(i)
+        let low: u8 = if b >= 'A' && b <= 'Z' { b + 32u8 } else { b }
+        if (low >= 'a' && low <= 'z') || (low >= '0' && low <= '9') {
+            if gap {
+                words += 1u64
+                if words > 4u64 || out.len() > 50u64 { break }
+                if words > 1u64 { out.push("-") }
+            }
+            gap = false
+            out.push(std.text.from_scalar(low.to_u32()))
+        } else if b != '\'' { gap = true }
+    }
+    let name: str = if out.len() > 64u64 { out[0u64..64u64].clone() } else { out }
+    if is_job_name(name) { name } else { "job" }
+}
+
+/// The lines between the fences, and where the prompt begins.
+priv fn split_job(text: str) -> Option<(Vec<str>, str)> {
+    let lines: Vec<str> = std.text.split(std.text.replace(text, "\r\n", "\n"), "\n")
+    if lines[0u64].trim() != "---" { return .None }
+    let head: Vec<str> = []
+    for i in 1u64..lines.len() {
+        if lines[i].trim() == "---" {
+            let rest: Vec<str> = []
+            for k in i + 1u64..lines.len() { rest.push(lines[k].clone()) }
+            return .Some((head, std.text.join(rest, "\n").trim().clone()))
+        }
+        head.push(lines[i].clone())
+    }
+    .None
+}
+
+priv fn pair(line: str) -> Option<(str, str)> {
+    let t: str = line.trim().clone()
+    let at: u64 = t.find(":") ?? 0u64
+    if at == 0u64 || t.starts_with("#") { return .None }
+    .Some((std.text.ascii_lower_str(t[0u64..at].trim()), t[at + 1u64..].trim().clone()))
+}
+
+/// Reads a job's file, or says what is wrong with it. Keys it does not know are
+/// passed over, so a newer file still opens.
+pub fn Job.read(name: str, text: str) -> Result<Job, str> {
+    let .Some((head, prompt)) = split_job(text) else { return .Err("A job's file begins with lines between two --- lines") }
+    let j: Job = Job { name: name.clone(), prompt, agent: .Claude, when: .Once(0i64), folder: "" }
+    let (agent, when, schedule): (bool, bool, str) = (false, false, "")
+    for line in head {
+        let .Some((key, value)) = pair(line) else { continue }
+        let bad: str = "“${untrusted_text(value, 60u64)}” is not a valid $key"
+        match key {
+            "agent" => {
+                let low: str = std.text.ascii_lower_str(value)
+                for h in HELPERS {
+                    if h.word() == low {
+                        j.agent = h
+                        agent = true
+                    }
+                }
+                if !agent { return .Err(bad) }
+            }
+            "model" => { j.model = if value == "default" { "" } else { value } }
+            "schedule" => { schedule = value }
+            "once" => {
+                let .Some(at) = read_moment(value) else { return .Err("$bad: write it as 2026-12-05 09:00") }
+                j.when = .Once(at)
+                when = true
+            }
+            "folder" => { j.folder = value }
+            "each-run" => match value {
+                "folder" => { j.tree = false }
+                "worktree" => { j.tree = true }
+                _ => return .Err(bad),
+            },
+            "may" => match value {
+                "read" => { j.may = .Read }
+                "edit" => { j.may = .Edit }
+                "run" => { j.may = .Run }
+                _ => return .Err(bad),
+            },
+            "catch-up" | "paused" | "repeats" => {
+                let on: bool = match std.text.ascii_lower_str(value) {
+                    "true" | "yes" | "on" => true,
+                    "false" | "no" | "off" => false,
+                    _ => return .Err(bad),
+                }
+                if key == "catch-up" { j.catch_up = on } else if key == "paused" { j.paused = on } else if !on { return .Err("A job that runs once has “once: 2026-12-05 09:00” in place of “repeats” and “schedule”") }
+            }
+            _ => {}
+        }
+    }
+    if !agent { return .Err("The job has no “agent”") }
+    if !when {
+        if schedule.is_empty() { return .Err("The job has no “schedule”") }
+        match Cron.read(schedule) {
+            .Ok(c) => { j.when = .Again(c.clone()) }
+            .Err(why) => return .Err(why.clone()),
+        }
+    }
+    if j.agent.allowed(j.may) is .None { return .Err("Scry has no automatic command review for ${j.agent.label()}. Choose “may: read” or “may: edit”") }
+    if j.prompt.is_empty() { return .Err("The job has no prompt") }
+    if j.folder.is_empty() { return .Err("The job has no “folder”") }
+    .Ok(j)
+}
+
+pub fn Job.file(j: Job) -> str {
+    let when: str = match j.when { .Again(c) => "schedule: ${c.text}", .Once(at) => "once: ${write_moment(at)}" }
+    "---\nagent: ${j.agent.word()}\nmodel: ${if j.model.is_empty() { "default" } else { j.model.clone() }}\n$when\nfolder: ${j.folder}\neach-run: ${if j.tree { "worktree" } else { "folder" }}\nmay: ${j.may.word()}\ncatch-up: ${j.catch_up}\npaused: ${j.paused}\n---\n${j.prompt}\n"
+}
+
+/// `text` with one key set, and every other byte as it was: pausing a job does
+/// not tidy a file someone wrote by hand.
+pub fn with_job_key(text: str, key: str, value: str) -> str {
+    let ending: str = if text.contains("\r\n") { "\r\n" } else { "\n" }
+    let lines: Vec<str> = std.text.split(text, ending)
+    if lines[0u64].trim() != "---" { return text.clone() }
+    for i in 1u64..lines.len() {
+        if lines[i].trim() == "---" {
+            lines[i] = "$key: $value$ending${lines[i]}"
+            return std.text.join(lines, ending)
+        }
+        if pair(lines[i]) is .Some((k, _)) && k == key {
+            lines[i] = "$key: $value"
+            return std.text.join(lines, ending)
+        }
+    }
+    text.clone()
+}
+
+pub fn Job.next(j: Job, after: i64, z: Zone) -> Option<i64> {
+    match j.when {
+        .Again(c) => c.next(after, z),
+        .Once(at) => if z.utc(at) > after { .Some(z.utc(at)) } else { .None },
+    }
+}
+
+/// The last time it was due after `from` and by `to`.
+pub fn Job.latest(j: Job, from: i64, to: i64, z: Zone) -> Option<i64> {
+    let out: Option<i64> = .None
+    let at: i64 = from
+    // A week of every minute, and no more whatever the clock does.
+    for _ in 0..10_100u64 {
+        let .Some(next) = j.next(at, z) else { break }
+        if next > to { break }
+        out = .Some(next)
+        at = next
+    }
+    out
+}
+
+pub fn Job.cadence(j: Job) -> str {
+    match j.when {
+        .Again(c) => c.words(),
+        .Once(at) => {
+            let c: Clock = Clock.at(at)
+            "Once, on ${c.day} ${MONTH_NAMES[(c.month - 1i64).to_u64()]} ${c.year} at ${c.hour}:${two(c.minute)}"
+        }
+    }
+}
+
+/// The folder a run starts in, whole.
+pub fn Job.place(j: Job, home: str) -> Option<str> {
+    let f: str = std.text.replace(j.folder, "/", "\\")
+    if f == "~" { return local_dir(home) }
+    if f.starts_with("~\\") { return local_dir("$home\\${f[2u64..]}") }
+    local_dir(f)
+}
+
+/// SHA-256 of a file's bytes, in hex: what an approval is of.
+pub fn digest(text: str) -> str {
+    let sum: [u8; 32] = std.crypto.sha256(std.bytes.of_str(text))
+    let hex: str = "0123456789abcdef"
+    let out: str = ""
+    for b in sum {
+        let (hi, lo): (u64, u64) = ((b >> 4u8).to_u64(), (b & 15u8).to_u64())
+        out.push(hex[hi..hi + 1u64])
+        out.push(hex[lo..lo + 1u64])
+    }
+    out
+}
+
+// ---- what happened
+
+/// A run as it is kept. `how` is working, waiting, done, failed, stopped, or for
+/// a time that did not run: missed, skipped, unapproved.
+@derive(Eq, std.Json)
+pub struct Run {
+    pub id: str,
+    /// When it was due, in seconds since 1970, which for a late one is not when
+    /// it started.
+    pub due: i64,
+    pub started: i64 = 0i64,
+    pub ended: i64 = 0i64,
+    pub how: str,
+    pub late: bool = false,
+    pub session: str = "",
+    pub dir: str = "",
+    pub why: str = "",
+    /// Its worktree, the commit that was made at and left at, and whether that is
+    /// in use, kept or removed.
+    pub tree: str = "",
+    pub base: str = "",
+    pub head: str = "",
+    pub tree_is: str = "",
+}
+
+@derive(Eq, std.Json)
+pub struct History {
+    pub name: str,
+    /// Up to when its times have been dealt with, or 0.
+    pub checked: i64 = 0i64,
+    pub approved: str = "",
+    /// The file last told of as not approved, so each is told of once.
+    pub told: str = "",
+    pub runs: Vec<Run> = [],
+}
+
+@derive(Eq, std.Json)
+pub struct Ledger { pub jobs: Vec<History> = [] }
+
+priv const RUNS_KEPT: u64 = 30u64
+/// Later than this is late: the PC slept, or Scry was closed.
+priv const LATE: i64 = 120i64
+priv const A_WEEK: i64 = 604_800i64
+
+pub fn Run.is_live(r: Run) -> bool { r.how == "working" || r.how == "waiting" }
+
+/// Where a job is in the ledger, and there is none yet makes one.
+pub fn Ledger.of(mut l: Ledger, name: str) -> u64 {
+    if l.jobs.find_index(|h| h.name == name) is .Some(i) { return i }
+    l.jobs.push(History { name: name.clone() })
+    l.jobs.len() - 1u64
+}
+
+pub fn Ledger.find(l: Ledger, id: str) -> Option<(u64, u64)> {
+    for i in 0..l.jobs.len() {
+        if l.jobs[i].runs.find_index(|r| r.id == id) is .Some(k) { return .Some((i, k)) }
+    }
+    .None
+}
+
+/// Newest first. One that is still going is never forgotten: the next time would
+/// then start beside it.
+pub fn Ledger.record(mut l: Ledger, name: str, r: Run) {
+    let i: u64 = l.of(name)
+    let all: Vec<Run> = [r.clone()]
+    all.append_cloned(l.jobs[i].runs)
+    while all.len() > RUNS_KEPT {
+        let oldest: Option<u64> = .None
+        for k in 1u64..all.len() {
+            if !all[k].is_live() { oldest = .Some(k) }
+        }
+        let .Some(k) = oldest else { break }
+        let _ = all.try_remove(k)
+    }
+    l.jobs[i].runs = all
+}
+
+/// Nothing still runs that did when Scry last closed: its panes went with it.
+pub fn Ledger.close_all(mut l: Ledger, now: i64) {
+    for i in 0..l.jobs.len() {
+        for k in 0..l.jobs[i].runs.len() {
+            if l.jobs[i].runs[k].is_live() {
+                l.jobs[i].runs[k].how = "stopped"
+                l.jobs[i].runs[k].ended = now
+            }
+        }
+    }
+}
+
+@derive(Eq, Show)
+pub enum Due {
+    Nothing,
+    Run { due: i64, late: bool },
+    /// Written down and not run, and as what.
+    Note { due: i64, how: str },
+}
+
+/// What a job is to do now. One first seen now, or paused, is only looked at from
+/// now on, so that making or resuming one never runs a time that has gone.
+pub fn decide(j: Job, h: History, approved: bool, now: i64, z: Zone) -> Due {
+    if j.paused || h.checked == 0i64 { return .Nothing }
+    let .Some(due) = j.latest(std.num.max(h.checked, now - A_WEEK), now, z) else { return .Nothing }
+    let late: bool = now - due > LATE
+    if !approved { return .Note { due, how: "unapproved" } }
+    for r in h.runs {
+        if r.is_live() { return .Note { due, how: "skipped" } }
+    }
+    if late && !j.catch_up { return .Note { due, how: "missed" } }
+    .Run { due, late }
+}
+
+/// How a run is, from its pane. `seen` says its agent has shown itself, `busy`
+/// that a command runs there, and `over` that the shell has asked for another.
+/// Nothing leaves it as it is; the second word is why.
+pub fn judge(mood: Mood, seen: bool, busy: bool, over: bool, waited: bool) -> Option<(str, str)> {
+    if seen {
+        match mood {
+            .Working => return .Some(("working", "")),
+            .Waiting => return .Some(("waiting", "")),
+            .Done => return .Some(("done", "")),
+            .Failed => return .Some(("failed", "")),
+            .Idle => if !over { return if waited { .Some(("waiting", "")) } else { .None } },
+        }
+        return .Some(("stopped", ""))
+    }
+    if over || (waited && !busy) { return .Some(("stopped", "its agent did not start")) }
+    .None
+}
+
+// ---- running one
+
+pub const PROMPT_MAX: u64 = 20_000u64
+
+/// The prompt as its file has it. Windows PowerShell hands a program one string
+/// for all it is given, and puts neither the quotes in it nor the backslashes
+/// before them as the program needs them, so they are written here as they have
+/// to arrive. It begins with a space, which makes PowerShell quote the whole and
+/// keeps a first line of `- fix the tests` from being taken for an option.
+pub fn prompt_file(prompt: str) -> str {
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    out.push_byte(' ')
+    let slashes: u64 = 0u64
+    for i in 0..prompt.len() {
+        let b: u8 = prompt.byte(i)
+        if b == '"' {
+            for _ in 0..slashes + 1u64 { out.push_byte('\\') }
+        }
+        slashes = if b == '\\' { slashes + 1u64 } else { 0u64 }
+        out.push_byte(b)
+    }
+    // So that no backslash is before the quote PowerShell puts at the end.
+    out.push_byte('\n')
+    out.into_str() ?? ""
+}
+
+/// A word as PowerShell has it, whatever is in it: the curly quotes end a string
+/// there just as the straight one does.
+pub fn shell_word(word: str) -> str {
+    let plain: bool = !word.is_empty()
+    for i in 0..word.len() {
+        let b: u8 = word.byte(i)
+        if !((b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '-' || b == '_' || b == '.') { plain = false }
+    }
+    if plain && word.byte(0u64) != '-' { return word.clone() }
+    let out: str = word.clone()
+    for q in ["'", "‘", "’", "‚", "‛"] { out = std.text.replace(out, q, "$q$q") }
+    "'$out'"
+}
+
+/// The line typed into a run's pane. The prompt is read from its file, never
+/// typed, and comes after what ends an agent's options.
+pub fn Job.command(j: Job, file: str, session: str) -> Option<str> {
+    let .Some(may) = j.agent.allowed(j.may) else { return .None }
+    let out: str = j.agent.word()
+    if !j.model.is_empty() { out = "$out --model ${shell_word(j.model)}" }
+    out = "$out $may"
+    let text: str = "Get-Content -Raw -Encoding UTF8 -LiteralPath ${shell_word(file)}"
+    match j.agent {
+        .Claude => .Some("$out --session-id $session '--' ($text)"),
+        .Codex => .Some("$out '--' ($text)"),
+        .Gemini => .Some("$out ('--prompt-interactive=' + ($text))"),
+    }
+}
+
+/// The line that takes up a run again, if its agent can be pointed at it.
+pub fn Helper.resume(h: Helper, session: str) -> Option<str> {
+    match h {
+        .Claude => if is_session_id(session) { .Some("claude --resume $session") } else { .None },
+        .Codex => .Some("codex resume"),
+        .Gemini => .None,
+    }
+}
+
+pub fn Helper.sign_in(h: Helper) -> Option<str> {
+    match h { .Claude => .Some("claude auth login"), .Codex => .Some("codex login"), .Gemini => .None }
+}
+
+@derive(std.Json)
+priv struct LoginJson { loggedIn: bool }
+
+/// What `claude auth status --json` says, if it says: a profile may print around it.
+pub fn is_signed_in(text: str) -> Option<bool> {
+    let at: u64 = text.find("{") ?? text.len()
+    let end: u64 = try { std.text.rfind(text, "}")? + 1u64 } catch { std.NotFound { .. } => 0u64 }
+    if at >= end { return .None }
+    try { .Some(std.json.decode<LoginJson>(text[at..end])?.loggedIn) } catch { std.json.Bad { .. } => .None }
+}
+
+/// Files and folders that a tool makes again by itself.
+priv const CACHES: str = "/node_modules/.build/.next/.nuxt/.turbo/.parcel-cache/.gradle/.venv/__pycache__/.pytest_cache/.mypy_cache/.ruff_cache/.vs/"
+
+/// From `git status --porcelain=v2 --branch -z --untracked-files=all
+/// --ignored=matching`: whether removing the worktree would lose nothing, and the
+/// commit it is at. Commits are lost unless a branch has them. An ignored file is
+/// something too, a `.env` or a report, unless it is a cache by its name. One
+/// that only says so inside, in a `CACHEDIR.TAG`, is for the caller to take out.
+pub fn read_left(status: str, base: str) -> (bool, str) {
+    let (spare, head, branch): (bool, str, bool) = (true, "", false)
+    for raw in std.text.split(status, "\0") {
+        let entry: str = raw.clone()
+        if entry.is_empty() { continue }
+        if entry.starts_with("# ") {
+            if entry.starts_with("# branch.oid ") { head = entry[13u64..].clone() }
+            if entry.starts_with("# branch.head ") { branch = entry != "# branch.head (detached)" }
+            continue
+        }
+        if !entry.starts_with("! ") {
+            spare = false
+            continue
+        }
+        let cache: bool = false
+        for part in std.text.split(entry[2u64..].clone(), "/") {
+            if !part.is_empty() && CACHES.contains("/$part/") { cache = true }
+        }
+        if !cache { spare = false }
+    }
+    if !is_hash(head) { return (false, "") }
+    (spare && (branch || head == base), head)
+}
+
+pub fn is_hash(text: str) -> bool {
+    if text.len() != 40u64 && text.len() != 64u64 { return false }
+    for i in 0..text.len() {
+        let b: u8 = text.byte(i)
+        if !((b >= '0' && b <= '9') || (b >= 'a' && b <= 'f')) { return false }
+    }
+    true
+}
+
+/// A repository's own list of what to ignore, with Scry's worktrees in it, if
+/// they are not yet. It is never committed, as a `.gitignore` would be.
+pub fn excluding(text: str) -> Option<str> {
+    for line in std.text.lines(text) {
+        if line.trim() == ".scry/" || line.trim() == "/.scry/" { return .None }
+    }
+    .Some("$text${if text.is_empty() || text.ends_with("\n") { "" } else { "\n" }}.scry/\n")
+}
+
+pub fn run_id(bytes: [u8; 16]) -> str {
+    let b: [u8; 16] = bytes
+    b[6u64] = (b[6u64] & 15u8) | 64u8
+    b[8u64] = (b[8u64] & 63u8) | 128u8
+    let hex: str = "0123456789abcdef"
+    let out: str = ""
+    for i in 0..16u64 {
+        if i == 4u64 || i == 6u64 || i == 8u64 || i == 10u64 { out.push("-") }
+        let (hi, lo): (u64, u64) = ((b[i] >> 4u8).to_u64(), (b[i] & 15u8).to_u64())
+        out.push(hex[hi..hi + 1u64])
+        out.push(hex[lo..lo + 1u64])
+    }
+    out
+}

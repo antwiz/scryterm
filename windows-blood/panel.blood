@@ -1,0 +1,370 @@
+/// The side panel: what the agents changed, and what bears on it. Each section
+/// is a list of rows under a header that opens and closes it, and a closed one
+/// asks nothing of git or anything else.
+namespace scry
+
+pub const SECTIONS: u64 = 8u64
+pub const CHANGES: u64 = 0u64
+pub const FILES: u64 = 1u64
+pub const WORKTREES: u64 = 2u64
+pub const CI: u64 = 3u64
+pub const PORTS: u64 = 4u64
+pub const CONTAINERS: u64 = 5u64
+pub const HISTORY: u64 = 6u64
+pub const JOBS: u64 = 7u64
+
+pub const ROW_H: f32 = 21.0
+/// How long a change stays lit.
+pub const GLOW: u64 = 12_000_000_000u64
+
+/// A file or folder on disk, in the tree.
+pub struct FileRow {
+    pub path: str,
+    pub name: str,
+    pub deep: u64,
+    pub folder: bool,
+    pub open: bool = false,
+    pub hidden: bool = false,
+    /// Deleted since the last commit, and still shown where it was.
+    pub gone: bool = false,
+    /// Not a file but this many more that are not listed.
+    pub more: u64 = 0u64,
+}
+
+pub struct Container {
+    pub id: str,
+    pub name: str,
+    pub image: str,
+    pub status: str,
+    pub up: bool,
+    pub state: str = "",
+    /// What Compose calls it, the project it is part of and where that is.
+    pub service: str = "",
+    pub project: str = "",
+    pub dir: str = "",
+    /// When it was last seen to change.
+    pub stirred: u64 = 0u64,
+    /// Those this PC can reach.
+    pub ports: Vec<u32> = [],
+    /// Whether it has a volume someone named.
+    pub holds: bool = false,
+}
+
+pub struct Panel {
+    pub open: bool = false,
+    /// Opened or closed by the user, who is not then overruled by an agent.
+    pub by_hand: bool = false,
+    pub sections: [bool; 8] = [false, true, true, true, true, true, true, true],
+    /// Which sections are panes instead, for now.
+    pub out: [bool; 8] = [false, false, false, false, false, false, false, false],
+    pub root: str = "",
+    /// Whether `changes` has been read for `root` yet.
+    pub looked: bool = false,
+    pub changes: Vec<Changed>,
+    pub fresh: Vec<Changed>,
+    /// The folders that are open, and those the user closed, which stay so
+    /// whatever changes inside them.
+    pub folders: Vec<str>,
+    pub shut: Vec<str> = [],
+    pub files: Vec<FileRow>,
+    /// The file picked there, and when.
+    pub picked: str = "",
+    pub picked_at: u64 = 0u64,
+    /// The folder the focused pane is in, which is opened as it goes there.
+    pub here: str = "",
+    /// How far each section is scrolled, when the user last did that to the
+    /// files, and the last change they were scrolled to.
+    pub slid: [f32; 8] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+    pub slid_at: u64 = 0u64,
+    pub followed: u64 = 0u64,
+    /// Asked for by name, and shown though it has nothing to say.
+    pub asked: Option<u64> = .None,
+    /// Which have been read since the repository was last another.
+    pub read: [bool; 8] = [false, false, false, false, false, false, false, false],
+    /// When lines changed, and how many, over the last quarter of an hour.
+    pub bursts: Vec<(u64, u64)> = [],
+    pub past: Past = Past {},
+    /// Whether the worktrees nobody is in are listed too.
+    pub all_trees: bool = false,
+    pub trees: Vec<Tree>,
+    pub ci: Builds = Builds {},
+    pub served: Vec<Served>,
+    pub nets: Vec<Net> = [],
+    /// What others on the network call this PC.
+    pub lan: str = "",
+    pub hosts_open: bool = false,
+    pub containers: Vec<Container>,
+    /// Images and their bytes, and the same of those nothing uses.
+    pub images: [u64; 4] = [0u64, 0u64, 0u64, 0u64],
+    pub engine: str = "",
+    /// Why a section has nothing, when that is not simply that there is nothing.
+    pub why: [str; 8] = ["", "", "", "", "", "", "", ""],
+}
+
+pub fn Panel.new() -> Panel {
+    Panel { changes: [], fresh: [], folders: [], files: [], trees: [], served: [], containers: [] }
+}
+
+pub fn section_name(i: u64) -> str {
+    match i {
+        CHANGES => "Changes",
+        FILES => "Files",
+        WORKTREES => "Worktrees",
+        CI => "CI",
+        PORTS => "Running",
+        CONTAINERS => "Containers",
+        HISTORY => "History",
+        _ => "Scheduled",
+    }
+}
+
+/// Another repository: nothing known about the last one is about this.
+pub fn Panel.follow(mut p: Panel, root: str) {
+    if p.root == root { return }
+    p.root = root.clone()
+    p.looked = false
+    p.changes = []
+    p.fresh = []
+    p.folders = []
+    p.shut = []
+    p.files = []
+    p.picked = ""
+    p.here = ""
+    p.bursts = []
+    p.followed = 0u64
+    p.slid = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    p.read = [false, false, false, false, false, false, false, false]
+    p.past = Past {}
+    p.trees = []
+    p.ci = Builds { signed: p.ci.signed, signed_at: p.ci.signed_at }
+    for i in 0..SECTIONS { p.why[i] = "" }
+}
+
+pub fn Change.mark(c: Change) -> str {
+    match c { .Edited => "M", .New => "+", .Deleted => "−", .Renamed => "→", .Clashing => "!" }
+}
+
+pub fn Change.colour(c: Change, p: Palette) -> u32 {
+    match c { .Edited => p.warn, .New => p.good, .Deleted => p.bad, .Renamed => p.accent, .Clashing => p.bad }
+}
+
+/// Green when a file only grew, red when it only shrank, amber between.
+pub fn grown(f: Changed, p: Palette) -> u32 {
+    if f.kind == Change.New { return p.good }
+    if f.kind == Change.Deleted { return p.bad }
+    let all: u64 = f.added + f.removed
+    if all == 0u64 { return p.warn }
+    let up: f32 = f.added.to_f32() / all.to_f32()
+    if up >= 0.5 { mix(p.warn, p.good, (up - 0.5) * 2.0) } else { mix(p.bad, p.warn, up * 2.0) }
+}
+
+/// From 1 as a file is written to 0 twelve seconds later.
+pub fn glow(f: Changed, now: u64) -> f32 {
+    if f.at == 0u64 || now >= f.at + GLOW { return 0.0 }
+    1.0 - (now.saturating_sub(f.at)).to_f32() / GLOW.to_f32()
+}
+
+pub fn Panel.is_glowing(p: Panel, now: u64) -> bool {
+    for f in p.changes {
+        if glow(f, now) > 0.0 { return true }
+    }
+    false
+}
+
+// ---- reading what other programs answer
+
+@derive(std.Json)
+priv struct DockerLine {
+    ID: str = "",
+    Names: str = "",
+    Image: str = "",
+    Status: str = "",
+    State: str = "",
+    Ports: str = "",
+    Mounts: str = "",
+    Labels: str = "",
+}
+
+/// `docker ps -a --format "{{json .}}"`, a line each.
+pub fn read_containers(text: str) -> Vec<Container> {
+    let out: Vec<Container> = []
+    for line in std.text.lines(text) {
+        if line.trim().is_empty() || out.len() >= 100u64 { continue }
+        let d: Option<DockerLine> = try { .Some(std.json.decode<DockerLine>(line)?) } catch { std.json.Bad { .. } => .None }
+        let .Some(c) = move d else { continue }
+        if !is_container_id(c.ID) { continue }
+        out.push(Container {
+            id: c.ID.clone(), name: untrusted_text(c.Names, 60u64), image: untrusted_text(c.Image, 80u64),
+            status: untrusted_text(c.Status, 60u64), up: c.State == "running", state: untrusted_text(c.State, 20u64),
+            service: untrusted_text(label_of(c.Labels, "service"), 60u64), project: untrusted_text(label_of(c.Labels, "project"), 60u64), dir: label_of(c.Labels, "project.working_dir"),
+            ports: open_ports(c.Ports), holds: has_named(c.Mounts),
+        })
+    }
+    out
+}
+
+/// One of Compose's labels, out of `a=b,c=d`. A folder may have a comma in it, so
+/// it ends where the next label begins.
+priv fn label_of(labels: str, name: str) -> str {
+    let out: str = ""
+    let on: bool = false
+    for part in std.text.split(labels, ",") {
+        if part.starts_with("com.docker.compose.$name=") {
+            on = true
+            out = part[20u64 + name.len()..].clone()
+        } else if on && !part.contains("=") { out = "$out,$part" } else { on = false }
+    }
+    out
+}
+
+/// `0.0.0.0:8080->80/tcp, [::]:8080->80/tcp`: what this PC has of a container's.
+priv fn open_ports(text: str) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for part in std.text.split(text, ",") {
+        let arrow: u64 = part.find("->") ?? part.len()
+        if arrow == part.len() || !part.ends_with("/tcp") { continue }
+        let near: str = part[0u64..arrow].clone()
+        let colon: u64 = std.text.rfind(near, ":") ?? near.len()
+        let from: u64 = if colon == near.len() { 0u64 } else { colon + 1u64 }
+        let port: u32 = digits_of(near[from..])
+        if port > 0u32 && port < 65536u32 && !out.contains(port) && out.len() < 6u64 { out.push(port) }
+    }
+    out
+}
+
+/// A port, or 0 for anything else, a range too.
+priv fn digits_of(text: str) -> u32 {
+    if text.is_empty() || text.len() > 5u64 { return 0u32 }
+    let n: u32 = 0u32
+    for i in 0..text.len() {
+        let b: u8 = text.byte(i)
+        if b < '0' || b > '9' { return 0u32 }
+        n = n * 10u32 + (b - '0').to_u32()
+    }
+    n
+}
+
+/// Docker cuts a name short with `…`. One nobody gave is a long hex number, and
+/// a folder of this PC's is a path.
+priv fn has_named(mounts: str) -> bool {
+    for part in std.text.split(mounts, ",") {
+        let name: str = std.text.replace(part.trim(), "…", "")
+        if name.is_empty() || name.contains("/") || name.contains("\\") { continue }
+        let hex: bool = name.len() >= 12u64
+        for i in 0..name.len() {
+            let b: u8 = name.byte(i)
+            if !((b >= '0' && b <= '9') || (b >= 'a' && b <= 'f')) { hex = false }
+        }
+        if !hex { return true }
+    }
+    false
+}
+
+/// It is typed into a shell, so it is an id and nothing else.
+priv fn is_container_id(id: str) -> bool {
+    if id.len() < 6u64 || id.len() > 64u64 { return false }
+    for i in 0..id.len() {
+        let b: u8 = id.byte(i)
+        if !((b >= '0' && b <= '9') || (b >= 'a' && b <= 'f')) { return false }
+    }
+    true
+}
+
+// ---- the tree on disk
+
+/// How many of one folder are listed, and how many rows there are in all.
+priv const LISTED_MAX: u64 = 2000u64
+priv const TREE_MAX: u64 = 6000u64
+
+/// The folder's rows, those that are open with what is in them. `gone` is what
+/// was deleted since the last commit.
+pub fn read_tree(root: str, opened: Vec<str>, gone: Vec<str>) -> Vec<FileRow> needs { std.sys.Fs } {
+    let out: Vec<FileRow> = []
+    if !root.is_empty() { list_folder(root, "", 0u64, opened, gone, mut out) }
+    out
+}
+
+priv fn list_folder(root: str, inside: str, deep: u64, opened: Vec<str>, gone: Vec<str>, mut out: Vec<FileRow>) needs { std.sys.Fs } {
+    if deep > 24u64 { return }
+    let dir: str = if inside.is_empty() { root.clone() } else { "$root\\${std.text.replace(inside, "/", "\\")}" }
+    let entries: Vec<std.sys.DirEntry> = try { std.sys.Fs.list(dir)? } catch { std.sys.IoError { .. } => [] }
+    let rows: Vec<FileRow> = []
+    for e in entries {
+        if e.name == ".git" { continue }
+        let path: str = if inside.is_empty() { e.name.clone() } else { "$inside/${e.name}" }
+        let folder: bool = e.kind is std.sys.FileKind.Dir
+        rows.push(FileRow { open: folder && opened.contains(path), path, name: e.name.clone(), deep, folder, hidden: e.hidden || e.name.starts_with(".") })
+    }
+    for path in gone {
+        if path_folder(path) != inside || rows.find_index(|r| r.path == path) is .Some(_) { continue }
+        let name: str = path_name(path)
+        rows.push(FileRow { path: path.clone(), hidden: name.starts_with("."), name, deep, folder: false, gone: true })
+    }
+    // Folders first, and in each the hidden ones last.
+    rows.sort_by(|a, b| {
+        if a.folder != b.folder { return if a.folder { std.Ordering.Less } else { std.Ordering.Greater } }
+        if a.hidden != b.hidden { return if b.hidden { std.Ordering.Less } else { std.Ordering.Greater } }
+        natural(a.name, b.name)
+    })
+    for i in 0..rows.len() {
+        if i >= LISTED_MAX || out.len() >= TREE_MAX {
+            out.push(FileRow { path: "", name: "", deep, folder: false, more: rows.len() - i })
+            return
+        }
+        let (path, open): (str, bool) = (rows[i].path.clone(), rows[i].open)
+        out.push(FileRow { path: path.clone(), name: untrusted_text(rows[i].name, 120u64), deep, folder: rows[i].folder, open, hidden: rows[i].hidden, gone: rows[i].gone })
+        if open { list_folder(root, path, deep + 1u64, opened, gone, mut out) }
+    }
+}
+
+/// As people order names: case aside, and `a2` before `a10`.
+pub fn natural(a: str, b: str) -> std.Ordering {
+    let (x, y): (str, str) = (std.text.ascii_lower_str(a), std.text.ascii_lower_str(b))
+    let (i, j): (u64, u64) = (0u64, 0u64)
+    while i < x.len() && j < y.len() {
+        let (c, d): (u8, u8) = (x.byte(i), y.byte(j))
+        if is_digit(c) && is_digit(d) {
+            while i < x.len() && x.byte(i) == '0' { i += 1u64 }
+            while j < y.len() && y.byte(j) == '0' { j += 1u64 }
+            let (p, q): (u64, u64) = (i, j)
+            while i < x.len() && is_digit(x.byte(i)) { i += 1u64 }
+            while j < y.len() && is_digit(y.byte(j)) { j += 1u64 }
+            if i - p != j - q { return if i - p < j - q { std.Ordering.Less } else { std.Ordering.Greater } }
+            for k in 0..i - p {
+                let (m, n): (u8, u8) = (x.byte(p + k), y.byte(q + k))
+                if m != n { return if m < n { std.Ordering.Less } else { std.Ordering.Greater } }
+            }
+            continue
+        }
+        if c != d { return if c < d { std.Ordering.Less } else { std.Ordering.Greater } }
+        i += 1u64
+        j += 1u64
+    }
+    if x.len() - i < y.len() - j { std.Ordering.Less } else if x.len() - i > y.len() - j { std.Ordering.Greater } else if a < b { std.Ordering.Less } else if a > b { std.Ordering.Greater } else { std.Ordering.Equal }
+}
+
+priv fn is_digit(b: u8) -> bool { b >= '0' && b <= '9' }
+
+/// Opens the folders down to a path, as far as one the user closed. Says whether
+/// any was not open.
+pub fn Panel.open_to(mut p: Panel, path: str, itself: bool) -> bool {
+    let any: bool = false
+    for i in 0..path.len() + 1u64 {
+        if i < path.len() && path.byte(i) != '/' { continue }
+        if i == 0u64 || (i == path.len() && !itself) { continue }
+        let folder: str = path[0u64..i].clone()
+        if p.shut.contains(folder) { return any }
+        if !p.folders.contains(folder) {
+            p.folders.push(folder)
+            any = true
+        }
+    }
+    any
+}
+
+/// The files deleted since the last commit.
+pub fn Panel.gone(p: Panel) -> Vec<str> {
+    let out: Vec<str> = []
+    for f in p.changes { if f.kind == Change.Deleted { out.push(f.path.clone()) } }
+    out
+}

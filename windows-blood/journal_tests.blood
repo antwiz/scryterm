@@ -1,0 +1,63 @@
+namespace scry
+
+priv const SEC: u64 = 1_000_000_000u64
+
+test "a turn is told from when it began to how it ended" {
+    let j: Journal = Journal {}
+    let who: Option<str> = .Some("Claude")
+    assert !j.hear(who, "Fix login", .Working, 10u64 * SEC)
+    assert !j.hear(who, "Fix login", .Waiting, 20u64 * SEC)
+    assert !j.hear(who, "", .Idle, 21u64 * SEC)
+    assert !j.hear(who, "Fix login", .Working, 22u64 * SEC)
+    j.note_write("src/a.rs", 30u64 * SEC)
+    j.note_write("src/a.rs", 31u64 * SEC)
+    assert j.hear(who, "Fix login", .Done, 70u64 * SEC)
+    assert !j.hear(who, "Fix login", .Done, 71u64 * SEC)
+    let .Some(s) = j.last_turn() else { assert false; return }
+    assert s.summary(99u64 * SEC) == "Fix login · 1m · 1 file · asked once · replied"
+    // It leaves in the middle of the next.
+    assert !j.hear(who, "", .Working, 80u64 * SEC)
+    assert j.hear(.None, "", .Idle, 90u64 * SEC)
+    let .Some(t) = j.last_turn() else { assert false; return }
+    assert t.summary(99u64 * SEC) == "10s · stopped"
+}
+
+test "coming back tells only what was missed, and only once" {
+    let j: Journal = Journal {}
+    let who: Option<str> = .Some("Claude")
+    assert j.back("", 99u64 * SEC).is_empty()
+    j.note_ran(Ran { line: .Some("dir"), ended: .Some(5u64 * SEC), code: .Some(0i64) })
+    j.left = .Some(10u64 * SEC)
+    let _ = j.hear(who, "", .Working, 12u64 * SEC)
+    j.note_ran(Ran { line: .Some("cargo test"), ended: .Some(20u64 * SEC), code: .Some(101i64) })
+    j.note_write("src/a.rs", 15u64 * SEC)
+    let _ = j.hear(who, "", .Waiting, 40u64 * SEC)
+    let told: Vec<str> = j.back("Allow git push?", 130u64 * SEC)
+    assert told.len() == 5u64
+    assert told[0u64] == "While you were away · 2m"
+    assert told[1u64] == "Claude: 1m · 1 file · asked once · still working"
+    assert told[2u64] == "1 file changed: a.rs"
+    assert told[3u64] == "1 command finished · exit 101 from cargo test"
+    assert told[4u64] == "Now: Allow git push?"
+    assert j.back("", 300u64 * SEC).is_empty()
+    j.left = .Some(300u64 * SEC)
+    assert j.back("", 310u64 * SEC).is_empty()
+}
+
+priv fn coded(text: str) -> str {
+    let out: Vec<u8> = std.Vec.filled(std.enc.base64_encoded_len(text.len(), .Standard), 0u8)
+    let _ = std.enc.base64_encode_into(std.bytes.of_str(text), .Standard, mut out)
+    std.bytes.Bytes.from_vec(out).to_str() ?? ""
+}
+
+test "the shell's own words about a command are heard whole, and in order" {
+    let s: NoticeScan = NoticeScan.new()
+    let long: str = std.text.repeat("x", 300u64)
+    let sent: str = "\x1b]777;scry;prompt;0\x1b\\PS> \x1b]777;scry;run;${coded(" echo $long")}\x1b\\out\x1b]777;scry;prompt;1\x1b\\"
+    assert !s.feed(std.bytes.of_str(sent))
+    assert s.marks.len() == 3u64
+    assert s.marks[1u64] is .Ran(.Some(line)) && line == " echo $long"
+    assert s.marks[2u64] is .Prompted(.Some(c)) && c == 1i64
+    let _ = s.feed(std.bytes.of_str("\x1b]777;scry;run;!\x1b\\"))
+    assert s.marks.len() == 1u64 && s.marks[0u64] is .Ran(.None)
+}

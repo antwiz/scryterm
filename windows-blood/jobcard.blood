@@ -1,0 +1,747 @@
+/// The card a scheduled job is written and edited in, the one it is approved in,
+/// and its rows in the side panel. The job's file is what counts: the card reads
+/// it and writes it, and what the file cannot say the card does not offer.
+namespace scry
+
+pub const F_PROMPT: u64 = 0u64
+pub const F_MODEL: u64 = 1u64
+pub const F_AT: u64 = 2u64
+pub const F_NAME: u64 = 3u64
+pub const F_FOLDER: u64 = 4u64
+pub const F_CRON: u64 = 5u64
+/// What else on the card can be pressed.
+pub const J_AGENT: u64 = 10u64
+pub const J_KIND: u64 = 11u64
+pub const J_DAY: u64 = 12u64
+pub const J_TREE: u64 = 13u64
+pub const J_MAY: u64 = 14u64
+pub const J_LATE: u64 = 15u64
+pub const J_MORE: u64 = 16u64
+pub const J_SAVE: u64 = 17u64
+pub const J_APPROVE: u64 = 18u64
+pub const J_APPROVE_RUN: u64 = 19u64
+pub const J_EDIT: u64 = 20u64
+pub const J_FILE: u64 = 21u64
+pub const J_BIN: u64 = 22u64
+
+/// What can be done to a job from its row.
+pub const DO_RUN: u64 = 0u64
+pub const DO_PAUSE: u64 = 1u64
+pub const DO_EDIT: u64 = 2u64
+pub const DO_SIGN_IN: u64 = 3u64
+pub const DO_OPEN: u64 = 4u64
+
+priv const KIND_NAMES: [str; 6] = ["Once", "Every hour", "Every day", "Weekdays", "Every week", "Cron line"]
+
+pub struct JobCard {
+    /// The job being edited, or empty for a new one.
+    pub was: str = "",
+    pub name: str = "",
+    /// The user has named it; until then its name follows the prompt.
+    pub named: bool = false,
+    pub prompt: str = "",
+    pub agent: Helper = .Claude,
+    pub model: str = "",
+    /// Which of `KIND_NAMES`.
+    pub kind: u64 = 2u64,
+    pub day: u64 = 1u64,
+    pub at: str = "09:00",
+    pub cron: str = "",
+    pub folder: str = "",
+    pub tree: bool = false,
+    pub may: May = .Edit,
+    pub catch_up: bool = true,
+    pub paused: bool = false,
+    pub more: bool = false,
+    pub field: Option<u64> = .Some(0u64),
+    /// Where the keys write, in bytes.
+    pub caret: u64 = 0u64,
+    pub problem: str = "",
+    /// Up to be approved: the sum of the text that is shown.
+    pub review: Option<str> = .None,
+    pub changed: bool = false,
+}
+
+priv fn read_time(text: str) -> Option<(i64, i64)> {
+    let t: Vec<str> = std.text.split(text.trim().clone(), ":")
+    if t.len() != 2u64 || t[1u64].len() != 2u64 { return .None }
+    let (h, m): (u64, u64) = (std.num.parse_u64(t[0u64]) ?? 99u64, std.num.parse_u64(t[1u64]) ?? 99u64)
+    if h > 23u64 || m > 59u64 { return .None }
+    .Some((h.to_i64(), m.to_i64()))
+}
+
+/// The choice on the card that says the same as a schedule, its day and its time.
+pub fn plain_kind(c: Cron) -> Option<(u64, u64, str)> {
+    let f: Vec<str> = std.text.split(c.text, " ")
+    if f.len() != 5u64 || f[2u64] != "*" || f[3u64] != "*" { return .None }
+    if c.text == "0 * * * *" { return .Some((1u64, 1u64, "09:00")) }
+    let (m, h): (u64, u64) = (std.num.parse_u64(f[0u64]) ?? 99u64, std.num.parse_u64(f[1u64]) ?? 99u64)
+    if m > 59u64 || h > 23u64 { return .None }
+    let at: str = "${two(h.to_i64())}:${two(m.to_i64())}"
+    if f[4u64] == "*" { return .Some((2u64, 1u64, at)) }
+    if f[4u64] == "1-5" { return .Some((3u64, 1u64, at)) }
+    let day: u64 = std.num.parse_u64(f[4u64]) ?? 99u64
+    if day < 7u64 { .Some((4u64, day, at)) } else { .None }
+}
+
+pub fn JobCard.of(j: Job) -> JobCard {
+    let c: JobCard = JobCard {
+        was: j.name.clone(), name: j.name.clone(), named: true, prompt: j.prompt.clone(), agent: j.agent, model: j.model.clone(),
+        folder: j.folder.clone(), tree: j.tree, may: j.may, catch_up: j.catch_up, paused: j.paused, field: .None,
+    }
+    match j.when {
+        .Once(at) => {
+            c.kind = 0u64
+            c.at = write_moment(at)
+        }
+        .Again(cron) => match plain_kind(cron) {
+            .Some((kind, day, at)) => {
+                c.kind = kind
+                c.day = day
+                c.at = at
+            }
+            .None => {
+                c.kind = 5u64
+                c.cron = cron.text.clone()
+                c.more = true
+            }
+        },
+    }
+    c
+}
+
+/// The job the card describes, or what is wrong with it.
+pub fn JobCard.job(c: JobCard) -> Result<Job, str> {
+    let name: str = if c.named { c.name.trim().clone() } else { name_for(c.prompt) }
+    if !is_job_name(name) { return .Err("A name is lower-case letters, digits and hyphens") }
+    let time: (i64, i64) = (9i64, 0i64)
+    if c.kind >= 2u64 && c.kind <= 4u64 {
+        let .Some(t) = read_time(c.at) else { return .Err("Write the time as 09:00") }
+        time = t
+    }
+    let when: When = .Once(0i64)
+    if c.kind == 0u64 {
+        let .Some(at) = read_moment(c.at) else { return .Err("Write the date and time as 2026-12-05 09:00") }
+        when = .Once(at)
+    } else {
+        let line: str = match c.kind {
+            1u64 => "0 * * * *",
+            2u64 => "${time.1} ${time.0} * * *",
+            3u64 => "${time.1} ${time.0} * * 1-5",
+            4u64 => "${time.1} ${time.0} * * ${c.day}",
+            _ => c.cron.clone(),
+        }
+        match Cron.read(line) {
+            .Ok(k) => { when = .Again(k.clone()) }
+            .Err(why) => return .Err(why.clone()),
+        }
+    }
+    let j: Job = Job { name: name.clone(), prompt: c.prompt.trim().clone(), agent: c.agent, model: c.model.trim().clone(), when: move when, folder: c.folder.trim().clone(), tree: c.tree, may: c.may, catch_up: c.catch_up, paused: c.paused }
+    // What is saved is what will be read: a fault shows here and not at nine.
+    match Job.read(name, j.file()) { .Ok(k) => .Ok(k.clone()), .Err(why) => .Err(why.clone()) }
+}
+
+pub fn JobCard.text_of(c: JobCard, f: u64) -> str {
+    match f { F_PROMPT => c.prompt.clone(), F_MODEL => c.model.clone(), F_AT => c.at.clone(), F_NAME => if c.named { c.name.clone() } else { name_for(c.prompt) }, F_FOLDER => c.folder.clone(), _ => c.cron.clone() }
+}
+
+priv fn JobCard.put_text(mut c: JobCard, f: u64, text: str) {
+    c.problem = ""
+    match f {
+        F_PROMPT => { c.prompt = text.clone() }
+        F_MODEL => { c.model = text.clone() }
+        F_AT => { c.at = text.clone() }
+        F_NAME => {
+            c.name = text.clone()
+            c.named = true
+        }
+        F_FOLDER => { c.folder = text.clone() }
+        _ => { c.cron = text.clone() }
+    }
+}
+
+/// The fields the Tab key goes through: those that show.
+priv fn JobCard.fields(c: JobCard) -> Vec<u64> {
+    let out: Vec<u64> = [F_PROMPT, F_MODEL]
+    if c.kind != 1u64 && c.kind != 5u64 { out.push(F_AT) }
+    if c.kind == 5u64 { out.push(F_CRON) }
+    if c.more {
+        out.push(F_NAME)
+        out.push(F_FOLDER)
+    }
+    out
+}
+
+priv fn step_back(text: str, at: u64) -> u64 {
+    let i: u64 = at
+    while i > 0u64 {
+        i -= 1u64
+        if (text.byte(i) & 0xC0u8) != 0x80u8 { break }
+    }
+    i
+}
+
+priv fn step_on(text: str, at: u64) -> u64 { if at >= text.len() { text.len() } else { std.num.min(text.len(), at + std.num.max(1u64, std.text.scalar_len(text.byte(at)))) } }
+
+/// A long text as the rows it is shown in, each from and to where.
+pub fn wrapped(text: str, wide: u64) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    let (from, space, n, i): (u64, u64, u64, u64) = (0u64, 0u64, 0u64, 0u64)
+    while i < text.len() {
+        let b: u8 = text.byte(i)
+        if b == '\n' {
+            out.push((from, i))
+            i += 1u64
+            from = i
+            space = i
+            n = 0u64
+            continue
+        }
+        if n >= wide {
+            // Between words, or through one longer than a row.
+            let cut: u64 = if space > from { space } else { i }
+            out.push((from, cut))
+            from = cut
+            space = cut
+            i = cut
+            n = 0u64
+            continue
+        }
+        i = step_on(text, i)
+        n += 1u64
+        if b == ' ' { space = i }
+    }
+    out.push((from, text.len()))
+    out
+}
+
+// ---- keys and presses
+
+priv fn card_up(app: App) -> Option<JobCard> { match app.m.chooser { .Some(Chooser.Job(c)) => .Some(c.clone()), _ => .None } }
+
+priv fn put_card(mut app: App, c: JobCard) {
+    app.m.chooser = .Some(Chooser.Job(c.clone()))
+    app.m.dirty = true
+}
+
+pub fn new_job(mut app: App, now: u64) needs { Desk } {
+    if !app.settings.jobs || !app.m.jobs.ours {
+        app.m.note = if app.settings.jobs { "Another Scry window runs the scheduled jobs. Change them there" } else { "Scheduled jobs are off. Settings, under Agents, turns them on" }
+        app.m.dirty = true
+        return
+    }
+    let t: view Tab = app.m.tabs[app.m.active]
+    let p: view Pane = t.panes[t.focus]
+    let folder: str = if !p.root.is_empty() { p.root.clone() } else if !p.dir.is_empty() { p.dir.clone() } else { "~" }
+    put_card(mut app, JobCard { folder })
+    arrange(mut app, now)
+}
+
+/// Shows a job to be edited, or, if it is not approved, to be looked at first.
+priv fn show_job(mut app: App, i: u64, review: bool) {
+    let f: JobFile = app.m.jobs.list[i].clone()
+    let .Some(j) = f.job else { return }
+    let c: JobCard = JobCard.of(j)
+    if review {
+        c.review = .Some(f.sum.clone())
+        c.changed = !app.m.jobs.history(f.name).approved.is_empty()
+    }
+    put_card(mut app, c)
+}
+
+pub fn job_do(mut app: App, i: u64, what: u64, now: u64) needs { Desk } {
+    if i >= app.m.jobs.list.len() { return }
+    if !app.m.jobs.ours {
+        app.m.note = "Another Scry window runs the scheduled jobs. Change them there"
+        app.m.dirty = true
+        return
+    }
+    let name: str = app.m.jobs.list[i].name.clone()
+    let .Some(j) = app.m.jobs.list[i].job else {
+        // It cannot be read, so its text is what there is to show.
+        let _ = edit_file(mut app, "${app.places.jobs}\\$name.md", .None, .None, false, now)
+        return
+    }
+    let (paused, agent): (bool, Helper) = (j.paused, j.agent)
+    let good: bool = app.m.jobs.is_approved(i)
+    match what {
+        DO_RUN => if good { start_job(mut app, i, wall_now(), false, now) } else { show_job(mut app, i, true) },
+        DO_PAUSE => pause_job(mut app, name, !paused),
+        DO_SIGN_IN => if agent.sign_in() is .Some(line) { open(mut app, Start { command: line }, now) },
+        DO_OPEN => show_job(mut app, i, !good),
+        _ => show_job(mut app, i, false),
+    }
+    if app.m.chooser is .Some(_) { arrange(mut app, now) }
+    app.m.dirty = true
+}
+
+priv fn save_card(mut app: App, mut c: JobCard, now: u64) needs { Desk } {
+    let j: Job = match c.job() {
+        .Ok(j) => j.clone(),
+        .Err(why) => {
+            c.problem = why.clone()
+            put_card(mut app, c)
+            return
+        }
+    }
+    let why: str = ""
+    if app.m.jobs.find(j.name) is .Some(_) && j.name != c.was { why = "There is already a job by that name" }
+    let place: Option<str> = j.place(app.places.home)
+    if place is .None || usable_dir(place ?? "").is_empty() { why = "That folder is not there" }
+    if j.when is .Once(at) && !j.paused && app.m.jobs.zone.utc(at) <= wall_now() { why = "That time has passed" }
+    if j.prompt.len() > PROMPT_MAX { why = "The prompt is too long to give to an agent" }
+    if why.is_empty() && !put_job(mut app, j.name, j.file()) { why = "The job's file could not be written" }
+    if !why.is_empty() {
+        c.problem = why
+        put_card(mut app, c)
+        return
+    }
+    if !c.was.is_empty() && c.was != j.name {
+        // Renamed: what has happened to it goes along.
+        let old: History = app.m.jobs.history(c.was)
+        let i: u64 = app.m.jobs.ledger.of(j.name)
+        app.m.jobs.ledger.jobs[i].runs = old.runs.clone()
+        app.m.jobs.ledger.jobs.retain(|h| h.name != c.was)
+        recycle_job(mut app, c.was, now)
+    }
+    app.m.chooser = .None
+    arrange(mut app, now)
+}
+
+pub fn card_press(mut app: App, what: u64, part: u64, now: u64) needs { Desk } {
+    let .Some(c) = card_up(app) else { return }
+    c.problem = ""
+    match what {
+        F_PROMPT | F_MODEL | F_AT | F_NAME | F_FOLDER | F_CRON => {
+            c.field = .Some(what)
+            c.caret = c.text_of(what).len()
+        }
+        J_AGENT => {
+            c.agent = HELPERS[std.num.min(part, 2u64)]
+            if c.agent.allowed(c.may) is .None { c.may = .Edit }
+        }
+        J_KIND => {
+            // A time of day stays as it is; a moment has a date as well.
+            let time: str = if c.at.len() == 16u64 { c.at[11u64..].clone() } else { c.at.clone() }
+            if part == 0u64 && c.kind != 0u64 {
+                let tomorrow: str = write_moment(app.m.jobs.zone.wall(wall_now()) + 86_400i64)
+                c.at = "${tomorrow[0u64..10u64]} ${if read_time(time) is .Some(_) && time.len() == 5u64 { time.clone() } else { "09:00" }}"
+            } else if part != 0u64 { c.at = time }
+            if part == 5u64 && c.cron.is_empty() { c.cron = "0 9 * * *" }
+            c.kind = part
+            c.field = if part == 1u64 { .None } else if part == 5u64 { .Some(F_CRON) } else { .Some(F_AT) }
+            if c.field is .Some(f) { c.caret = c.text_of(f).len() }
+        }
+        J_DAY => { c.day = part }
+        J_TREE => { c.tree = part == 1u64 }
+        J_MAY => { c.may = match part { 0u64 => May.Read, 1u64 => May.Edit, _ => May.Run } }
+        J_LATE => { c.catch_up = !c.catch_up }
+        J_MORE => { c.more = !c.more }
+        J_SAVE => {
+            save_card(mut app, mut c, now)
+            return
+        }
+        J_APPROVE | J_APPROVE_RUN => {
+            let sum: str = c.review ?? ""
+            if !approve(mut app, c.was, sum) {
+                // Another file than the one on the card: that is the one to see.
+                if app.m.jobs.find(c.was) is .Some(i) && app.m.jobs.list[i].job is .Some(_) {
+                    show_job(mut app, i, true)
+                    if card_up(app) is .Some(fresh) {
+                        fresh.problem = "The file changed while this was open. This is how it is now"
+                        put_card(mut app, fresh)
+                    }
+                } else { app.m.chooser = .None }
+                return
+            }
+            app.m.chooser = .None
+            arrange(mut app, now)
+            if what == J_APPROVE_RUN && app.m.jobs.find(c.was) is .Some(i) { start_job(mut app, i, wall_now(), false, now) }
+            return
+        }
+        J_EDIT => { c.review = .None }
+        J_FILE => {
+            app.m.chooser = .None
+            arrange(mut app, now)
+            let _ = edit_file(mut app, "${app.places.jobs}\\${c.was}.md", .None, .None, false, now)
+            return
+        }
+        J_BIN => {
+            app.sched.dropping = c.was.clone()
+            app.m.chooser = .Some(Chooser.Ask { question: "Move “${c.was}” to the Recycle Bin?", detail: "It will not run again. What its runs did is kept.", yes: "Move", then: .DropJob, save: false })
+            app.m.dirty = true
+            return
+        }
+        _ => {}
+    }
+    put_card(mut app, c)
+}
+
+pub fn card_key(mut app: App, ev: ui.engine.HostEvent, now: u64) needs { Desk } {
+    let .Some(c) = card_up(app) else { return }
+    let key: bool = ev.kind == ui.engine.EV_KEY
+    let ctrl: bool = (ev.mods & 1u32) != 0u32
+    if c.review is .Some(_) {
+        if key && ev.a == ui.engine.HOST_KEY_ENTER { card_press(mut app, J_APPROVE, 0u64, now) }
+        return
+    }
+    if key && ev.a == ui.engine.HOST_KEY_TAB {
+        let all: Vec<u64> = c.fields()
+        let back: bool = (ev.mods & 2u32) != 0u32
+        let i: u64 = match c.field { .Some(f) => all.find_index(|x| x == f) ?? 0u64, .None => if back { 0u64 } else { all.len() - 1u64 } }
+        card_press(mut app, all[if back { (i + all.len() - 1u64) % all.len() } else { (i + 1u64) % all.len() }], 0u64, now)
+        return
+    }
+    let .Some(f) = c.field else {
+        if key && ev.a == ui.engine.HOST_KEY_ENTER { save_card(mut app, mut c, now) }
+        return
+    }
+    let text: str = c.text_of(f)
+    let at: u64 = std.num.min(c.caret, text.len())
+    let more: str = ""
+    if key {
+        match ev.a {
+            ui.engine.HOST_KEY_ENTER => {
+                if ctrl || f != F_PROMPT {
+                    save_card(mut app, mut c, now)
+                    return
+                }
+                more = "\n"
+            }
+            ui.engine.HOST_KEY_LEFT => { c.caret = step_back(text, at) }
+            ui.engine.HOST_KEY_RIGHT => { c.caret = step_on(text, at) }
+            ui.engine.HOST_KEY_HOME => { c.caret = 0u64 }
+            ui.engine.HOST_KEY_END => { c.caret = text.len() }
+            ui.engine.HOST_KEY_UP | ui.engine.HOST_KEY_DOWN => {
+                let rows: Vec<(u64, u64)> = wrapped(text, PROMPT_COLS)
+                let r: u64 = row_of(rows, at)
+                let to: u64 = if ev.a == ui.engine.HOST_KEY_UP { r.saturating_sub(1u64) } else { std.num.min(r + 1u64, rows.len() - 1u64) }
+                let want: u64 = std.num.min(rows[to].0 + (at - rows[r].0), rows[to].1)
+                // Onto a whole letter.
+                while want > 0u64 && want < text.len() && (text.byte(want) & 0xC0u8) == 0x80u8 { want -= 1u64 }
+                c.caret = want
+            }
+            ui.engine.HOST_KEY_BACKSPACE => {
+                let from: u64 = step_back(text, at)
+                c.put_text(f, "${text[0u64..from]}${text[at..]}")
+                c.caret = from
+            }
+            ui.engine.HOST_KEY_DELETE => c.put_text(f, "${text[0u64..at]}${text[step_on(text, at)..]}"),
+            118i32 => {
+                if !ctrl { return }
+                let clip: str = std.text.replace(paste_in(app) ?? "", "\r\n", "\n")
+                let lines: Vec<str> = std.text.split(clip, "\n")
+                for i in 0..lines.len() {
+                    if i > 0u64 { more.push(if f == F_PROMPT { "\n" } else { " " }) }
+                    more.push(untrusted_text(lines[i], PROMPT_MAX))
+                }
+            }
+            _ => return,
+        }
+    } else if ev.kind == ui.engine.EV_TEXT && ev.b >= 32i32 && ev.b != 127i32 {
+        more = std.text.from_scalar(ev.b.to_u32())
+    } else { return }
+    if !more.is_empty() {
+        if text.len() + more.len() > PROMPT_MAX { return }
+        c.put_text(f, "${text[0u64..at]}$more${text[at..]}")
+        c.caret = at + more.len()
+    }
+    put_card(mut app, c)
+}
+
+/// What an input method or a dead key has settled on, as one piece.
+pub fn card_text(mut app: App, text: str) {
+    let .Some(c) = card_up(app) else { return }
+    let .Some(f) = c.field else { return }
+    if c.review is .Some(_) { return }
+    let was: str = c.text_of(f)
+    let at: u64 = std.num.min(c.caret, was.len())
+    let more: str = untrusted_text(text, 400u64)
+    c.put_text(f, "${was[0u64..at]}$more${was[at..]}")
+    c.caret = at + more.len()
+    put_card(mut app, c)
+}
+
+priv fn row_of(rows: Vec<(u64, u64)>, at: u64) -> u64 {
+    for i in 0..rows.len() {
+        // The end of a wrapped row is the start of the next.
+        if at < rows[i].1 || (at == rows[i].1 && (i + 1u64 == rows.len() || rows[i + 1u64].0 > at)) { return i }
+    }
+    rows.len() - 1u64
+}
+
+// ---- drawing
+
+priv const CARD_W: f32 = 640.0
+/// As many letters as surely fit across the card.
+pub const PROMPT_COLS: u64 = 78u64
+priv const PROMPT_ROWS: u64 = 7u64
+
+/// A time as someone would say it: today, tomorrow, or its date.
+pub fn said_when(at: i64, now: i64) -> str {
+    let (a, n): (Clock, Clock) = (Clock.at(at), Clock.at(now))
+    let days: i64 = (at - at % 86_400i64 - (now - now % 86_400i64)) / 86_400i64
+    let time: str = "${a.hour}:${two(a.minute)}"
+    if days == 0i64 { return "today at $time" }
+    if days == 1i64 { return "tomorrow at $time" }
+    let week: i64 = (at / 86_400i64 + 4i64) % 7i64
+    let day: str = DAY_NAMES[week.to_u64()][0u64..3u64].clone()
+    let month: str = MONTH_NAMES[(a.month - 1i64).to_u64()][0u64..3u64].clone()
+    "$day ${a.day} $month${if a.year == n.year { "" } else { " ${a.year}" }} at $time"
+}
+
+priv fn draw_line_field(mut v: ui.View<Msg>, c: JobCard, f: u64, hint: str, wide: f32, k: Inks) {
+    let text: str = c.text_of(f)
+    let on: bool = c.field == .Some(f)
+    v.row("f$f", ui.Box { style: if on { k.writing } else { k.field }, w: .Fixed { pt: wide }, h: .Fixed { pt: 26.0 }, align: .Center, pad: ui.Insets { left: 8.0, right: 8.0 } }) { mut v =>
+        v.on_click(Msg.JobCard(f, 0u64))
+        v.describe(0u8, hint)
+        let fits: u64 = letters(wide - 24.0, 12.5)
+        let at: u64 = std.num.min(c.caret, text.len())
+        if on {
+            v.text("a", ui.tokens.fit(untrusted_text(text[0u64..at], 2000u64), fits, .Left), k.line)
+            v.text("c", "▏", k.strong)
+            v.text("b", ui.tokens.fit(untrusted_text(text[at..], 2000u64), fits.saturating_sub(text[0u64..at].char_count()), .Right), k.line)
+        } else if text.is_empty() { v.text("h", ui.tokens.fit(hint, fits, .Right), k.dim) } else { v.text("t", ui.tokens.fit(untrusted_text(text, 2000u64), fits, .Left), k.line) }
+    }
+}
+
+priv fn draw_choices(mut v: ui.View<Msg>, key: str, names: Vec<str>, on: u64, what: u64, k: Inks) {
+    v.row(key, ui.Box { w: .Fill, gap: 4.0 }) { mut v =>
+        for i in 0..names.len() { draw_press(mut v, "c$i", names[i], names[i].char_count().to_f32() * 7.2 + 20.0, i == on, k, .JobCard(what, i)) }
+    }
+}
+
+/// Text in rows, with the caret if it is being written, and no more of it than
+/// the card has room for.
+priv fn draw_text(mut v: ui.View<Msg>, text: str, caret: Option<u64>, shown: u64, k: Inks) {
+    let rows: Vec<(u64, u64)> = wrapped(text, PROMPT_COLS)
+    let at: u64 = caret ?? 0u64
+    let here: u64 = row_of(rows, at)
+    let from: u64 = if here >= shown { here + 1u64 - shown } else { 0u64 }
+    for i in from..std.num.min(rows.len(), from + shown) {
+        v.row_at("line", i, ui.Box { w: .Fill, h: .Fixed { pt: 17.0 }, align: .Center }) { mut v =>
+            let (a, b): (u64, u64) = rows[i]
+            if caret is .Some(_) && i == here {
+                v.text("a", untrusted_text(text[a..at], 400u64), k.line)
+                v.text("c", "▏", k.strong)
+                v.text("b", untrusted_text(text[at..b], 400u64), k.line)
+            } else { v.text("t", untrusted_text(text[a..b], 400u64), k.line) }
+        }
+    }
+}
+
+pub fn draw_job_card(m: Model, c: JobCard, mut v: ui.View<Msg>) {
+    let p: view Palette = m.palette
+    let k: Inks = card_inks(m, mut v)
+    let card: ui.StyleId = v.style(ui.Style { bg: .Some(ink(p.raised, 1.0)), border: .Some(ink(p.accent, 0.6)), border_w: 1.0, radius: 10.0, clip_children: true })
+    let shade: ui.StyleId = v.style(ui.Style { bg: .Some(ink(0u32, 0.35)) })
+    let title: ui.StyleId = words(mut v, stand(p.text, p.raised, 4.5), 15.0, ui.FACE_SEMIBOLD)
+    let head: ui.StyleId = words(mut v, stand(p.accent, p.raised, 4.5), 11.5, ui.FACE_SEMIBOLD)
+    let bad: ui.StyleId = words(mut v, stand(p.bad, p.raised, 4.5), 12.0, ui.FACE_MEDIUM)
+    let w: f32 = std.f32.min(CARD_W, m.w - 24.0)
+    let wall: i64 = m.jobs.zone.wall(m.wall.to_i64())
+    v.col("jobcard", ui.Box { style: shade, w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+        v.on_click(Msg.Nothing)
+        v.col("card", ui.Box { style: card, w: .Fixed { pt: w }, gap: 7.0, pad: ui.Insets { left: 18.0, right: 18.0, top: 16.0, bottom: 14.0 } }) { mut v =>
+            v.describe_dialog()
+            if c.review is .Some(_) {
+                draw_review(m, c, w - 36.0, k, title, head, bad, mut v)
+                return
+            }
+            v.text("title", if c.was.is_empty() { "New job" } else { "Edit job" }, title)
+            v.text("about", "Tell an agent what to do and when. Each run opens as a tab you can come back to.", k.dim)
+            v.text("h1", "What should it do?", head)
+            v.col("prompt", ui.Box { style: if c.field == .Some(F_PROMPT) { k.writing } else { k.field }, w: .Fill, h: .Fixed { pt: PROMPT_ROWS.to_f32() * 17.0 + 12.0 }, pad: ui.Insets { left: 8.0, right: 8.0, top: 6.0, bottom: 6.0 } }) { mut v =>
+                v.on_click(Msg.JobCard(F_PROMPT, 0u64))
+                v.describe(0u8, "What should it do?")
+                if c.prompt.is_empty() && c.field != .Some(F_PROMPT) { v.text("h", "Triage the new issues and draft replies", k.dim) } else {
+                    draw_text(mut v, c.prompt, if c.field == .Some(F_PROMPT) { .Some(std.num.min(c.caret, c.prompt.len())) } else { .None }, PROMPT_ROWS, k)
+                }
+            }
+            v.text("h2", "Who", head)
+            v.row("who", ui.Box { w: .Fill, gap: 10.0, align: .Center }) { mut v =>
+                v.row("agents", ui.Box { w: .Fixed { pt: 300.0 } }) { mut v => draw_choices(mut v, "a", ["Claude Code", "Codex", "Gemini CLI"], HELPERS.find_index(|h| h == c.agent) ?? 0u64, J_AGENT, k) }
+                draw_line_field(mut v, c, F_MODEL, "Its usual model", 180.0, k)
+            }
+            v.text("h3", "When", head)
+            draw_choices(mut v, "kind", ["Once", "Every hour", "Every day", "Weekdays", "Every week", "Cron line"], c.kind, J_KIND, k)
+            if c.kind == 4u64 {
+                draw_choices(mut v, "day", ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], c.day, J_DAY, k)
+            }
+            let next: str = match c.job() {
+                .Ok(j) => match j.next(m.wall.to_i64(), m.jobs.zone) { .Some(t) => "${if c.kind == 0u64 { "Runs once" } else { "First run" }}: ${said_when(m.jobs.zone.wall(t), wall)}", .None => "That time has passed" },
+                .Err(_) => "",
+            }
+            v.row("at", ui.Box { w: .Fill, h: .Fixed { pt: 26.0 }, gap: 10.0, align: .Center }) { mut v =>
+                if c.kind == 5u64 { draw_line_field(mut v, c, F_CRON, "minute hour day month weekday", 240.0, k) } else if c.kind == 0u64 { draw_line_field(mut v, c, F_AT, "2026-12-05 09:00", 160.0, k) } else if c.kind != 1u64 { draw_line_field(mut v, c, F_AT, "09:00", 70.0, k) } else { v.text("hour", "On the hour.", k.line) }
+                v.text("next", next, k.dim)
+            }
+            v.row("more", ui.Box { style: k.plain, w: .Fixed { pt: 170.0 }, h: .Fixed { pt: 24.0 }, gap: 6.0, align: .Center, pad: ui.Insets { left: 8.0, right: 0.0 } }) { mut v =>
+                v.on_click(Msg.JobCard(J_MORE, 0u64))
+                v.describe(0u8, "Advanced settings, ${if c.more { "open" } else { "closed" }}")
+                v.text("v", if c.more { "▾" } else { "▸" }, k.line)
+                v.text("t", "Advanced settings", k.line)
+            }
+            if c.more {
+                v.row("place", ui.Box { w: .Fill, gap: 10.0, align: .Center }) { mut v =>
+                    draw_line_field(mut v, c, F_NAME, "Name", 200.0, k)
+                    draw_line_field(mut v, c, F_FOLDER, "Folder", w - 36.0 - 210.0, k)
+                }
+                v.row("run", ui.Box { w: .Fill, gap: 10.0, align: .Center }) { mut v =>
+                    v.text_box("t", "Each run uses", .Fixed { pt: 92.0 }, .Hug, k.dim)
+                    draw_choices(mut v, "tree", ["This folder", "Its own worktree"], if c.tree { 1u64 } else { 0u64 }, J_TREE, k)
+                }
+                v.row("may", ui.Box { w: .Fill, gap: 10.0, align: .Center }) { mut v =>
+                    v.text_box("t", "It may", .Fixed { pt: 92.0 }, .Hug, k.dim)
+                    let all: Vec<str> = [if c.agent == Helper.Gemini { "Use CLI default" } else { "Read only" }, "Edit files"]
+                    if c.agent.allowed(.Run) is .Some(_) { all.push("Edit and run commands") }
+                    draw_choices(mut v, "m", all, match c.may { .Read => 0u64, .Edit => 1u64, .Run => 2u64 }, J_MAY, k)
+                }
+                v.text("note", if c.may != May.Run { "When the agent asks for approval, the run waits for you." } else if c.agent == Helper.Codex { "Automatic review requires a Codex CLI with --approve-for-me." } else { "Claude Code reviews command requests automatically." }, k.dim)
+                v.row("late", ui.Box { w: .Fill, h: .Fixed { pt: 22.0 }, gap: 8.0, align: .Center }) { mut v =>
+                    v.on_click(Msg.JobCard(J_LATE, 0u64))
+                    v.describe(0u8, "If the PC was asleep, run once when it wakes, ${if c.catch_up { "on" } else { "off" }}")
+                    v.text("m", if c.catch_up { "■" } else { "□" }, k.line)
+                    v.text("t", "If the PC was asleep or Scry closed, run once after", k.line)
+                }
+            }
+            if !c.problem.is_empty() { v.text("bad", untrusted_text(c.problem, 200u64), bad) }
+            v.row("buttons", ui.Box { w: .Fill, h: .Fixed { pt: 32.0 }, gap: 8.0, align: .Center }) { mut v =>
+                if !c.was.is_empty() {
+                    draw_press(mut v, "bin", "Recycle Bin…", 104.0, false, k, .JobCard(J_BIN, 0u64))
+                    draw_press(mut v, "file", "Open its file", 104.0, false, k, .JobCard(J_FILE, 0u64))
+                }
+                v.spacer("gap", .Fill, .Fixed { pt: 1.0 })
+                draw_press(mut v, "no", "Cancel (Esc)", 110.0, false, k, .No)
+                draw_press(mut v, "yes", if c.was.is_empty() { "Schedule (Ctrl+Enter)" } else { "Save (Ctrl+Enter)" }, 168.0, true, k, .JobCard(J_SAVE, 0u64))
+            }
+        }
+    }
+}
+
+/// All that a job would do, before it may: who, where, with what leave, when, and
+/// every word of its prompt.
+priv fn draw_review(m: Model, c: JobCard, w: f32, k: Inks, title: ui.StyleId, head: ui.StyleId, bad: ui.StyleId, mut v: ui.View<Msg>) {
+    v.text("title", "Approve “${untrusted_text(c.was, 64u64)}”?", title)
+    v.text("about", if c.changed { "Its file changed since it was approved." } else { "Its file was written outside this window." }, k.dim)
+    let cadence: str = match c.job() { .Ok(j) => j.cadence(), .Err(why) => why.clone() }
+    let may: str = match c.may {
+        .Read => if c.agent == Helper.Gemini { "What Gemini CLI allows by default" } else { "Read only" },
+        .Edit => "Edit files. Anything else waits for you",
+        .Run => "Edit files and run commands, which the agent reviews by itself",
+    }
+    for (name, text) in [
+        ("Agent", "${c.agent.label()}${if c.model.is_empty() { "" } else { " · ${c.model}" }}"), ("Folder", "${c.folder}${if c.tree { ", in a new worktree each time" } else { "" }}"), ("It may", may), ("When", cadence),
+    ] {
+        v.row(name, ui.Box { w: .Fill, h: .Fixed { pt: 20.0 }, gap: 8.0, align: .Center }) { mut v =>
+            v.text_box("n", name, .Fixed { pt: 60.0 }, .Hug, k.dim)
+            v.text("t", ui.tokens.fit(untrusted_text(text, 300u64), letters(w - 70.0, 12.5), .Left), k.line)
+        }
+    }
+    let rows: u64 = wrapped(c.prompt, PROMPT_COLS).len()
+    v.text("h", "Prompt", head)
+    v.col("frame", ui.Box { style: k.field, w: .Fill, h: .Fixed { pt: std.f32.min(rows.to_f32() * 17.0 + 12.0, std.f32.max(120.0, m.h - 360.0)) }, pad: ui.Insets { left: 8.0, right: 8.0, top: 6.0, bottom: 6.0 } }) { mut v =>
+        v.scroll("prompt", ui.Box { w: .Fill, h: .Fill }) { mut v => draw_text(mut v, c.prompt, .None, rows, k) }
+    }
+    if !c.problem.is_empty() { v.text("bad", untrusted_text(c.problem, 200u64), bad) }
+    v.row("buttons", ui.Box { w: .Fill, h: .Fixed { pt: 32.0 }, gap: 8.0, align: .Center }) { mut v =>
+        draw_press(mut v, "edit", "Edit…", 70.0, false, k, .JobCard(J_EDIT, 0u64))
+        v.spacer("gap", .Fill, .Fixed { pt: 1.0 })
+        draw_press(mut v, "no", "Cancel (Esc)", 110.0, false, k, .No)
+        draw_press(mut v, "run", "Approve and run now", 150.0, false, k, .JobCard(J_APPROVE_RUN, 0u64))
+        draw_press(mut v, "yes", "Approve (Enter)", 124.0, true, k, .JobCard(J_APPROVE, 0u64))
+    }
+}
+
+// ---- its rows in the panel
+
+pub fn Run.colour(r: Run, p: Palette) -> u32 {
+    match r.how { "working" => p.accent, "waiting" => p.warn, "done" => p.good, "failed" => p.bad, _ => p.dim }
+}
+
+pub fn Run.words(r: Run) -> str {
+    let how: str = match r.how {
+        "working" => "working", "waiting" => "waiting for you", "done" => "finished", "failed" => "failed", "stopped" => "stopped",
+        "missed" => "missed", "skipped" => "skipped: the run before was still going", _ => "did not run: not approved",
+    }
+    if r.why.is_empty() { how } else { "$how: ${r.why}" }
+}
+
+/// One thing to say of the whole section: what most needs the user.
+pub fn jobs_note(m: Model) -> str {
+    let (waiting, asks, broken): (u64, u64, u64) = (0u64, 0u64, 0u64)
+    for i in 0..m.jobs.list.len() {
+        if m.jobs.list[i].job is .None { broken += 1u64 } else if !m.jobs.is_approved(i) { asks += 1u64 }
+        for r in m.jobs.history(m.jobs.list[i].name).runs {
+            if r.how == "waiting" { waiting += 1u64 }
+        }
+    }
+    if broken > 0u64 { "file error" } else if asks > 0u64 { "needs approval" } else if waiting > 0u64 { "$waiting waiting" } else if m.jobs.list.is_empty() { "" } else { "${m.jobs.list.len()}" }
+}
+
+pub fn draw_jobs(m: Model, w: f32, mut v: ui.View<Msg>) {
+    let p: view Palette = m.palette
+    let press: ui.StyleId = v.style(ui.Style { hover_bg: .Some(ink(p.tab, 1.0)), radius: 4.0, clip_children: true })
+    let button: ui.StyleId = v.style(ui.Style { bg: .Some(ink(p.tab, 1.0)), hover_bg: .Some(ink(p.line, 1.0)), radius: 4.0 })
+    let line: ui.StyleId = words(mut v, stand(p.tab_text, p.bar, 4.5), 11.5, ui.FACE_MEDIUM)
+    let quiet: ui.StyleId = words(mut v, p.bar_text, 10.5, ui.FACE_REGULAR)
+    let wall: i64 = m.wall.to_i64()
+    v.col("jobs", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+        for i in 0..m.jobs.list.len() {
+            let f: view JobFile = m.jobs.list[i]
+            let h: History = m.jobs.history(f.name)
+            let good: bool = m.jobs.is_approved(i)
+            let tint: u32 = if f.job is .None { p.bad } else if !good { p.warn } else if h.runs.is_empty() { p.dim } else { h.runs[0u64].colour(p) }
+            let under: str = match f.job {
+                .None => f.why.clone(),
+                .Some(j) => if !good { "Needs your approval · ${j.cadence()}" } else if j.paused { "Paused · ${j.cadence()}" } else if !h.runs.is_empty() && (h.runs[0u64].is_live() || !h.runs[0u64].why.is_empty()) { h.runs[0u64].words() } else {
+                    match j.next(wall, m.jobs.zone) { .None => j.cadence(), .Some(t) => {
+                        // The time is in the cadence already, unless that is a cron line.
+                        let said: str = said_when(m.jobs.zone.wall(t), m.jobs.zone.wall(wall))
+                        let day: str = said[0u64..said.find(" at ") ?? said.len()].clone()
+                        if j.cadence().contains(" at ") { "${j.cadence()} · $day" } else { "${j.cadence()} · next $said" }
+                    } }
+                },
+            }
+            let login: bool = !h.runs.is_empty() && h.runs[0u64].why.ends_with("not signed in")
+            v.col_ix(i, ui.Box { style: press, w: .Fill, h: .Fixed { pt: 42.0 }, pad: ui.Insets { left: 6.0, right: 6.0, top: 3.0, bottom: 2.0 } }) { mut v =>
+                v.on_click(Msg.JobDo(i, DO_OPEN))
+                v.describe(0u8, "${untrusted_text(f.name, 64u64)}, $under")
+                v.row("top", ui.Box { w: .Fill, h: .Fixed { pt: 20.0 }, gap: 6.0, align: .Center }) { mut v =>
+                    v.text_box("m", if h.runs.is_empty() { "○" } else { "●" }, .Fixed { pt: 11.0 }, .Hug, words(mut v, stand(tint, p.bar, 3.0), 11.0, ui.FACE_SEMIBOLD))
+                    let agent: str = match f.job { .Some(j) => j.agent.label(), .None => "" }
+                    v.text_box("n", ui.tokens.fit("${untrusted_text(f.name, 64u64)}  ", letters(w - 140.0, 11.5), .Right), .Fill, .Hug, line)
+                    if f.job is .Some(j) && m.jobs.ours {
+                        for (name, wide, what) in [(if login { "Sign in" } else { "Run" }, if login { 52.0f32 } else { 34.0f32 }, if login { DO_SIGN_IN } else { DO_RUN }), (if j.paused { "Resume" } else { "Pause" }, if j.paused { 54.0f32 } else { 46.0f32 }, DO_PAUSE)] {
+                            v.row_at("do", what, ui.Box { style: button, w: .Fixed { pt: wide }, h: .Fixed { pt: 18.0 }, align: .Center, justify: .Center }) { mut v =>
+                                v.on_click(Msg.JobDo(i, what))
+                                v.describe(0u8, "$name ${untrusted_text(f.name, 64u64)}, $agent")
+                                v.text("t", name, quiet)
+                            }
+                        }
+                    }
+                }
+                v.row("below", ui.Box { w: .Fill, h: .Fixed { pt: 17.0 }, gap: 3.0, align: .Center, pad: ui.Insets { left: 17.0, right: 0.0 } }) { mut v =>
+                    let shown: u64 = std.num.min(h.runs.len(), 7u64)
+                    v.text_box("u", ui.tokens.fit(untrusted_text(under, 200u64), letters(w - 32.0 - shown.to_f32() * 14.0, 10.5), .Right), .Fill, .Hug, quiet)
+                    for back in 0..shown {
+                        let r: u64 = shown - 1u64 - back
+                        v.row_at("run", r, ui.Box { w: .Fixed { pt: 11.0 }, h: .Fixed { pt: 15.0 } }) { mut v =>
+                            let run: view Run = h.runs[r]
+                            let ran: bool = run.started != 0i64
+                            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(1.0, 3.0, 9.0, 9.0), fill: ink(run.colour(p), if ran { 1.0 } else { 0.0 }), radius: 2.0, border_w: if ran { 0.0 } else { 1.0 }, border_color: ink(p.dim, 1.0) })
+                            v.on_click(Msg.JobRun(i, r))
+                            v.describe(0u8, "${said_when(m.jobs.zone.wall(run.due), m.jobs.zone.wall(wall))}, ${run.words()}")
+                        }
+                    }
+                }
+            }
+        }
+        v.row("new", ui.Box { style: press, w: .Fill, h: .Fixed { pt: 24.0 }, gap: 6.0, align: .Center, pad: ui.Insets { left: 6.0, right: 6.0 } }) { mut v =>
+            if m.jobs.ours { v.on_click(Msg.NewJob) }
+            v.text_box("m", if m.jobs.ours { "+" } else { "" }, .Fixed { pt: 11.0 }, .Hug, line)
+            v.text("t", if m.jobs.ours { "New job" } else { "Another Scry window runs these" }, quiet)
+        }
+    }
+}

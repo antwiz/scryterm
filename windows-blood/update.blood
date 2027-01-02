@@ -1,0 +1,313 @@
+/// Replacing Scry with a newer release, as the Mac does through Sparkle: nothing
+/// is fetched or installed without a click, and nothing is believed that the
+/// release key did not sign.
+///
+/// Only a release has an `updates` file beside `Scry.exe`, which `release.ps1`
+/// writes: where to ask, and the public half of that key. A build from a
+/// checkout can tell of a new version and never replaces itself.
+///
+/// Scry asks with Windows' own curl and unpacks with its own tar. The signature
+/// is ECDSA on P-256, which every Windows 10 can check by itself.
+namespace scry
+
+pub extern service Crypt {
+    fn open(mut alg: u64, @ptr name: [u16], by: u64, flags: u32) -> i32 = "BCryptOpenAlgorithmProvider"
+    fn shut(alg: u64, flags: u32) -> i32 = "BCryptCloseAlgorithmProvider"
+    fn import_key(alg: u64, with: u64, @ptr kind: [u16], mut key: u64, @ptr blob: [u8], n: u32, flags: u32) -> i32 = "BCryptImportKeyPair"
+    fn drop_key(key: u64) -> i32 = "BCryptDestroyKey"
+    fn verify(key: u64, padding: u64, @ptr hash: [u8], hash_n: u32, @ptr signature: [u8], n: u32, flags: u32) -> i32 = "BCryptVerifySignature"
+    fn hash(alg: u64, secret: u64, secret_n: u32, @ptr data: [u8], n: u32, @ptr mut out: [u8], out_n: u32) -> i32 = "BCryptHash"
+}
+
+/// Where a release asks, and the key that what it hears must be signed with.
+pub struct Channel {
+    pub feed: str,
+    pub key: Vec<u8>,
+}
+
+/// What a feed offers.
+@derive(std.Json)
+pub struct Offer {
+    pub version: str = "",
+    pub url: str = "",
+    pub size: u64 = 0u64,
+    pub sha256: str = "",
+    pub notes: str = "",
+}
+
+/// How far an update has got.
+pub struct Renewal {
+    pub offer: Option<Offer> = .None,
+    /// Scry's folder, once the new one is unpacked in it.
+    pub ready: str = "",
+    /// Whether the user is still to be asked about restarting.
+    pub asks: bool = false,
+}
+
+/// What the key signs begins so, and a signature made for anything else is
+/// none for this.
+pub const SIGNED_AS: str = "scry for windows update\n"
+priv const ZIP_MAX: u64 = 268_435_456u64
+
+pub fn from_hex(text: str) -> Vec<u8> {
+    let out: Vec<u8> = []
+    if text.len() % 2u64 != 0u64 { return out }
+    let half: u8 = 0u8
+    for i in 0..text.len() {
+        let b: u8 = std.text.ascii_lower(text.byte(i))
+        let n: u8 = if b >= '0' && b <= '9' { b - '0' } else if b >= 'a' && b <= 'f' { b - 'a' + 10u8 } else { return [] }
+        if i % 2u64 == 0u64 { half = n << 4u8 } else { out.push(half | n) }
+    }
+    out
+}
+
+pub fn sha256(data: [u8]) -> Vec<u8> needs { Crypt } {
+    let alg: u64 = 0u64
+    let name: Vec<u16> = std.sys.utf8_to_utf16_nul("SHA256")
+    if Crypt.open(mut alg, name, 0u64, 0u32) != 0i32 { return [] }
+    let out: Vec<u8> = std.Vec.filled(32u64, 0u8)
+    let did: i32 = Crypt.hash(alg, 0u64, 0u32, data, data.len().to_u32(), mut out.view_of_mut(), 32u32)
+    let _ = Crypt.shut(alg, 0u32)
+    if did == 0i32 { out } else { [] }
+}
+
+/// Whether `key`, a point on P-256 as its two numbers, signed `data`.
+pub fn is_signed(data: [u8], signature: Vec<u8>, key: Vec<u8>) -> bool needs { Crypt } {
+    if key.len() != 64u64 || signature.len() != 64u64 { return false }
+    let hash: Vec<u8> = sha256(data)
+    if hash.len() != 32u64 { return false }
+    // `BCRYPT_ECCKEY_BLOB` of a public ECDSA key on P-256.
+    let blob: Vec<u8> = ['E', 'C', 'S', '1', 32u8, 0u8, 0u8, 0u8]
+    for b in key { blob.push(b) }
+    let (alg, made): (u64, u64) = (0u64, 0u64)
+    let name: Vec<u16> = std.sys.utf8_to_utf16_nul("ECDSA_P256")
+    let kind: Vec<u16> = std.sys.utf8_to_utf16_nul("ECCPUBLICBLOB")
+    if Crypt.open(mut alg, name, 0u64, 0u32) != 0i32 { return false }
+    let good: bool = false
+    if Crypt.import_key(alg, 0u64, kind, mut made, blob.view_of(), 72u32, 0u32) == 0i32 {
+        good = Crypt.verify(made, 0u64, hash.view_of(), 32u32, signature.view_of(), 64u32, 0u32) == 0i32
+        let _ = Crypt.drop_key(made)
+    }
+    let _ = Crypt.shut(alg, 0u32)
+    good
+}
+
+pub fn Channel.read(text: str) -> Option<Channel> {
+    let c: Channel = Channel { feed: "", key: [] }
+    for raw in std.text.lines(text) {
+        let line: str = raw.trim().clone()
+        let at: u64 = line.find("=") ?? line.len()
+        if at == line.len() { continue }
+        let (name, value): (str, str) = (line[0u64..at].trim().clone(), line[at + 1u64..].trim().clone())
+        if name == "feed" { c.feed = value } else if name == "key" { c.key = from_hex(value) }
+    }
+    if c.key.len() != 64u64 || scheme_of(c.feed).is_empty() { .None } else { .Some(c) }
+}
+
+/// What curl may speak for an address: https, or http with this PC alone, for
+/// trying an update out.
+priv fn scheme_of(url: str) -> str {
+    if !is_plain_address(url) { return "" }
+    if url.starts_with("https://") { "=https" } else if url.starts_with("http://127.0.0.1:") { "=http" } else { "" }
+}
+
+/// What a feed says, if the key signed it: a line of JSON, and a line of the
+/// signature.
+pub fn Offer.read(text: str, key: Vec<u8>) -> Option<Offer> needs { Crypt } {
+    let lines: Vec<str> = []
+    for l in std.text.lines(text) { lines.push(l.trim().clone()) }
+    if lines.len() < 2u64 { return .None }
+    let told: str = "$SIGNED_AS${lines[0u64]}"
+    if !is_signed(std.bytes.of_str(told), from_hex(lines[1u64]), key) { return .None }
+    let o: Offer = try { std.json.decode<Offer>(lines[0u64])? } catch { std.json.Bad { .. } => return .None }
+    if o.size == 0u64 || o.size > ZIP_MAX || from_hex(o.sha256).len() != 32u64 || scheme_of(o.url).is_empty() { return .None }
+    .Some(o)
+}
+
+/// This Scry's channel, if it is a release.
+pub fn channel(app: App) -> Option<Channel> needs { std.sys.Fs } {
+    if app.program.is_empty() { return .None }
+    Channel.read(read_file("${folder_of(app.program)}\\updates"))
+}
+
+priv fn curl(mut app: App, kind: Errand, url: str, into: str, most: u64, now: u64) -> bool needs { Desk } {
+    let root: str = std.sys.Env.var_non_empty("SystemRoot") ?? "C:\\Windows"
+    let args: Vec<str> = ["--silent", "--fail", "--location", "--proto", scheme_of(url), "--max-time", if into.is_empty() { "12" } else { "290" }, "--max-filesize", "$most"]
+    if !into.is_empty() {
+        args.push("--output")
+        args.push(into.clone())
+    }
+    args.push(url.clone())
+    begin(mut app.errands, kind, "", "$root\\System32\\curl.exe", args, now)
+}
+
+pub fn ask_channel(mut app: App, c: Channel, now: u64) -> bool needs { Desk } { curl(mut app, .Newest, c.feed, "", 1_000_000u64, now) }
+
+priv fn say_so(mut app: App, what: str) {
+    app.m.note = what.clone()
+    app.m.dirty = true
+}
+
+/// The feed has answered: offers what is newer, if this is no old feed kept and
+/// played back.
+pub fn take_offer(mut app: App, text: str, c: Channel, now: u64) needs { Desk } {
+    let .Some(o) = Offer.read(text, c.key) else {
+        if app.asked_new { say_so(mut app, "The list of versions is not signed by Scry's key, so it was not used") }
+        return
+    }
+    if !is_newer(o.version, VERSION) {
+        if app.asked_new { say_so(mut app, "This is the newest Scry, $VERSION") }
+        return
+    }
+    // A card nobody asked for would take the Enter of whatever is being typed.
+    if !app.asked_new || app.m.chooser is .Some(_) {
+        say_so(mut app, "Scry ${o.version} is out. “Look for a new version” installs it")
+        return
+    }
+    let notes: str = untrusted_text(o.notes, 400u64)
+    app.m.chooser = .Some(Chooser.Ask {
+        question: "Install Scry ${untrusted_text(o.version, 20u64)}?",
+        detail: "${if notes.is_empty() { "" } else { "$notes " }}This is $VERSION. Scry asks again before it restarts.",
+        yes: "Download", then: .FetchNew, save: false,
+    })
+    app.renewal = Renewal { offer: .Some(o) }
+    app.m.note = ""
+    arrange(mut app, now)
+}
+
+/// Fetches what was offered into Scry's own folder, which must be one it may
+/// change: the files are moved into place later, and a move cannot cross disks.
+pub fn fetch_new(mut app: App, now: u64) needs { Desk } {
+    let .Some(o) = app.renewal.offer else { return }
+    let folder: str = folder_of(app.program)
+    let aside: str = "$folder\\.update"
+    let clear: bool = try {
+        if std.sys.Fs.exists(aside)? { std.sys.Fs.remove_tree(aside)? }
+        std.sys.Fs.make_dir_all("$aside\\new")?
+        true
+    } catch { std.sys.IoError { .. } => false }
+    if !clear {
+        say_so(mut app, "Scry may not change its own folder, $folder. Unpack the new version there yourself, from $SITE")
+        return
+    }
+    let (url, size, version): (str, u64, str) = (o.url.clone(), o.size, untrusted_text(o.version, 20u64))
+    say_so(mut app, if curl(mut app, .Fetched, url, "$aside\\scry.zip", size, now) { "Downloading Scry $version…" } else { "Could not start the download" })
+}
+
+/// The download has ended: what came must be what was signed, to the byte.
+pub fn take_fetched(mut app: App, ok: bool, now: u64) needs { Desk } {
+    let .Some(o) = app.renewal.offer else { return }
+    let aside: str = "${folder_of(app.program)}\\.update"
+    let zip: str = "$aside\\scry.zip"
+    let (size, want): (u64, Vec<u8>) = (o.size, from_hex(o.sha256))
+    let good: bool = ok && (try {
+        let all: std.bytes.Bytes = std.sys.Fs.read_regular_bounded(zip, size)?
+        all.len() == size && sha256(all.view_of()) == want
+    } catch { std.sys.IoError { .. } => false })
+    if !good {
+        clear_aside(aside)
+        app.renewal = Renewal {}
+        say_so(mut app, if ok { "The download is not what Scry's key signed, and was thrown away" } else { "The new version could not be downloaded" })
+        return
+    }
+    let root: str = std.sys.Env.var_non_empty("SystemRoot") ?? "C:\\Windows"
+    if !begin(mut app.errands, .Unpacked, "", "$root\\System32\\tar.exe", ["-xf", zip, "-C", "$aside\\new"], now) { say_so(mut app, "Could not unpack the new version") }
+}
+
+pub fn take_unpacked(mut app: App, ok: bool, now: u64) needs { Desk } {
+    let .Some(o) = app.renewal.offer else { return }
+    let version: str = untrusted_text(o.version, 20u64)
+    let folder: str = folder_of(app.program)
+    if !ok || !is_file("$folder\\.update\\new\\Scry.exe") {
+        clear_aside("$folder\\.update")
+        app.renewal = Renewal {}
+        say_so(mut app, "Could not unpack the new version")
+        return
+    }
+    app.renewal.ready = folder
+    app.renewal.asks = true
+    say_so(mut app, "Scry $version is ready")
+}
+
+/// Asks about restarting once the keys have been let alone.
+pub fn ask_when_quiet(mut app: App, now: u64) needs { Desk } {
+    if !app.renewal.asks || !app.m.focused || app.m.chooser is .Some(_) || since(app.last_active, now) < ASK_AFTER { return }
+    let _ = offer_ready(mut app, now)
+}
+
+priv fn ask_restart(mut app: App, version: str, now: u64) needs { Desk } {
+    app.renewal.asks = false
+    app.m.note = ""
+    app.m.chooser = .Some(Chooser.Ask {
+        question: "Restart into Scry $version?",
+        detail: "Your tabs and folders come back. What is running in them stops, and Scry asks about that first.",
+        yes: "Restart", then: .Renew, save: false,
+    })
+    arrange(mut app, now)
+}
+
+/// One that is already here only has to be agreed to. True if so.
+pub fn offer_ready(mut app: App, now: u64) -> bool needs { Desk } {
+    if app.renewal.ready.is_empty() { return false }
+    let version: str = match app.renewal.offer { .Some(o) => untrusted_text(o.version, 20u64), .None => "" }
+    ask_restart(mut app, version, now)
+    true
+}
+
+priv fn clear_aside(aside: str) needs { std.sys.Fs } {
+    try { std.sys.Fs.remove_tree(aside)? } catch { std.sys.IoError { .. } => {} }
+}
+
+/// Moves one thing, waiting out a virus scanner that has it open.
+priv fn move_over(from: str, to: str) -> bool needs { std.sys.Fs, std.sys.Clock } {
+    for _ in 0..15u64 {
+        let did: bool = try {
+            std.sys.Fs.rename(from, to)?
+            true
+        } catch { std.sys.IoError { .. } => false }
+        if did { return true }
+        std.sys.Clock.sleep(std.time.millis(100i64))
+    }
+    false
+}
+
+/// Puts the new files where the old ones are. Windows lets a running program's
+/// file be moved, though not written over, so the old ones go aside until the
+/// next start. If any will not move, all go back.
+pub fn swap_in(folder: str) -> bool needs { std.sys.Fs, std.sys.Clock } {
+    let aside: str = "$folder\\.update"
+    let names: Vec<str> = []
+    try {
+        std.sys.Fs.make_dir_all("$aside\\old")?
+        for e in std.sys.Fs.list("$aside\\new")? { names.push(e.name.clone()) }
+    } catch { std.sys.IoError { .. } => return false }
+    if names.is_empty() { return false }
+    let did: Vec<(str, bool)> = []
+    for name in names {
+        let had: bool = try { std.sys.Fs.exists("$folder\\$name")? } catch { std.sys.IoError { .. } => true }
+        let out: bool = !had || move_over("$folder\\$name", "$aside\\old\\$name")
+        if out && move_over("$aside\\new\\$name", "$folder\\$name") {
+            did.push((name.clone(), had))
+            continue
+        }
+        if had && out { let _ = move_over("$aside\\old\\$name", "$folder\\$name") }
+        while did.try_pop() is .Some((back, was)) {
+            let _ = move_over("$folder\\$back", "$aside\\new\\$back")
+            if was { let _ = move_over("$aside\\old\\$back", "$folder\\$back") }
+        }
+        let _ = write_file("$aside\\failed", "$name\n")
+        return false
+    }
+    true
+}
+
+/// At a start: what the last one put aside goes, and how it went is said.
+pub fn after_swap(program: str) -> str needs { std.sys.Fs } {
+    let aside: str = "${folder_of(program)}\\.update"
+    let there: bool = try { std.sys.Fs.exists(aside)? } catch { std.sys.IoError { .. } => false }
+    if !there { return "" }
+    let failed: bool = is_file("$aside\\failed")
+    let did: bool = is_file("$aside\\old\\Scry.exe")
+    clear_aside(aside)
+    if failed { "Scry could not put the new version in place, and is as it was" } else if did { "This is now Scry $VERSION" } else { "" }
+}

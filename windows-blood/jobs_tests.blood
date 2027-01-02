@@ -1,0 +1,117 @@
+namespace scry
+
+priv const NIGHTLY: str = "---\r\nagent: claude\r\n# mine\r\nmodel: opus\r\nschedule: 0 9 * * *\r\nfolder: ~/src/app\r\nmay: read\r\n---\r\n- Triage the issues\r\n"
+
+priv fn nightly() -> Job {
+    match Job.read("nightly", NIGHTLY) { .Ok(j) => j.clone(), .Err(_) => Job { name: "", prompt: "", agent: .Gemini, when: .Once(0i64), folder: "" } }
+}
+
+priv fn utc() -> Zone { Zone { turns: [(0i64, 0i64)] } }
+priv fn moment(text: str) -> i64 { read_moment(text) ?? 0i64 }
+
+test "a job's file is read, and written so that it reads the same" {
+    let j: Job = nightly()
+    assert j.prompt == "- Triage the issues" && j.model == "opus" && j.may == May.Read && !j.tree && j.catch_up && !j.paused
+    assert j.cadence() == "Every day at 9:00"
+    assert j.place("C:\\Users\\me") == .Some("C:\\Users\\me\\src\\app")
+    let .Ok(again) = Job.read("nightly", j.file()) else { assert false; return }
+    assert again.file() == j.file()
+    let .Ok(once) = Job.read("x", "---\nagent: codex\nonce: 2026-12-05 09:00\nfolder: C:\\a\neach-run: worktree\n---\nhi") else { assert false; return }
+    assert once.cadence() == "Once, on 5 December 2026 at 9:00" && once.tree && once.may == May.Edit
+}
+
+test "a file that is no job says why" {
+    for (text, why) in [
+        ("hello", "begins with"), ("---\nagent: bob\n---\nx", "agent"), ("---\nagent: claude\nfolder: c:\\\n---\nx", "schedule"),
+        ("---\nagent: claude\nschedule: 0 9 * * *\n---\nx", "folder"), ("---\nagent: claude\nschedule: 0 9 * * *\nfolder: c:\\\n---\n", "prompt"),
+        ("---\nagent: gemini\nschedule: 0 9 * * *\nfolder: c:\\\nmay: run\n---\nx", "automatic command review"),
+        ("---\nagent: claude\nschedule: 0 9 * * *\nrepeats: false\nfolder: c:\\\n---\nx", "once"),
+    ] {
+        assert Job.read("x", text) is .Err(said) && said.contains(why)
+    }
+}
+
+test "pausing a job leaves the rest of its file alone" {
+    let paused: str = with_job_key(NIGHTLY, "paused", "true")
+    assert paused == std.text.replace(NIGHTLY, "may: read\r\n", "may: read\r\npaused: true\r\n")
+    assert with_job_key(paused, "paused", "false") == std.text.replace(paused, "true", "false")
+    assert digest(paused) != digest(NIGHTLY) && digest("abc") == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+}
+
+test "names" {
+    assert name_for("Run the resize tests, and fix them") == "run-the-resize-tests" && name_for("日本語") == "job"
+    assert is_job_name("a-1") && !is_job_name("../a") && !is_job_name("A") && !is_job_name("nul") && !is_job_name("com1") && !is_job_name("-a") && !is_job_name("")
+}
+
+test "a job runs when due, once, and only if it is approved" {
+    let j: Job = nightly()
+    let h: History = History { name: "nightly", checked: moment("2026-12-01 10:00") }
+    let due: i64 = moment("2026-12-04 09:00")
+    assert decide(j, h, true, due + 2i64, utc()) == Due.Run { due, late: false }
+    // Three days went by: one run, and it says that it is late.
+    assert decide(j, h, true, due + 4000i64, utc()) == Due.Run { due, late: true }
+    assert decide(j, h, false, due + 2i64, utc()) == Due.Note { due, how: "unapproved" }
+    assert decide(j, h, true, moment("2026-12-02 08:59"), utc()) == Due.Nothing
+    let fresh: History = History { name: "nightly" }
+    assert decide(j, fresh, true, due + 2i64, utc()) == Due.Nothing
+    let busy: History = h.clone()
+    busy.runs = [Run { id: "b", due: 2i64, how: "skipped" }, Run { id: "a", due: 1i64, how: "waiting" }]
+    assert decide(j, busy, true, due + 2i64, utc()) == Due.Note { due, how: "skipped" }
+    let strict: Job = j.clone()
+    strict.catch_up = false
+    assert decide(strict, h, true, due + 4000i64, utc()) == Due.Note { due, how: "missed" }
+    strict.paused = true
+    assert decide(strict, h, true, due + 2i64, utc()) == Due.Nothing
+    // More than a week late is not worth running.
+    let monthly: Job = j.clone()
+    if Cron.read("0 9 1 * *") is .Ok(c) { monthly.when = .Again(c.clone()) }
+    assert decide(monthly, History { name: "m", checked: moment("2026-11-20 00:00") }, true, moment("2026-12-20 00:00"), utc()) == Due.Nothing
+}
+
+test "the ledger keeps thirty runs, and any that still goes" {
+    let l: Ledger = Ledger {}
+    l.record("a", Run { id: "live", due: 0i64, how: "waiting" })
+    for i in 1i64..40i64 { l.record("a", Run { id: "r$i", due: i, how: "skipped" }) }
+    assert l.jobs[0u64].runs.len() == 30u64 && l.find("live") is .Some(_) && l.find("r39") == .Some((0u64, 0u64)) && l.find("r5") is .None
+    let back: Ledger = try { std.json.decode<Ledger>(std.json.encode(l))? } catch { std.json.Bad { .. } => Ledger {} }
+    assert back == l
+    l.close_all(99i64)
+    let .Some((i, k)) = l.find("live") else { assert false; return }
+    assert l.jobs[i].runs[k].how == "stopped" && l.jobs[i].runs[k].ended == 99i64
+}
+
+test "a run is judged by its pane" {
+    assert judge(.Working, true, true, false, false) == .Some(("working", ""))
+    assert judge(.Idle, true, true, false, false) is .None
+    assert judge(.Idle, true, true, false, true) == .Some(("waiting", ""))
+    assert judge(.Idle, true, false, true, false) == .Some(("stopped", ""))
+    assert judge(.Idle, false, true, false, true) is .None
+    assert judge(.Idle, false, false, true, false) is .Some(_)
+}
+
+test "the command names the agent's limits, and never holds the prompt" {
+    let j: Job = nightly()
+    j.model = "o'pus"
+    assert j.command("C:\\a b\\p.txt", "s-1") == .Some("claude --model 'o''pus' --permission-mode plan --session-id s-1 '--' (Get-Content -Raw -Encoding UTF8 -LiteralPath 'C:\\a b\\p.txt')")
+    j.agent = .Gemini
+    j.may = .Run
+    assert j.command("p", "s") is .None
+    assert shell_word("a’; rm x") == "'a’’; rm x'" && shell_word("-x") == "'-x'" && shell_word("") == "''"
+    assert prompt_file("say \"hi\\\" c:\\") == " say \\\"hi\\\\\\\" c:\\\n"
+}
+
+test "only a worktree with nothing in it to lose is spare" {
+    let id: str = "0123456789012345678901234567890123456789"
+    let other: str = "1123456789012345678901234567890123456789"
+    let top: str = "# branch.oid $id\0# branch.head (detached)\0"
+    assert read_left(top, id) == (true, id.clone()) && read_left("$top! node_modules/\0! a/__pycache__/x.pyc\0", id).0
+    assert !read_left("$top! .env\0", id).0 && !read_left("$top? new.txt\0", id).0 && !read_left("${top}1 .M N... 100644 100644 100644 $id $id a.txt\0", id).0
+    // A commit no branch has would go with the worktree.
+    assert !read_left(top, other).0 && read_left("# branch.oid $id\0# branch.head fix\0", other).0 && !read_left("", id).0
+    assert excluding("a\n.scry/\n") is .None && excluding("a") == .Some("a\n.scry/\n")
+}
+
+test "what the agent says of its sign-in" {
+    assert is_signed_in("hello\r\n{\"loggedIn\": false, \"x\": 1}\r\n") == .Some(false)
+    assert is_signed_in("{\"loggedIn\":true}") == .Some(true) && is_signed_in("command not found") is .None && is_signed_in("{}") is .None
+}

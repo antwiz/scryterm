@@ -1,0 +1,881 @@
+/// What Scry does besides showing panes: asks git and others for the side panel,
+/// answers `scry-ctl`, notices agents coming and going, and tells the user when
+/// one wants them. Each is looked at on a turn of the loop and none waits.
+namespace scry
+
+priv const A_SECOND: u64 = 1_000_000_000u64
+
+// ---- the panel
+
+priv fn new_files(mut files: Vec<Changed>, before: Vec<Changed>, root: str) needs { std.sys.Fs } {
+    for i in 0..std.num.min(files.len(), 300u64) {
+        let path: str = "$root\\${std.text.replace(files[i].path, "/", "\\")}"
+        files[i].stamp = written_at(path)
+        if files[i].kind == Change.Deleted || files[i].binary { continue }
+        if before.find_index(|b| b.path == files[i].path) is .Some(b) && before[b].stamp == files[i].stamp {
+            files[i].lines = before[b].lines
+        } else {
+            let lines: u64 = 0u64
+            let text: str = read_file(path)
+            for k in 0..text.len() {
+                if text.byte(k) == '\n' { lines += 1u64 }
+            }
+            files[i].lines = lines
+        }
+        // Git counts no lines in a file it has not been told of.
+        if files[i].kind == Change.New { files[i].added = files[i].lines }
+    }
+}
+
+/// Which sections are on screen, in the panel, a pane or the dashboard.
+pub fn Model.sections_up(m: Model) -> [bool; 8] {
+    let up: [bool; 8] = [false, false, false, false, false, false, false, false]
+    if m.panel.open {
+        for i in 0..SECTIONS { up[i] = m.panel.sections[i] && !m.panel.out[i] }
+    }
+    if m.active < m.tabs.len() {
+        for p in m.tabs[m.active].panes {
+            match p.page {
+                .Section(i) => { up[i] = true }
+                .Board => {
+                    for i in 0..SECTIONS { up[i] = true }
+                }
+                _ => {}
+            }
+        }
+    }
+    up
+}
+
+/// The marks of the agents at work in a repository, and of all there are. A turn
+/// that ended a moment ago counts: what it wrote is found a little later.
+pub fn marks_at_work(m: Model, root: str, now: u64) -> (Vec<u64>, Vec<u64>) {
+    let working: Vec<u64> = []
+    let live: Vec<u64> = []
+    for t in m.tabs {
+        for p in t.panes {
+            let .Some(a) = p.agent else { continue }
+            live.push(a.mark)
+            if p.root == root && (p.turn.mood == Mood.Working || now < p.since + 3u64 * A_SECOND) { working.push(a.mark) }
+        }
+    }
+    (working, live)
+}
+
+pub const REST: u64 = 250u64 * MS
+
+priv fn agents_at_work(m: Model) -> bool {
+    if m.active >= m.tabs.len() { return false }
+    for p in m.tabs[m.active].panes {
+        if p.agent is .Some(_) { return true }
+    }
+    false
+}
+
+/// Asks about each open section when its time comes.
+priv fn ask(mut app: App, now: u64) needs { Desk } {
+    let root: str = app.m.panel.root.clone()
+    // Quickly while something is changing files, slowly behind other windows.
+    let quick: u64 = if app.m.any_working() || since(app.last_active, now) < 4u64 * A_SECOND { 2u64 } else if app.m.focused { 5u64 } else { 30u64 }
+    let open: [bool; 8] = app.m.sections_up()
+    // A section that is closed is read once, to know whether it is there at all.
+    if app.m.panel.open {
+        for i in [WORKTREES, CI, PORTS, CONTAINERS, HISTORY] { if !app.m.panel.out[i] && !app.m.panel.read[i] { open[i] = true } }
+        open[CHANGES] = true
+    }
+    follow_folder(mut app)
+    let failed: Option<u64> = .None
+    if (open[CHANGES] || open[FILES]) && now >= app.due[CHANGES] {
+        app.due[CHANGES] = now + quick * A_SECOND
+        if root.is_empty() {
+            let dir: str = app.m.tabs[app.m.active].panes[app.m.tabs[app.m.active].focus].dir.clone()
+            app.m.panel.files = read_tree(dir, app.m.panel.folders, [])
+            app.m.panel.read[FILES] = true
+            app.m.dirty = true
+        } else if !begin(mut app.errands, .Status, root, "git", git_args(root, ["status", "--porcelain=v2", "-z", "--untracked-files=all"]), now) {
+            failed = .Some(CHANGES)
+        }
+    }
+    if !root.is_empty() {
+        if open[HISTORY] && now >= app.due[HISTORY] {
+            app.due[HISTORY] = now + 10u64 * A_SECOND
+            if !begin(mut app.errands, .Tips, root, "git", git_args(root, ["rev-parse", "HEAD", "--branches", "--remotes", "--tags", "--symbolic-full-name", "HEAD"]), now) { failed = .Some(HISTORY) }
+        }
+        if open[WORKTREES] && now >= app.due[WORKTREES] {
+            app.due[WORKTREES] = now + 10u64 * A_SECOND
+            if !begin(mut app.errands, .Worktrees, root, "git", git_args(root, ["worktree", "list", "--porcelain"]), now) { failed = .Some(WORKTREES) }
+        }
+    }
+    if open[HISTORY] && !app.m.panel.past.picked.is_empty() && app.m.panel.past.picked_files() is .None && !is_running(app.errands, .CommitFiles) {
+        let hash: str = app.m.panel.past.picked.clone()
+        let _ = begin(mut app.errands, .CommitFiles, "$hash|$root", "git", git_args(root, ["show", "-U0", "--format=%H", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--first-parent", "-m", hash, "--"]), now)
+    }
+    if failed is .Some(i) { app.m.panel.why[i] = "Git is not installed, or not on PATH" }
+    if app.m.panel.open && open[CONTAINERS] && app.m.panel.why[CONTAINERS].is_empty() && app.m.panel.read[CONTAINERS] { follow_docker(mut app, now) }
+    for i in [CONTAINERS] {
+        if !open[i] || now < app.due[i] { continue }
+        // Docker says when something changes, and is asked now and then anyway.
+        app.due[i] = now + (if is_running(app.errands, .DockerEvents) { 60u64 } else { 10u64 }) * A_SECOND
+        let why: str = ask_docker(mut app, now)
+        if !why.is_empty() {
+            // It will not be there in a moment either.
+            app.m.panel.why[i] = why
+            app.m.panel.read[i] = true
+            app.due[i] = now + 300u64 * A_SECOND
+        }
+    }
+}
+
+/// Asks docker what there is, and says why not when it cannot.
+priv fn ask_docker(mut app: App, now: u64) -> str needs { std.sys.Process, std.sys.Env } {
+    if !app.settings.containers { return "Off in the settings" }
+    if begin(mut app.errands, .Containers, "", "docker", ["ps", "-a", "--no-trunc", "--format", "{{json .}}"], now) { "" } else { "Docker is not installed, or not on PATH" }
+}
+
+/// Listens for what changes while the section can be seen, and asks once what
+/// Docker calls itself.
+priv fn follow_docker(mut app: App, now: u64) needs { std.sys.Process, std.sys.Env } {
+    if is_running(app.errands, .DockerEvents) || now < app.events_due { return }
+    app.events_due = now + 30u64 * A_SECOND
+    let _ = begin(mut app.errands, .DockerEvents, "", "docker", ["events", "--filter", "type=container", "--filter", "type=image", "--format", "{{.Type}}"], now)
+    let _ = begin(mut app.errands, .Images, "", "docker", ["images", "--no-trunc", "--format", "{{json .}}"], now)
+    if app.m.panel.engine.is_empty() { let _ = begin(mut app.errands, .Engine, "", "docker", ["version", "--format", "{{.Server.Platform.Name}}"], now) }
+}
+
+/// Marks the containers that have changed since they were last read.
+priv fn take_containers(mut app: App, move new: Vec<Container>, now: u64) {
+    for i in 0..new.len() {
+        let was: Option<u64> = app.m.panel.containers.find_index(|c| c.id == new[i].id)
+        match was {
+            .Some(k) => {
+                let old: view Container = app.m.panel.containers[k]
+                // `Up 3 minutes` changes by itself. What is in brackets does not.
+                let same: bool = old.state == new[i].state && old.is_failing() == new[i].is_failing() && old.is_starting() == new[i].is_starting()
+                new[i].stirred = if same { old.stirred } else { now }
+            }
+            .None => if !app.m.panel.containers.is_empty() { new[i].stirred = now },
+        }
+    }
+    app.m.panel.containers = move new
+}
+
+/// An answer `scry-ctl` may be waiting for, as it prints it.
+pub struct Told {
+    pub section: u64,
+    pub root: str,
+    pub text: str,
+    pub ok: bool,
+    pub at: u64,
+}
+
+priv fn keep_told(mut app: App, a: Answer, now: u64) needs { Processes } {
+    let (section, text): (u64, str) = match a.kind {
+        .Containers => (CONTAINERS, containers_json(read_containers(a.text), app.m.panel.engine)),
+        _ => return,
+    }
+    app.told.retain(|t| t.section != section)
+    app.told.push(Told { section, root: a.root.clone(), text, ok: a.ok, at: now })
+}
+
+priv fn take(mut app: App, a: Answer, now: u64) needs { Desk } {
+    if a.kind == Errand.Base {
+        take_base(mut app, a)
+        return
+    }
+    if a.kind == Errand.Newest {
+        take_new(mut app, a, now)
+        return
+    }
+    if a.kind == Errand.Fetched {
+        take_fetched(mut app, a.ok, now)
+        return
+    }
+    if a.kind == Errand.Unpacked {
+        take_unpacked(mut app, a.ok, now)
+        return
+    }
+    if a.kind == Errand.Wrote {
+        take_written(mut app, a, now)
+        return
+    }
+    if a.kind == Errand.JobLogin || a.kind == Errand.JobTree || a.kind == Errand.JobLeft || a.kind == Errand.JobGone || a.kind == Errand.JobBin {
+        take_job(mut app, a, now)
+        return
+    }
+    if a.kind == Errand.Listing {
+        take_listing(mut app, a)
+        return
+    }
+    if a.kind == Errand.CommitFiles {
+        let cut: u64 = a.root.find("|") ?? a.root.len()
+        if cut < a.root.len() && a.root[cut + 1u64..] == app.m.panel.root {
+            let files: Vec<Changed> = if a.ok { read_patch(a.text) } else { [] }
+            files.sort_by(|x, y| if x.added + x.removed > y.added + y.removed { std.Ordering.Less } else if x.added + x.removed < y.added + y.removed { std.Ordering.Greater } else if x.path < y.path { std.Ordering.Less } else { std.Ordering.Greater })
+            if app.m.panel.past.files.len() >= 40u64 { let _ = app.m.panel.past.files.try_remove(0u64) }
+            app.m.panel.past.files.push((a.root[0u64..cut].clone(), files))
+            app.m.dirty = true
+        }
+        return
+    }
+    if a.kind == Errand.Ci {
+        take_build(mut app, a, now)
+        return
+    }
+    if a.kind == Errand.Blame {
+        take_blame(mut app, a)
+        return
+    }
+    if a.kind == Errand.DockerEvents {
+        // A burst of them, as when a project starts, is one look a moment later.
+        if a.ok {
+            if app.due[CONTAINERS] > now + 300u64 * MS { app.due[CONTAINERS] = now + 300u64 * MS }
+            if !is_running(app.errands, .Images) { let _ = begin(mut app.errands, .Images, "", "docker", ["images", "--no-trunc", "--format", "{{json .}}"], now) }
+        }
+        return
+    }
+    if a.kind == Errand.Images || a.kind == Errand.Engine {
+        if a.ok {
+            if a.kind == Errand.Images { app.m.panel.images = read_images(a.text) } else {
+                // `Docker Desktop 4.52.0 (210994)`
+                let words: Vec<str> = std.text.split_whitespace(a.text)
+                app.m.panel.engine = if words.len() > 1u64 { untrusted_text("${words[0u64]} ${words[1u64]}", 24u64) } else { "Docker" }
+            }
+            app.m.dirty = true
+        }
+        return
+    }
+    keep_told(mut app, a, now)
+    let about_now: bool = a.root.is_empty() || a.root == app.m.panel.root
+    if !about_now { return }
+    match a.kind {
+        .Status => {
+            if !a.ok {
+                app.m.panel.why[CHANGES] = "Git could not read this repository"
+                app.m.panel.looked = true
+            } else {
+                app.m.panel.why[CHANGES] = ""
+                app.m.panel.fresh = read_status(a.text)
+                let _ = begin(mut app.errands, .Counts, a.root, "git", git_args(a.root, ["diff", "--no-ext-diff", "--no-textconv", "--numstat", "-z", "--no-renames", "HEAD"]), now)
+            }
+        }
+        .Counts => {
+            let files: Vec<Changed> = std.mem.replace(mut app.m.panel.fresh, [])
+            if a.ok { add_counts(mut files, a.text) }
+            new_files(mut files, app.m.panel.changes, a.root)
+            note_changes(app.m.panel.changes, !app.m.panel.looked, mut files, now)
+            let (working, live): (Vec<u64>, Vec<u64>) = marks_at_work(app.m, a.root, now)
+            keep_authors(mut app.m.written, live)
+            attribute(mut app.m.written, a.root, mut files, working, now)
+            files.sort_by(|x, y| if x.at != y.at { if x.at > y.at { std.Ordering.Less } else { std.Ordering.Greater } } else if x.added + x.removed != y.added + y.removed { if x.added + x.removed > y.added + y.removed { std.Ordering.Less } else { std.Ordering.Greater } } else if x.path < y.path { std.Ordering.Less } else { std.Ordering.Greater })
+            let first: bool = !app.m.panel.looked
+            let moved: u64 = if first { 0u64 } else { churn(app.m.panel.changes, files, now) }
+            if moved > 0u64 { app.m.panel.bursts.push((now, moved)) }
+            app.m.panel.bursts.retain(|b| now < b.0 + BURSTS_FOR)
+            // Only what moved since it was last asked can have moved in place.
+            let stale: bool = first || files.len() != app.m.panel.changes.len()
+            for f in files { if f.at == now || (f.hunks.is_empty() && f.added + f.removed > 0u64 && f.kind != Change.New) { stale = true } }
+            if stale { let _ = begin(mut app.errands, .Hunks, a.root, "git", git_args(a.root, ["diff", "-U0", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--ignore-submodules=all", "HEAD"]), now) }
+            app.m.panel.changes = move files
+            app.m.panel.looked = true
+            if app.m.sections_up()[FILES] {
+                // Folders with something changed in them open by themselves.
+                for i in 0..std.num.min(app.m.panel.changes.len(), 200u64) {
+                    let path: str = app.m.panel.changes[i].path.clone()
+                    let _ = app.m.panel.open_to(path, false)
+                }
+                app.m.panel.files = read_tree(a.root, app.m.panel.folders, app.m.panel.gone())
+                app.m.panel.read[FILES] = true
+                follow_write(mut app, now)
+            }
+            // Whoever wrote the files may have changed branch, too.
+            for ti in 0..app.m.tabs.len() {
+                for pi in 0..app.m.tabs[ti].panes.len() {
+                    if app.m.tabs[ti].panes[pi].root == a.root { place_pane(mut app.m.tabs[ti].panes[pi]) }
+                }
+            }
+        }
+        .Hunks => if a.ok { add_hunks(mut app.m.panel.changes, a.text) },
+        .Tips => {
+            // A repository with no commit has no HEAD to speak of.
+            if !a.ok {
+                app.m.panel.past = Past {}
+                app.m.panel.read[HISTORY] = true
+            } else if app.m.panel.past.head != a.text && begin(mut app.errands, .Log, a.root, "git", git_args(a.root, ["log", "--date-order", "-n", "$PAST_MAX", LOG_FORMAT, "--shortstat", "--no-color", "--no-ext-diff", "--no-textconv", "HEAD", "--branches", "--"]), now) { app.m.panel.past.head = a.text.clone() } else { return }
+        }
+        .Log => {
+            app.m.panel.read[HISTORY] = true
+            app.m.panel.past.take(a.text)
+        }
+        .Worktrees => {
+            app.m.panel.read[WORKTREES] = true
+            app.m.panel.trees = read_worktrees(a.text)
+        }
+        .Base | .Newest | .Wrote | .Listing | .JobLogin | .JobTree | .JobLeft | .JobGone | .JobBin | .Fetched | .Unpacked | .CommitFiles | .Blame | .Ci | .DockerEvents | .Images | .Engine => {}
+        .DockerDo => {
+            if !a.ok { app.m.note = "Docker could not do that" }
+            app.due[CONTAINERS] = 0u64
+        }
+        .Containers => {
+            app.m.panel.read[CONTAINERS] = true
+            if !a.ok { app.due[CONTAINERS] = now + 60u64 * A_SECOND }
+            app.m.panel.why[CONTAINERS] = if a.ok { "" } else { "Docker is not running" }
+            take_containers(mut app, if a.ok { read_containers(a.text) } else { [] }, now)
+        }
+    }
+    app.m.dirty = true
+}
+
+/// Opens the tree at the folder the focused pane is in, when it goes there.
+priv fn follow_folder(mut app: App) needs { Desk } {
+    if app.m.active >= app.m.tabs.len() || app.m.panel.root.is_empty() { return }
+    let t: view Tab = app.m.tabs[app.m.active]
+    let (dir, root): (str, str) = (std.text.ascii_lower_str(t.panes[t.focus].dir), std.text.ascii_lower_str("${app.m.panel.root}\\"))
+    let here: str = if dir.starts_with(root) { std.text.replace(t.panes[t.focus].dir[root.len()..].clone(), "\\", "/") } else { "" }
+    if here == app.m.panel.here { return }
+    app.m.panel.here = here.clone()
+    if !here.is_empty() && app.m.panel.open_to(here, true) {
+        app.m.panel.files = read_tree(app.m.panel.root, app.m.panel.folders, app.m.panel.gone())
+        if app.m.panel.files.find_index(|r| r.path == here) is .Some(k) { show_row(mut app, k) }
+    }
+    app.m.dirty = true
+}
+
+/// Room for a pane worth having beside the panel.
+priv const PANEL_ROOM: f32 = 860.0
+
+/// Opens the panel while an agent is at work in the tab in front, unless the
+/// user has opened or closed it, which settles it.
+priv fn follow_agent(mut app: App, now: u64) needs { Desk } {
+    if app.m.panel.by_hand || !app.settings.panel_follows { return }
+    let want: bool = agents_at_work(app.m) && !app.m.panel.root.is_empty() && app.m.w >= PANEL_ROOM
+    if want != app.m.panel.open {
+        app.m.panel.open = want
+        arrange(mut app, now)
+    }
+}
+
+// ---- agents
+
+/// Whose programs are running. A hook or a title says more, but an agent with
+/// neither is still seen, and one that ended without a word is noticed.
+priv fn look_at_programs(mut app: App) needs { Desk } {
+    let all: Vec<Proc> = processes()
+    for ti in 0..app.m.tabs.len() {
+        for pi in 0..app.m.tabs[ti].panes.len() {
+            let pid: u32 = app.m.tabs[ti].panes[pi].pid
+            if pid == 0u32 || app.m.tabs[ti].panes[pi].exited { continue }
+            let program: str = ""
+            let agent: str = ""
+            let host: str = ""
+            for i in below(all, pid) {
+                if all[i].name == "conhost" { continue }
+                if program.is_empty() { program = all[i].name.clone() }
+                if host.is_empty() && !app.settings.rules.is_empty() && (all[i].name == "ssh" || all[i].name == "mosh") { host = ssh_host(command_line(all[i].pid)) }
+                if agent.is_empty() { agent = program_agent(all[i].name) }
+            }
+            if program != app.m.tabs[ti].panes[pi].program {
+                app.m.tabs[ti].panes[pi].program = program.clone()
+                app.m.dirty = true
+            }
+            app.m.tabs[ti].panes[pi].host = host.clone()
+            if !agent.is_empty() { meet(mut app.m, ti, pi, agent) }
+            if program.is_empty() && !app.m.tabs[ti].panes[pi].editor.is_reading() { agent_left(mut app.m.tabs[ti].panes[pi]) }
+        }
+    }
+}
+
+/// Notes a change of mood, and calls a user who is elsewhere if it asks for them
+/// or ends a turn.
+priv fn Pane.feel(mut p: Pane, seen: bool, now: u64) {
+    let mood: Mood = p.turn.mood
+    p.felt = mood
+    p.since = now
+    if p.agent is .None { return }
+    p.trail.note(mood, now)
+    if seen || !(mood == Mood.Waiting || mood == Mood.Done || mood == Mood.Failed) { return }
+    p.alarm.turned = mood != Mood.Waiting
+    p.alarm.raise(now)
+}
+
+/// Looks for changes of mood, and tells a user who is elsewhere.
+priv fn settle(mut app: App, now: u64) needs { Desk } {
+    for ti in 0..app.m.tabs.len() {
+        for pi in 0..app.m.tabs[ti].panes.len() {
+            let seen: bool = app.in_use(ti, pi)
+            hear_pane(mut app.m.tabs[ti].panes[pi], now)
+            if app.m.tabs[ti].panes[pi].turn.mood == app.m.tabs[ti].panes[pi].felt { continue }
+            if app.m.tabs[ti].panes[pi].turn.mood == Mood.Waiting {
+                let id: u64 = app.m.tabs[ti].panes[pi].id
+                spark(mut app, id, .Alert, now)
+            }
+            app.m.tabs[ti].panes[pi].feel(seen, now)
+            app.m.dirty = true
+        }
+    }
+    heed_alarms(mut app, now)
+    follow_strips(mut app, now)
+}
+
+// ---- recaps
+
+priv const RECAP_TIME: u64 = 12_000_000_000u64
+priv const WROTE_EVERY: u64 = 10_000_000_000u64
+
+priv fn hear_pane(mut p: Pane, now: u64) {
+    let agent: Option<str> = match p.agent { .Some(a) => .Some(agent_label(a.name)), .None => .None }
+    let task: str = p.name()
+    if agent == .Some(task.clone()) { task = "" }
+    // What it wrote last is looked for as soon as a turn ends.
+    if p.story.hear(agent, task, p.turn.mood, now) { p.look_wrote = 1u64 }
+}
+
+/// Looks at which files the agents have written, in the repositories they are in,
+/// whichever one the panel shows: one at a time, and only while they work.
+priv fn watch_writes(mut app: App, now: u64) needs { Desk } {
+    if !app.settings.recaps || is_running(app.errands, .Wrote) { return }
+    for ti in 0..app.m.tabs.len() {
+        for pi in 0..app.m.tabs[ti].panes.len() {
+            let root: str = app.m.tabs[ti].panes[pi].root.clone()
+            let due: u64 = app.m.tabs[ti].panes[pi].look_wrote
+            if root.is_empty() || due > now || app.m.tabs[ti].panes[pi].agent is .None { continue }
+            let working: bool = app.m.tabs[ti].panes[pi].turn.mood == Mood.Working
+            if !working && due != 1u64 { continue }
+            for ki in 0..app.m.tabs.len() {
+                for kp in 0..app.m.tabs[ki].panes.len() {
+                    if app.m.tabs[ki].panes[kp].root == root { app.m.tabs[ki].panes[kp].look_wrote = now + WROTE_EVERY }
+                }
+            }
+            let _ = begin(mut app.errands, .Wrote, root, "git", git_args(root, ["status", "--porcelain=v2", "-z", "--untracked-files=all"]), now)
+            return
+        }
+    }
+}
+
+priv fn take_written(mut app: App, a: Answer, now: u64) needs { Desk } {
+    if !a.ok { return }
+    let wall: i64 = std.time.wall_ns()
+    let fresh: Vec<(str, u64)> = []
+    let files: Vec<Changed> = read_status(a.text)
+    for i in 0..std.num.min(1000u64, files.len()) {
+        let at: i64 = written_at("${a.root}\\${std.text.replace(files[i].path, "/", "\\")}")
+        if at <= 0i64 || at > wall { continue }
+        let ago: u64 = (wall - at).to_u64()
+        if ago < now { fresh.push((files[i].path.clone(), now - ago)) }
+    }
+    for ti in 0..app.m.tabs.len() {
+        for pi in 0..app.m.tabs[ti].panes.len() {
+            if app.m.tabs[ti].panes[pi].root != a.root || app.m.tabs[ti].panes[pi].agent is .None { continue }
+            if app.m.tabs[ti].panes[pi].story.stints.is_empty() { continue }
+            let from: u64 = app.m.tabs[ti].panes[pi].story.stints[0u64].began
+            for (path, at) in fresh {
+                if at >= from { app.m.tabs[ti].panes[pi].story.note_write(path, at) }
+            }
+        }
+    }
+}
+
+/// Notes which panes the user can see, and tells them what they missed in those
+/// they come back to.
+priv fn greet_panes(mut app: App, now: u64) {
+    for ti in 0..app.m.tabs.len() {
+        for pi in 0..app.m.tabs[ti].panes.len() {
+            let seen: bool = app.in_use(ti, pi)
+            if !app.m.tabs[ti].panes[pi].is_shell() { continue }
+            let read: u64 = app.m.tabs[ti].panes[pi].read_at
+            if read != 0u64 && now >= read + READ_TIME {
+                app.m.tabs[ti].panes[pi].read_at = 0u64
+                app.m.dirty = true
+            }
+            if app.m.tabs[ti].panes[pi].recap_until != 0u64 && now >= app.m.tabs[ti].panes[pi].recap_until { drop_recap(mut app.m, ti, pi) }
+            if !seen {
+                if app.m.tabs[ti].panes[pi].story.left is .None { app.m.tabs[ti].panes[pi].story.left = .Some(now) }
+                continue
+            }
+            if app.m.tabs[ti].panes[pi].story.left is .None { continue }
+            let wants: str = if app.m.tabs[ti].panes[pi].turn.mood == Mood.Waiting { app.m.tabs[ti].panes[pi].wants.clone() } else { "" }
+            let told: Vec<str> = app.m.tabs[ti].panes[pi].story.back(wants, now)
+            if told.is_empty() || !app.settings.recaps { continue }
+            app.m.tabs[ti].panes[pi].recap = told
+            app.m.tabs[ti].panes[pi].recap_until = now + RECAP_TIME
+            app.m.dirty = true
+        }
+    }
+}
+
+pub fn drop_recap(mut m: Model, ti: u64, pi: u64) {
+    if m.tabs[ti].panes[pi].recap.is_empty() { return }
+    m.tabs[ti].panes[pi].recap = []
+    m.tabs[ti].panes[pi].recap_until = 0u64
+    m.dirty = true
+}
+
+// ---- scry-ctl
+
+pub fn info(m: Model, window: u64) -> Vec<PaneInfo> {
+    let out: Vec<PaneInfo> = []
+    for ti in 0..m.tabs.len() {
+        for pi in 0..m.tabs[ti].panes.len() {
+            let p: view Pane = m.tabs[ti].panes[pi]
+            if !p.is_shell() { continue }
+            let contested: Vec<str> = if p.agent is .Some(a) { contested_by(m.written, p.root, .Some(a.mark)) } else { [] }
+            out.push(PaneInfo {
+                id: "${p.id}", window, tab: ti + 1u64, title: if p.companion { "" } else { p.name() }, directory: p.dir.clone(),
+                // A companion's title and program would tell what it withholds.
+                program: if p.companion { "" } else if p.agent is .Some(a) { a.name.clone() } else { p.program.clone() },
+                focused: pi == m.tabs[ti].focus, visible: ti == m.active, mood: p.resting().word(),
+                checkout: p.root.clone(), worktree: p.worktree.clone(), branch: p.branch.clone(), contested, companion: p.companion,
+            })
+        }
+    }
+    out
+}
+
+/// How a pane stands for a program that waits on it: a shell with a command
+/// running is working, whatever the user is shown.
+pub fn Pane.resting(p: Pane) -> Mood {
+    if p.agent is .Some(_) || p.exited { return p.turn.mood }
+    if p.busy || !p.first.is_empty() { return Mood.Working }
+    if p.code is .Some(c) { return if c == 0i64 { Mood.Done } else { Mood.Failed } }
+    Mood.Idle
+}
+
+/// Text for a shell to run: with a Return, and none of the control characters
+/// that could make a line do other than it says.
+pub fn as_typed(run: str) -> str { if run.is_empty() { "" } else { "${untrusted_text(run, 8000u64)}\r" } }
+
+/// Does what a program in pane `from` asks. It is in this window, or what it
+/// asks about is.
+pub fn serve(mut app: App, r: Request, from: u64, now: u64) -> Response needs { Desk } {
+    let to: u64 = if r.pane.is_empty() { from } else { std.num.parse_u64(r.pane) ?? 0u64 }
+    let .Some((ti, pi)) = app.m.find(to) else { return refused("no pane ${untrusted_text(r.pane, 20u64)}") }
+    if !app.m.tabs[ti].panes[pi].is_shell() { return refused("that pane is not a terminal") }
+    if app.m.tabs[ti].panes[pi].companion {
+        match r.command {
+            "send" => return refused("pane $to is a companion: only the user types into it"),
+            "close" => return refused("pane $to is a companion: only the user closes it"),
+            "read" => return refused("pane $to is a companion: read it with `scry-ctl companion`"),
+            _ => {}
+        }
+    }
+    match r.command {
+        "companion" => {
+            // Its own tab's, whatever pane it names: that is what the user agreed to.
+            let .Some((ot, _)) = app.m.find(from) else { return refused("gone") }
+            let home: str = std.sys.Env.var_non_empty("USERPROFILE") ?? ""
+            let wall: i64 = (std.time.wall_ns() / 1_000_000_000i64)
+            return read_companion(mut app, ot, if r.lines == 0u64 { 5u64 } else { r.lines }, r.failed, home, wall, now)
+        }
+        "split" | "tab" => {
+            let dir: str = ""
+            if !r.directory.is_empty() {
+                let .Some(d) = local_dir(r.directory) else { return refused("not a folder on this PC") }
+                dir = usable_dir(d)
+                if dir.is_empty() { return refused("no such folder") }
+            }
+            let cmd_shell: bool = app.settings.cmd_shell
+            let first: str = as_typed(shell_line(r.words, cmd_shell))
+            // It is typed at the first prompt, and only a shell that says when
+            // that is can be given one.
+            if !first.is_empty() && !app.settings.integration { return refused("needs shell-integration, to know when the shell is ready") }
+            let start: Start = Start { cmd_shell, split: r.command == "split", down: r.direction == "down", dir, first, opened: true }
+            if !start.split && start.dir.is_empty() { start.dir = app.m.tabs[ti].panes[pi].dir.clone() }
+            return match open_at(mut app, start, .Some(to), true, now) {
+                .Some(id) => Response { pane: "$id" },
+                .None => refused("no room for another pane"),
+            }
+        }
+        "send" => {
+            if r.text.len() > 65_536u64 { return refused("too much text") }
+            if app.m.tabs[ti].panes[pi].is_starting(now) {
+                // The console would echo it above the prompt, and then the
+                // shell again beside it.
+                app.m.tabs[ti].panes[pi].first.push(r.text)
+                return Response {}
+            }
+            for i in 0..r.text.len() {
+                if r.text.byte(i) == '\r' { entered(mut app.m.tabs[ti].panes[pi], now) }
+            }
+            send(mut app, to, std.bytes.of_str(r.text))
+            app.last_active = now
+        }
+        "read" => {
+            app.m.tabs[ti].panes[pi].state.flush_snapshot()
+            let rows: u64 = app.m.tabs[ti].panes[pi].state.term.size().rows
+            let want: u64 = if r.lines == 0u64 { rows } else { r.lines }
+            let text: str = app.m.tabs[ti].panes[pi].state.term.format_plain(if r.all { 100_000u64 } else { want })
+            if r.all { return Response { text } }
+            let lines: Vec<str> = std.text.lines(text.trim_end())
+            let out: str = ""
+            for i in lines.len().saturating_sub(want)..lines.len() { out.push("${lines[i]}\n") }
+            return Response { text: out }
+        }
+        "state" => {
+            // For `wait`, which asks again until it is at rest.
+            let p: view Pane = app.m.tabs[ti].panes[pi]
+            if p.is_starting(now) { return Response { mood: "working" } }
+            // An agent that has just appeared may have a task from its command line.
+            if p.agent is .Some(_) && p.turn.mood == Mood.Idle && now < p.since + 3u64 * A_SECOND { return Response { mood: "working" } }
+            return Response { mood: p.resting().word(), exit: if p.agent is .None && !p.companion { p.code ?? -1i64 } else { -1i64 } }
+        }
+        "focus" => go(mut app, ti, pi, now),
+        "close" => close_pane(mut app, to, now),
+        "status" => {
+            // A report is about the pane it comes from, whatever it names.
+            let .Some((ot, op)) = app.m.find(from) else { return refused("gone") }
+            let .Some(state) = program_state(r.state) else { return refused("no such state") }
+            report(mut app.m, ot, op, state, r.app, r.id, r.title, r.text, r.kind, .None, now)
+            if is_session_id(r.session) && app.m.tabs[ot].panes[op].agent is .Some(a) {
+                app.m.tabs[ot].panes[op].agent = .Some(Agent { name: a.name.clone(), mark: a.mark, session: r.session.clone() })
+            }
+        }
+        "wrote" => {
+            let .Some((ot, op)) = app.m.find(from) else { return refused("gone") }
+            let mark: u64 = match app.m.tabs[ot].panes[op].agent { .Some(a) => a.mark, .None => return Response {} }
+            for path in r.paths {
+                let .Some(whole) = local_dir(path) else { continue }
+                told_written(mut app.m.written, whole, mark, now)
+            }
+            app.due[CHANGES] = 0u64
+        }
+        "ci" => {
+            let root: str = app.m.tabs[ti].panes[pi].root.clone()
+            if !app.settings.ci { return refused("CI is off in the settings") }
+            if root.is_empty() { return refused("not in a Git repository") }
+            // Scry follows one repository: the one that is in front.
+            if root != app.m.panel.root { return refused("Scry follows the builds of the repository in front, and that is another") }
+            if app.m.panel.ci.looked_at != 0u64 && app.m.panel.ci.ground is .None { return refused("no CI that Scry can read: it needs a CI file and a remote on GitHub or GitLab") }
+            app.m.panel.ci.wanted = now
+            return if app.m.panel.ci.known { Response { text: builds_json(app.m.panel.ci), mood: "done" } } else { Response { mood: "working" } }
+        }
+        "ports" => {
+            if !app.settings.ports { return refused("running servers are off in the settings") }
+            look_at_network(mut app, now)
+            let pane: u64 = app.m.tabs[ti].panes[pi].id
+            return Response { text: ports_json(app.m, pane), mood: "done" }
+        }
+        "containers" => {
+            if app.told.find_index(|t| t.section == CONTAINERS && now < t.at + 5u64 * A_SECOND) is .Some(k) {
+                if !app.told[k].ok { return refused("Docker is not running") }
+                return Response { text: app.told[k].text.clone(), mood: "done" }
+            }
+            // It takes a while, and the asker asks again until it is there.
+            let why: str = ask_docker(mut app, now)
+            return if why.is_empty() { Response { mood: "working" } } else { refused(why) }
+        }
+        _ => return refused("no such command"),
+    }
+    Response {}
+}
+
+@derive(std.Json)
+priv struct ServerJson { label: str, port: u32, url: str, connections: u64, starting: bool, devServer: bool, network: bool }
+@derive(std.Json)
+priv struct PeerJson { port: u32, count: u64 }
+@derive(std.Json)
+priv struct PortsJson { servers: Vec<ServerJson>, localhost: Vec<PeerJson>, conflict: u32 }
+
+@derive(std.Json)
+priv struct ContainerJson { id: str, name: str, service: str, project: str, image: str, state: str, status: str, ports: Vec<u32> }
+@derive(std.Json)
+priv struct ContainersJson { engine: str, containers: Vec<ContainerJson> }
+
+/// What the programs of one pane serve and use on this PC.
+priv fn ports_json(m: Model, pane: u64) -> str {
+    let out: PortsJson = PortsJson { servers: [], localhost: [], conflict: 0u32 }
+    for s in m.panel.served {
+        if s.pane != pane { continue }
+        out.servers.push(ServerJson { label: s.label.clone(), port: s.port, url: s.url.clone(), connections: s.conns, starting: s.starting, devServer: s.dev, network: !(s.reach is .Local) })
+    }
+    for n in m.panel.nets {
+        if n.pane != pane { continue }
+        for p in n.peers { out.localhost.push(PeerJson { port: p.0, count: p.1 }) }
+        out.conflict = n.conflict
+    }
+    std.json.encode(out)
+}
+
+priv fn containers_json(all: Vec<Container>, engine: str) -> str {
+    let out: ContainersJson = ContainersJson { engine: engine.clone(), containers: [] }
+    for c in all { out.containers.push(ContainerJson { id: c.id.clone(), name: c.name.clone(), service: c.service.clone(), project: c.project.clone(), image: c.image.clone(), state: c.state.clone(), status: c.status.clone(), ports: c.ports.clone() }) }
+    std.json.encode(out)
+}
+
+// ---- the settings file, while Scry runs
+
+/// Puts settings into use. The control pipe is opened as Scry starts, since a
+/// pane is told its name then.
+pub fn apply(mut app: App, s: Settings, now: u64) needs { Desk } {
+    let key_changed: bool = s.hotkey != app.settings.hotkey
+    app.settings = s.clone()
+    app.m.note = s.problem.clone()
+    app.m.look = Look {
+        light: s.tab_light, trail: s.trail, creatures: s.creatures, heads: s.heads, heads_below: s.heads_below,
+        tab_folder: s.tab_folder, folder_in_title: s.folder_in_title, ..app.m.look
+    }
+    load_theme(mut app)
+    if key_changed && app.first { set_hotkey(mut app) }
+    restyle(mut app, now)
+}
+
+pub fn load_theme(mut app: App) needs { Windows, std.sys.Fs, ui.WindowHost } {
+    let light: bool = app.is_light()
+    app.theme_at = app.places.theme_at(app.settings.theme)
+    let sheet: Option<Sheet> = app.places.sheet(app.settings.theme, .None, light)
+    let got: Option<Palette> = match sheet { .Some(s) => Palette.of(s), .None => .None }
+    match got {
+        .Some(p) => { app.m.palette = p }
+        .None => {
+            // A theme being edited is often not one: the last good one stays.
+            if sheet is .Some(_) && !app.m.skin.bursts.is_empty() {
+                app.m.note = "The theme ${untrusted_text(app.settings.theme, 40u64)} has no page or text colour"
+                return
+            }
+            app.m.palette = Palette.plain()
+            if app.settings.theme != "scry" { app.m.note = "No theme called ${untrusted_text(app.settings.theme, 40u64)}" }
+        }
+    }
+    drop_pictures(mut app)
+    app.m.stage = Scenery { seed: app.m.stage.seed }
+    app.m.skin = match sheet { .Some(s) => Skin.read(s, app.m.palette, app.settings), .None => Skin {} }
+    app.look_for_skin()
+    for ti in 0..app.m.tabs.len() {
+        for pi in 0..app.m.tabs[ti].panes.len() {
+            app.m.tabs[ti].panes[pi].rule = ""
+            app.m.tabs[ti].panes[pi].own = .None
+            app.m.tabs[ti].panes[pi].seen = []
+        }
+    }
+    rule_panes(mut app)
+    app.m.dirty = true
+}
+
+/// What the theme and the settings say together about where things go.
+pub fn App.look_for_skin(mut app: App) {
+    let k: view Skin = app.m.skin
+    let side: Side = app.settings.tabs ?? (k.side ?? .Left)
+    let down: bool = side == Side.Left
+    let f: f32 = match k.frame { .Some(t) => t.inset, .None => 0.0 }
+    let frame: [f32; 4] = [k.thick(k.frame, "left", false) + f, k.thick(k.frame, "top", true) + f, k.thick(k.frame, "right", false) + f, k.thick(k.frame, "bottom", true) + f]
+    let gap: f32 = std.f32.max(if k.divider is .Some(_) { 1.0 } else { k.parts_w }, std.f32.max(k.thick(k.divider, "vertical", false), k.thick(k.divider, "horizontal", true)))
+    let between: f32 = if k.between is .Some(_) { std.f32.max(k.bar.gap, k.thick(k.between, if down { "horizontal" } else { "vertical" }, down) + 2.0) } else { k.bar.gap }
+    let seam: f32 = k.thick(k.seam, if down { "vertical" } else { "horizontal" }, !down)
+    let size: f32 = if app.settings.tab_font > 0.0 { app.settings.tab_font } else { k.tab_size }
+    let detail: f32 = if app.settings.detail_font > 0.0 { app.settings.detail_font } else { k.detail_size }
+    // A theme sizes its bar for one way to run. Across where it meant a side,
+    // there is room for one line a tab, its marks beside its name.
+    let theirs: bool = app.settings.tabs is .None || app.settings.tabs == k.side
+    let upright: bool = (k.side ?? Side.Left) == Side.Left
+    let grouped: bool = app.settings.tabs is .Some(_) && !down
+    let margin: f32 = if grouped { std.f32.min(4.0, k.bar.margin) } else { k.bar.margin }
+    let asked: f32 = app.settings.detail_font
+    let sized: Look = Look { tab_size: size, detail_asked: asked }
+    let need: f32 = sized.block(k.bar, if grouped { [Says.Title] } else { k.bar.lines }) + 12.0 + margin * 2.0
+    let tall: f32 = if app.settings.tab_height > 0.0 { app.settings.tab_height } else { std.f32.max(if upright { 28.0 } else { k.bar.size }, need) }
+    let wide: f32 = if app.settings.tab_width > 0.0 { app.settings.tab_width } else if upright && k.bar.size > 60.0 { k.bar.size } else { 220.0 }
+    let unseen: bool = k.bar.hidden && theirs
+    let alone: bool = k.bar.alone || app.m.is_greeting()
+    app.m.look = Look { tabs: side, frame, gap, tab_gap: between, seam, tab_size: size, detail_size: detail, bar_h: tall, tab_width: wide, grouped, margin, detail_asked: asked, unseen, alone, ..app.m.look }
+}
+
+/// Gives each pane the theme its rule asks for, and says whether any changed.
+pub fn rule_panes(mut app: App) -> bool needs { Windows, std.sys.Fs } {
+    if app.settings.rules.is_empty() { return false }
+    let changed: bool = false
+    let light: bool = app.is_light()
+    for ti in 0..app.m.tabs.len() {
+        for pi in 0..app.m.tabs[ti].panes.len() {
+            if !app.m.tabs[ti].panes[pi].is_shell() { continue }
+            let want: str = ""
+            for r in app.settings.rules {
+                let p: view Pane = app.m.tabs[ti].panes[pi]
+                if r.fits(p.host, p.dir, p.program, app.places.home) {
+                    want = r.theme.clone()
+                    break
+                }
+            }
+            if want == app.m.tabs[ti].panes[pi].rule { continue }
+            app.m.tabs[ti].panes[pi].rule = want.clone()
+            let of: Option<Sheet> = if want.is_empty() { .None } else { app.places.sheet(want, app.places.sheet(app.settings.theme, .None, light), light) }
+            let own: Option<Palette> = match of { .Some(s) => Palette.of(s), .None => .None }
+            if of is .Some(s) { app.m.tabs[ti].panes[pi].own_parts = read_parts(s) }
+            app.m.tabs[ti].panes[pi].own = own
+            changed = true
+        }
+    }
+    changed
+}
+
+pub fn set_hotkey(mut app: App) needs { ui.WindowHost } {
+    if app.headless { return }
+    let _ = app.sh.unregister_hotkey(1u32)
+    if hotkey(app.settings.hotkey) is .Some((key, with)) {
+        // Blood names a hotkey's keys for the Mac's places: on Windows its `cmd`
+        // is Ctrl, and its `ctrl` the Windows key.
+        let mods: ui.Mods = ui.Mods { cmd: with[0], opt: with[1], shift: with[2], ctrl: with[3] }
+        if !app.sh.register_hotkey(1u32, key, mods) { app.m.note = "Another program has the hotkey ${app.settings.hotkey}" }
+    }
+}
+
+priv fn look_at_settings(mut app: App, now: u64) needs { Desk } {
+    if app.settings.theme_watch && app.places.theme_at(app.settings.theme) != app.theme_at {
+        load_theme(mut app)
+        restyle(mut app, now)
+    }
+    if rule_panes(mut app) { restyle(mut app, now) }
+    let at: i64 = written_at(app.places.config)
+    if at == app.config_at { return }
+    app.config_at = at
+    let s: Settings = app.places.settings()
+    apply(mut app, s, now)
+}
+
+/// Everything above, once a turn.
+pub fn look_around(mut app: App, now: u64) needs { Desk } {
+    if app.m.tabs.is_empty() { return }
+    if app.m.is_greeting() {
+        greet_settings(mut app, now)
+        return
+    }
+    tend_pages(mut app, now)
+    app.panel_follow()
+    follow_agent(mut app, now)
+    let up: bool = false
+    for s in app.m.sections_up() {
+        if s { up = true }
+    }
+    if up { ask(mut app, now) }
+    let about: str = app.m.panel.root.clone()
+    let seen: bool = app.m.sections_up()[CI] || (app.m.panel.ci.wanted != 0u64 && since(app.m.panel.ci.wanted, now) < 30u64 * A_SECOND)
+    follow_builds(mut app, about, seen, now)
+    let wired: u64 = if app.m.sections_up()[PORTS] && (app.m.focused || app.headless) { 1u64 } else if app.m.focused || app.headless || app.m.panel.open { 5u64 } else { 30u64 }
+    if app.settings.ports && since(app.network_at, now) >= wired * A_SECOND {
+        app.network_at = now
+        look_at_network(mut app, now)
+    }
+    if !app.m.sections_up()[CONTAINERS] { end_errand(mut app.errands, .DockerEvents) }
+    carry_waits(mut app, now)
+    rest_on_tab(mut app, now)
+    rest_on_thing(mut app, now)
+    for a in collect(mut app.errands, now) { take(mut app, a, now) }
+    // Only while something is going on: a shell at rest starts no programs.
+    if now >= app.next_processes && since(app.last_active, now) < 3u64 * A_SECOND {
+        app.next_processes = now + 1500u64 * MS
+        look_at_programs(mut app)
+    }
+    settle(mut app, now)
+    if app.driven || !app.headless { tend_jobs(mut app, now) }
+    watch_writes(mut app, now)
+    greet_panes(mut app, now)
+    if now >= app.next_config && (app.driven || !app.headless) {
+        app.next_config = now + A_SECOND
+        app.m.calm = !animates()
+        look_at_settings(mut app, now)
+        if now >= app.next_day {
+            app.next_day = now + 1800u64 * A_SECOND
+            look_daily(mut app, now)
+        }
+    }
+    if up && (app.m.panel.is_glowing(now) || app.m.panel.is_stirring(now)) { app.m.dirty = true }
+    // A pulse and a clock for a build that runs, a few times a second.
+    if app.m.sections_up()[CI] && app.m.panel.ci.is_moving(now) && now / 300_000_000u64 != app.m.now / 300_000_000u64 { app.m.dirty = true }
+}

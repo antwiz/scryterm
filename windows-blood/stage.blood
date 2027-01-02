@@ -1,0 +1,771 @@
+/// What a theme puts on and around the panes: sprites, sparks, the glow of what
+/// just changed, ornaments and paper (`docs/themes.md`). Everything here is
+/// worked out from the time, so a frame that is late is not one that is wrong,
+/// and nothing is drawn while nothing moves.
+namespace scry
+
+@derive(Copy)
+pub struct Prop {
+    pub image: ui.ImageId,
+    pub at: Area,
+    /// Which sprite it is, or 0 for what is only decoration.
+    pub id: u64,
+    pub alpha: f32,
+}
+
+@derive(Copy)
+pub struct Spark {
+    pub x: f32,
+    pub y: f32,
+    pub vx: f32,
+    pub vy: f32,
+    pub gravity: f32,
+    pub drag: f32,
+    pub born: u64,
+    /// Seconds.
+    pub life: f32,
+    pub from: f32,
+    pub to: f32,
+    pub ink: u32,
+    pub last_ink: u32,
+    pub shape: SparkShape,
+    pub grid: f32,
+    pub sway: f32,
+    pub flicker: f32,
+    pub seed: f32,
+}
+
+/// A stretch of a row that has just changed.
+@derive(Copy)
+pub struct Glow {
+    pub pane: u64,
+    pub row: vt.RowId,
+    pub from: u64,
+    pub to: u64,
+    pub born: u64,
+}
+
+/// What a pane's row last said, a letter to a column.
+pub struct Seen {
+    pub row: vt.RowId,
+    pub cells: Vec<u32>,
+}
+
+/// A sprite, and since when it has felt as it does.
+@derive(Copy)
+pub struct Pose {
+    pub id: u64,
+    pub mood: u64,
+    pub since: u64,
+    pub threw: u64,
+    pub x: f32,
+    pub back: bool,
+    pub moved: u64,
+}
+
+pub struct Cloud {
+    pub text: str,
+    pub id: u64,
+    pub until: u64,
+}
+
+pub struct Scenery {
+    pub props: Vec<Prop> = [],
+    pub paper: Option<ui.ImageId> = .None,
+    pub sparks: Vec<Spark> = [],
+    pub glows: Vec<Glow> = [],
+    pub poses: Vec<Pose> = [],
+    pub cloud: Option<Cloud> = .None,
+    pub seed: u64 = 1u64,
+    /// Something in it moves.
+    pub alive: bool = false,
+    pub next: u64 = 0u64,
+}
+
+/// A picture on the graphics card, by what it is of.
+pub struct Picture {
+    pub key: str,
+    pub id: ui.ImageId,
+}
+
+priv const SPARKS_MAX: u64 = 360u64
+priv const GLOWS_MAX: u64 = 400u64
+priv const PICTURES_MAX: u64 = 160u64
+/// Sprites are told apart by their place as well as by what they are about.
+priv const ON_TAB: u64 = 1_000_000_000u64
+priv const ON_WINDOW: u64 = 2_000_000_000u64
+
+// ---- chance
+
+/// From 0 up to 1. The same start gives the same sparks, so a test can look.
+pub fn Scenery.chance(mut s: Scenery) -> f32 {
+    s.seed = s.seed.wrapping_add(0x9E37_79B9_7F4A_7C15u64)
+    let z: u64 = s.seed
+    z = (z ^ (z >> 30u64)).wrapping_mul(0xBF58_476D_1CE4_E5B9u64)
+    z = (z ^ (z >> 27u64)).wrapping_mul(0x94D0_49BB_1331_11EBu64)
+    ((z ^ (z >> 31u64)) >> 40u64).to_f32() / 16_777_216.0
+}
+
+priv fn Scenery.between(mut s: Scenery, r: (f32, f32)) -> f32 { r.0 + (r.1 - r.0) * s.chance() }
+
+/// Throws a burst. `unit` is what its lengths are measured in and `grid` the
+/// size of the blocks it is drawn in.
+pub fn Scenery.burst(mut s: Scenery, e: Emitter, x: f32, y: f32, wide: f32, unit: f32, grid: f32, back: bool, now: u64) {
+    for _ in 0..e.count {
+        if s.sparks.len() >= SPARKS_MAX { return }
+        let angle: f32 = (e.direction + (s.chance() * 2.0 - 1.0) * e.spread) * 0.0174533
+        let speed: f32 = s.between(e.speed) * unit
+        let size: f32 = 1.0 - e.variation * 0.5 * s.chance()
+        let vx: f32 = std.f32.cos(angle) * speed
+        let pick: u64 = (s.chance() * e.inks.len().to_f32()).to_u64()
+        let ink_at: u64 = std.num.min(pick, e.inks.len() - 1u64)
+        // A sprite's sparks go through their colours; a theme's each have one.
+        let fades: bool = e.variation <= 0.0
+        let spark: Spark = Spark {
+            x: x + s.chance() * wide + (s.chance() * 2.0 - 1.0) * e.jitter * unit,
+            y: y + (s.chance() * 2.0 - 1.0) * e.jitter * unit,
+            vx: if back { 0.0 - vx } else { vx },
+            vy: std.f32.sin(angle) * speed,
+            gravity: e.gravity * unit,
+            drag: e.drag,
+            born: now,
+            life: std.f32.max(0.05, s.between(e.life)),
+            from: e.size.0 * size * unit,
+            to: e.size.1 * size * unit,
+            ink: if fades { e.inks[0u64] } else { e.inks[ink_at] },
+            last_ink: if fades { e.inks[e.inks.len() - 1u64] } else { e.inks[ink_at] },
+            shape: e.shape,
+            grid,
+            sway: e.sway * unit,
+            flicker: e.flicker,
+            seed: s.chance(),
+        }
+        s.sparks.push(spark)
+    }
+}
+
+pub fn Spark.age(p: Spark, now: u64) -> f32 { since(p.born, now).to_f32() / 1.0e9 }
+
+/// Where it is `t` seconds after it was thrown. Drag is solved and not stepped.
+pub fn Spark.place(p: Spark, t: f32) -> (f32, f32) {
+    let (x, y): (f32, f32) = if p.drag > 0.0 {
+        let reach: f32 = (1.0 - std.f32.exp(0.0 - p.drag * t)) / p.drag
+        (p.vx * reach, p.vy * reach + p.gravity / p.drag * (t - reach))
+    } else {
+        (p.vx * t, p.vy * t + 0.5 * p.gravity * t * t)
+    }
+    let side: f32 = if p.sway > 0.0 { p.sway * std.f32.sin(t * 6.2832 * (0.7 + 0.6 * p.seed) + p.seed * 6.2832) } else { 0.0 }
+    (p.x + x + side, p.y + y)
+}
+
+// ---- what just changed
+
+/// The letters of a row by column. A wide one fills the column after it too.
+priv fn cells_of(row: vt.RowSnapshot, cols: u64) -> Vec<u32> {
+    let out: Vec<u32> = std.Vec.filled(cols, 32u32)
+    for run in row.runs {
+        let n: u64 = run.text.char_count()
+        let room: u64 = run.end_col.saturating_sub(run.start_col)
+        let col: u64 = run.start_col
+        let wide: bool = n > 0u64 && room >= n * 2u64
+        let i: u64 = 0u64
+        while i < run.text.len() && col < std.num.min(cols, run.end_col) {
+            let c: u32 = std.text.scalar_at(run.text, i)
+            out[col] = c
+            if wide && col + 1u64 < cols { out[col + 1u64] = c }
+            col += if wide { 2u64 } else { 1u64 }
+            i += std.num.max(1u64, std.text.scalar_len(run.text.byte(i)))
+        }
+    }
+    out
+}
+
+/// The stretches where `now` differs from `then`, each joined to one a letter
+/// or two away. Blanks do not glow.
+pub fn changed_cells(then: Vec<u32>, now: Vec<u32>) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    for i in 0..now.len() {
+        if now[i] == 32u32 || (i < then.len() && then[i] == now[i]) { continue }
+        let n: u64 = out.len()
+        if n > 0u64 && i <= out[n - 1u64].1 + 2u64 { out[n - 1u64] = (out[n - 1u64].0, i + 1u64) } else { out.push((i, i + 1u64)) }
+    }
+    out
+}
+
+/// Notes what changed in a pane since it was last drawn. A row not seen before
+/// is taken as it is, as is one of another width: else a whole screen would flash
+/// as it first shows, or is given a new size.
+pub fn watch_cells(mut m: Model, ti: u64, pi: u64, now: u64) {
+    if m.skin.glow <= 0.0 { return }
+    let id: u64 = m.tabs[ti].panes[pi].id
+    let cols: u64 = m.tabs[ti].panes[pi].state.snap.size.cols
+    let fresh: Vec<Seen> = []
+    let found: Vec<Glow> = []
+    for r in 0..m.tabs[ti].panes[pi].state.snap.rows.len() {
+        let row: vt.RowId = m.tabs[ti].panes[pi].state.snap.rows[r].key.id
+        let cells: Vec<u32> = cells_of(m.tabs[ti].panes[pi].state.snap.rows[r], cols)
+        if now >= m.tabs[ti].panes[pi].repaints_until && m.tabs[ti].panes[pi].seen.find_index(|s| s.row == row && s.cells.len() == cols) is .Some(k) {
+            for (from, to) in changed_cells(m.tabs[ti].panes[pi].seen[k].cells, cells) {
+                found.push(Glow { pane: id, row, from, to, born: now })
+            }
+        }
+        fresh.push(Seen { row, cells: move cells })
+    }
+    m.tabs[ti].panes[pi].seen = move fresh
+    for g in found {
+        if m.stage.glows.len() >= GLOWS_MAX { break }
+        m.stage.glows.push(g)
+    }
+}
+
+// ---- moods
+
+/// How a pane does, for a sprite: an agent's own word for it first, then
+/// whether a command runs, and how the last one ended.
+pub fn Pane.acting(p: Pane) -> u64 {
+    match p.turn.mood {
+        .Working => 1u64,
+        .Waiting => 2u64,
+        .Done => 3u64,
+        .Failed => 4u64,
+        .Idle => if p.busy { 1u64 } else if p.code is .Some(c) { if c == 0i64 { 3u64 } else { 4u64 } } else { 0u64 },
+    }
+}
+
+/// What matters most of a tab's panes, or of them all.
+priv fn rank(mood: u64) -> u64 { match mood { 2u64 => 5u64, 4u64 => 4u64, 1u64 => 3u64, 3u64 => 2u64, _ => 1u64 } }
+
+priv const MOODS: [str; 5] = ["idle", "working", "waiting", "done", "failed"]
+
+/// The pane the window's sprite keeps to: one waiting, else one at work, else
+/// the focused one.
+priv fn minded(m: Model) -> (u64, u64) {
+    for want in [2u64, 1u64] {
+        for ti in 0..m.tabs.len() {
+            for pi in 0..m.tabs[ti].panes.len() {
+                if m.tabs[ti].panes[pi].is_shell() && m.tabs[ti].panes[pi].acting() == want { return (ti, pi) }
+            }
+        }
+    }
+    (m.active, m.tabs[m.active].focus)
+}
+
+priv fn Scenery.pose(mut s: Scenery, id: u64, mood: u64, now: u64) -> u64 {
+    if s.poses.find_index(|p| p.id == id) is .Some(i) {
+        if s.poses[i].mood != mood {
+            s.poses[i].mood = mood
+            s.poses[i].since = now
+            s.poses[i].threw = 0u64
+        }
+        return i
+    }
+    s.poses.push(Pose { id, mood, since: now, threw: 0u64, x: -1.0, back: false, moved: now })
+    s.poses.len() - 1u64
+}
+
+// ---- building it
+
+priv fn picture(mut app: App, key: str, art: u64, anim: u64, frame: u64, big: u64, w: u64, h: u64, back: bool) -> Option<ui.ImageId> needs { ui.WindowHost } {
+    if app.pictures.find_index(|p| p.key == key) is .Some(i) { return .Some(app.pictures[i].id) }
+    if w == 0u64 || h == 0u64 || w > 8192u64 || h > 8192u64 { return .None }
+    let bytes: Vec<u8> = app.m.skin.arts[art].picture(anim, frame, big, w, h, back)
+    let id: ui.ImageId = app.sh.upload_image(bytes, w, h)
+    if id.raw == 0u32 { return .None }
+    app.pictures.push(Picture { key: key.clone(), id })
+    .Some(id)
+}
+
+pub fn drop_pictures(mut app: App) needs { ui.WindowHost } {
+    for p in app.pictures { app.sh.release_image(p.id) }
+    app.pictures = []
+    app.m.stage.props = []
+    app.m.stage.paper = .None
+}
+
+/// A part of an ornament filling `a`, in whole pixels of the screen.
+priv fn trim_at(mut app: App, mut out: Vec<Prop>, t: Trim, part: str, a: Area) needs { ui.WindowHost } {
+    let .Some(anim) = app.m.skin.arts[t.art].find(part) else { return }
+    let dpi: f32 = app.metrics.scale_factor
+    let big: u64 = std.num.max(1u64, (t.scale * dpi + 0.5).to_u64())
+    let (w, h): (u64, u64) = ((a.w * dpi + 0.5).to_u64(), (a.h * dpi + 0.5).to_u64())
+    let key: str = "${t.art} $part $big $w $h"
+    if picture(mut app, key, t.art, anim, 0u64, big, w, h, false) is .Some(image) {
+        out.push(Prop { image, at: Area { w: w.to_f32() / dpi, h: h.to_f32() / dpi, ..a }, id: 0u64, alpha: 1.0 })
+    }
+}
+
+priv fn lay_run(mut app: App, mut out: Vec<Prop>, t: Trim, way: str, a: Area) needs { ui.WindowHost } {
+    trim_at(mut app, mut out, t, way, a)
+    let down: bool = way == "vertical"
+    for (end, at) in [("start", 0.0f32), ("center", 0.5f32), ("end", 1.0f32)] {
+        let .Some(i) = app.m.skin.arts[t.art].find("$way-$end") else { continue }
+        let (w, h): (f32, f32) = (app.m.skin.arts[t.art].anims[i].w.to_f32() * t.scale, app.m.skin.arts[t.art].anims[i].h.to_f32() * t.scale)
+        let spot: Area = if down {
+            Area { x: a.x + (a.w - w) * 0.5, y: a.y + (a.h - h) * at, w, h }
+        } else {
+            Area { x: a.x + (a.w - w) * at, y: a.y + (a.h - h) * 0.5, w, h }
+        }
+        trim_at(mut app, mut out, t, "$way-$end", app.snap(spot))
+    }
+}
+
+/// On the screen's own pixels, where pixel art is sharp.
+priv fn App.snap(app: App, a: Area) -> Area {
+    let dpi: f32 = app.metrics.scale_factor
+    Area { x: (a.x * dpi + 0.5).to_i64().to_f32() / dpi, y: (a.y * dpi + 0.5).to_i64().to_f32() / dpi, ..a }
+}
+
+priv fn add_ornaments(mut app: App, mut out: Vec<Prop>) needs { ui.WindowHost } {
+    let r: Rooms = app.m.rooms()
+    if app.m.skin.divider is .Some(t) {
+        let t: Trim = Trim { art: t.art, scale: t.scale, inset: t.inset }
+        let ti: u64 = app.m.active
+        if !app.m.tabs[ti].zoom {
+            for d in dividers(app.m.tabs[ti].slots, r.panes, app.m.look.gap) { lay_run(mut app, mut out, t, if d.down { "horizontal" } else { "vertical" }, app.snap(d.line)) }
+        }
+    }
+    if app.m.skin.seam is .Some(t) {
+        let t: Trim = Trim { art: t.art, scale: t.scale, inset: t.inset }
+        lay_run(mut app, mut out, t, if app.m.look.tabs == Side.Left { "vertical" } else { "horizontal" }, app.snap(r.seam))
+    }
+    if app.m.skin.between is .Some(t) {
+        let t: Trim = Trim { art: t.art, scale: t.scale, inset: t.inset }
+        let all: Vec<(u64, Area)> = tab_rects(app)
+        let side: bool = app.m.look.tabs == Side.Left
+        for i in 1..all.len() {
+            let a: Area = all[i].1
+            let gap: Area = if side { Area { y: a.y - app.m.look.tab_gap, h: app.m.look.tab_gap, ..a } } else { Area { x: a.x - app.m.look.tab_gap, w: app.m.look.tab_gap, ..a } }
+            if gap.y + gap.h > r.bar.y + r.bar.h - 30.0 && side { break }
+            lay_run(mut app, mut out, t, if side { "horizontal" } else { "vertical" }, app.snap(gap))
+        }
+    }
+    if app.m.skin.frame is .Some(t) {
+        let t: Trim = Trim { art: t.art, scale: t.scale, inset: t.inset }
+        let (w, h): (f32, f32) = (app.m.w, app.m.h)
+        let f: [f32; 4] = app.m.look.frame
+        trim_at(mut app, mut out, t, "top", Area { x: 0.0, y: 0.0, w, h: f[1] })
+        trim_at(mut app, mut out, t, "bottom", app.snap(Area { x: 0.0, y: h - f[3], w, h: f[3] }))
+        trim_at(mut app, mut out, t, "left", Area { x: 0.0, y: 0.0, w: f[0], h })
+        trim_at(mut app, mut out, t, "right", app.snap(Area { x: w - f[2], y: 0.0, w: f[2], h }))
+        for (part, x, y) in [("top-left", 0.0f32, 0.0f32), ("top-right", 1.0f32, 0.0f32), ("bottom-left", 0.0f32, 1.0f32), ("bottom-right", 1.0f32, 1.0f32), ("top-center", 0.5f32, 0.0f32), ("bottom-center", 0.5f32, 1.0f32), ("left-center", 0.0f32, 0.5f32), ("right-center", 1.0f32, 0.5f32)] {
+            let .Some(i) = app.m.skin.arts[t.art].find(part) else { continue }
+            let (pw, ph): (f32, f32) = (app.m.skin.arts[t.art].anims[i].w.to_f32() * t.scale, app.m.skin.arts[t.art].anims[i].h.to_f32() * t.scale)
+            trim_at(mut app, mut out, t, part, app.snap(Area { x: (w - pw) * x, y: (h - ph) * y, w: pw, h: ph }))
+        }
+    }
+}
+
+/// Puts one sprite in `room`, throwing what its frame throws.
+priv fn add_sprite(mut app: App, mut out: Vec<Prop>, c: Cast, id: u64, mood: u64, room: Area, now: u64) needs { ui.WindowHost } {
+    let p: u64 = app.m.stage.pose(id, mood, now)
+    let .Some(anim) = app.m.skin.arts[c.art].find(c.acts[mood].name) else { return }
+    let (aw, ah, n, fps): (u64, u64, u64, f32) = {
+        let a: view Anim = app.m.skin.arts[c.art].anims[anim]
+        (a.w, a.h, a.frames.len(), a.fps)
+    }
+    let dpi: f32 = app.metrics.scale_factor
+    let big: u64 = std.num.max(1u64, (c.scale * dpi + 0.5).to_u64())
+    // Shrunk a screen pixel at a time to fit where it lives.
+    while big > 1u64 && ((ah * big).to_f32() / dpi > room.h - c.inset || (aw * big).to_f32() / dpi > room.w - c.inset * 2.0) { big -= 1u64 }
+    let (w, h): (f32, f32) = ((aw * big).to_f32() / dpi, (ah * big).to_f32() / dpi)
+    if h > room.h || w > room.w { return }
+    let t: f32 = since(app.m.stage.poses[p].since, now).to_f32() / 1.0e9
+    let frame: u64 = frame_at(n, fps, c.acts[mood].loops, c.acts[mood].rest, t)
+    let (low, high): (f32, f32) = (room.x + c.inset, room.x + room.w - w - c.inset)
+    let home: f32 = if c.place.ends_with("left") { low } else if c.place.ends_with("right") { high } else { (low + high) * 0.5 }
+    let y: f32 = if c.place.starts_with("top") { room.y + c.inset } else { room.y + room.h - h - c.inset }
+    let x: f32 = app.m.stage.poses[p].x
+    if x < 0.0 || !(c.walk is .Pace) { x = home }
+    if c.walk is .Pace {
+        let step: f32 = c.speed * std.f32.min(0.2, since(app.m.stage.poses[p].moved, now).to_f32() / 1.0e9)
+        if mood == 1u64 {
+            // Over to where it paces first, and quickly.
+            let back: bool = app.m.stage.poses[p].back
+            if x > high + 1.0 || x < low - 1.0 { step = step * 4.0 }
+            if x >= high { back = true } else if x <= low { back = false }
+            x = if back { x - step } else { x + step }
+            app.m.stage.poses[p].back = back
+        } else if x != home {
+            app.m.stage.poses[p].back = home < x
+            x = if x < home { std.f32.min(home, x + step * 4.0) } else { std.f32.max(home, x - step * 4.0) }
+        }
+        app.m.stage.poses[p].x = x
+        app.m.stage.poses[p].moved = now
+    }
+    let back: bool = c.walk is .Pace && app.m.stage.poses[p].back
+    let key: str = "${c.art} $anim $frame $big $back"
+    let spot: Area = app.snap(Area { x, y, w, h })
+    if c.throws {
+        // Once as the frame comes up, and again when it comes round.
+        let turn: u64 = (t * fps).to_u64() + 1u64
+        if turn != app.m.stage.poses[p].threw {
+            app.m.stage.poses[p].threw = turn
+            let unit: f32 = big.to_f32() / dpi
+            for e in app.m.skin.arts[c.art].anims[anim].frames[frame].emits {
+                let px: f32 = if back { aw.to_f32() - e.x } else { e.x }
+                app.m.stage.burst(app.m.skin.arts[c.art].emitters[e.which], spot.x + px * unit, spot.y + e.y * unit, 0.0, unit, unit, back, now)
+            }
+        }
+    }
+    if picture(mut app, key, c.art, anim, frame, big, aw * big, ah * big, back) is .Some(image) { out.push(Prop { image, at: spot, id, alpha: c.alpha }) }
+}
+
+priv fn Cast.again(c: Cast) -> Cast {
+    let acts: Vec<Act> = []
+    for a in c.acts { acts.push(Act { name: a.name.clone(), loops: a.loops, rest: a.rest }) }
+    Cast { art: c.art, place: c.place.clone(), scale: c.scale, inset: c.inset, walk: c.walk, speed: c.speed, alpha: c.alpha, throws: c.throws, acts: move acts }
+}
+
+priv fn add_sprites(mut app: App, mut out: Vec<Prop>, now: u64) needs { ui.WindowHost } {
+    let ti: u64 = app.m.active
+    if app.m.skin.on_pane is .Some(c) {
+        let c: Cast = c.again()
+        for s in app.m.shown(ti) {
+            let .Some(pi) = app.m.tabs[ti].panes.find_index(|q| q.id == s.pane) else { continue }
+            if !app.m.tabs[ti].panes[pi].is_shell() { continue }
+            let mood: u64 = app.m.tabs[ti].panes[pi].acting()
+            add_sprite(mut app, mut out, c, s.pane, mood, app.m.look.body(s.area), now)
+        }
+    }
+    if app.m.skin.on_tab is .Some(c) {
+        let c: Cast = c.again()
+        let bar: Area = app.m.rooms().bar
+        for (id, a) in tab_rects(app) {
+            let .Some(i) = app.m.tab_at(id) else { continue }
+            if a.y < bar.y || a.y + a.h > bar.y + bar.h { continue }
+            let mood: u64 = 0u64
+            for p in app.m.tabs[i].panes {
+                if p.is_shell() && rank(p.acting()) > rank(mood) { mood = p.acting() }
+            }
+            // All along it, as on the Mac.
+            add_sprite(mut app, mut out, c, ON_TAB + id, mood, a, now)
+        }
+    }
+    if app.m.skin.on_window is .Some(c) {
+        let c: Cast = c.again()
+        let (mt, mp): (u64, u64) = minded(app.m)
+        let mood: u64 = app.m.tabs[mt].panes[mp].acting()
+        let room: Area = app.m.rooms().panes
+        let over: Area = room
+        if mt == ti {
+            for s in app.m.shown(ti) {
+                if s.pane == app.m.tabs[mt].panes[mp].id { over = s.area }
+            }
+        }
+        add_sprite(mut app, mut out, c, ON_WINDOW, mood, Area { x: over.x, y: room.y, w: over.w, h: room.h }, now)
+    }
+}
+
+priv fn same(a: Vec<Prop>, b: Vec<Prop>) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() {
+        if a[i].image.raw != b[i].image.raw || a[i].at.x != b[i].at.x || a[i].at.y != b[i].at.y || a[i].at.w != b[i].at.w { return false }
+    }
+    true
+}
+
+/// Sets the stage for a frame, and says whether it looks any different.
+pub fn set_stage(mut app: App, now: u64) -> bool needs { ui.WindowHost } {
+    if app.m.active >= app.m.tabs.len() { return false }
+    if app.pictures.len() > PICTURES_MAX { drop_pictures(mut app) }
+    let out: Vec<Prop> = []
+    add_ornaments(mut app, mut out)
+    add_sprites(mut app, mut out, now)
+    if app.m.stage.poses.len() > 64u64 { app.m.stage.poses = [] }
+    if (app.m.skin.paper > 0.0 || app.m.skin.vignette > 0.0) && app.m.stage.paper is .None {
+        let bytes: Vec<u8> = paper(app.m.palette.page, app.m.skin.paper, app.m.skin.vignette, app.m.skin.vignette_ink)
+        let id: ui.ImageId = app.sh.upload_image(bytes, PAPER, PAPER)
+        if id.raw != 0u32 {
+            app.pictures.push(Picture { key: "paper", id })
+            app.m.stage.paper = .Some(id)
+        }
+    }
+    if same(out, app.m.stage.props) { return false }
+    app.m.stage.props = move out
+    true
+}
+
+/// What moves, once a turn.
+pub fn play(mut app: App, now: u64) needs { ui.WindowHost } {
+    if app.hidden || app.m.active >= app.m.tabs.len() { return }
+    app.m.stage.sparks.retain(|p| p.age(now) < p.life)
+    let fade: f32 = 3.0 / app.m.skin.glow_decay
+    app.m.stage.glows.retain(|g| since(g.born, now).to_f32() / 1.0e9 < fade)
+    if app.m.stage.cloud is .Some(c) && now >= c.until {
+        app.m.stage.cloud = .None
+        app.m.dirty = true
+    }
+    let sprites: bool = app.m.skin.on_pane is .Some(_) || app.m.skin.on_tab is .Some(_) || app.m.skin.on_window is .Some(_)
+    let alive: bool = !app.m.stage.sparks.is_empty() || !app.m.stage.glows.is_empty()
+    // The last of them has still to be taken off.
+    if alive || app.m.stage.alive { app.m.dirty = true }
+    app.m.stage.alive = alive
+    if sprites && now >= app.m.stage.next {
+        app.m.stage.next = now + 33u64 * MS
+        if set_stage(mut app, now) { app.m.dirty = true }
+    }
+}
+
+/// A theme's own burst, at the cursor of a pane that can be seen.
+pub fn spark(mut app: App, pane: u64, cause: Cause, now: u64) {
+    if app.hidden || app.m.skin.bursts.len() != CAUSES { return }
+    let .Some((ti, pi)) = app.m.find(pane) else { return }
+    if ti != app.m.active || !app.m.tabs[ti].panes[pi].is_shell() { return }
+    // Enter and the keys that erase are typing where a theme gives them no more.
+    let i: u64 = cause.ix()
+    if (i == 1u64 || i == 2u64) && app.m.skin.bursts[i] is .None { i = 0u64 }
+    let .Some(b) = app.m.skin.bursts[i] else { return }
+    let a: Area = app.m.text_area(ti, pane)
+    let (cw, ch): (f32, f32) = (app.metrics.cell_w, app.metrics.cell_h)
+    let .Visible { row, col, .. } = app.m.tabs[ti].panes[pi].state.snap.cursor else { return }
+    let y: f32 = a.y + app.metrics.pad_y + (row.to_f32() + 0.5) * ch
+    let (x, wide): (f32, f32) = if b.along { (a.x + app.metrics.pad_x, std.f32.min(a.w - 20.0, 60.0 * cw)) } else { (a.x + app.metrics.pad_x + (col.to_f32() + 0.5) * cw, 0.0) }
+    app.m.stage.burst(b.how, x, y, wide, ch, b.pixel * ch, false, now)
+}
+
+// ---- what a sprite says
+
+priv fn facts(m: Model, ti: u64, pi: u64, now: u64) -> Vec<(str, str)> {
+    let p: view Pane = m.tabs[ti].panes[pi]
+    let agent: str = match p.agent { .Some(a) => agent_label(a.name), .None => "" }
+    let age: str = how_long(now.saturating_sub(if p.agent is .Some(_) { p.since } else { p.began }))
+    [
+        ("dir", short_dir(p.dir, 34u64)), ("branch", p.branch.clone()),
+        ("command", if p.busy { p.program.clone() } else { "" }), ("elapsed", if p.acting() == 1u64 || p.agent is .Some(_) { age } else { "" }),
+        ("last", p.last.clone()), ("exit", match p.code { .Some(c) => "$c", .None => "" }),
+        ("status", p.wants.clone()), ("progress", ""),
+        ("panes", if m.tabs[ti].panes.len() == 1u64 { "1 pane" } else { "${m.tabs[ti].panes.len()} panes" }),
+        ("tabs", if m.tabs.len() == 1u64 { "1 tab" } else { "${m.tabs.len()} tabs" }),
+        ("title", p.name()), ("agent", agent),
+    ]
+}
+
+/// Takes a click, if it was on a sprite or its cloud.
+pub fn poke(mut app: App, now: u64) -> bool {
+    let hit: u64 = 0u64
+    for p in app.m.stage.props {
+        if p.id != 0u64 && p.at.contains(app.px, app.py) { hit = p.id }
+    }
+    if hit == 0u64 { return false }
+    let (ti, pi, art): (u64, u64, u64) = if hit == ON_WINDOW {
+        let (t, p): (u64, u64) = minded(app.m)
+        (t, p, match app.m.skin.on_window { .Some(c) => c.art, .None => return false })
+    } else if hit > ON_TAB {
+        let .Some(t) = app.m.tab_at(hit - ON_TAB) else { return false }
+        (t, app.m.tabs[t].focus, match app.m.skin.on_tab { .Some(c) => c.art, .None => return false })
+    } else {
+        let .Some((t, p)) = app.m.find(hit) else { return false }
+        (t, p, match app.m.skin.on_pane { .Some(c) => c.art, .None => return false })
+    }
+    app.m.stage.seed += 1u64
+    let mood: str = MOODS[app.m.tabs[ti].panes[pi].acting()].clone()
+    let said: Option<str> = app.m.skin.arts[art].speech(mood, facts(app.m, ti, pi, now), hit > ON_TAB && hit != ON_WINDOW, app.m.stage.seed)
+    app.m.stage.cloud = match said {
+        .Some(text) => .Some(Cloud { text: untrusted_text(text, 200u64), id: hit, until: now + (app.m.skin.cloud_for * 1000.0).to_u64() * MS }),
+        .None => .None,
+    }
+    app.m.dirty = true
+    true
+}
+
+// ---- paper
+
+priv const PAPER: u64 = 320u64
+
+priv fn grain(x: u64, y: u64, salt: u64) -> f32 {
+    let z: u64 = x.wrapping_mul(0x9E37_79B9u64) ^ y.wrapping_mul(0x85EB_CA6Bu64) ^ salt.wrapping_mul(0xC2B2_AE35u64)
+    z = (z ^ (z >> 15u64)).wrapping_mul(0x2C1B_3C6Du64)
+    z = (z ^ (z >> 12u64)).wrapping_mul(0x297A_2D39u64)
+    ((z ^ (z >> 15u64)) & 0xFFFFu64).to_f32() / 65535.0
+}
+
+/// Noise that changes over `cell` pixels, smoothly.
+priv fn tone(x: u64, y: u64, cell: u64, salt: u64) -> f32 {
+    let (cx, cy): (u64, u64) = (x / cell, y / cell)
+    let (fx, fy): (f32, f32) = ((x % cell).to_f32() / cell.to_f32(), (y % cell).to_f32() / cell.to_f32())
+    let (sx, sy): (f32, f32) = (fx * fx * (3.0 - 2.0 * fx), fy * fy * (3.0 - 2.0 * fy))
+    let top: f32 = grain(cx, cy, salt) * (1.0 - sx) + grain(cx + 1u64, cy, salt) * sx
+    let low: f32 = grain(cx, cy + 1u64, salt) * (1.0 - sx) + grain(cx + 1u64, cy + 1u64, salt) * sx
+    top * (1.0 - sy) + low * sy
+}
+
+/// A sheet of it: uneven tone, fibres, grain, and edges that have aged.
+pub fn paper(page: u32, strength: f32, vignette: f32, edge: u32) -> Vec<u8> {
+    let out: Vec<u8> = std.Vec.filled(PAPER * PAPER * 4u64, 255u8)
+    for y in 0..PAPER {
+        for x in 0..PAPER {
+            let blotch: f32 = tone(x, y, 64u64, 1u64) * 0.6 + tone(x, y, 21u64, 2u64) * 0.4 - 0.5
+            let fibre: f32 = tone(x, y * 7u64, 24u64, 3u64) - 0.5
+            let fine: f32 = grain(x, y, 4u64) - 0.5
+            let much: f32 = (blotch * 0.09 + fibre * 0.035 + fine * 0.03) * strength
+            let c: u32 = if much < 0.0 { mix(page, 0u32, 0.0 - much) } else { mix(page, 0xFFFFFFu32, much) }
+            if vignette > 0.0 {
+                let (dx, dy): (f32, f32) = (x.to_f32() / PAPER.to_f32() * 2.0 - 1.0, y.to_f32() / PAPER.to_f32() * 2.0 - 1.0)
+                let far: f32 = std.f32.max(0.0, std.f32.min(1.0, (dx * dx * 0.5 + dy * dy * 0.5 - 0.18) * 1.2))
+                c = mix(c, edge, far * far * vignette * 0.9)
+            }
+            let at: u64 = (y * PAPER + x) * 4u64
+            out[at] = ((c >> 16u32) & 255u32).to_u8()
+            out[at + 1u64] = ((c >> 8u32) & 255u32).to_u8()
+            out[at + 2u64] = (c & 255u32).to_u8()
+        }
+    }
+    out
+}
+
+// ---- drawing
+
+/// Rows of blocks for a shape `n` across: where each starts and how long it is.
+priv fn blocks(shape: SparkShape, n: u64) -> Vec<(u64, u64, u64)> {
+    let out: Vec<(u64, u64, u64)> = []
+    let r: f32 = n.to_f32() * 0.5
+    for y in 0..n {
+        let from: Option<u64> = .None
+        for x in 0..=n {
+            let (dx, dy): (f32, f32) = ((x.to_f32() + 0.5 - r) / r, (y.to_f32() + 0.5 - r) / r)
+            let far: f32 = dx * dx + dy * dy
+            let (ax, ay): (f32, f32) = (std.f32.abs(dx), std.f32.abs(dy))
+            let on: bool = x < n && match shape {
+                .Square | .Streak => true,
+                .Dot | .Glow => n < 3u64 || far <= 1.0,
+                .Diamond => ax + ay <= 1.05,
+                .Plus => n < 3u64 || ax <= 1.2 / n.to_f32() || ay <= 1.2 / n.to_f32(),
+                .Star => n < 3u64 || std.f32.sqrt(ax) + std.f32.sqrt(ay) <= 1.12,
+                .Ring => n < 3u64 || (far <= 1.0 && far >= 0.5),
+                .Heart => n < 3u64 || {
+                    let (u, v): (f32, f32) = (dx * 1.25, 0.25 - dy * 1.25)
+                    let a: f32 = u * u + v * v - 1.0
+                    a * a * a - u * u * v * v * v <= 0.0
+                },
+            }
+            if on && from is .None { from = .Some(x) }
+            if !on && from is .Some(a) {
+                out.push((a, y, x - a))
+                from = .None
+            }
+        }
+    }
+    out
+}
+
+priv fn draw_spark(p: Spark, now: u64, mut v: ui.View<Msg>) {
+    let t: f32 = p.age(now)
+    let part: f32 = std.f32.min(1.0, t / p.life)
+    let (x, y): (f32, f32) = p.place(t)
+    let size: f32 = std.f32.max(p.from + (p.to - p.from) * part, 0.5)
+    let noise: f32 = grain((t * 24.0).to_u64(), (p.seed * 9973.0).to_u64(), 7u64)
+    let alpha: f32 = (1.0 - part * part) * (1.0 - p.flicker * noise)
+    let c: u32 = mix(p.ink, p.last_ink, part)
+    let grid: f32 = std.f32.max(0.5, p.grid)
+    if p.shape is .Glow {
+        for (big, much) in [(1.0f32, 0.10f32), (0.66f32, 0.16f32), (0.33f32, 0.30f32)] {
+            let w: f32 = size * big
+            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x - w * 0.5, y - w * 0.5, w, w), fill: ink(c, alpha * much), radius: w * 0.5 })
+        }
+        return
+    }
+    let n: u64 = std.f32.max(1.0, size / grid + 0.5).to_u64()
+    if n > 9u64 || p.grid <= 0.0 {
+        // Smooth, or too big to build of blocks.
+        let ring: bool = p.shape is .Ring
+        let round: f32 = if p.shape is .Square { 0.0 } else { size * 0.5 }
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x - size * 0.5, y - size * 0.5, size, size), fill: if ring { ui.Color.clear() } else { ink(c, alpha) }, radius: round, border_w: if ring { std.f32.max(1.0, grid) } else { 0.0 }, border_color: ink(c, alpha) })
+        return
+    }
+    if p.shape is .Streak {
+        for k in 0..4u64 {
+            let (sx, sy): (f32, f32) = p.place(std.f32.max(0.0, t - k.to_f32() * 0.012))
+            fill(mut v, (sx / grid).to_i64().to_f32() * grid, (sy / grid).to_i64().to_f32() * grid, grid, grid, ink(c, alpha * (1.0 - k.to_f32() * 0.22)))
+        }
+        return
+    }
+    let (left, top): (f32, f32) = (((x - size * 0.5) / grid).to_i64().to_f32() * grid, ((y - size * 0.5) / grid).to_i64().to_f32() * grid)
+    for (bx, by, long) in blocks(p.shape, n) {
+        fill(mut v, left + bx.to_f32() * grid, top + by.to_f32() * grid, long.to_f32() * grid, grid, ink(c, alpha))
+    }
+}
+
+/// How strong white has to be over a colour to add `much` to it. The window
+/// blends in linear light, and what is to be added is in the screen's own.
+pub fn lift(c: u32, much: f32) -> f32 {
+    let (top, rest): (f32, f32) = (0.0, 0.0)
+    for shift in [16u32, 8u32, 0u32] {
+        let v: f32 = ((c >> shift) & 255u32).to_f32() / 255.0
+        let (was, now): (f32, f32) = (in_light(v), in_light(std.f32.min(1.0, v + much)))
+        top += now - was
+        rest += 1.0 - was
+    }
+    if rest <= 0.001 { 0.0 } else { std.f32.min(1.0, top / rest) }
+}
+
+pub fn in_light(v: f32) -> f32 { if v <= 0.04045 { v / 12.92 } else { std.f32.pow((v + 0.055) / 1.055, 2.4) } }
+
+/// What a program has just printed lights up and settles: the cells a little,
+/// their letters a lot, in no colour of their own.
+priv fn draw_glows(m: Model, mut v: ui.View<Msg>) {
+    if m.stage.glows.is_empty() { return }
+    let t: view Tab = m.tabs[m.active]
+    for p in t.panes {
+        if !p.is_shell() || !m.stage.glows.any(|g| g.pane == p.id) { continue }
+        let a: Area = m.text_area(m.active, p.id)
+        if t.zoom && t.panes[t.focus].id != p.id { continue }
+        for r in 0..p.state.snap.rows.len() {
+            let row: vt.RowId = p.state.snap.rows[r].key.id
+            for g in m.stage.glows {
+                if g.pane != p.id || g.row != row { continue }
+                let lit: f32 = m.skin.glow * std.f32.exp(0.0 - m.skin.glow_decay * since(g.born, m.now).to_f32() / 1.0e9)
+                let (x, y): (f32, f32) = (a.x + p.state.metrics.pad_x + g.from.to_f32() * m.look.cell_w, a.y + p.state.metrics.pad_y + r.to_f32() * m.look.cell_h)
+                let wide: f32 = std.f32.min((g.to - g.from).to_f32() * m.look.cell_w, a.x + a.w - x)
+                if y + m.look.cell_h > a.y + a.h || wide <= 0.0 { continue }
+                fill(mut v, x, y, wide, m.look.cell_h, ink(0xFFFFFFu32, lift(m.palette.page, lit * 0.25)))
+                let .Some(k) = p.seen.find_index(|s| s.row == row) else { continue }
+                let text: str = ""
+                let from: u64 = g.from
+                let white: ui.Color = ink(0xFFFFFFu32, lift(m.palette.text, lit * 0.9))
+                for c in g.from..std.num.min(g.to, p.seen[k].cells.len()) {
+                    let s: u32 = p.seen[k].cells[c]
+                    // Letters of one cell go together; the rest keep their places.
+                    if s > 32u32 && s < 127u32 { text.push_byte(s.to_u8()) } else if !text.is_empty() {
+                        write_at(mut v, text, a.x + p.state.metrics.pad_x + from.to_f32() * m.look.cell_w, y, wide + 20.0, m.look.cell_h, white, m.look.font, m.look.mono)
+                        text = ""
+                    }
+                    if text.is_empty() { from = c + 1u64 }
+                }
+                if !text.is_empty() { write_at(mut v, text, a.x + p.state.metrics.pad_x + from.to_f32() * m.look.cell_w, y, wide + 20.0, m.look.cell_h, white, m.look.font, m.look.mono) }
+            }
+        }
+    }
+}
+
+pub fn draw_stage(m: Model, mut v: ui.View<Msg>) {
+    for i in 0..m.stage.props.len() {
+        let p: Prop = m.stage.props[i]
+        v.row_at("prop", i, ui.Box { w: .Fill, h: .Fill, pad: at(p.at) }) { mut v => v.image("i", ui.Size { w: p.at.w, h: p.at.h }, p.image) }
+    }
+    if !m.stage.sparks.is_empty() || !m.stage.glows.is_empty() {
+        v.row("sparks", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            draw_glows(m, mut v)
+            for p in m.stage.sparks { draw_spark(p, m.now, mut v) }
+        }
+    }
+    let .Some(c) = m.stage.cloud else { return }
+    let .Some(k) = m.stage.props.find_index(|p| p.id == c.id) else { return }
+    let on: Area = m.stage.props[k].at
+    let size: f32 = m.skin.cloud_size
+    let long: f32 = v.measure_text(c.text, ui.Font.sized(size, ui.FACE_REGULAR))
+    let wide: f32 = std.f32.min(m.skin.cloud_wide, long + 22.0)
+    let lines: f32 = ((long * 1.12) / (wide - 20.0)).to_u64().to_f32() + 1.0
+    let tall: f32 = lines * size * 1.45 + 14.0
+    let x: f32 = std.f32.max(6.0, std.f32.min(m.w - wide - 6.0, on.x + on.w * 0.5 - wide * 0.5))
+    let above: bool = on.y > tall + 12.0
+    let y: f32 = if above { on.y - tall - 8.0 } else { on.y + on.h + 8.0 }
+    let box: ui.StyleId = v.style(ui.Style { bg: .Some(ink(m.skin.cloud, 1.0)), border: .Some(ink(m.skin.cloud_edge, 1.0)), border_w: 1.5, radius: 9.0, clip_children: true })
+    let text: ui.StyleId = v.style(ui.Style { color: .Some(ink(m.skin.cloud_ink, 1.0)), font: ui.Font.sized(size, ui.FACE_REGULAR) })
+    v.row("cloud", ui.Box { w: .Fill, h: .Fill, pad: at(Area { x, y, w: wide, h: tall }) }) { mut v =>
+        v.row("box", ui.Box { style: box, w: .Fixed { pt: wide }, h: .Fixed { pt: tall }, align: .Center, pad: ui.Insets { left: 10.0, right: 10.0 } }) { mut v => v.text_box("t", c.text, .Fill, .Hug, text) }
+    }
+    let px: f32 = on.x + on.w * 0.5
+    v.row("puffs", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(px - 3.0, if above { on.y - 7.0 } else { on.y + on.h + 2.0 }, 5.0, 5.0), fill: ink(m.skin.cloud_edge, 1.0), radius: 2.5 })
+    }
+}

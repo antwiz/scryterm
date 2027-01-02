@@ -1,0 +1,177 @@
+/// What happened in a pane, kept so that it can be told back: each of an
+/// agent's turns and what it wrote, the commands that ended, and when the user
+/// last saw the pane. A mood says how things are now; someone back after ten
+/// minutes wants to know that two turns ended, and what they changed.
+namespace scry
+
+/// One turn of an agent: from when it begins to work until it says how that went.
+pub struct Stint {
+    pub agent: str,
+    pub task: str = "",
+    pub began: u64 = 0u64,
+    pub ended: Option<u64> = .None,
+    /// Done, failed, or idle for one that was stopped.
+    pub end: Mood = .Working,
+    /// How often it stopped to ask the user something.
+    pub waits: u64 = 0u64,
+    pub files: Vec<str> = [],
+}
+
+/// A command the shell ran.
+pub struct Ran {
+    /// As it was typed, when the shell said so.
+    pub line: Option<str> = .None,
+    pub program: str = "",
+    pub dir: str = "",
+    pub code: Option<i64> = .None,
+    pub began: u64 = 0u64,
+    pub ended: Option<u64> = .None,
+    /// What it printed, for a companion alone.
+    pub output: Option<str> = .None,
+    pub cut: bool = false,
+    /// The pane was a companion when it began.
+    pub kept: bool = false,
+    /// Command Prompt ran it, which reads a line in its own way.
+    pub dos: bool = false,
+}
+
+pub struct Journal {
+    pub stints: Vec<Stint> = [],
+    pub ran: Vec<Ran> = [],
+    pub writes: Vec<(str, u64)> = [],
+    /// When the user last had the pane in view, once they have looked away.
+    pub left: Option<u64> = .None,
+    priv mood: Mood = .Idle,
+}
+
+priv const STINTS_MAX: u64 = 30u64
+priv const RAN_MAX: u64 = 100u64
+priv const WRITES_MAX: u64 = 400u64
+priv const AWAY_LEAST: u64 = 30_000_000_000u64
+
+/// The turn under way, if one is.
+pub fn Journal.current(j: Journal) -> Option<u64> {
+    let n: u64 = j.stints.len()
+    if n > 0u64 && j.stints[n - 1u64].ended is .None { .Some(n - 1u64) } else { .None }
+}
+
+pub fn Journal.last_turn(j: Journal) -> Option<Stint> {
+    let out: Option<Stint> = .None
+    for s in j.stints {
+        if s.ended is .Some(_) { out = .Some(s.clone()) }
+    }
+    out
+}
+
+/// Hears how the pane's agent is, or that there is none. Says whether a turn ended.
+pub fn Journal.hear(mut j: Journal, agent: Option<str>, task: str, mood: Mood, now: u64) -> bool {
+    let was: Mood = j.mood
+    j.mood = if agent is .None { Mood.Idle } else { mood }
+    let at: Option<u64> = j.current()
+    let .Some(name) = agent else { return j.finish(.Idle, now) }
+    match mood {
+        .Working => match at {
+            .Some(i) => { if !task.is_empty() { j.stints[i].task = task.clone() } }
+            .None => {
+                j.stints.push(Stint { agent: name.clone(), task: task.clone(), began: now })
+                if j.stints.len() > STINTS_MAX { let _ = j.stints.try_remove(0u64) }
+            }
+        },
+        .Waiting => if at is .Some(i) && was != Mood.Waiting { j.stints[i].waits += 1u64 },
+        .Done | .Failed => return j.finish(mood, now),
+        // A question answered by typing leaves it idle until it works again,
+        // and that is the same turn.
+        .Idle => if was != Mood.Waiting && was != Mood.Idle { return j.finish(.Idle, now) },
+    }
+    false
+}
+
+priv fn Journal.finish(mut j: Journal, end: Mood, now: u64) -> bool {
+    let .Some(i) = j.current() else { return false }
+    j.stints[i].ended = .Some(now)
+    j.stints[i].end = end
+    true
+}
+
+pub fn Journal.note_ran(mut j: Journal, r: Ran) {
+    j.ran.push(r.clone())
+    if j.ran.len() > RAN_MAX { let _ = j.ran.try_remove(0u64) }
+}
+
+/// A file was written at `at`. It counts to the turn that was under way then.
+pub fn Journal.note_write(mut j: Journal, path: str, at: u64) {
+    match j.writes.find_index(|w| w.0 == path) {
+        .Some(i) => {
+            if j.writes[i].1 >= at { return }
+            j.writes[i].1 = at
+        }
+        .None => j.writes.push((path.clone(), at)),
+    }
+    if j.writes.len() > WRITES_MAX { let _ = j.writes.try_remove(0u64) }
+    for i in 0..j.stints.len() {
+        let over: u64 = j.stints[i].ended ?? std.u64.MAX
+        if at >= j.stints[i].began && at <= over && !j.stints[i].files.contains(path) { j.stints[i].files.push(path.clone()) }
+    }
+}
+
+priv fn counted(n: u64, one: str) -> str { if n == 1u64 { "1 $one" } else { "$n ${one}s" } }
+
+/// One line: what it was on, how long it took, and how it ended.
+pub fn Stint.summary(s: Stint, now: u64) -> str {
+    let parts: Vec<str> = []
+    if !s.task.is_empty() { parts.push(s.task.clone()) }
+    parts.push(how_long((s.ended ?? now).saturating_sub(s.began)))
+    if !s.files.is_empty() { parts.push(counted(s.files.len(), "file")) }
+    if s.waits > 0u64 { parts.push(if s.waits == 1u64 { "asked once" } else { "asked ${s.waits} times" }) }
+    parts.push(if s.ended is .None { "still working" } else { match s.end { .Done => "replied", .Failed => "failed", _ => "stopped" } })
+    std.text.join(parts, " · ")
+}
+
+/// What the user missed in this pane, as a heading and a few lines, if they were
+/// away long enough to have missed something. It counts from now on again.
+pub fn Journal.back(mut j: Journal, wants: str, now: u64) -> Vec<str> {
+    let .Some(from) = std.mem.replace(mut j.left, .None) else { return [] }
+    let away: u64 = now.saturating_sub(from)
+    if away < AWAY_LEAST { return [] }
+    let out: Vec<str> = []
+    let turns: Vec<str> = []
+    for s in j.stints {
+        if s.ended is .Some(t) && t <= from { continue }
+        turns.push(untrusted_text("${s.agent}: ${s.summary(now)}", 140u64))
+    }
+    let skip: u64 = turns.len().saturating_sub(3u64)
+    if skip > 0u64 { out.push("${counted(skip, "earlier turn")}") }
+    for i in skip..turns.len() { out.push(turns[i].clone()) }
+    let files: Vec<(str, u64)> = []
+    for w in j.writes {
+        if w.1 > from { files.push(w.clone()) }
+    }
+    files.sort_by_key(|f| std.u64.MAX - f.1)
+    if !files.is_empty() {
+        let names: Vec<str> = []
+        for i in 0..std.num.min(4u64, files.len()) { names.push(base_name(files[i].0)) }
+        let more: str = if files.len() > 4u64 { " and ${files.len() - 4u64} more" } else { "" }
+        out.push(untrusted_text("${counted(files.len(), "file")} changed: ${std.text.join(names, ", ")}$more", 160u64))
+    }
+    let ended: u64 = 0u64
+    let bad: str = ""
+    for r in j.ran {
+        if r.ended is .Some(t) && t > from {
+            ended += 1u64
+            if r.code is .Some(c) && c != 0i64 { bad = " · exit $c from ${match r.line { .Some(l) => l.trim().clone(), .None => r.program.clone() }}" }
+        }
+    }
+    if ended > 0u64 { out.push(untrusted_text("${counted(ended, "command")} finished$bad", 160u64)) }
+    if out.is_empty() { return [] }
+    if !wants.is_empty() { out.push(untrusted_text("Now: $wants", 160u64)) }
+    let told: Vec<str> = ["While you were away · ${how_long(away)}"]
+    told.append_cloned(out)
+    told
+}
+
+/// A file's name, without the folders it is in.
+pub fn base_name(path: str) -> str {
+    let plain: str = std.text.replace(path, "\\", "/")
+    let from: u64 = try { std.text.rfind(plain, "/")? + 1u64 } catch { std.NotFound { .. } => 0u64 }
+    plain[from..].clone()
+}

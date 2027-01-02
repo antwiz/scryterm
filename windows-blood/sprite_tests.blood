@@ -1,0 +1,39 @@
+namespace scry
+
+priv const OWL: str = "# An owl.\ncolors\n  k #112233\n  o #ffaa00\n\nparticles ember\n  color o k\n  count 3\n  life 0.4 0.9\n  speed 16 32\n  shape plus\n\nanimation idle 2\n  .k.\n  ooo\n\n  ...\n  ok\n\nanimation working 8\n  emit ember 1 2\n  kkk\n  kkk\n\nsays working\n  {command} for {elapsed}.\nsays any\n  Hoot.\n"
+
+test "a sheet's animations, sparks and lines are read" {
+    let .Some(a) = Art.read(OWL) else { assert false; return }
+    assert a.anims.len() == 2u64 && a.anims[0u64].frames.len() == 2u64 && a.anims[0u64].w == 3u64 && a.anims[0u64].h == 2u64
+    assert a.find("working") == .Some(1u64) && a.anims[1u64].fps == 8.0
+    assert a.emitters[0u64].inks.len() == 2u64 && a.emitters[0u64].shape == SparkShape.Plus && a.emitters[0u64].life.1 > 0.8
+    assert a.anims[1u64].frames[0u64].emits.len() == 1u64
+    assert Art.read("hello") is .None && Art.read("animation idle 2\n") is .None
+    assert Art.read(std.text.replace(OWL, "emit ember", "emit smoke")) is .None
+}
+
+test "a picture is made of whole pixels, repeated to fill, and can face back" {
+    let .Some(a) = Art.read(OWL) else { assert false; return }
+    let p: Vec<u8> = a.picture(0u64, 1u64, 2u64, 12u64, 4u64, false)
+    let clear: u8 = p[0u64 + 3u64]
+    assert clear == 0u8
+    // The second row is "ok": o, k, clear, and again.
+    let row: u64 = 2u64 * 12u64 * 4u64
+    assert p[row] == 0xFFu8 && p[row + 8u64] == 0x11u8 && p[row + 16u64 + 3u64] == 0u8 && p[row + 24u64] == 0xFFu8
+    let q: Vec<u8> = a.picture(0u64, 1u64, 1u64, 3u64, 2u64, true)
+    assert q[12u64 + 3u64] == 0u8 && q[12u64 + 4u64] == 0x11u8 && q[12u64 + 8u64] == 0xFFu8
+}
+
+test "an act loops, rests, or plays once and holds" {
+    assert frame_at(4u64, 2.0, true, 0.0, 2.6) == 1u64
+    assert frame_at(4u64, 2.0, false, 0.0, 9.0) == 3u64
+    assert frame_at(4u64, 2.0, false, 3.0, 2.5) == 0u64 && frame_at(4u64, 2.0, false, 3.0, 5.6) == 1u64
+}
+
+test "a line is only said when its facts are known" {
+    let .Some(a) = Art.read(OWL) else { assert false; return }
+    assert a.speech("working", [("command", "make"), ("elapsed", "3m")], false, 0u64) == .Some("make for 3m.")
+    assert a.speech("working", [("command", ""), ("elapsed", "3m")], false, 0u64) == .Some("Hoot.")
+    assert a.speech("idle", [], true, 0u64) is .None
+    assert fill_facts("a {b} c", []) == .Some("a {b} c")
+}

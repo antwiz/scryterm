@@ -1,0 +1,515 @@
+/// A file's text as the editor holds it, and back into the same bytes: its
+/// encoding, its byte-order mark and every line's own ending are kept, so a
+/// save changes what was typed and nothing else.
+namespace scry
+
+@derive(Copy, Eq, Show)
+pub enum Encoding { Utf8, Utf8Marked, Utf16Little, Utf16Big, Western }
+
+@derive(Copy, Eq, Show)
+pub enum Ending { None, Lf, CrLf, Cr }
+
+pub struct TextLine {
+    pub text: str,
+    pub end: Ending = .None,
+}
+
+pub struct TextFile {
+    pub encoding: Encoding = .Utf8,
+    pub lines: Vec<TextLine>,
+}
+
+pub const TEXT_MAX: u64 = 16_777_216u64
+
+pub fn Ending.text(e: Ending) -> str { match e { .None => "", .Lf => "\n", .CrLf => "\r\n", .Cr => "\r" } }
+
+/// Cuts text at its line ends. There is always one line, and only the last has
+/// no ending.
+pub fn cut_lines(text: str) -> Vec<TextLine> {
+    let out: Vec<TextLine> = []
+    let from: u64 = 0u64
+    let i: u64 = 0u64
+    let n: u64 = text.len()
+    while i < n {
+        let b: u8 = text.byte(i)
+        if b != '\n' && b != '\r' {
+            i += 1u64
+            continue
+        }
+        let end: Ending = if b == '\n' { Ending.Lf } else if i + 1u64 < n && text.byte(i + 1u64) == '\n' { Ending.CrLf } else { Ending.Cr }
+        out.push(TextLine { text: text[from..i].clone(), end })
+        i += end.text().len()
+        from = i
+    }
+    out.push(TextLine { text: text[from..n].clone() })
+    out
+}
+
+/// Reads a file's bytes, or nothing when they are not text.
+pub fn read_text(bytes: [u8]) -> Option<TextFile> {
+    let n: u64 = bytes.len()
+    if n >= 2u64 && (bytes[0u64] == 0xFFu8 && bytes[1u64] == 0xFEu8 || bytes[0u64] == 0xFEu8 && bytes[1u64] == 0xFFu8) {
+        let little: bool = bytes[0u64] == 0xFFu8
+        if n % 2u64 != 0u64 { return .None }
+        let wide: Vec<u16> = []
+        let i: u64 = 2u64
+        while i < n {
+            let (a, b): (u16, u16) = (bytes[i].to_u16(), bytes[i + 1u64].to_u16())
+            wide.push(if little { a | (b << 8u16) } else { b | (a << 8u16) })
+            i += 2u64
+        }
+        let text: Option<str> = try { .Some(std.sys.utf16_slice_to_utf8(wide.view_of())?) } catch { _ => .None }
+        let .Some(t) = move text else { return .None }
+        return .Some(TextFile { encoding: if little { .Utf16Little } else { .Utf16Big }, lines: cut_lines(t) })
+    }
+    for b in bytes {
+        if b == 0u8 { return .None }
+    }
+    let marked: bool = n >= 3u64 && bytes[0u64] == 0xEFu8 && bytes[1u64] == 0xBBu8 && bytes[2u64] == 0xBFu8
+    let text: Option<str> = try { .Some(std.bytes.to_str(bytes[if marked { 3u64 } else { 0u64 }..n])?) } catch { std.Malformed { .. } => .None }
+    match move text {
+        .Some(t) => .Some(TextFile { encoding: if marked { .Utf8Marked } else { .Utf8 }, lines: cut_lines(t) }),
+        .None => .Some(TextFile { encoding: .Western, lines: cut_lines(std.text.from_windows_1252(bytes)) }),
+    }
+}
+
+/// The byte a character is in Windows' own western encoding.
+priv fn western_byte(c: u32) -> Option<u8> {
+    if c < 128u32 || (c >= 160u32 && c < 256u32) { return .Some(c.to_u8()) }
+    for b in 128u32..160u32 {
+        if std.text.scalar_at(std.text.from_windows_1252([b.to_u8()]), 0u64) == c { return .Some(b.to_u8()) }
+    }
+    .None
+}
+
+/// The bytes to write, or nothing when the encoding has no way to write a
+/// character that was typed.
+pub fn write_text(lines: Vec<TextLine>, encoding: Encoding) -> Option<Vec<u8>> {
+    let out: Vec<u8> = []
+    match encoding {
+        .Utf8 | .Utf8Marked => {
+            if encoding == Encoding.Utf8Marked {
+                for b in [0xEFu8, 0xBBu8, 0xBFu8] { out.push(b) }
+            }
+            for l in lines {
+                out.push_str(l.text)
+                out.push_str(l.end.text())
+            }
+        }
+        .Utf16Little | .Utf16Big => {
+            let little: bool = encoding == Encoding.Utf16Little
+            out.push(if little { 0xFFu8 } else { 0xFEu8 })
+            out.push(if little { 0xFEu8 } else { 0xFFu8 })
+            for l in lines {
+                let wide: Vec<u16> = std.sys.utf8_to_utf16_nul("${l.text}${l.end.text()}")
+                for i in 0..wide.len() - 1u64 { if little { out.push_u16_le(wide[i]) } else { out.push_u16_be(wide[i]) } }
+            }
+        }
+        .Western => for l in lines {
+            let text: str = "${l.text}${l.end.text()}"
+            let i: u64 = 0u64
+            while i < text.len() {
+                let .Some(b) = western_byte(std.text.scalar_at(text, i)) else { return .None }
+                out.push(b)
+                i += std.num.max(1u64, std.text.scalar_len(text.byte(i)))
+            }
+        },
+    }
+    .Some(out)
+}
+
+// ---- the text being edited
+
+@derive(Copy, Eq, Show)
+pub struct Spot {
+    pub line: u64,
+    /// A byte of the line, never inside a character.
+    pub at: u64,
+}
+
+pub fn Spot.before(a: Spot, b: Spot) -> bool { a.line < b.line || (a.line == b.line && a.at < b.at) }
+
+/// One replacement, which undoing puts back.
+pub struct Edit {
+    pub at: Spot,
+    pub removed: str,
+    pub added: str,
+    /// Where the caret was.
+    pub from: Spot,
+}
+
+pub struct Buffer {
+    pub lines: Vec<TextLine>,
+    pub done: Vec<Edit>,
+    pub undone: Vec<Edit>,
+    /// What a new line ends with: what most of the file's lines do.
+    pub end: Ending = .Lf,
+    /// Counts every change, for what is worked out from the text.
+    pub rev: u64 = 0u64,
+    /// The first line changed since the colours were last worked out.
+    pub stale: u64 = 0u64,
+    /// Whether the next typed character may join the last edit.
+    pub joins: bool = false,
+    /// How many edits it was from the start when it was last as the file is, if
+    /// undoing and redoing can get back there.
+    pub clean: Option<u64> = .Some(0u64),
+}
+
+pub fn Buffer.is_saved(b: Buffer) -> bool { b.clean == .Some(b.done.len()) }
+
+pub fn Buffer.now_saved(mut b: Buffer) {
+    b.clean = .Some(b.done.len())
+    b.joins = false
+}
+
+priv const UNDO_MAX: u64 = 2000u64
+
+pub fn Buffer.new(move lines: Vec<TextLine>) -> Buffer {
+    let (lf, crlf, cr): (u64, u64, u64) = (0u64, 0u64, 0u64)
+    for l in lines {
+        match l.end {
+            .Lf => { lf += 1u64 }
+            .CrLf => { crlf += 1u64 }
+            .Cr => { cr += 1u64 }
+            .None => {}
+        }
+    }
+    let end: Ending = if crlf > lf && crlf >= cr { .CrLf } else if cr > lf { .Cr } else { .Lf }
+    if lf + crlf + cr == 0u64 { end = .Lf }
+    Buffer { lines: move lines, done: [], undone: [], end }
+}
+
+pub fn Buffer.text(b: Buffer) -> str {
+    let out: str = ""
+    for l in b.lines {
+        out.push(l.text)
+        out.push(l.end.text())
+    }
+    out
+}
+
+pub fn Buffer.last(b: Buffer) -> Spot {
+    let n: u64 = b.lines.len() - 1u64
+    Spot { line: n, at: b.lines[n].text.len() }
+}
+
+/// The nearest place to `s` that there is.
+pub fn Buffer.snap(b: Buffer, s: Spot) -> Spot {
+    let line: u64 = std.num.min(s.line, b.lines.len() - 1u64)
+    let at: u64 = std.num.min(s.at, b.lines[line].text.len())
+    while at > 0u64 && at < b.lines[line].text.len() && (b.lines[line].text.byte(at) & 0xC0u8) == 0x80u8 { at -= 1u64 }
+    Spot { line, at }
+}
+
+pub fn Buffer.between(b: Buffer, from: Spot, to: Spot) -> str {
+    if from.line == to.line { return b.lines[from.line].text[from.at..to.at].clone() }
+    let out: str = b.lines[from.line].text[from.at..].clone()
+    out.push(b.lines[from.line].end.text())
+    for i in from.line + 1u64..to.line {
+        out.push(b.lines[i].text)
+        out.push(b.lines[i].end.text())
+    }
+    out.push(b.lines[to.line].text[0u64..to.at])
+    out
+}
+
+/// Where text put in at `at` ends.
+priv fn end_after(at: Spot, text: str) -> Spot {
+    let parts: Vec<TextLine> = cut_lines(text)
+    let n: u64 = parts.len()
+    if n == 1u64 { Spot { line: at.line, at: at.at + text.len() } } else { Spot { line: at.line + n - 1u64, at: parts[n - 1u64].text.len() } }
+}
+
+/// Puts `text` in place of what is between two spots, and returns where it ends.
+priv fn Buffer.put(mut b: Buffer, from: Spot, to: Spot, text: str) -> Spot {
+    let head: str = b.lines[from.line].text[0u64..from.at].clone()
+    let tail: str = b.lines[to.line].text[to.at..].clone()
+    let end: Ending = b.lines[to.line].end
+    let parts: Vec<TextLine> = cut_lines(text)
+    let n: u64 = parts.len()
+    b.rev += 1u64
+    b.stale = std.num.min(b.stale, from.line)
+    if n == 1u64 && from.line == to.line {
+        b.lines[from.line].text = "$head$text$tail"
+        return Spot { line: from.line, at: from.at + text.len() }
+    }
+    let at: u64 = parts[n - 1u64].text.len()
+    let caret: Spot = Spot { line: from.line + n - 1u64, at: if n == 1u64 { from.at + at } else { at } }
+    // What is after the change is set aside, so that a big paste moves it once.
+    let rest: Vec<TextLine> = []
+    while b.lines.len() > to.line + 1u64 {
+        if b.lines.try_pop() is .Some(l) { rest.push(move l) }
+    }
+    b.lines.truncate(from.line)
+    for i in 0..n {
+        let line: TextLine = TextLine { text: parts[i].text.clone(), end: parts[i].end }
+        if i == 0u64 { line.text = "$head${line.text}" }
+        if i + 1u64 == n {
+            line.text = "${line.text}$tail"
+            line.end = end
+        }
+        b.lines.push(move line)
+    }
+    while rest.try_pop() is .Some(l) { b.lines.push(move l) }
+    caret
+}
+
+/// An edit by the user. `text` may have any line endings; the buffer's own are
+/// used. Returns where the caret goes.
+pub fn Buffer.replace(mut b: Buffer, from: Spot, to: Spot, text: str, caret: Spot) -> Spot {
+    let clean: str = ""
+    for l in cut_lines(text) {
+        clean.push(l.text)
+        if l.end != Ending.None { clean.push(b.end.text()) }
+    }
+    let removed: str = b.between(from, to)
+    if removed.is_empty() && clean.is_empty() { return from }
+    let after: Spot = b.put(from, to, clean)
+    b.undone = []
+    // Typing a word is undone as a word.
+    let one: bool = removed.is_empty() && !clean.is_empty() && clean.byte(0u64) != '\n' && clean.byte(0u64) != '\r' && clean.len() <= 4u64
+    let n: u64 = b.done.len()
+    if b.clean is .Some(c) && c > n { b.clean = .None }
+    if one && b.joins && n > 0u64 && !(clean == " " && !b.done[n - 1u64].added.ends_with(" ")) && end_after(b.done[n - 1u64].at, b.done[n - 1u64].added) == from {
+        b.done[n - 1u64].added.push(clean)
+    } else {
+        if n >= UNDO_MAX {
+            let _ = b.done.try_remove(0u64)
+            b.clean = match b.clean { .Some(c) => if c > 0u64 { .Some(c - 1u64) } else { .None }, .None => .None }
+        }
+        b.done.push(Edit { at: from, removed, added: clean, from: caret })
+    }
+    b.joins = one
+    after
+}
+
+pub fn Buffer.undo(mut b: Buffer) -> Option<Spot> {
+    let .Some(e) = b.done.try_pop() else { return .None }
+    let _ = b.put(e.at, end_after(e.at, e.added), e.removed)
+    let caret: Spot = e.from
+    b.undone.push(move e)
+    b.joins = false
+    .Some(b.snap(caret))
+}
+
+pub fn Buffer.redo(mut b: Buffer) -> Option<Spot> {
+    let .Some(e) = b.undone.try_pop() else { return .None }
+    let caret: Spot = b.put(e.at, end_after(e.at, e.removed), e.added)
+    b.done.push(move e)
+    b.joins = false
+    .Some(caret)
+}
+
+// ---- moving about
+
+pub fn Buffer.left(b: Buffer, s: Spot) -> Spot {
+    if s.at == 0u64 {
+        if s.line == 0u64 { return s }
+        return Spot { line: s.line - 1u64, at: b.lines[s.line - 1u64].text.len() }
+    }
+    b.snap(Spot { line: s.line, at: s.at - 1u64 })
+}
+
+pub fn Buffer.right(b: Buffer, s: Spot) -> Spot {
+    let t: view str = b.lines[s.line].text
+    if s.at >= t.len() {
+        if s.line + 1u64 >= b.lines.len() { return s }
+        return Spot { line: s.line + 1u64, at: 0u64 }
+    }
+    Spot { line: s.line, at: std.num.min(t.len(), s.at + std.num.max(1u64, std.text.scalar_len(t.byte(s.at)))) }
+}
+
+priv fn kind_at(text: str, at: u64) -> u8 {
+    let b: u8 = text.byte(at)
+    if b == ' ' || b == '\t' { 0u8 } else if is_word_byte(b) { 1u8 } else { 2u8 }
+}
+
+pub fn is_word_byte(b: u8) -> bool { (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_' || b >= 128u8 }
+
+pub fn Buffer.word_left(b: Buffer, s: Spot) -> Spot {
+    if s.at == 0u64 { return b.left(s) }
+    let t: view str = b.lines[s.line].text
+    let at: u64 = s.at
+    while at > 0u64 && kind_at(t, at - 1u64) == 0u8 { at -= 1u64 }
+    if at > 0u64 {
+        let k: u8 = kind_at(t, at - 1u64)
+        while at > 0u64 && kind_at(t, at - 1u64) == k { at -= 1u64 }
+    }
+    Spot { line: s.line, at }
+}
+
+pub fn Buffer.word_right(b: Buffer, s: Spot) -> Spot {
+    let t: view str = b.lines[s.line].text
+    if s.at >= t.len() { return b.right(s) }
+    let at: u64 = s.at
+    let k: u8 = kind_at(t, at)
+    while at < t.len() && kind_at(t, at) == k { at += 1u64 }
+    while at < t.len() && kind_at(t, at) == 0u8 { at += 1u64 }
+    Spot { line: s.line, at }
+}
+
+/// The word, run of marks or run of spaces at a spot.
+pub fn Buffer.word_at(b: Buffer, s: Spot) -> (Spot, Spot) {
+    let t: view str = b.lines[s.line].text
+    if t.is_empty() { return (s, s) }
+    let on: u64 = if s.at >= t.len() { t.len() - 1u64 } else { s.at }
+    let k: u8 = kind_at(t, on)
+    let (from, to): (u64, u64) = (on, on)
+    while from > 0u64 && kind_at(t, from - 1u64) == k { from -= 1u64 }
+    while to < t.len() && kind_at(t, to) == k { to += 1u64 }
+    (Spot { line: s.line, at: from }, Spot { line: s.line, at: to })
+}
+
+pub const TAB_COLS: u64 = 4u64
+
+/// How many columns a character takes, standing at one.
+pub fn cols_of(c: u32, at: u64) -> u64 {
+    if c == 9u32 { TAB_COLS - at % TAB_COLS } else if c < 32u32 { 1u64 } else { std.num.max(1u64, ui.tokens.scalar_width(c)) }
+}
+
+pub fn col_of(text: str, to: u64) -> u64 {
+    let col: u64 = 0u64
+    let i: u64 = 0u64
+    while i < to && i < text.len() {
+        col += cols_of(std.text.scalar_at(text, i), col)
+        i += std.num.max(1u64, std.text.scalar_len(text.byte(i)))
+    }
+    col
+}
+
+/// The place in a line nearest a column.
+pub fn at_col(text: str, want: f32) -> u64 {
+    let col: u64 = 0u64
+    let i: u64 = 0u64
+    while i < text.len() {
+        let wide: u64 = cols_of(std.text.scalar_at(text, i), col)
+        if col.to_f32() + wide.to_f32() / 2.0 > want { return i }
+        col += wide
+        i += std.num.max(1u64, std.text.scalar_len(text.byte(i)))
+    }
+    std.num.min(i, text.len())
+}
+
+/// The next place `what` is, from `s` on and round again, in any case.
+pub fn Buffer.find(b: Buffer, what: str, s: Spot, back: bool) -> Option<(Spot, Spot)> {
+    if what.is_empty() { return .None }
+    let n: u64 = b.lines.len()
+    for step in 0..=n {
+        let li: u64 = if back { (s.line + n * 2u64 - step) % n } else { (s.line + step) % n }
+        let t: view str = b.lines[li].text
+        let hit: Option<u64> = .None
+        let from: u64 = if step == 0u64 && !back { s.at } else { 0u64 }
+        while from <= t.len() {
+            let at: u64 = std.text.find_fold_from(t, what, from) ?? t.len() + 1u64
+            if at > t.len() { break }
+            if !back {
+                hit = .Some(at)
+                break
+            }
+            if step == 0u64 && at >= s.at { break }
+            hit = .Some(at)
+            from = at + 1u64
+            while from < t.len() && (t.byte(from) & 0xC0u8) == 0x80u8 { from += 1u64 }
+        }
+        if hit is .Some(at) { return .Some((Spot { line: li, at }, b.snap(Spot { line: li, at: at + what.len() }))) }
+    }
+    .None
+}
+
+// ---- what differs from the last commit
+
+@derive(Copy, Eq, Show)
+pub enum Differs { No, New, Rewritten }
+
+pub struct Against {
+    pub lines: Vec<Differs>,
+    /// Lines that some were taken away above; one past the end, for the end.
+    pub gone: Vec<u64>,
+}
+
+priv const WORK_MAX: u64 = 1500u64
+
+/// Marks each line of `now` against `before`, by the fewest lines changed
+/// (Myers). Two texts with little in common are all marked as rewritten.
+pub fn against(before: Vec<TextLine>, now: Vec<TextLine>) -> Against {
+    let out: Against = Against { lines: std.Vec.filled(now.len(), Differs.No), gone: [] }
+    let head: u64 = 0u64
+    while head < before.len() && head < now.len() && before[head].text == now[head].text { head += 1u64 }
+    let (a, b): (u64, u64) = (before.len(), now.len())
+    while a > head && b > head && before[a - 1u64].text == now[b - 1u64].text {
+        a -= 1u64
+        b -= 1u64
+    }
+    let (n, m): (u64, u64) = (a - head, b - head)
+    if n == 0u64 && m == 0u64 { return out }
+    // Each step keeps how far along every diagonal it got, to walk back by.
+    let most: u64 = std.num.min(n + m, WORK_MAX)
+    let mid: u64 = most + 1u64
+    let far: Vec<u64> = std.Vec.filled(2u64 * most + 3u64, 0u64)
+    let trail: Vec<Vec<u64>> = []
+    let found: Option<u64> = .None
+    for d in 0..=most {
+        trail.push(far[mid - d - 1u64..mid + d + 2u64].to_vec())
+        for s in 0..=d {
+            // Diagonal k = 2s - d, kept as mid + 2s - d.
+            let k: u64 = mid + 2u64 * s - d
+            let down: bool = s == 0u64 || (s != d && far[k - 1u64] < far[k + 1u64])
+            let x: u64 = if down { far[k + 1u64] } else { far[k - 1u64] + 1u64 }
+            let y: u64 = x + mid - k
+            while x < n && y < m && before[head + x].text == now[head + y].text {
+                x += 1u64
+                y += 1u64
+            }
+            far[k] = x
+            if x == n && y == m {
+                found = .Some(d)
+                break
+            }
+        }
+        if found is .Some(_) { break }
+    }
+    let kept: Vec<(u64, u64)> = []
+    if found is .Some(d_end) {
+        let (x, y): (u64, u64) = (n, m)
+        let d: u64 = d_end
+        while d > 0u64 {
+            let was: view Vec<u64> = trail[d]
+            // `was[i]` is diagonal mid - d - 1 + i.
+            let k: u64 = mid + x - y
+            let i: u64 = k + d + 1u64 - mid
+            let down: bool = k + d == mid || (k != mid + d && was[i - 1u64] < was[i + 1u64])
+            let (px, py): (u64, u64) = if down { (was[i + 1u64], was[i + 1u64] + mid - (k + 1u64)) } else { (was[i - 1u64], was[i - 1u64] + mid + 1u64 - k) }
+            while x > px && y > py {
+                x -= 1u64
+                y -= 1u64
+                kept.push((x, y))
+            }
+            x = px
+            y = py
+            d -= 1u64
+        }
+        while x > 0u64 && y > 0u64 {
+            x -= 1u64
+            y -= 1u64
+            kept.push((x, y))
+        }
+    }
+    kept.reverse()
+    kept.push((n, m))
+    let (x, y): (u64, u64) = (0u64, 0u64)
+    for (kx, ky) in kept {
+        let (less, more): (u64, u64) = (kx - x, ky - y)
+        for i in 0..more { out.lines[head + y + i] = if i < less { Differs.Rewritten } else { Differs.New } }
+        if less > more { out.gone.push(head + ky) }
+        x = kx + 1u64
+        y = ky + 1u64
+    }
+    out
+}
+
+/// Lines where a change begins.
+pub fn Against.first(a: Against) -> Option<u64> {
+    let line: Option<u64> = a.lines.find_index(|d| d != Differs.No)
+    if !a.gone.is_empty() && (line is .None || line is .Some(l) && a.gone[0u64] < l) { return .Some(std.num.min(a.gone[0u64], a.lines.len().saturating_sub(1u64))) }
+    line
+}

@@ -1,0 +1,143 @@
+/// Programs Scry runs to ask something: git, gh and docker. Each runs
+/// beside the window and is asked for what it has said on every turn of the
+/// loop, so none holds up typing.
+namespace scry
+
+@derive(Copy, Eq, Show)
+pub enum Errand { Status, Counts, Log, Worktrees, Ci, Containers, DockerEvents, Images, Engine, Base, Listing, Newest, Wrote, JobLogin, JobTree, JobLeft, JobGone, JobBin, DockerDo, Fetched, Unpacked, Hunks, Tips, CommitFiles, Blame }
+
+pub struct Running {
+    kind: Errand,
+    /// The repository it is about, or empty.
+    root: str,
+    child: std.sys.IoChild,
+    got: std.bytes.Bytes,
+    began: u64,
+}
+
+pub struct Answer {
+    pub kind: Errand,
+    pub root: str,
+    pub text: str,
+    pub ok: bool,
+}
+
+priv const ERRAND_TIME: u64 = 15_000_000_000u64
+/// Git writes out every file of a new worktree.
+priv const TREE_TIME: u64 = 300_000_000_000u64
+priv const ERRAND_MAX: u64 = 8_388_608u64
+
+pub fn is_running(all: Vec<Running>, kind: Errand) -> bool {
+    for r in all {
+        if r.kind == kind { return true }
+    }
+    false
+}
+
+/// Starts `program`, found on PATH and never in the folder it is asked about.
+/// Says whether it started.
+pub fn begin(mut all: Vec<Running>, kind: Errand, root: str, program: str, args: Vec<str>, now: u64) -> bool
+    needs { std.sys.Process, std.sys.Env }
+{
+    // Each job has its own, and the others ask the same thing for everyone.
+    let own: bool = kind == Errand.JobLogin || kind == Errand.JobTree || kind == Errand.JobBin
+    if !own && is_running(all, kind) { return true }
+    let cmd: std.sys.Command = std.sys.command(program)
+    cmd.args = args.clone()
+    if program == "git" {
+        let env: Vec<str> = []
+        for (name, value) in std.sys.Env.vars() { env.push("$name=$value") }
+        cmd.env = .Some(git_env(env))
+    }
+    let options: std.sys.SpawnOptions = std.sys.SpawnOptions {
+        stdin: .Null, stdout: .Capture, stderr: .Null, own_group: false, reset_sigpipe: false,
+    }
+    let started: Option<std.sys.IoChild> = try { .Some(std.sys.spawn_io(cmd, options)?) } catch { std.sys.IoError { .. } => .None }
+    let .Some(child) = move started else { return false }
+    all.push(Running { kind, root: root.clone(), child: move child, got: std.bytes.Bytes.new(), began: now })
+    true
+}
+
+priv enum Heard { More, Quiet, End }
+
+priv fn hear(mut r: Running) -> Heard {
+    try {
+        if r.child.read_stdout_within(mut r.got, 0u64)? == 0u64 { Heard.End } else { Heard.More }
+    } catch {
+        std.sys.IoError { kind, .. } => if kind is std.sys.IoKind.TimedOut { Heard.Quiet } else { Heard.End },
+    }
+}
+
+/// What has been answered since the last look.
+pub fn collect(mut all: Vec<Running>, now: u64) -> Vec<Answer> needs { std.sys.Process } {
+    let out: Vec<Answer> = []
+    let i: u64 = 0u64
+    while i < all.len() {
+        let ended: bool = false
+        for _ in 0..64u64 {
+            match hear(mut all[i]) {
+                .More => {}
+                .Quiet => break,
+                .End => {
+                    ended = true
+                    break
+                }
+            }
+        }
+        // This one goes on for as long as it is wanted, and each thing it says counts.
+        if all[i].kind == Errand.DockerEvents && !ended {
+            if all[i].got.len() > 0u64 {
+                all[i].got = std.bytes.Bytes.new()
+                out.push(Answer { kind: .DockerEvents, root: "", text: "", ok: true })
+            }
+            i += 1u64
+            continue
+        }
+        let late: bool = now > all[i].began + (if all[i].kind == Errand.JobTree || all[i].kind == Errand.JobGone || all[i].kind == Errand.Fetched || all[i].kind == Errand.Unpacked { TREE_TIME } else { ERRAND_TIME }) || all[i].got.len() > ERRAND_MAX
+        if !ended && !late {
+            i += 1u64
+            continue
+        }
+        if all.try_remove(i) is .Some(r) {
+            let Running { kind, root, child, got, .. } = move r
+            if late {
+                child.abort()
+                out.push(Answer { kind, root, text: "", ok: false })
+            } else {
+                let ok: bool = try { child.close_exit()? == std.sys.Exit.Code { code: 0u8 } } catch { std.sys.IoError { .. } => false }
+                out.push(Answer { kind, root, text: got.to_str() ?? "", ok })
+            }
+        }
+    }
+    out
+}
+
+/// Ends one that goes on, if it runs.
+pub fn end_errand(mut all: Vec<Running>, kind: Errand) needs { std.sys.Process } {
+    let .Some(i) = all.find_index(|r| r.kind == kind) else { return }
+    if all.try_remove(i) is .Some(r) {
+        let Running { child, .. } = move r
+        child.abort()
+    }
+}
+
+pub fn abandon(move all: Vec<Running>) needs { std.sys.Process } {
+    for r in move all {
+        let Running { child, .. } = move r
+        child.abort()
+    }
+}
+
+/// Gives the errands that are about scheduled jobs to another window, as the
+/// one that began them closes.
+pub fn hand_over(mut from: Vec<Running>, mut to: Vec<Running>) {
+    let i: u64 = 0u64
+    while i < from.len() {
+        let job: bool = match from[i].kind { .JobLogin | .JobTree | .JobLeft | .JobGone | .JobBin => true, _ => false }
+        if !job {
+            i += 1u64
+            continue
+        }
+        if from.try_remove(i) is .Some(r) { to.push(move r) }
+    }
+}

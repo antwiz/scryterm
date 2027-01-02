@@ -1,0 +1,425 @@
+/// The settings window: a card over the window with the settings file's own
+/// keys in panes. It keeps nothing:
+/// each choice goes into the file, on its own line, and is read back from it.
+namespace scry
+
+pub enum Knob {
+    /// Two words of the file, for on and for off.
+    Switch(str, str),
+    /// A word of the file and what it is called here.
+    OneOf(Vec<(str, str)>),
+    Number { least: f32, most: f32, step: f32 },
+    Words(str),
+    /// A key pressed with others, for the whole PC.
+    Keys,
+    /// A key that may be there more than once.
+    Many(str),
+}
+
+pub struct Opt {
+    pub page: u64,
+    pub group: str,
+    pub key: str,
+    pub name: str,
+    pub about: str,
+    pub how: Knob,
+    /// What an unset one is, or `theme`.
+    pub usual: str,
+}
+
+pub const PAGES: [str; 6] = ["General", "Appearance", "Window", "Agents", "Privacy", "Config File"]
+pub const FILE_PAGE: u64 = 5u64
+
+/// What the card is showing. It is part of the model while it is up.
+pub struct Sheets {
+    pub page: u64 = 0u64,
+    /// The row the keys are on.
+    pub row: u64 = 0u64,
+    /// What is being typed into that row, if anything is.
+    pub typing: Option<str> = .None,
+    /// Whether the built-in rules are shown.
+    pub built: bool = false,
+    /// The file's lines that set something.
+    pub lines: Vec<(str, str)> = [],
+    pub themes: Vec<str> = [],
+    /// What each of those calls itself.
+    pub titles: Vec<str> = [],
+    /// Those given as Scry was started, which the file does not change for now.
+    pub forced: Vec<(str, str)> = [],
+    pub fonts: Vec<str> = [],
+    pub problem: str = "",
+    pub place: str = "",
+}
+
+priv fn words_of(text: str) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    for w in std.text.split(text, "|") {
+        let at: u64 = w.find(":") ?? w.len()
+        out.push(if at < w.len() { (w[0u64..at].clone(), w[at + 1u64..].clone()) } else { (w.clone(), w.clone()) })
+    }
+    out
+}
+
+priv fn yes_no() -> Knob { .Switch("true", "false") }
+
+/// Every setting the window has, in order.
+pub fn options(s: Sheets) -> Vec<Opt> {
+    let themes: Vec<(str, str)> = []
+    for i in 0..s.themes.len() { themes.push((s.themes[i].clone(), s.titles.get(i) ?? s.themes[i].clone())) }
+    let fonts: Vec<(str, str)> = []
+    for f in s.fonts { fonts.push((f.clone(), f.clone())) }
+    let marks: str = "theme:Theme's own|shapes:Shapes|signs:Signs|faces:Faces|weather:Weather"
+    let out: Vec<Opt> = []
+    let table: Vec<(u64, str, str, str, str, Knob, str)> = [
+        (0u64, "Startup", "restore-session", "Reopen tabs", "The tabs, splits and folders you closed with", yes_no(), "true"),
+        (0u64, "Startup", "restore-scrollback", "Reopen what was printed", "Each pane's earlier output, above its new shell", yes_no(), "true"),
+        (0u64, "Shell", "shell", "New tabs run", "", Knob.OneOf(words_of("powershell:PowerShell|cmd:Command Prompt")), "powershell"),
+        (0u64, "Shell", "shell-integration", "Shell integration", "Lets Scry tell when a command ends, and where a pane is", yes_no(), "true"),
+        (0u64, "Quick Terminal", "quick-terminal-hotkey", "Key for any app", "Drops a terminal from the top of the screen, whatever you are in", Knob.Keys, ""),
+        (0u64, "Files and Closing", "file-links", "A clicked file opens in", "", Knob.OneOf(words_of("editor:Scry's editor|system:Explorer")), "editor"),
+        (0u64, "Files and Closing", "confirm-close", "Ask before closing", "While a program is still running there", yes_no(), "true"),
+        (0u64, "Updates", "update-checks", "Look for a new version once a day", "Reads scryterm.com. Nothing is installed", yes_no(), "false"),
+        (1u64, "Theme", "theme", "Theme", "", Knob.OneOf(move themes), "scry"),
+        (1u64, "Theme", "appearance", "Appearance", "For a theme with a day and a night", Knob.OneOf(words_of("dark:Dark|light:Light|system:As Windows")), "dark"),
+        (1u64, "Theme", "theme-watch", "Follow a theme being edited", "", yes_no(), "true"),
+        (1u64, "Theme", "theme-rule", "Themes by place", "host, directory or command, a pattern, and a theme", Knob.Many("directory ~/work/* -> cozy"), ""),
+        (1u64, "Text", "font-family", "Font", "", Knob.OneOf(move fonts), "theme"),
+        (1u64, "Text", "font-size", "Size", "", Knob.Number { least: 4.0, most: 100.0, step: 1.0 }, "theme"),
+        (1u64, "Text", "minimum-contrast", "Least contrast", "Between text and what is behind it", Knob.Number { least: 1.0, most: 21.0, step: 0.5 }, "theme"),
+        (1u64, "Glow", "recency-glow", "Glow when text changes", "0 is off", Knob.Number { least: 0.0, most: 4.0, step: 0.25 }, "theme"),
+        (1u64, "Glow", "recency-decay", "How fast it fades", "", Knob.Number { least: 0.5, most: 60.0, step: 0.5 }, "theme"),
+        (1u64, "Pixel Art", "pixel-mode", "Draw letters as pixels", "", Knob.Switch("threshold", "off"), "off"),
+        (1u64, "Pixel Art", "pixel-scale", "Screen pixels to a pixel", "", Knob.Number { least: 1.0, most: 8.0, step: 1.0 }, "automatic"),
+        (1u64, "Pixel Art", "bitmap-font", "A BDF font", "The whole path of a .bdf file", Knob.Words("C:\\fonts\\cozette.bdf"), ""),
+        (1u64, "Sprites (Experimental)", "sprites", "Show the theme's sprites", "", yes_no(), "false"),
+        (1u64, "Sprites (Experimental)", "sprite-scale", "Their size", "", Knob.Number { least: 0.5, most: 8.0, step: 0.5 }, "1"),
+        (2u64, "Tabs", "tab-bar-position", "Where tabs go", "", Knob.OneOf(words_of("left:Left|top:Top|bottom:Bottom")), "theme"),
+        (2u64, "Tabs", "tab-light", "Light a tab by its agent", "", yes_no(), "true"),
+        (2u64, "Tabs", "tab-trail", "The last twenty minutes", "How an agent's time went, under its tab", Knob.OneOf(words_of("expanded:In open tabs|always:Always|off:Off")), "expanded"),
+        (2u64, "Tabs", "agent-marks", "An agent's mark", "", Knob.OneOf(words_of("emblems:Creature|squares:Square")), "emblems"),
+        (2u64, "Tabs", "tab-folder", "Folder after a tab's name", "", yes_no(), "false"),
+        (2u64, "Tabs", "tab-font-family", "Font of tabs", "", Knob.Words("Segoe UI"), "theme"),
+        (2u64, "Tabs", "tab-font-size", "Size of a tab's name", "", Knob.Number { least: 8.0, most: 24.0, step: 1.0 }, "theme"),
+        (2u64, "Tabs", "tab-detail-font-size", "Size of the lines under it", "", Knob.Number { least: 8.0, most: 24.0, step: 1.0 }, "theme"),
+        (2u64, "Status Symbols", "status-symbols", "Symbols", "", Knob.OneOf(words_of(marks)), "theme"),
+        (2u64, "Status Symbols", "status-symbol-working", "For working", "", Knob.OneOf(words_of(marks)), "as above"),
+        (2u64, "Status Symbols", "status-symbol-waiting", "For waiting", "", Knob.OneOf(words_of(marks)), "as above"),
+        (2u64, "Status Symbols", "status-symbol-finished", "For finished", "", Knob.OneOf(words_of(marks)), "as above"),
+        (2u64, "Status Symbols", "status-symbol-failed", "For failed", "", Knob.OneOf(words_of(marks)), "as above"),
+        (2u64, "Folder", "directory-bar", "Folder of each pane", "", Knob.OneOf(words_of("top:Above it|bottom:Below it|off:Off")), "top"),
+        (2u64, "Folder", "window-directory", "Folder in the title bar", "", yes_no(), "false"),
+        (2u64, "Side Panel", "ci", "CI", "Read with your gh login", Knob.Switch("auto", "off"), "auto"),
+        (2u64, "Side Panel", "ports", "Running servers", "", Knob.Switch("auto", "off"), "auto"),
+        (2u64, "Side Panel", "containers", "Containers", "", Knob.Switch("auto", "off"), "auto"),
+        (3u64, "While an Agent Works", "desktop-notifications", "Notify me", "When an agent you are not looking at needs you, or finishes", yes_no(), "true"),
+        (3u64, "While an Agent Works", "changes-panel", "Open the side panel by itself", "", Knob.Switch("agent", "manual"), "agent"),
+        (3u64, "While an Agent Works", "recaps", "Recaps", "What an agent did while you were away from its pane", yes_no(), "true"),
+        (3u64, "After Reopening Scry", "resume-agents", "An agent that was running", "", Knob.OneOf(words_of("type:Type its command|run:Run it|off:Leave it")), "type"),
+        (3u64, "Scheduled Jobs (Experimental)", "scheduled-jobs", "Run agents on a schedule", "Nothing runs until you approve its file", yes_no(), "false"),
+        (4u64, "Access", "control", "Allow scry-ctl from", "It opens panes and types into them. From the next start", Knob.OneOf(words_of("panes:Scry's panes|all:Any of your programs|off:Nothing")), "panes"),
+        (4u64, "Companion Panes", "companion-withhold", "Private commands", "Never shared with a companion", Knob.Many("terraform output"), ""),
+        (4u64, "Companion Panes", "companion-secret-file", "Private files", "A command that names one is never shared", Knob.Many("*.tfvars"), ""),
+    ]
+    for (page, group, key, name, about, how, usual) in move table {
+        out.push(Opt { page, group, key, name, about, how: move how, usual })
+    }
+    out
+}
+
+/// What the file says last for a key, which is what counts.
+pub fn Sheets.said(s: Sheets, key: str) -> Option<str> {
+    let out: Option<str> = .None
+    for l in s.lines {
+        if l.0 == key { out = .Some(l.1.clone()) }
+    }
+    out
+}
+
+pub fn Sheets.each(s: Sheets, key: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for l in s.lines {
+        if l.0 == key { out.push(l.1.clone()) }
+    }
+    out
+}
+
+/// What a choice does to the file.
+pub enum FileEdit {
+    Set(str, str),
+    /// Every line of a key goes, which gives it back to the theme.
+    Unset(str),
+    Add(str, str),
+    Drop(str, str),
+    Nothing,
+}
+
+pub const STEP_DOWN: u64 = 1000u64
+pub const STEP_UP: u64 = 1001u64
+pub const TYPE_IN: u64 = 1002u64
+pub const GIVE_BACK: u64 = 1003u64
+pub const DROP: u64 = 2000u64
+pub const SHOW_BUILT: u64 = 1004u64
+pub const BUILT: u64 = 100_000u64
+
+/// The rules a list begins with, which a line of `-` and the rule turns off.
+pub fn built_in(key: str) -> Vec<str> {
+    match key { "companion-withhold" => private_commands(), "companion-secret-file" => private_files(), _ => [] }
+}
+
+/// Whether the file's line turns a built-in rule off, or repeats one.
+priv fn about_built(key: str, line: str) -> bool {
+    let bare: str = (if line.starts_with("-") { line[1u64..].clone() } else { line.clone() })
+    built_in(key).contains(evened(bare))
+}
+
+priv fn plain_number(n: f32) -> str {
+    let hundredths: i64 = (n * 100.0 + 0.5).to_i64()
+    let (whole, rest): (i64, i64) = (hundredths / 100i64, hundredths % 100i64)
+    if rest == 0i64 { "$whole" } else if rest % 10i64 == 0i64 { "$whole.${rest / 10i64}" } else if rest < 10i64 { "$whole.0$rest" } else { "$whole.$rest" }
+}
+
+/// What clicking part `what` of a row asks for. `now` is the number it has.
+pub fn edit_for(s: Sheets, o: Opt, what: u64, now: f32) -> FileEdit {
+    if what == GIVE_BACK { return .Unset(o.key.clone()) }
+    match o.how {
+        .Switch(yes, no) => {
+            let is: str = s.said(o.key) ?? o.usual.clone()
+            .Set(o.key.clone(), if is == yes || is == "true" { no.clone() } else { yes.clone() })
+        }
+        .OneOf(all) => if what < all.len() { .Set(o.key.clone(), all[what].0.clone()) } else { .Nothing },
+        .Number { least, most, step } => {
+            let n: f32 = (std.num.parse_f64(s.said(o.key) ?? "") ?? now.to_f64()).to_f32()
+            let to: f32 = std.f32.max(least, std.f32.min(most, if what == STEP_UP { n + step } else { n - step }))
+            .Set(o.key.clone(), plain_number(to))
+        }
+        .Many(_) => {
+            let all: Vec<str> = s.each(o.key)
+            if what >= BUILT {
+                let rules: Vec<str> = built_in(o.key)
+                if what - BUILT >= rules.len() { return .Nothing }
+                let rule: str = rules[what - BUILT].clone()
+                if with_rules(rules, all).contains(rule) { return .Add(o.key.clone(), "-$rule") }
+                for l in all { if l.starts_with("-") && evened(l[1u64..]) == rule { return .Drop(o.key.clone(), l.clone()) } }
+                return .Nothing
+            }
+            if what >= DROP && what - DROP < all.len() { .Drop(o.key.clone(), all[what - DROP].clone()) } else { .Nothing }
+        }
+        _ => .Nothing,
+    }
+}
+
+// ---- drawing
+
+priv fn rows_on(all: Vec<Opt>, page: u64) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for i in 0..all.len() {
+        if all[i].page == page { out.push(i) }
+    }
+    out
+}
+
+/// The rows the keys go through, on the page that is up.
+pub fn Sheets.rows(s: Sheets, all: Vec<Opt>) -> Vec<u64> { rows_on(all, s.page) }
+
+pub struct Inks {
+    pub line: ui.StyleId,
+    pub dim: ui.StyleId,
+    pub strong: ui.StyleId,
+    pub chosen: ui.StyleId,
+    pub plain: ui.StyleId,
+    pub field: ui.StyleId,
+    /// The same, while it is written in.
+    pub writing: ui.StyleId,
+}
+
+pub fn draw_press(mut v: ui.View<Msg>, key: str, label: str, wide: f32, on: bool, k: Inks, msg: Msg) {
+    v.row(key, ui.Box { style: if on { k.chosen } else { k.plain }, w: .Fixed { pt: wide }, h: .Fixed { pt: 24.0 }, align: .Center, justify: .Center }) { mut v =>
+        v.on_click(msg)
+        v.describe(0u8, if on { "$label, chosen" } else { label.clone() })
+        v.text("t", label, if on { k.strong } else { k.line })
+    }
+}
+
+/// How many buttons of a choice go on a line, and how wide each is.
+priv fn across(all: Vec<(str, str)>, room: f32) -> (u64, f32) {
+    let most: u64 = 4u64
+    for a in all { most = std.num.max(most, a.1.char_count()) }
+    let wide: f32 = most.to_f32() * 7.0 + 18.0
+    (std.num.max(1u64, (room / (wide + 4.0)).to_u64()), wide)
+}
+
+priv fn draw_opt(m: Model, s: Sheets, all: Vec<Opt>, i: u64, on: bool, room: f32, k: Inks, mut v: ui.View<Msg>) {
+    let o: view Opt = all[i]
+    let p: view Palette = m.palette
+    let said: Option<str> = s.said(o.key)
+    let mine: bool = said is .Some(_)
+    let value: str = match said { .Some(x) => x.clone(), .None => o.usual.clone() }
+    // A long list goes under the name, and a short one beside it.
+    let half: f32 = room * 0.56
+    let (many, wide): (u64, f32) = match o.how { .OneOf(w) => across(w, half), _ => (1u64, 60.0) }
+    let under: bool = match o.how { .OneOf(w) => w.len() > many, .Many(_) => true, _ => false }
+    let back: bool = mine && o.usual == "theme"
+    let taken: f32 = 20.0 + (if back { 100.0 } else { 0.0 }) + match o.how {
+        .Switch(_, _) => 46.0, .Number { .. } => 140.0, .Words(_) => half + 8.0, .Keys => 178.0,
+        .OneOf(w) => if under { 0.0 } else { w.len().to_f32() * (wide + 8.0) }, .Many(_) => 0.0,
+    }
+    v.col_ix(i, ui.Box { style: if on { k.field } else { v.style(ui.Style { radius: 6.0 }) }, w: .Fill, gap: 4.0, pad: ui.Insets { left: 8.0, right: 8.0, top: 6.0, bottom: 6.0 } }) { mut v =>
+        v.row("head", ui.Box { w: .Fill, gap: 8.0, align: .Center }) { mut v =>
+            v.col("words", ui.Box { w: .Fill, gap: 1.0 }) { mut v =>
+                v.text("n", o.name, k.line)
+                let note: str = if !mine && (o.usual == "theme" || o.usual == "as above" || o.usual == "automatic") {
+                    if o.usual == "theme" { "From theme" } else if o.usual == "automatic" { "Chosen for the screen" } else { "As Symbols" }
+                } else if s.forced.find_index(|f| f.0 == o.key) is .Some(_) { "Given as Scry was started, which counts for now" } else { o.about.clone() }
+                if !note.is_empty() { v.text("a", ui.tokens.fit(note, letters((room - taken) * 1.12, 11.0), .Right), k.dim) }
+            }
+            if back { draw_press(mut v, "back", "Use Theme's", 92.0, false, k, .Opt(i, GIVE_BACK)) }
+            match o.how {
+                .Switch(yes, _) => {
+                    let is: bool = value == yes || value == "true"
+                    let track: ui.StyleId = v.style(ui.Style { bg: .Some(ink(if is { p.accent } else { mix(p.raised, p.text, 0.22) }, 1.0)), radius: 10.0 })
+                    v.row("switch", ui.Box { style: track, w: .Fixed { pt: 36.0 }, h: .Fixed { pt: 20.0 } }) { mut v =>
+                        v.on_click(Msg.Opt(i, 0u64))
+                        v.describe(0u8, "${o.name}, ${if is { "on" } else { "off" }}")
+                        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(if is { 18.0 } else { 2.0 }, 2.0, 16.0, 16.0), fill: ink(p.raised, 1.0), radius: 8.0 })
+                    }
+                }
+                .Number { .. } => {
+                    draw_press(mut v, "less", "−", 28.0, false, k, .Opt(i, STEP_DOWN))
+                    v.row("n", ui.Box { w: .Fixed { pt: 54.0 }, h: .Fixed { pt: 24.0 }, align: .Center, justify: .Center }) { mut v => v.text("t", if mine { value.clone() } else { plain_number(m.number_of(o.key)) }, if mine { k.strong } else { k.dim }) }
+                    draw_press(mut v, "more", "+", 28.0, false, k, .Opt(i, STEP_UP))
+                }
+                .Words(hint) => draw_field(mut v, if on { s.typing } else { .None }, if mine { value.clone() } else { "" }, hint, half, k, i),
+                .Keys => draw_field(mut v, if on && s.typing is .Some(_) { .Some("Press the keys") } else { .None }, if value.is_empty() { "" } else { value.clone() }, "Record a key", 170.0, k, i),
+                .OneOf(w) => if !under {
+                    for c in 0..w.len() { draw_press(mut v, "c$c", w[c].1, wide, value == w[c].0, k, .Opt(i, c)) }
+                },
+                .Many(_) => {}
+            }
+        }
+        match o.how {
+            .OneOf(w) => if under {
+                let (many, wide): (u64, f32) = across(w, room - 20.0)
+                let r: u64 = 0u64
+                while r * many < w.len() {
+                    v.row_at("line", r, ui.Box { w: .Fill, gap: 4.0 }) { mut v =>
+                        for c in r * many..std.num.min(w.len(), r * many + many) { draw_press(mut v, "c$c", w[c].1, wide, value == w[c].0, k, .Opt(i, c)) }
+                    }
+                    r += 1u64
+                }
+            },
+            .Many(hint) => {
+                let each: Vec<str> = s.each(o.key)
+                for c in 0..each.len() {
+                    if about_built(o.key, each[c]) { continue }
+                    v.row_at("has", c, ui.Box { w: .Fill, h: .Fixed { pt: 24.0 }, gap: 8.0, align: .Center }) { mut v =>
+                        v.text_box("t", ui.tokens.fit(untrusted_text(each[c], 200u64), letters(room - 110.0, 12.0), .Right), .Fill, .Hug, k.line)
+                        draw_press(mut v, "drop", "Remove", 70.0, false, k, .Opt(i, DROP + c))
+                    }
+                }
+                draw_field(mut v, if on { s.typing } else { .None }, "", "Add: $hint", room - 20.0, k, i)
+                let rules: Vec<str> = built_in(o.key)
+                let live: Vec<str> = with_rules(rules, each)
+                let n: u64 = 0u64
+                for r in rules { if live.contains(r) { n += 1u64 } }
+                v.row("built", ui.Box { w: .Fill, h: .Fixed { pt: 26.0 }, gap: 8.0, align: .Center }) { mut v =>
+                    v.text_box("t", "Built in: $n of ${rules.len()} on", .Fill, .Hug, k.dim)
+                    draw_press(mut v, "show", if s.built { "Hide" } else { "Show" }, 70.0, false, k, .Opt(i, SHOW_BUILT))
+                }
+                if s.built {
+                    // One that is lit is withheld; clicking it lets it through.
+                    let most: u64 = std.num.max(1u64, ((room - 20.0) / 200.0).to_u64())
+                    let wide: f32 = (room - 20.0) / most.to_f32() - 4.0
+                    let r: u64 = 0u64
+                    while r * most < rules.len() {
+                        v.row_at("rules", r, ui.Box { w: .Fill, gap: 4.0 }) { mut v =>
+                            for c in r * most..std.num.min(rules.len(), r * most + most) { draw_press(mut v, "b$c", ui.tokens.fit(rules[c], letters(wide - 10.0, 12.5), .Right), wide, live.contains(rules[c]), k, .Opt(i, BUILT + c)) }
+                        }
+                        r += 1u64
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+priv fn draw_field(mut v: ui.View<Msg>, typing: Option<str>, value: str, hint: str, wide: f32, k: Inks, i: u64) {
+    v.row("field", ui.Box { style: k.field, w: .Fixed { pt: wide }, h: .Fixed { pt: 24.0 }, align: .Center, pad: ui.Insets { left: 8.0, right: 8.0 } }) { mut v =>
+        v.on_click(Msg.Opt(i, TYPE_IN))
+        let fit: u64 = letters(wide - 24.0, 12.0)
+        if typing is .Some(t) { v.text("t", "${ui.tokens.fit(t, fit, .Left)}▏", k.strong) } else if value.is_empty() { v.text("h", ui.tokens.fit(hint, fit, .Right), k.dim) } else { v.text("v", ui.tokens.fit(untrusted_text(value, 300u64), fit, .Left), k.line) }
+    }
+}
+
+/// What a number is while the file does not say.
+pub fn Model.number_of(m: Model, key: str) -> f32 {
+    match key {
+        "font-size" => m.look.font,
+        "minimum-contrast" => m.skin.least_contrast,
+        "recency-glow" => m.skin.glow,
+        "recency-decay" => m.skin.glow_decay,
+        "tab-font-size" => m.look.tab_size,
+        "tab-detail-font-size" => m.look.detail_size,
+        "pixel-scale" => 2.0,
+        _ => 1.0,
+    }
+}
+
+pub fn card_inks(m: Model, mut v: ui.View<Msg>) -> Inks {
+    let p: view Palette = m.palette
+    Inks {
+        line: words(mut v, stand(p.text, p.raised, 4.5), 12.5, ui.FACE_REGULAR),
+        dim: words(mut v, stand(p.dim, p.raised, 4.5), 11.0, ui.FACE_REGULAR),
+        strong: words(mut v, stand(p.text, mix(p.raised, p.accent, 0.28), 4.5), 12.5, ui.FACE_SEMIBOLD),
+        chosen: v.style(ui.Style { bg: .Some(ink(mix(p.raised, p.accent, 0.28), 1.0)), border: .Some(ink(p.accent, 0.7)), border_w: 1.0, radius: 5.0 }),
+        plain: v.style(ui.Style { bg: .Some(ink(mix(p.raised, p.text, 0.07), 1.0)), hover_bg: .Some(ink(mix(p.raised, p.text, 0.16), 1.0)), radius: 5.0 }),
+        field: v.style(ui.Style { bg: .Some(ink(mix(p.raised, p.page, 0.5), 1.0)), border: .Some(ink(p.line, 1.0)), border_w: 1.0, radius: 6.0 }),
+        writing: v.style(ui.Style { bg: .Some(ink(mix(p.raised, p.page, 0.5), 1.0)), border: .Some(ink(p.accent, 1.0)), border_w: 1.0, radius: 6.0 }),
+    }
+}
+
+pub fn draw_sheets(m: Model, s: Sheets, mut v: ui.View<Msg>) {
+    let p: view Palette = m.palette
+    let k: Inks = card_inks(m, mut v)
+    let all: Vec<Opt> = options(s)
+    let card: ui.StyleId = v.style(ui.Style { bg: .Some(ink(p.raised, 1.0)), border: .Some(ink(p.accent, 0.6)), border_w: 1.0, radius: 10.0, clip_children: true })
+    let (w, h): (f32, f32) = (std.f32.min(780.0, m.w - 24.0), std.f32.min(620.0, m.h - 24.0))
+    let shade: ui.StyleId = v.style(ui.Style { bg: .Some(ink(0u32, 0.35)) })
+    let title: ui.StyleId = words(mut v, stand(p.text, p.raised, 4.5), 15.0, ui.FACE_SEMIBOLD)
+    let group: ui.StyleId = words(mut v, stand(p.accent, p.raised, 4.5), 11.5, ui.FACE_SEMIBOLD)
+    v.col("sheets", ui.Box { style: shade, w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+        v.on_click(Msg.No)
+        v.row("card", ui.Box { style: card, w: .Fixed { pt: w }, h: .Fixed { pt: h }, gap: 10.0, pad: ui.Insets { left: 12.0, right: 12.0, top: 12.0, bottom: 12.0 } }) { mut v =>
+            v.on_click(Msg.Nothing)
+            v.describe_dialog()
+            v.col("pages", ui.Box { w: .Fixed { pt: 128.0 }, h: .Fill, gap: 3.0 }) { mut v =>
+                v.row("title", ui.Box { w: .Fill, h: .Fixed { pt: 30.0 }, align: .Center, pad: ui.Insets { left: 6.0, right: 0.0 } }) { mut v => v.text("t", "Settings", title) }
+                for i in 0..PAGES.len() { draw_press(mut v, "p$i", PAGES[i], 122.0, i == s.page, k, .OptPage(i)) }
+                v.spacer("gap", .Fixed { pt: 1.0 }, .Fill)
+                draw_press(mut v, "done", "Done (Esc)", 122.0, false, k, .No)
+            }
+            let room: f32 = w - 128.0 - 34.0
+            v.scroll("rows${s.page}", ui.Box { w: .Fixed { pt: room }, h: .Fill, gap: 4.0 }) { mut v =>
+                if s.page == FILE_PAGE {
+                    v.text("where", "Every setting here is a line of this file, which you can also edit:", k.line)
+                    v.text("path", ui.tokens.fit(untrusted_text(s.place, 300u64), letters(room, 11.0), .Left), k.dim)
+                    v.row("do", ui.Box { w: .Fill, h: .Fixed { pt: 34.0 }, gap: 8.0, align: .Center }) { mut v =>
+                        draw_press(mut v, "open", "Open it here", 110.0, false, k, .OptFile(0u64))
+                        draw_press(mut v, "show", "Show in Explorer", 130.0, false, k, .OptFile(1u64))
+                        draw_press(mut v, "again", "Read it again", 110.0, false, k, .OptFile(2u64))
+                    }
+                    v.text("bad", if s.problem.is_empty() { "No problems in it." } else { s.problem.clone() }, if s.problem.is_empty() { k.dim } else { k.line })
+                    return
+                }
+                let last: str = ""
+                for i in rows_on(all, s.page) {
+                    if all[i].group != last {
+                        last = all[i].group.clone()
+                        v.row_at("group", i, ui.Box { w: .Fill, h: .Fixed { pt: 28.0 }, align: .End, pad: ui.Insets { left: 8.0, right: 0.0, top: 0.0, bottom: 4.0 } }) { mut v => v.text("g", last, group) }
+                    }
+                    draw_opt(m, s, all, i, i == s.row, room, k, mut v)
+                }
+            }
+        }
+    }
+}

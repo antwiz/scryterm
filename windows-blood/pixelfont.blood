@@ -1,0 +1,374 @@
+/// Fonts made of whole pixels: a BDF file's, or any font of this PC with its
+/// edges cut hard. Either becomes a small TrueType font whose outlines are the
+/// pixels, so the terminal draws it as it draws any other.
+namespace scry
+
+pub extern service Gdi {
+    fn create_dc(like: u64) -> u64 = "CreateCompatibleDC"
+    fn delete_dc(dc: u64) -> i32 = "DeleteDC"
+    fn create_font(h: i32, w: i32, turn: i32, tilt: i32, weight: i32, italic: u32, under: u32, strike: u32, set: u32, fit: u32, clip: u32, quality: u32, family: u32, @ptr name: [u16]) -> u64 = "CreateFontW"
+    fn pick(dc: u64, thing: u64) -> u64 = "SelectObject"
+    fn drop(thing: u64) -> i32 = "DeleteObject"
+    fn face(dc: u64, n: i32, @ptr mut out: [u16]) -> i32 = "GetTextFaceW"
+    fn metrics(dc: u64, @ptr mut out: [i32]) -> i32 = "GetTextMetricsW"
+    fn indices(dc: u64, @ptr text: [u16], n: i32, @ptr mut out: [u16], flags: u32) -> u32 = "GetGlyphIndicesW"
+    fn outline(dc: u64, letter: u32, what: u32, @ptr mut size: [i32], room: u32, @ptr mut into: [u8], @ptr turn: [i32]) -> u32 = "GetGlyphOutlineW"
+}
+
+/// One letter, its pixels row by row from the top.
+pub struct Letter {
+    pub code: u32,
+    pub w: u64,
+    pub h: u64,
+    /// From the pen to its left edge, and from the baseline up to its foot.
+    pub x: i64,
+    pub y: i64,
+    pub on: Vec<bool>,
+}
+
+pub struct PixelFont {
+    pub ascent: u64,
+    pub descent: u64,
+    pub advance: u64,
+    pub letters: Vec<Letter>,
+}
+
+priv const LETTERS_MAX: u64 = 20_000u64
+
+priv fn bdf_number(text: str) -> i64 {
+    let less: bool = text.starts_with("-")
+    let n: u64 = std.num.parse_u64(if less { text[1u64..].clone() } else { text.clone() }) ?? 0u64
+    if n > 4096u64 && less { return 0i64 }
+    if less { 0i64 - n.to_i64() } else { std.num.min(n, 0x10FFFFu64).to_i64() }
+}
+
+/// Reads a BDF font, or nothing when it is not one.
+pub fn read_bdf(text: str) -> Option<PixelFont> {
+    let f: PixelFont = PixelFont { ascent: 0u64, descent: 0u64, advance: 0u64, letters: [] }
+    let box_h: i64 = 0i64
+    let code: i64 = -1i64
+    let bbx: [i64; 4] = [0i64, 0i64, 0i64, 0i64]
+    let on: Vec<bool> = []
+    let drawing: bool = false
+    for raw in std.text.lines(text) {
+        let words: Vec<str> = std.text.split_whitespace(raw)
+        if words.is_empty() { continue }
+        let n: i64 = if words.len() > 1u64 { bdf_number(words[1u64]) } else { 0i64 }
+        if drawing && words[0u64] != "ENDCHAR" {
+            let w: u64 = bbx[0].to_u64()
+            for x in 0..w {
+                let bit: bool = false
+                if x / 4u64 < words[0u64].len() {
+                    let b: u8 = std.text.ascii_lower(words[0u64].byte(x / 4u64))
+                    let v: u8 = if b >= '0' && b <= '9' { b - '0' } else if b >= 'a' && b <= 'f' { b - 'a' + 10u8 } else { 0u8 }
+                    bit = (v & (8u8 >> (x % 4u64).to_u8())) != 0u8
+                }
+                on.push(bit)
+            }
+            continue
+        }
+        match words[0u64] {
+            "FONTBOUNDINGBOX" => { box_h = if words.len() > 2u64 { bdf_number(words[2u64]) } else { 0i64 } }
+            "FONT_ASCENT" => { f.ascent = std.num.max(0i64, std.num.min(n, 256i64)).to_u64() }
+            "FONT_DESCENT" => { f.descent = std.num.max(0i64, std.num.min(n, 256i64)).to_u64() }
+            "ENCODING" => { code = n }
+            "DWIDTH" => { f.advance = std.num.max(f.advance, std.num.max(0i64, std.num.min(n, 256i64)).to_u64()) }
+            "BBX" => {
+                if words.len() < 5u64 { return .None }
+                for i in 0..4u64 { bbx[i] = bdf_number(words[i + 1u64]) }
+                if bbx[0] < 0i64 || bbx[0] > 256i64 || bbx[1] < 0i64 || bbx[1] > 256i64 { return .None }
+            }
+            "BITMAP" => { drawing = true }
+            "ENDCHAR" => {
+                drawing = false
+                let (w, h): (u64, u64) = (bbx[0].to_u64(), bbx[1].to_u64())
+                if code >= 0i64 && f.letters.len() < LETTERS_MAX {
+                    while on.len() < w * h { on.push(false) }
+                    f.letters.push(Letter { code: code.to_u32(), w, h, x: bbx[2], y: bbx[3], on: move on })
+                }
+                on = []
+                code = -1i64
+            }
+            _ => {}
+        }
+    }
+    if f.letters.is_empty() || f.advance == 0u64 { return .None }
+    if f.ascent == 0u64 { f.ascent = std.num.max(1i64, box_h).to_u64() }
+    .Some(f)
+}
+
+/// The letters of a font of this PC at `tall` pixels, each pixel on or off.
+pub fn cut_font(family: str, tall: u64, bold: bool, cut: u32) -> Option<PixelFont> needs { Gdi } {
+    let dc: u64 = Gdi.create_dc(0u64)
+    if dc == 0u64 { return .None }
+    let name: Vec<u16> = std.sys.utf8_to_utf16_nul(family)
+    // By the letter's own height, and not smoothed.
+    let font: u64 = Gdi.create_font(0i32 - tall.to_i32(), 0i32, 0i32, 0i32, if bold { 700i32 } else { 400i32 }, 0u32, 0u32, 0u32, 1u32, 0u32, 0u32, 3u32, 0u32, name)
+    let old: u64 = Gdi.pick(dc, font)
+    let m: Vec<i32> = std.Vec.filled(16u64, 0i32)
+    let _ = Gdi.metrics(dc, mut m.view_of_mut())
+    let f: PixelFont = PixelFont { ascent: std.num.max(1i32, m[1u64]).to_u64(), descent: std.num.max(0i32, m[2u64]).to_u64(), advance: 0u64, letters: [] }
+    let turn: Vec<i32> = [0x10000i32, 0i32, 0i32, 0x10000i32]
+    let into: Vec<u8> = std.Vec.filled(65_536u64, 0u8)
+    for (from, to) in [(0x20u32, 0x52Fu32), (0x1E00u32, 0x1EFFu32), (0x2000u32, 0x23FFu32), (0x2500u32, 0x27BFu32), (0x2800u32, 0x28FFu32), (0xE0A0u32, 0xE0D4u32)] {
+        let text: Vec<u16> = []
+        for c in from..=to { text.push(c.to_u16()) }
+        let found: Vec<u16> = std.Vec.filled(text.len(), 0u16)
+        let _ = Gdi.indices(dc, text, text.len().to_i32(), mut found.view_of_mut(), 1u32)
+        for i in 0..text.len() {
+            if found[i] == 0xFFFFu16 { continue }
+            let size: Vec<i32> = [0i32, 0i32, 0i32, 0i32, 0i32]
+            let n: u32 = Gdi.outline(dc, text[i].to_u32(), if cut > 0u32 { 6u32 } else { 1u32 }, mut size.view_of_mut(), 65_536u32, mut into.view_of_mut(), turn)
+            // A blank has no outline to give, which Windows calls a failure. It
+            // still needs its place, or another font's narrower one is used.
+            if n == 0xFFFF_FFFFu32 {
+                if text[i] == 32u16 || text[i] == 160u16 { f.letters.push(Letter { code: text[i].to_u32(), w: 0u64, h: 0u64, x: 0i64, y: 0i64, on: [] }) }
+                continue
+            }
+            let step: u64 = (size[4u64] & 0xFFFFi32).to_u64()
+            if text[i] == 77u16 { f.advance = step }
+            let (w, h): (u64, u64) = if n == 0u32 { (0u64, 0u64) } else { (size[0u64].to_u64(), size[1u64].to_u64()) }
+            // One bit to a pixel, or how dark it is from 0 to 64.
+            let line: u64 = if cut > 0u32 { (w + 3u64) / 4u64 * 4u64 } else { (w + 31u64) / 32u64 * 4u64 }
+            let on: Vec<bool> = []
+            for y in 0..h {
+                for x in 0..w { on.push(if cut > 0u32 { into[y * line + x].to_u32() * 255u32 / 64u32 >= cut } else { (into[y * line + x / 8u64] & (128u8 >> (x % 8u64).to_u8())) != 0u8 }) }
+            }
+            f.letters.push(Letter { code: text[i].to_u32(), w, h, x: size[2u64].to_i64(), y: size[3u64].to_i64() - h.to_i64(), on: move on })
+        }
+    }
+    let _ = Gdi.pick(dc, old)
+    let _ = Gdi.drop(font)
+    let _ = Gdi.delete_dc(dc)
+    if f.letters.is_empty() || f.advance == 0u64 { return .None }
+    .Some(f)
+}
+
+/// Bold, where a font has only one weight: each pixel smeared one to the right.
+pub fn PixelFont.bolder(f: PixelFont) -> PixelFont {
+    let out: PixelFont = PixelFont { ascent: f.ascent, descent: f.descent, advance: f.advance, letters: [] }
+    for l in f.letters {
+        // A box or a block has to keep meeting its neighbours.
+        let grows: bool = l.w > 0u64 && !(l.code >= 0x2500u32 && l.code <= 0x28FFu32)
+        let w: u64 = if grows { l.w + 1u64 } else { l.w }
+        let on: Vec<bool> = []
+        for y in 0..l.h {
+            for x in 0..w { on.push((x < l.w && l.on[y * l.w + x]) || (grows && x > 0u64 && l.on[y * l.w + x - 1u64])) }
+        }
+        out.letters.push(Letter { code: l.code, w, h: l.h, x: l.x, y: l.y, on: move on })
+    }
+    out
+}
+
+// ---- writing a TrueType font
+
+priv const UNIT: i64 = 64i64
+
+priv fn put16(mut b: Vec<u8>, n: i64) {
+    let v: i64 = n & 0xFFFFi64
+    b.push((v >> 8i64).to_u8())
+    b.push((v & 255i64).to_u8())
+}
+
+priv fn put32(mut b: Vec<u8>, n: i64) {
+    put16(mut b, (n >> 16i64) & 0xFFFFi64)
+    put16(mut b, n & 0xFFFFi64)
+}
+
+priv fn even(mut b: Vec<u8>) {
+    while b.len() % 4u64 != 0u64 { b.push(0u8) }
+}
+
+/// A letter's pixels as boxes: runs along a row, and the same run below joined
+/// to it.
+priv fn boxes(l: Letter) -> Vec<(i64, i64, i64, i64)> {
+    let out: Vec<(i64, i64, i64, i64)> = []
+    let open: Vec<(u64, u64, u64)> = []
+    for y in 0..=l.h {
+        let runs: Vec<(u64, u64)> = []
+        let x: u64 = 0u64
+        while y < l.h && x < l.w {
+            if !l.on[y * l.w + x] {
+                x += 1u64
+                continue
+            }
+            let from: u64 = x
+            while x < l.w && l.on[y * l.w + x] { x += 1u64 }
+            runs.push((from, x))
+        }
+        let still: Vec<(u64, u64, u64)> = []
+        for o in open {
+            if runs.find_index(|r| r.0 == o.0 && r.1 == o.1) is .Some(_) { still.push(o) } else {
+                out.push((l.x + o.0.to_i64(), l.y + l.h.to_i64() - y.to_i64(), l.x + o.1.to_i64(), l.y + l.h.to_i64() - o.2.to_i64()))
+            }
+        }
+        for r in runs {
+            if still.find_index(|o| r.0 == o.0 && r.1 == o.1) is .None { still.push((r.0, r.1, y)) }
+        }
+        open = move still
+    }
+    out
+}
+
+/// The font as a `.ttf` file's bytes.
+pub fn PixelFont.to_ttf(f: PixelFont) -> Vec<u8> {
+    let order: Vec<u64> = []
+    for i in 0..f.letters.len() { order.push(i) }
+    order.sort_by_key(|i| f.letters[i].code)
+    let (up, down, step): (i64, i64, i64) = (f.ascent.to_i64() * UNIT, f.descent.to_i64() * UNIT, f.advance.to_i64() * UNIT)
+    let glyf: Vec<u8> = []
+    let loca: Vec<u8> = []
+    let hmtx: Vec<u8> = []
+    let groups: Vec<(u32, i64)> = []
+    let (most_points, most_boxes): (i64, i64) = (4i64, 1i64)
+    // The one for a letter it lacks draws nothing.
+    put32(mut loca, 0i64)
+    put16(mut hmtx, step)
+    put16(mut hmtx, 0i64)
+    let count: i64 = 1i64
+    let last: Option<u32> = .None
+    for k in order {
+        let l: view Letter = f.letters[k]
+        if last is .Some(c) && c == l.code { continue }
+        last = .Some(l.code)
+        groups.push((l.code, count))
+        count += 1i64
+        put32(mut loca, glyf.len().to_i64())
+        let all: Vec<(i64, i64, i64, i64)> = boxes(l)
+        // A wide letter takes two columns.
+        let wide: bool = l.x + l.w.to_i64() > f.advance.to_i64() + 1i64 && l.code > 0x1100u32 && !(l.code >= 0x2500u32 && l.code < 0x2600u32)
+        put16(mut hmtx, if wide { step * 2i64 } else { step })
+        put16(mut hmtx, l.x * UNIT)
+        if all.is_empty() { continue }
+        let (x0, y0, x1, y1): (i64, i64, i64, i64) = (100_000i64, 100_000i64, -100_000i64, -100_000i64)
+        for b in all {
+            x0 = std.num.min(x0, b.0)
+            y0 = std.num.min(y0, b.1)
+            x1 = std.num.max(x1, b.2)
+            y1 = std.num.max(y1, b.3)
+        }
+        let n: i64 = all.len().to_i64()
+        most_boxes = std.num.max(most_boxes, n)
+        most_points = std.num.max(most_points, n * 4i64)
+        put16(mut glyf, n)
+        for v in [x0, y0, x1, y1] { put16(mut glyf, v * UNIT) }
+        for i in 0..all.len() { put16(mut glyf, i.to_i64() * 4i64 + 3i64) }
+        put16(mut glyf, 0i64)
+        for _ in 0..all.len() * 4u64 { glyf.push(1u8) }
+        let at: i64 = 0i64
+        for b in all {
+            for x in [b.0, b.0, b.2, b.2] {
+                put16(mut glyf, x * UNIT - at)
+                at = x * UNIT
+            }
+        }
+        at = 0i64
+        for b in all {
+            for y in [b.1, b.3, b.3, b.1] {
+                put16(mut glyf, y * UNIT - at)
+                at = y * UNIT
+            }
+        }
+        even(mut glyf)
+    }
+    put32(mut loca, glyf.len().to_i64())
+
+    let cmap: Vec<u8> = []
+    put16(mut cmap, 0i64)
+    put16(mut cmap, 1i64)
+    put16(mut cmap, 3i64)
+    put16(mut cmap, 10i64)
+    put32(mut cmap, 12i64)
+    let runs: Vec<(u32, u32, i64)> = []
+    for g in groups {
+        let n: u64 = runs.len()
+        if n > 0u64 && runs[n - 1u64].1 + 1u32 == g.0 { runs[n - 1u64] = (runs[n - 1u64].0, g.0, runs[n - 1u64].2) } else { runs.push((g.0, g.0, g.1)) }
+    }
+    put16(mut cmap, 12i64)
+    put16(mut cmap, 0i64)
+    put32(mut cmap, 16i64 + runs.len().to_i64() * 12i64)
+    put32(mut cmap, 0i64)
+    put32(mut cmap, runs.len().to_i64())
+    for r in runs {
+        put32(mut cmap, r.0.to_i64())
+        put32(mut cmap, r.1.to_i64())
+        put32(mut cmap, r.2)
+    }
+
+    let head: Vec<u8> = []
+    put32(mut head, 0x10000i64)
+    put32(mut head, 0x10000i64)
+    put32(mut head, 0i64)
+    put32(mut head, 0x5F0F3CF5i64)
+    put16(mut head, 3i64)
+    put16(mut head, up + down)
+    for _ in 0..4u64 { put32(mut head, 0i64) }
+    for v in [0i64, 0i64 - down, step * 2i64, up, 0i64, 8i64, 2i64, 1i64, 0i64] { put16(mut head, v) }
+
+    let hhea: Vec<u8> = []
+    put32(mut hhea, 0x10000i64)
+    for v in [up, 0i64 - down, 0i64, step * 2i64, 0i64, 0i64, step * 2i64, 1i64, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64, count] { put16(mut hhea, v) }
+
+    let maxp: Vec<u8> = []
+    put32(mut maxp, 0x10000i64)
+    for v in [count, most_points, most_boxes, 0i64, 0i64, 2i64, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64] { put16(mut maxp, v) }
+
+    let os2: Vec<u8> = []
+    for v in [4i64, step, 400i64, 5i64, 0i64, UNIT * 4i64, UNIT * 4i64, 0i64, UNIT, UNIT * 4i64, UNIT * 4i64, 0i64, UNIT * 4i64, UNIT, up / 3i64, 0i64] { put16(mut os2, v) }
+    for v in [2u8, 0u8, 0u8, 9u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8] { os2.push(v) }
+    for _ in 0..4u64 { put32(mut os2, 0i64) }
+    for b in std.bytes.of_str("SCRY") { os2.push(b) }
+    for v in [0x40i64, 32i64, 0xFFFFi64, up, 0i64 - down, 0i64, up, down] { put16(mut os2, v) }
+    for _ in 0..2u64 { put32(mut os2, 0i64) }
+    for v in [up / 2i64, up * 3i64 / 4i64, 0i64, 32i64, 1i64] { put16(mut os2, v) }
+
+    let post: Vec<u8> = []
+    put32(mut post, 0x30000i64)
+    put32(mut post, 0i64)
+    put16(mut post, 0i64 - UNIT)
+    put16(mut post, UNIT)
+    put32(mut post, 1i64)
+    for _ in 0..4u64 { put32(mut post, 0i64) }
+
+    let name: Vec<u8> = []
+    let said: [(i64, str); 4] = [(1i64, "Scry Pixel"), (2i64, "Regular"), (4i64, "Scry Pixel"), (6i64, "ScryPixel")]
+    put16(mut name, 0i64)
+    put16(mut name, 4i64)
+    put16(mut name, 54i64)
+    let words: Vec<u8> = []
+    for (id, text) in said {
+        for v in [3i64, 1i64, 0x409i64, id, text.len().to_i64() * 2i64, words.len().to_i64()] { put16(mut name, v) }
+        for b in std.bytes.of_str(text) {
+            words.push(0u8)
+            words.push(b)
+        }
+    }
+    name.append_move(words)
+
+    let tables: Vec<(str, Vec<u8>)> = [
+        ("OS/2", move os2), ("cmap", move cmap), ("glyf", move glyf), ("head", move head), ("hhea", move hhea),
+        ("hmtx", move hmtx), ("loca", move loca), ("maxp", move maxp), ("name", move name), ("post", move post),
+    ]
+    let out: Vec<u8> = []
+    put32(mut out, 0x10000i64)
+    for v in [10i64, 128i64, 3i64, 32i64] { put16(mut out, v) }
+    let body: Vec<u8> = []
+    for t in tables {
+        let bytes: Vec<u8> = t.1.clone()
+        let long: i64 = bytes.len().to_i64()
+        even(mut bytes)
+        let sum: u64 = 0u64
+        let i: u64 = 0u64
+        while i < bytes.len() {
+            sum = (sum + ((bytes[i].to_u64() << 24u64) | (bytes[i + 1u64].to_u64() << 16u64) | (bytes[i + 2u64].to_u64() << 8u64) | bytes[i + 3u64].to_u64())) & 0xFFFF_FFFFu64
+            i += 4u64
+        }
+        for b in std.bytes.of_str(t.0) { out.push(b) }
+        put32(mut out, sum.to_i64())
+        put32(mut out, 172i64 + body.len().to_i64())
+        put32(mut out, long)
+        body.append_move(bytes)
+    }
+    out.append_move(body)
+    out
+}

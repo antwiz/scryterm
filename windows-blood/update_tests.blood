@@ -1,0 +1,61 @@
+namespace scry
+
+// Signed by `release.ps1` with a key made for this and thrown away.
+const TEST_KEY: str = "0597464ed63d113eb1da7af70538f83a6fc421d9a962cf291399c7af518cc3ca92dca9efbaa53a5aa31b764c79c242578770f6c47ddd9010a17a4ad63f8c180b"
+const TEST_OFFER: str = r#"{"version":"9.0.0","url":"http://127.0.0.1:8765/Scry-9.0.0-windows.zip","size":4043712,"sha256":"c5adde2a1bd97258cc474f8f78ceba61b2420b550cb2c14ff906eec355ab22f7","notes":"Right-click menus, and windows that share their tabs."}"#
+const TEST_SIGNATURE: str = "34699937f77d42ea28abe12605f54d9edcbb025dacf2a07204eaa9d9e515140f73ab371e358af2e68b565c3265ae9b8342eb54e4e85d55c4e28820de74a5414a"
+
+test "an offer is read only as it was signed" {
+    provide { Crypt } {
+        let key: Vec<u8> = from_hex(TEST_KEY)
+        let .Some(o) = Offer.read("$TEST_OFFER\n$TEST_SIGNATURE\n", key) else { assert false; return }
+        assert o.version == "9.0.0" && o.size == 4043712 && is_newer(o.version, VERSION)
+        let other: str = std.text.replace(TEST_OFFER, "9.0.0", "9.0.1")
+        assert Offer.read("$other\n$TEST_SIGNATURE", key) is .None
+        assert Offer.read(TEST_OFFER, key) is .None
+        assert Offer.read("$TEST_OFFER\n${TEST_SIGNATURE[2u64..]}", key) is .None
+        let wrong: Vec<u8> = key.clone()
+        wrong[3u64] = wrong[3u64] ^ 1u8
+        assert Offer.read("$TEST_OFFER\n$TEST_SIGNATURE", wrong) is .None
+    }
+}
+
+test "a release's channel" {
+    assert Channel.read("feed = https://example.com/a.txt\nkey = $TEST_KEY\n") is .Some(_)
+    assert Channel.read("feed = http://example.com/a.txt\nkey = $TEST_KEY") is .None
+    assert Channel.read("feed = https://example.com/a.txt\nkey = 00") is .None
+    assert Channel.read("") is .None
+}
+
+test "what a download is known by" {
+    provide { Crypt } {
+        assert sha256(std.bytes.of_str("abc")) == from_hex("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+    }
+}
+
+test "a version that cannot be put in place leaves the old one whole" {
+    provide { std.sys.SystemFs, std.sys.FsSys, std.sys.SystemEnv, std.sys.Clock.Live } {
+        let dir: str = "${std.sys.Env.var_non_empty("TEMP") ?? "."}\\scry-swap-${std.sys.Clock.now()}"
+        try {
+            std.sys.Fs.make_dir_all("$dir\\.update\\new")?
+            // Something in the way of `b`, so that it cannot be moved aside.
+            std.sys.Fs.make_dir_all("$dir\\.update\\old\\b\\full")?
+        } catch { std.sys.IoError { .. } => {
+            assert false
+            return
+        } }
+        for name in ["a", "b", "c"] {
+            assert write_file("$dir\\$name", "old")
+            assert write_file("$dir\\.update\\new\\$name", "new")
+        }
+        assert !swap_in(dir)
+        for name in ["a", "b", "c"] { assert read_file("$dir\\$name") == "old" }
+        assert after_swap("$dir\\Scry.exe").starts_with("Scry could not")
+        for name in ["a", "b", "c"] { assert write_file("$dir\\.update\\new\\$name", "new") }
+        try { std.sys.Fs.make_dir_all("$dir\\.update\\new\\d")? } catch { std.sys.IoError { .. } => { assert false } }
+        assert swap_in(dir)
+        for name in ["a", "b", "c"] { assert read_file("$dir\\$name") == "new" }
+        assert after_swap("$dir\\Scry.exe").is_empty() && !is_file("$dir\\.update\\old\\a")
+        try { std.sys.Fs.remove_tree(dir)? } catch { std.sys.IoError { .. } => { assert false } }
+    }
+}

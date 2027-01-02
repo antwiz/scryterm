@@ -1,0 +1,47 @@
+namespace scry
+
+test "a rule is read, or is not one" {
+    let .Some(r) = read_rule("host prod-* -> red-alert") else { assert false; return }
+    assert r.about == "host" && r.pattern == "prod-*" && r.theme == "red-alert"
+    assert read_rule("host -> x") is .None && read_rule("moon a -> b") is .None && read_rule("host a -> ..\\b") is .None
+}
+
+test "globs match as a shell's do" {
+    assert glob("prod-*", "prod-1") && !glob("prod-*", "dev-1") && glob("*", "") && glob("a?c", "abc") && !glob("a?c", "ac")
+    assert glob("web[0-3]", "web2") && !glob("web[0-3]", "web7") && glob("web[!0-3]", "web7") && glob("*.db.*", "x.db.y")
+}
+
+test "a folder's rule covers all inside it, and a host's ignores case" {
+    let .Some(d) = read_rule("directory ~/work/pay -> red-alert") else { assert false; return }
+    assert d.fits("", "C:\\Users\\me\\Work\\Pay\\src", "", "C:\\Users\\me")
+    assert !d.fits("", "C:\\Users\\me\\work\\payments", "", "C:\\Users\\me")
+    let .Some(h) = read_rule("host PROD-* -> red-alert") else { assert false; return }
+    assert h.fits("prod-9", "", "", "") && !h.fits("", "", "", "")
+}
+
+test "the host is the one ssh was told" {
+    assert ssh_host("ssh -p 2222 deploy@prod-1 uptime") == "prod-1" && ssh_host("C:\\Windows\\System32\\OpenSSH\\ssh.exe prod-2") == "prod-2"
+    assert ssh_host("git push") == "" && ssh_host("") == ""
+}
+
+test "a theme's sparks take what the bare rule says" {
+    let s: Sheet = Sheet.read("", "particles { pixel: 0.08; } particles.bell { count: 3; color: #ff0000 #00ff00; shape: ring; growth: 6; } cell.prompt { color: #010203; }", "", false)
+    let k: Skin = provide { std.sys.SystemFs } { Skin.read(s, Palette.plain(), Settings {}) }
+    let .Some(b) = k.bursts[Cause.Bell.ix()] else { assert false; return }
+    assert b.how.count == 3u64 && b.how.inks.len() == 2u64 && b.how.shape == SparkShape.Ring && b.pixel > 0.07 && b.how.size.1 > b.how.size.0 * 6.0
+    assert k.bursts[0u64] is .None && k.parts_of[0].colour == .Some(0x010203u32)
+}
+
+test "a drawing is only looked for beside its theme" {
+    let s: Sheet = Sheet.read("", "icons { source: \"../../x.sprite\"; } sprite.tab { source: \"sprites/a.sprite\"; } sprite.pane { source: \"C:/a.sprite\"; }", "D:\\t", false)
+    assert s.value("icons", "source") == .Some("") && s.value("sprite.pane", "source") == .Some("")
+    assert s.value("sprite.tab", "source") == .Some("D:\\t\\sprites\\a.sprite")
+}
+
+test "light added to a colour is what the Mac adds to it" {
+    // Over black, a quarter more on the screen's scale is 5% in the light.
+    let dark: f32 = lift(0x000000u32, 0.25)
+    assert dark > 0.045 && dark < 0.056
+    assert lift(0x000000u32, 0.0) == 0.0 && lift(0xFFFFFFu32, 0.5) == 0.0 && lift(0x808080u32, 4.0) == 1.0
+    assert lift(0x404040u32, 0.25) > dark
+}

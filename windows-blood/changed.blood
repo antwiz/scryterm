@@ -1,0 +1,498 @@
+/// What the agents changed, drawn: the map and list of changes, the tree with
+/// its rows lit as they are written, and the quarter of an hour behind it all.
+namespace scry
+
+pub const CHANGE_H: f32 = 32.0
+pub const FILE_H: f32 = 22.0
+priv const MAP_LEAST: f32 = 96.0
+priv const STRIP_H: f32 = 46.0
+priv const TILES_MAX: u64 = 160u64
+/// What the bars at the foot cover, and how many there are.
+pub const BURSTS_FOR: u64 = 900_000_000_000u64
+priv const BARS: u64 = 60u64
+
+/// Where the map, the list and the bars go. The map takes what it needs to be
+/// read, up to a little under half. The list gets the rest, and scrolls.
+pub fn changes_rooms(n: u64, w: f32, h: f32) -> (Area, Area, Area) {
+    let need: f32 = if n == 0u64 { 0.0 } else { MAP_LEAST }
+    let strip: f32 = if h >= STRIP_H + 16.0 + need { STRIP_H } else { 0.0 }
+    let (x, y, wide, tall): (f32, f32, f32, f32) = (SIDE_PAD, 6.0, std.f32.max(1.0, w - SIDE_PAD * 2.0), std.f32.max(0.0, h - strip - 10.0))
+    let share: f32 = std.f32.min(wide * 0.85, tall * 0.45)
+    let map: f32 = if n == 0u64 { 0.0 } else { std.f32.min(std.f32.max(std.f32.min(share, tall - CHANGE_H * 2.0), MAP_LEAST), tall) }
+    let top: f32 = y + map + (if map > 0.0 { 12.0 } else { 0.0 })
+    (Area { x, y, w: wide, h: map }, Area { x, y: top, w: wide, h: std.f32.max(0.0, y + tall - top) }, Area { x, y: h - strip, w: wide, h: strip })
+}
+
+/// How much of a file is shown filled: what was changed before the last edit,
+/// then what is now, over a second.
+pub fn filled(f: Changed, now: u64) -> f32 {
+    let to: f32 = f.share()
+    if f.at == 0u64 || now >= f.at + 1_000_000_000u64 { return to }
+    let t: f32 = 1.0 - now.saturating_sub(f.at).to_f32() / 1_000_000_000.0
+    f.was + (to - f.was) * (1.0 - t * t * t)
+}
+
+priv fn counts(f: Changed) -> str {
+    if f.binary { return "bin" }
+    if f.added == 0u64 && f.removed == 0u64 { return "" }
+    if f.removed == 0u64 { "+${f.added}" } else if f.added == 0u64 { "−${f.removed}" } else { "+${f.added} −${f.removed}" }
+}
+
+priv fn about_change(m: Model, f: Changed) -> str {
+    let who: str = match f.by {
+        .Some(mark) => {
+            let name: str = ""
+            for t in m.tabs { for p in t.panes { if p.agent is .Some(a) && a.mark == mark { name = " by ${agent_label(a.name)}" } } }
+            name
+        }
+        .None => "",
+    }
+    "${untrusted_text(f.path, 300u64)}, ${match f.kind { .New => "new", .Deleted => "deleted", .Renamed => "renamed", .Clashing => "in conflict", .Edited => "changed" }}$who, ${f.added} added, ${f.removed} removed"
+}
+
+// ---- the map
+
+/// Files as tiles by how much changed, in the colour of whether they grew.
+priv fn draw_tiles(m: Model, a: Area, mut v: ui.View<Msg>) -> Vec<Hit> {
+    let p: view Palette = m.palette
+    let out: Vec<Hit> = []
+    let (plots, tiles): (Vec<Plot>, Vec<Tile>) = folder_map(m.panel.changes, a, TILES_MAX, 3.0, 14.0)
+    for g in plots {
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(g.area.x + 1.0, g.area.y + 1.0, std.f32.max(0.5, g.area.w - 2.0), std.f32.max(0.5, g.area.h - 2.0)), fill: faint(p, 0.045), radius: 5.0 })
+    }
+    for t in tiles {
+        let f: view Changed = m.panel.changes[t.file]
+        let r: Area = Area { x: t.area.x + 1.0, y: t.area.y + 1.0, w: std.f32.max(1.0, t.area.w - 2.0), h: std.f32.max(1.0, t.area.h - 2.0) }
+        let lit: f32 = glow(f, m.now)
+        let c: u32 = grown(f, p)
+        let base: u32 = mix(p.bar, c, 0.26 + 0.5 * lit)
+        let radius: f32 = std.f32.min(3.0, std.f32.min(r.w, r.h) / 4.0)
+        if lit > 0.0 {
+            let ring: u32 = match f.by { .Some(mark) => p.agent(mark), .None => p.accent }
+            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(r.x - 1.5, r.y - 1.5, r.w + 3.0, r.h + 3.0), fill: ui.Color.clear(), radius: radius + 1.5, border_w: 1.5, border_color: ink(ring, lit) })
+        }
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(r.x, r.y, r.w, r.h), fill: ink(base, 1.0), radius, border_w: if r.w > 3.0 && r.h > 3.0 { 1.0 } else { 0.0 }, border_color: ink(mix(p.bar, c, 0.68), 1.0) })
+        // Hatched: there is nothing left of it to fill.
+        if f.kind == Change.Deleted {
+            let across: f32 = 0.0
+            while across < r.w + r.h {
+                let (x0, y0): (f32, f32) = (std.f32.min(across, r.w - 1.5), std.f32.max(0.0, across - r.w))
+                let n: f32 = std.f32.min(x0, r.h - y0 - 1.5)
+                let k: f32 = 0.0
+                while k < n {
+                    fill(mut v, r.x + x0 - k, r.y + y0 + k, 1.5, 1.5, ink(mix(p.bar, c, 0.55), 1.0))
+                    k += 1.5
+                }
+                across += 7.0
+            }
+        }
+        // A folded corner: new to the repository.
+        if f.kind == Change.New && r.w > 8.0 && r.h > 8.0 {
+            let size: f32 = std.f32.floor(std.f32.min(7.0, std.f32.min(r.w, r.h) / 3.0))
+            let k: f32 = 0.0
+            while k < size {
+                fill(mut v, r.x + r.w - size + k, r.y + k, size - k, 1.0, ink(c, 1.0))
+                k += 1.0
+            }
+        }
+        out.push(Hit { at: r, msg: .ChangedRow(t.file), says: about_change(m, f) })
+        if r.h < 17.0 || r.w < 34.0 { continue }
+        let on: u32 = stand(p.tab_text, base, 4.5)
+        let _ = put(mut v, untrusted_text(path_name(f.path), 80u64), r.x + 5.0, r.y + 10.0, r.w - 10.0, ink(on, 1.0), 10.0, ui.FACE_MEDIUM)
+        if r.h >= 32.0 { let _ = put(mut v, counts(f), r.x + 5.0, r.y + 23.0, r.w - 10.0, ink(mix(base, on, 0.75), 1.0), 9.0, ui.FACE_MEDIUM) }
+    }
+    for g in plots {
+        if g.area.h < 41.0 { continue }
+        let named: str = if g.name.is_empty() { "" } else { path_name(g.name) }
+        // The top of the repository has no folder's name, and room for one only
+        // when its plot is as big as a named one would be.
+        let text: str = if named.is_empty() && g.area.w > 54.0 && plots.len() > 1u64 && m.panel.changes.find_index(|f| path_folder(f.path).is_empty()) is .Some(_) && !is_named(plots, g, m) { folder_name(m.panel.root) ?? "" } else { named }
+        let _ = put(mut v, untrusted_text(text, 60u64), g.area.x + 6.0, g.area.y + 10.0, g.area.w - 12.0, faint(p, 0.5), 9.5, ui.FACE_MEDIUM)
+    }
+    out
+}
+
+/// Whether a plot without a name is a folder that had no room for one.
+priv fn is_named(plots: Vec<Plot>, g: Plot, m: Model) -> bool { g.area.h - 6.0 <= 35.0 || g.area.w - 6.0 <= 48.0 }
+
+// ---- the list
+
+/// Ticks where a file changed, along a line as long as the file.
+priv fn draw_ticks(p: Palette, f: Changed, x: f32, y: f32, w: f32, mut v: ui.View<Msg>) {
+    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x, y, w, 4.0), fill: if f.kind == Change.Deleted { ink(p.bad, 0.55) } else if f.kind == Change.New { ink(p.good, 1.0) } else { faint(p, 0.09) }, radius: 2.0 })
+    if f.kind == Change.Deleted || f.kind == Change.New || f.lines == 0u64 { return }
+    let each: f32 = w / f.lines.to_f32()
+    // Removals last, so that one shows over an addition beside it.
+    for late in [false, true] {
+        for h in f.hunks {
+            if (h.count == 0u64) != late { continue }
+            let from: f32 = std.f32.min(w - 2.0, (if late { h.from } else { h.from.saturating_sub(1u64) }).to_f32() * each)
+            let wide: f32 = if late { 2.0 } else { std.f32.min(w - from, std.f32.max(2.0, h.count.to_f32() * each)) }
+            fill(mut v, x + from, y, wide, 4.0, ink(if late { p.bad } else if h.gone == 0u64 { p.good } else { p.warn }, 1.0))
+        }
+    }
+}
+
+/// How a file changed, in the colour of whether it grew.
+priv fn draw_status(f: Changed, x: f32, y: f32, colour: ui.Color, mut v: ui.View<Msg>) {
+    match f.kind {
+        .New => {
+            fill(mut v, x - 3.5, y - 0.9, 7.0, 1.8, colour)
+            fill(mut v, x - 0.9, y - 3.5, 1.8, 7.0, colour)
+        }
+        .Deleted => fill(mut v, x - 4.0, y - 1.0, 8.0, 2.0, colour),
+        .Clashing => {
+            fill(mut v, x - 1.0, y - 4.0, 2.0, 5.0, colour)
+            fill(mut v, x - 1.0, y + 2.2, 2.0, 2.0, colour)
+        }
+        _ => { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x - 3.2, y - 3.2, 6.4, 6.4), fill: colour, radius: 3.2 }) }
+    }
+}
+
+priv fn draw_changed(m: Model, f: Changed, a: Area, mut v: ui.View<Msg>) {
+    let p: view Palette = m.palette
+    let c: u32 = stand(grown(f, p), p.bar, 3.0)
+    let lit: f32 = glow(f, m.now)
+    let mid: f32 = a.y + 12.0
+    let tone: u32 = match f.by { .Some(mark) => p.agent(mark), .None => p.accent }
+    if lit > 0.0 { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(a.x - 9.0, a.y + 6.0, 2.5, a.h - 12.0), fill: ink(tone, lit), radius: 1.25 }) }
+    draw_status(f, a.x + 4.0, mid, ink(c, 1.0), mut v)
+    let left: f32 = a.x + 16.0
+    let right: f32 = a.x + a.w
+    if f.binary { right -= put_right(mut v, "bin", right, mid, faint(p, 0.5), 10.0, ui.FACE_MEDIUM) + 6.0 } else {
+        if f.removed > 0u64 { right -= put_right(mut v, "−${f.removed}", right, mid, ink(stand(p.bad, p.bar, 3.0), 1.0), 10.0, ui.FACE_MEDIUM) + 6.0 }
+        if f.added > 0u64 { right -= put_right(mut v, "+${f.added}", right, mid, ink(stand(p.good, p.bar, 3.0), 1.0), 10.0, ui.FACE_MEDIUM) + 6.0 }
+    }
+    let marks: Vec<u64> = m.contested(f.path)
+    for k in 0..std.num.min(marks.len(), 4u64) {
+        right -= 13.0
+        draw_mark(m, marks[k], right, mid, p.bar, mut v)
+    }
+    let gone: bool = f.kind == Change.Deleted
+    let name: ui.Color = if lit > 0.0 { ink(stand(mix(p.tab_text, c, 0.75 * std.f32.min(1.0, lit * 1.6)), p.bar, 4.5), 1.0) } else { faint(p, if gone { 0.55 } else { 0.9 }) }
+    let x: f32 = left + put(mut v, untrusted_text(path_name(f.path), 120u64), left, mid, right - left - 4.0, name, 12.0, if gone { ui.FACE_REGULAR } else { ui.FACE_MEDIUM })
+    // Edited again and again while watched: a dot each time, up to five.
+    let dots: u64 = std.num.min(f.edits, 5u64)
+    if dots > 1u64 && x + 8.0 < right {
+        for k in 0..dots { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x + 6.0 + k.to_f32() * 4.5, mid - 1.0, 3.0, 3.0), fill: ink(p.warn, 0.9), radius: 1.5 }) }
+        x += 6.0 + dots.to_f32() * 4.5
+    }
+    let folder: str = path_folder(f.path)
+    if !folder.is_empty() && x + 30.0 < right { let _ = put_cut(mut v, untrusted_text(folder, 120u64), x + 7.0, mid, right - x - 11.0, faint(p, 0.45), 10.5, ui.FACE_REGULAR, .Left) }
+    draw_ticks(p, f, left, a.y + 22.0, a.x + a.w - left, mut v)
+}
+
+/// How many lines changed in each part of the last quarter of an hour.
+pub fn busy(bursts: Vec<(u64, u64)>, now: u64) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for _ in 0..BARS { out.push(0u64) }
+    for b in bursts {
+        let ago: u64 = now.saturating_sub(b.0)
+        if ago < BURSTS_FOR { out[BARS - 1u64 - ago / (BURSTS_FOR / BARS)] += b.1 }
+    }
+    out
+}
+
+priv fn draw_bursts(m: Model, a: Area, mut v: ui.View<Msg>) {
+    if a.h < 1.0 { return }
+    let p: view Palette = m.palette
+    fill(mut v, a.x, a.y, a.w, 1.0, faint(p, 0.08))
+    let bars: Vec<u64> = busy(m.panel.bursts, m.now)
+    let most: u64 = 1u64
+    for n in bars { most = std.num.max(most, n) }
+    let (foot, slot): (f32, f32) = (a.y + 27.0, a.w / BARS.to_f32())
+    for k in 0..bars.len() {
+        let x: f32 = a.x + k.to_f32() * slot
+        // By the square root, as on the map: one big write would flatten the rest.
+        let tall: f32 = if bars[k] == 0u64 { 1.0 } else { std.f32.max(2.0, 18.0 * std.f32.sqrt(bars[k].to_f32() / most.to_f32())) }
+        fill(mut v, x, foot - tall, std.f32.max(1.0, slot - 1.5), tall, if bars[k] == 0u64 { faint(p, 0.12) } else { ink(p.accent, if k + 1u64 == BARS { 1.0 } else { 0.75 }) })
+    }
+    let _ = put(mut v, "15 min", a.x, foot + 9.0, 60.0, faint(p, 0.45), 9.0, ui.FACE_REGULAR)
+    let _ = put_right(mut v, "now", a.x + a.w, foot + 9.0, faint(p, 0.45), 9.0, ui.FACE_REGULAR)
+}
+
+pub fn draw_changes(m: Model, a: Area, mut v: ui.View<Msg>) -> Vec<Hit> {
+    let q: view Panel = m.panel
+    let (map, list, strip): (Area, Area, Area) = changes_rooms(q.changes.len(), a.w, a.h)
+    draw_bursts(m, strip, mut v)
+    if q.changes.is_empty() {
+        draw_nothing(m, CHANGES, a, mut v)
+        return []
+    }
+    let out: Vec<Hit> = draw_tiles(m, map, mut v)
+    // Whole rows only. When some do not fit, the last place says how many.
+    let n: u64 = q.changes.len()
+    let fit: u64 = (list.h / CHANGE_H).to_u64()
+    if fit == 0u64 { return out }
+    if n > fit { fit = std.num.max(1u64, ((list.h - 16.0) / CHANGE_H).to_u64()) }
+    let from: u64 = std.num.min(std.f32.ceil(m.slid(CHANGES, a) / CHANGE_H).to_u64(), n.saturating_sub(fit))
+    for k in from..std.num.min(n, from + fit) {
+        let row: Area = Area { x: list.x, y: list.y + (k - from).to_f32() * CHANGE_H, w: list.w, h: CHANGE_H }
+        draw_changed(m, q.changes[k], row, mut v)
+        out.push(Hit { at: Area { x: row.x - 6.0, y: row.y + 1.0, w: row.w + 12.0, h: row.h - 2.0 }, msg: .ChangedRow(k), says: about_change(m, q.changes[k]) })
+    }
+    let below: u64 = n.saturating_sub(from + fit)
+    let note: str = if from > 0u64 && below > 0u64 { "$from above · $below more" } else if from > 0u64 { "$from above" } else if below > 0u64 { "$below more" } else { "" }
+    let wide: f32 = v.measure_text(note, ui.Font.sized(9.5, ui.FACE_REGULAR))
+    let _ = put(mut v, note, (a.w - wide) / 2.0, list.y + fit.to_f32() * CHANGE_H + 8.0, wide + 1.0, faint(m.palette, 0.5), 9.5, ui.FACE_REGULAR)
+    out
+}
+
+// ---- the tree
+
+priv fn some_noise(a: u64, b: u64) -> f32 {
+    let z: u64 = a.wrapping_mul(0x9E37_79B9_7F4A_7C15u64) ^ b.wrapping_mul(0xC2B2_AE3D_27D4_EB4Fu64)
+    z = (z ^ (z >> 30u64)).wrapping_mul(0xBF58_476D_1CE4_E5B9u64)
+    z = (z ^ (z >> 27u64)).wrapping_mul(0x94D0_49BB_1331_11EBu64)
+    ((z ^ (z >> 31u64)) >> 40u64).to_f32() / 16_777_216.0
+}
+
+pub fn wave_at(row: u64, t: f32) -> u64 {
+    let y: f32 = row.to_f32()
+    let swell: f32 = std.f32.sin(y * 0.85 - t * 5.2) * 0.65 + std.f32.sin(y * 0.37 + t * 2.3) * 0.35
+    std.f32.round((swell + 1.0) / 2.0 * 5.0).to_u64() + 1u64
+}
+
+/// Lights a row that is being written: colour from the left as far as the file
+/// is changed, a wave at its edge, and sparks thrown off it.
+priv fn light_row(a: Area, bar: u32, colour: u32, text: u32, share: f32, lit: f32, seed: u64, now: u64, mut v: ui.View<Msg>) {
+    if lit <= 0.0 || share <= 0.0 || a.w < 20.0 { return }
+    let much: f32 = std.f32.min(1.0, lit * 1.6)
+    let t: f32 = ((now / 1_000_000u64) % 3_600_000u64).to_f32() / 1000.0
+    let base: f32 = std.f32.round(a.x + std.f32.max(16.0, a.w * std.f32.sqrt(share)) - 10.0)
+    let parts: u64 = std.num.max(1u64, std.num.min(16u64, ((base - a.x) / 6.0).to_u64()))
+    let each: f32 = (base - a.x) / parts.to_f32()
+    for k in 0..parts {
+        let at: f32 = (k.to_f32() + 0.5) / parts.to_f32()
+        let alpha: f32 = if at < 0.45 { 0.62 - 0.22 * at / 0.45 } else { 0.4 - 0.16 * (at - 0.45) / 0.55 }
+        fill(mut v, a.x + k.to_f32() * each, a.y, each, a.h, ink(mix(bar, colour, alpha * much), 1.0))
+    }
+    let foam: u32 = mix(colour, text, 0.3)
+    let rows: u64 = std.num.max(1u64, (a.h / 2.0).to_u64())
+    for r in 0..rows {
+        let y: f32 = a.y + r.to_f32() * 2.0
+        let n: u64 = wave_at(r, t)
+        fill(mut v, base, y, (n - 1u64).to_f32() * 2.0, 2.0, ink(mix(bar, colour, 0.24 * much), 1.0))
+        fill(mut v, base + (n - 1u64).to_f32() * 2.0, y, 2.0, 2.0, ink(mix(bar, foam, 0.7 * much), 1.0))
+        if some_noise(seed + r, now / 125_000_000u64) < 0.3 { fill(mut v, base + (n + 1u64).to_f32() * 2.0, y, 2.0, 2.0, ink(mix(bar, foam, 0.5 * much), 1.0)) }
+    }
+    let newest: u64 = now / 70_000_000u64
+    for back in 0..13u64 {
+        let born: u64 = newest.saturating_sub(back)
+        let age: f32 = (now - born * 70_000_000u64).to_f32() / 1_000_000_000.0
+        if age >= 0.9 { continue }
+        let r: u64 = std.num.min(rows - 1u64, (some_noise(seed, born) * rows.to_f32()).to_u64())
+        let x: f32 = std.f32.round(base + wave_at(r, t - age).to_f32() * 2.0 + (12.0 + some_noise(seed + 1u64, born) * 16.0) * age)
+        let y: f32 = std.f32.round(a.y + r.to_f32() * 2.0 + (some_noise(seed + 2u64, born) - 0.65) * 14.0 * age)
+        if y < a.y - 3.0 || y > a.y + a.h + 1.0 || x > a.x + a.w { continue }
+        let size: f32 = if some_noise(seed + 3u64, born) < 0.7 { 2.0 } else { 1.0 }
+        let fade: f32 = 1.0 - age / 0.9
+        fill(mut v, x, y, size, size, ink(mix(bar, foam, fade * fade * much), 1.0))
+    }
+}
+
+/// Where an agent last wrote, as rows of the tree from its top to the file, or
+/// to the closed folder that hides it.
+pub struct Footsteps {
+    pub mark: u64,
+    pub steps: Vec<u64>,
+    pub working: bool,
+    /// Its place among the agents whose last write is in the same row.
+    pub slot: u64,
+}
+
+pub fn Model.trails(m: Model) -> Vec<Footsteps> {
+    let out: Vec<Footsteps> = []
+    let root: str = m.panel.root.clone()
+    if root.is_empty() { return out }
+    let under: str = std.text.ascii_lower_str("$root\\")
+    for t in m.tabs {
+        for p in t.panes {
+            let .Some(g) = p.agent else { continue }
+            if out.find_index(|o| o.mark == g.mark) is .Some(_) { continue }
+            let last: Option<u64> = .None
+            for i in 0..m.written.len() {
+                if m.written[i].by == .Some(g.mark) && m.written[i].at > 0u64 && (last is .None || m.written[i].at > m.written[last ?? 0u64].at) { last = .Some(i) }
+            }
+            let .Some(i) = last else { continue }
+            if !m.written[i].path.starts_with(under) { continue }
+            let path: str = std.text.replace(m.written[i].path[under.len()..].clone(), "\\", "/")
+            let steps: Vec<u64> = []
+            for k in 0..m.panel.files.len() {
+                let r: view FileRow = m.panel.files[k]
+                if r.more > 0u64 { continue }
+                let low: str = std.text.ascii_lower_str(r.path)
+                if path == low || (r.folder && path.starts_with("$low/")) { steps.push(k) }
+            }
+            if steps.is_empty() { continue }
+            let end: u64 = steps[steps.len() - 1u64]
+            let slot: u64 = 0u64
+            for o in out { if o.steps[o.steps.len() - 1u64] == end { slot += 1u64 } }
+            out.push(Footsteps { mark: g.mark, steps, working: p.turn.mood == Mood.Working, slot })
+        }
+    }
+    out
+}
+
+priv fn indent(deep: u64, w: f32) -> f32 { std.f32.min(deep.to_f32() * 12.0, w * 0.5) }
+
+priv fn draw_file(m: Model, k: u64, a: Area, right: f32, tint: Option<u32>, mut v: ui.View<Msg>) -> str {
+    let p: view Palette = m.palette
+    let r: view FileRow = m.panel.files[k]
+    let mid: f32 = a.y + a.h / 2.0
+    let deep: f32 = indent(r.deep, a.w)
+    for level in 0..r.deep { if level.to_f32() * 12.0 < deep { fill(mut v, a.x + level.to_f32() * 12.0 + 4.0, a.y, 1.0, a.h, faint(p, 0.07)) } }
+    let x: f32 = a.x + deep
+    if r.more > 0u64 {
+        let _ = put(mut v, "${r.more} more", x + 14.0, mid, a.x + a.w - x - 14.0, faint(p, 0.45), 11.0, ui.FACE_REGULAR)
+        return ""
+    }
+    // What is changed of it, or inside it, and how brightly that is lit.
+    let found: Option<u64> = .None
+    let (inside, lit, tone, whole): (u64, f32, u32, f32) = (0u64, 0.0, p.accent, 1.0)
+    let marks: Vec<u64> = []
+    let prefix: str = "${r.path}/"
+    for c in 0..m.panel.changes.len() {
+        let f: view Changed = m.panel.changes[c]
+        let held: bool = r.folder && f.path.starts_with(prefix)
+        if !held && f.path != r.path { continue }
+        if held { inside += 1u64 } else { found = .Some(c) }
+        // An open folder leaves it to the rows inside.
+        if held && r.open { continue }
+        let g: f32 = glow(f, m.now)
+        if g > lit {
+            lit = g
+            tone = match f.by { .Some(mark) => p.agent(mark), .None => p.accent }
+            whole = if held { 1.0 } else { filled(f, m.now) }
+        }
+        for mark in m.contested(f.path) { if !marks.contains(mark) { marks.push(mark) } }
+    }
+    let end: f32 = right
+    let says: str = untrusted_text(r.name, 120u64)
+    if found is .Some(c) {
+        let f: view Changed = m.panel.changes[c]
+        says = about_change(m, f)
+        if f.binary { end -= put_right(mut v, "bin", end, mid, faint(p, 0.5), 9.5, ui.FACE_MEDIUM) + 5.0 } else {
+            if f.removed > 0u64 { end -= put_right(mut v, "−${f.removed}", end, mid, ink(stand(p.bad, p.bar, 3.0), 1.0), 9.5, ui.FACE_MEDIUM) + 5.0 }
+            if f.added > 0u64 { end -= put_right(mut v, "+${f.added}", end, mid, ink(stand(p.good, p.bar, 3.0), 1.0), 9.5, ui.FACE_MEDIUM) + 5.0 }
+        }
+    } else if inside > 0u64 {
+        end -= put_right(mut v, "$inside", end, mid, faint(p, 0.5), 9.5, ui.FACE_MEDIUM) + 5.0
+        says = "$says, $inside changed"
+    }
+    if !marks.is_empty() {
+        for n in 0..std.num.min(marks.len(), 4u64) {
+            end -= 13.0
+            draw_mark(m, marks[n], end, mid, p.bar, mut v)
+        }
+        end -= 11.0
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(end, mid - 3.5, 7.0, 7.0), fill: ink(p.warn, 1.0), radius: 3.5 })
+        end -= 5.0
+        says = "$says, changed by ${marks.len()} agents"
+    }
+    let seed: u64 = 1469598103934665603u64
+    for i in 0..r.path.len() { seed = (seed ^ r.path.byte(i).to_u64()).wrapping_mul(1099511628211u64) }
+    light_row(Area { x: x - 3.0, y: a.y + 1.0, w: std.f32.max(0.0, end - x + 1.0), h: a.h - 2.0 }, p.bar, tone, p.tab_text, whole, lit, seed, m.now, mut v)
+    if r.folder {
+        paint_rows(if r.open { ["x.....x", ".x...x.", "..x.x..", "...x..."] } else { ["x...", ".x..", "..x.", "...x", "..x.", ".x..", "x..."] }, x + 4.5, mid, 1.0, mix(p.bar, p.tab_text, if r.hidden { 0.3 } else if inside == 0u64 { 0.5 } else { 0.65 }), p.bar, mut v)
+    } else if found is .Some(c) { draw_status(m.panel.changes[c], x + 4.5, mid, ink(stand(grown(m.panel.changes[c], p), p.bar, 3.0), 1.0), mut v) } else { fill(mut v, x + 3.5, mid - 1.0, 2.0, 2.0, faint(p, if r.hidden { 0.15 } else { 0.28 })) }
+    let much: f32 = if r.gone { 0.5 } else if r.hidden { 0.42 } else if r.folder { 0.85 } else if found is .Some(_) { 0.92 } else { 0.72 }
+    let colour: ui.Color = if tint is .Some(c) { ink(stand(mix(c, p.tab_text, 0.3), p.bar, 4.5), 1.0) } else if lit > 0.0 { faint(p, 0.97) } else { faint(p, much) }
+    let wide: f32 = put(mut v, untrusted_text(r.name, 120u64), x + 14.0, mid, end - x - 16.0, colour, 11.5, if r.folder || found is .Some(_) { ui.FACE_MEDIUM } else { ui.FACE_REGULAR })
+    if r.gone { fill(mut v, x + 14.0, mid, wide, 1.0, faint(p, 0.5)) }
+    says
+}
+
+priv fn row_mid(k: u64, from: u64) -> f32 { 4.0 + (k.to_f32() - from.to_f32() + 0.5) * FILE_H }
+
+pub fn draw_files(m: Model, a: Area, mut v: ui.View<Msg>) -> Vec<Hit> {
+    let p: view Palette = m.palette
+    let q: view Panel = m.panel
+    let out: Vec<Hit> = []
+    if q.files.is_empty() {
+        draw_nothing(m, FILES, a, mut v)
+        return out
+    }
+    let (left, wide): (f32, f32) = (SIDE_PAD, a.w - SIDE_PAD * 2.0)
+    let fit: u64 = std.num.max(1u64, ((a.h - 8.0) / FILE_H).to_u64())
+    let from: u64 = std.num.min(std.f32.ceil(m.slid(FILES, a) / FILE_H).to_u64(), q.files.len().saturating_sub(fit))
+    let trails: Vec<Footsteps> = m.trails()
+    for k in from..std.num.min(q.files.len(), from + fit) {
+        let r: view FileRow = q.files[k]
+        let row: Area = Area { x: left, y: 4.0 + (k - from).to_f32() * FILE_H, w: wide, h: FILE_H }
+        if !r.path.is_empty() && q.picked == r.path { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(row.x - 6.0, row.y + 0.5, row.w + 12.0, row.h - 1.0), fill: ink(mix(p.bar, p.accent, 0.22), 1.0), radius: 4.0 }) }
+        let marks: f32 = 0.0
+        let tint: Option<u32> = .None
+        for t in trails {
+            if t.steps[t.steps.len() - 1u64] == k { marks += 25.0 } else if t.steps.contains(k) { tint = .Some(p.agent(t.mark)) }
+        }
+        let says: str = draw_file(m, k, row, row.x + row.w - marks, tint, mut v)
+        if r.more == 0u64 { out.push(Hit { at: Area { x: row.x - 6.0, y: row.y + 0.5, w: row.w + 12.0, h: row.h - 1.0 }, msg: .FileRow(k), says }) }
+    }
+    // Each agent's way down to the file it wrote last, and its mark there.
+    for n in 0..trails.len() {
+        let t: view Footsteps = trails[n]
+        let line: ui.Color = ink(p.agent(t.mark), if t.working { 0.9 } else { 0.45 })
+        for s in 1u64..t.steps.len() {
+            let (up, down): (u64, u64) = (t.steps[s - 1u64], t.steps[s])
+            // Two down the same folders would draw one line, so the next walks
+            // beside it.
+            let x: f32 = left + indent(q.files[up].deep, wide) + 4.0 + (n % 3u64).to_f32() * 3.0
+            let elbow: f32 = left + indent(q.files[down].deep, wide) + 1.0
+            if elbow <= x || down < from { continue }
+            let (top, foot): (f32, f32) = (std.f32.max(0.0, row_mid(up, from) + 6.0), std.f32.min(a.h, row_mid(down, from)))
+            if foot <= top { continue }
+            fill(mut v, x - 1.0, top, 2.0, foot - top, line)
+            if row_mid(down, from) < a.h { fill(mut v, x - 1.0, row_mid(down, from) - 1.0, elbow - x + 1.0, 2.0, line) }
+        }
+        let end: u64 = t.steps[t.steps.len() - 1u64]
+        if end < from || end >= from + fit { continue }
+        let (x, y): (f32, f32) = (left + wide - 22.0 - t.slot.to_f32() * 25.0, row_mid(end, from))
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x, y - FILE_H / 2.0 + 3.0, 22.0, FILE_H - 6.0), fill: ink(mix(p.bar, p.agent(t.mark), if t.working { 0.95 } else { 0.5 }), 1.0), radius: 4.0 })
+        draw_creature_in(t.mark, x + 11.0 - CREATURE_W.to_f32() * 0.75, y, 1.5, p.bar, mut v)
+    }
+    if q.files.len() > fit {
+        let track: f32 = fit.to_f32() * FILE_H
+        let thumb: f32 = std.f32.max(16.0, track * fit.to_f32() / q.files.len().to_f32())
+        fill(mut v, a.w - 5.0, 4.0 + (track - thumb) * from.to_f32() / (q.files.len() - fit).to_f32(), 2.0, thumb, faint(p, 0.2))
+    }
+    out
+}
+
+/// Brings the file that was written last into view, unless the user has just
+/// scrolled. Inside a folder the user closed, that folder lights up instead.
+pub fn follow_write(mut app: App, now: u64) {
+    let newest: Option<u64> = .None
+    for i in 0..app.m.panel.changes.len() { if app.m.panel.changes[i].at > app.m.panel.followed { if newest is .None || app.m.panel.changes[i].at > app.m.panel.changes[newest ?? 0u64].at { newest = .Some(i) } } }
+    let .Some(i) = newest else { return }
+    let (path, at): (str, u64) = (app.m.panel.changes[i].path.clone(), app.m.panel.changes[i].at)
+    let .Some(k) = app.m.panel.files.find_index(|r| r.path == path) else {
+        for s in app.m.panel.shut { if path.starts_with("$s/") { app.m.panel.followed = at; break } }
+        return
+    }
+    app.m.panel.followed = at
+    if since(app.m.panel.slid_at, now) <= 4_000_000_000u64 && app.m.panel.slid_at != 0u64 { return }
+    show_row(mut app, k)
+}
+
+/// Scrolls the files so that a row is in view.
+pub fn show_row(mut app: App, k: u64) {
+    let room: f32 = 0.0
+    for p in app.m.places() { if p.section == FILES { room = p.body.h } }
+    if app.m.active < app.m.tabs.len() {
+        for s in app.m.shown(app.m.active) {
+            let .Some(i) = app.m.tabs[app.m.active].panes.find_index(|q| q.id == s.pane) else { continue }
+            match app.m.tabs[app.m.active].panes[i].page {
+                .Section(FILES) => { room = s.area.h - HEAD_H }
+                .Board => for p in app.m.board_places(s.area) { if p.section == FILES { room = p.body.h } },
+                _ => {}
+            }
+        }
+    }
+    let fit: f32 = std.f32.floor(std.f32.max(1.0, (room - 8.0) / FILE_H))
+    let row: f32 = k.to_f32()
+    let first: f32 = std.f32.ceil(app.m.panel.slid[FILES] / FILE_H)
+    if row >= first && row < first + fit { return }
+    app.m.panel.slid[FILES] = std.f32.max(0.0, row - std.f32.floor(fit / 3.0)) * FILE_H
+    app.m.dirty = true
+}

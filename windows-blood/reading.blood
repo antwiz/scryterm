@@ -1,0 +1,454 @@
+/// Markdown as it reads, in the editor. The source stays the document: every
+/// piece of text on screen is a piece of a source line, so the caret, what is
+/// selected and every edit are in the source, and the two cannot disagree. The
+/// marks that only say how a word looks are not drawn.
+namespace scry
+
+@derive(Copy, Eq, Show)
+pub enum RowKind { Words, Code, Quote, Rule, Heading }
+
+/// A piece of a source line on a row.
+pub struct Bit {
+    pub line: u64,
+    pub from: u64,
+    pub to: u64,
+    pub x: f32 = 0.0,
+    pub w: f32 = 0.0,
+    pub size: f32 = 14.0,
+    pub face: u8 = ui.FACE_REGULAR,
+    pub ink: Option<Ink> = .None,
+}
+
+pub struct ReadRow {
+    pub kind: RowKind,
+    pub y: f32 = 0.0,
+    pub h: f32 = 0.0,
+    pub bits: Vec<Bit>,
+    /// A bullet or a number, before the row.
+    pub label: str = "",
+    pub label_x: f32 = 0.0,
+}
+
+/// One block's worth of text before it is broken into rows.
+pub struct Passage {
+    pub kind: RowKind,
+    pub bits: Vec<Bit>,
+    pub label: str = "",
+    /// How far in, in steps.
+    pub deep: u64 = 0u64,
+    pub size: f32 = 1.0,
+    /// Room above, in lines.
+    pub above: f32 = 0.0,
+}
+
+pub const READ_MARGIN: f32 = 28.0
+priv const WIDEST: f32 = 780.0
+
+/// The looks of a part of a line, with the marks left out.
+priv fn inline(line: str, li: u64, from: u64, to: u64, face: u8, colour: Option<Ink>, mut out: Vec<Bit>) {
+    let part: str = line[0u64..to].clone()
+    let at: u64 = from
+    for s in spans_of(part, from) {
+        plain(part, li, at, s.from, face, colour, mut out)
+        // A picture is named, and never loaded.
+        if line.byte(s.from) == '!' {
+            out.push(Bit { line: li, from: s.inner - 1u64, to: s.inner_end + 1u64, face, ink: .Some(.Marker) })
+            at = s.to
+            continue
+        }
+        match s.ink {
+            .Code => out.push(Bit { line: li, from: s.inner, to: s.inner_end, face: ui.FACE_MONO, ink: .Some(.Code) }),
+            .Link => inline(part, li, s.inner, s.inner_end, face, .Some(.Link), mut out),
+            .Strong => inline(part, li, s.inner, s.inner_end, ui.FACE_SEMIBOLD, colour, mut out),
+            _ => inline(part, li, s.inner, s.inner_end, face, .Some(.Emphasis), mut out),
+        }
+        at = s.to
+    }
+    plain(part, li, at, to, face, colour, mut out)
+}
+
+/// A backslash before a mark is not drawn.
+priv fn plain(line: str, li: u64, from: u64, to: u64, face: u8, colour: Option<Ink>, mut out: Vec<Bit>) {
+    let at: u64 = from
+    for i in from..to {
+        if line.byte(i) == '\\' && i + 1u64 < to && !is_word_byte(line.byte(i + 1u64)) && line.byte(i + 1u64) != ' ' && (i == 0u64 || line.byte(i - 1u64) != '\\') {
+            if i > at { out.push(Bit { line: li, from: at, to: i, face, ink: colour }) }
+            at = i + 1u64
+        }
+    }
+    if to > at { out.push(Bit { line: li, from: at, to, face, ink: colour }) }
+}
+
+priv fn is_rule(text: str) -> bool {
+    let n: u64 = 0u64
+    let mark: u8 = if text.is_empty() { 0u8 } else { text.byte(0u64) }
+    if mark != '-' && mark != '*' && mark != '_' { return false }
+    for i in 0..text.len() {
+        if text.byte(i) == mark { n += 1u64 } else if text.byte(i) != ' ' { return false }
+    }
+    n >= 3u64
+}
+
+/// Whether a line begins with a tag, which an address in the same brackets is not.
+priv fn is_html(t: str) -> bool {
+    if t.starts_with("<!--") { return true }
+    let i: u64 = if t.starts_with("</") { 2u64 } else if t.starts_with("<") { 1u64 } else { return false }
+    let from: u64 = i
+    while i < t.len() && (is_word_byte(t.byte(i)) || t.byte(i) == '-') { i += 1u64 }
+    i > from && i < t.len() && (t.byte(i) == ' ' || t.byte(i) == '>' || t.byte(i) == '/')
+}
+
+/// Whether a line begins something of its own, rather than going on with the
+/// paragraph above.
+priv fn begins(line: str) -> bool {
+    let t: str = line.trim()
+    t.is_empty() || heading_of(line) > 0u64 || is_fence(line) || item_of(line) is .Some(_) || t.starts_with(">") || t.starts_with("|") || is_html(t) || is_rule(t)
+}
+
+pub fn read_passages(lines: Vec<TextLine>) -> Vec<Passage> {
+    let out: Vec<Passage> = []
+    let i: u64 = 0u64
+    let n: u64 = lines.len()
+    let front: bool = n > 2u64 && lines[0u64].text == "---"
+    while i < n {
+        let l: view str = lines[i].text
+        let t: str = l.trim()
+        let fence: bool = is_fence(l)
+        if fence || (front && i == 0u64) {
+            // Everything to the closing line, as it is.
+            let lang: Language = language_of(if fence { t[3u64..].trim() } else { "yaml" })
+            let state: u8 = 0u8
+            let k: u64 = i + 1u64
+            let first: bool = true
+            while k < n && !(if fence { is_fence(lines[k].text) } else { lines[k].text == "---" }) {
+                let c: view str = lines[k].text
+                let found: Vec<Token> = []
+                state = read_line(lang, c, state, true, mut found)
+                let bits: Vec<Bit> = []
+                let at: u64 = 0u64
+                for tk in found {
+                    if tk.from < at { continue }
+                    if tk.from > at { bits.push(Bit { line: k, from: at, to: tk.from, face: ui.FACE_MONO }) }
+                    bits.push(Bit { line: k, from: tk.from, to: tk.to, face: ui.FACE_MONO, ink: .Some(tk.ink) })
+                    at = tk.to
+                }
+                if at < c.len() || c.is_empty() { bits.push(Bit { line: k, from: at, to: c.len(), face: ui.FACE_MONO }) }
+                out.push(Passage { kind: .Code, bits, above: if first { 0.5 } else { 0.0 } })
+                first = false
+                k += 1u64
+            }
+            i = k + 1u64
+            continue
+        }
+        if t.is_empty() {
+            out.push(Passage { kind: .Words, bits: [Bit { line: i, from: 0u64, to: 0u64 }], size: 0.55 })
+            i += 1u64
+            continue
+        }
+        if is_rule(t) {
+            out.push(Passage { kind: .Rule, bits: [] })
+            i += 1u64
+            continue
+        }
+        let level: u64 = heading_of(l)
+        if level > 0u64 {
+            let bits: Vec<Bit> = []
+            let from: u64 = std.num.min(l.len(), level + 1u64)
+            inline(l, i, from, l.len(), ui.FACE_SEMIBOLD, .None, mut bits)
+            if bits.is_empty() { bits.push(Bit { line: i, from, to: from }) }
+            out.push(Passage { kind: .Heading, bits, size: match level { 1u64 => 1.7, 2u64 => 1.4, 3u64 => 1.18, _ => 1.05 }, above: 0.4 })
+            i += 1u64
+            continue
+        }
+        // Tables and HTML are as they are written, and HTML goes on to a blank
+        // line.
+        let html: bool = is_html(t)
+        if t.starts_with("|") || html {
+            loop {
+                out.push(Passage { kind: .Words, bits: [Bit { line: i, from: 0u64, to: lines[i].text.len(), face: ui.FACE_MONO, ink: if html { .Some(.Comment) } else { .None } }] })
+                i += 1u64
+                if !html || i >= n || lines[i].text.trim().is_empty() { break }
+            }
+            continue
+        }
+        let from: u64 = 0u64
+        while from < l.len() && (l.byte(from) == ' ' || l.byte(from) == '\t') { from += 1u64 }
+        let p: Passage = Passage { kind: .Words, bits: [], above: 0.1 }
+        if t.starts_with(">") {
+            while from < l.len() && (l.byte(from) == '>' || l.byte(from) == ' ') { from += 1u64 }
+            p.kind = .Quote
+            p.above = 0.0
+            p.deep = 1u64
+        } else if item_of(l) is .Some((a, b)) {
+            p.deep = 1u64 + a / 2u64
+            p.label = if b - a == 2u64 { "•" } else { l[a..b].trim() }
+            from = b
+            let rest: str = l[b..].clone()
+            if rest.starts_with("[ ] ") || rest.starts_with("[x] ") || rest.starts_with("[X] ") {
+                p.label = if rest.starts_with("[ ] ") { "☐" } else { "☑" }
+                from = b + 4u64
+            }
+        }
+        inline(l, i, from, l.len(), ui.FACE_REGULAR, .None, mut p.bits)
+        if p.bits.is_empty() { p.bits.push(Bit { line: i, from, to: from }) }
+        // A paragraph goes on over its lines, unless one ends in two spaces.
+        while p.kind == RowKind.Words && i + 1u64 < n && !begins(lines[i + 1u64].text) && !lines[i].text.ends_with("  ") {
+            i += 1u64
+            let more: view str = lines[i].text
+            let start: u64 = 0u64
+            while start < more.len() && (more.byte(start) == ' ' || more.byte(start) == '\t') { start += 1u64 }
+            inline(more, i, start, more.len(), ui.FACE_REGULAR, .None, mut p.bits)
+        }
+        out.push(move p)
+        i += 1u64
+    }
+    out
+}
+
+/// Breaks a page into rows for its width, if it is not already.
+pub fn lay_out(mut t: TextPage, sh: ui.Window, width: f32, font: f32) needs { ui.WindowHost } {
+    if t.laid_rev == t.buf.rev + 1u64 && t.laid_w == width && t.laid_font == font { return }
+    t.laid_rev = t.buf.rev + 1u64
+    t.laid_w = width
+    t.laid_font = font
+    let room: f32 = std.f32.max(80.0, std.f32.min(WIDEST, width - READ_MARGIN * 2.0))
+    let rows: Vec<ReadRow> = []
+    let y: f32 = 16.0
+    let body: f32 = font + 1.0
+    let gap: f32 = sh.measure_text("a b", body, ui.FACE_REGULAR, "") - sh.measure_text("ab", body, ui.FACE_REGULAR, "")
+    for p in read_passages(t.buf.lines) {
+        let size: f32 = if p.kind == RowKind.Code { font } else { body * p.size }
+        let high: f32 = size * 1.55
+        y += p.above * body * 1.55
+        if p.kind == RowKind.Rule {
+            rows.push(ReadRow { kind: .Rule, y, h: 17.0, bits: [] })
+            y += 17.0
+            continue
+        }
+        let inset: f32 = READ_MARGIN + p.deep.to_f32() * 20.0 + (if p.kind == RowKind.Code { 12.0 } else { 0.0 })
+        let row: ReadRow = ReadRow { kind: p.kind, y, h: high, bits: [], label: p.label.clone(), label_x: inset - 17.0 }
+        let x: f32 = inset
+        let line: u64 = if p.bits.is_empty() { 0u64 } else { p.bits[0u64].line }
+        for b in p.bits {
+            if b.line != line {
+                line = b.line
+                x += gap
+            }
+            let text: view str = t.buf.lines[b.line].text
+            let of: f32 = if b.face == ui.FACE_MONO { std.f32.min(size, font) } else { size }
+            let at: u64 = b.from
+            loop {
+                // A word and the spaces after it.
+                let end: u64 = at
+                if p.kind == RowKind.Code { end = b.to } else {
+                    while end < b.to && text.byte(end) != ' ' { end += 1u64 }
+                    while end < b.to && text.byte(end) == ' ' { end += 1u64 }
+                }
+                let w: f32 = sh.measure_text(shown_text(text, at, end), of, b.face, "")
+                let bare: f32 = if end > at && text.byte(end - 1u64) == ' ' { w - gap } else { w }
+                if p.kind != RowKind.Code && x + bare > READ_MARGIN + room && x > inset {
+                    y += high
+                    rows.push(std.mem.replace(mut row, ReadRow { kind: p.kind, y, h: high, bits: [] }))
+                    x = inset
+                }
+                // Joined to the piece before, when it is the same piece going on.
+                let n: u64 = row.bits.len()
+                if at > b.from && n > 0u64 && row.bits[n - 1u64].to == at && row.bits[n - 1u64].line == b.line {
+                    row.bits[n - 1u64].to = end
+                    row.bits[n - 1u64].w += w
+                } else { row.bits.push(Bit { line: b.line, from: at, to: end, x, w, size: of, face: b.face, ink: b.ink }) }
+                x += w
+                at = end
+                if at >= b.to { break }
+            }
+        }
+        rows.push(move row)
+        y += high
+    }
+    t.rows = rows
+    t.tall = y + 24.0
+}
+
+/// A tab has no width of its own in a font.
+priv fn shown_text(text: str, from: u64, to: u64) -> str {
+    let part: str = text[from..to].clone()
+    if part.contains("\t") { std.text.replace(part, "\t", "    ") } else { part }
+}
+
+/// The row and piece a place in the source is in, or the nearest after it, or
+/// before it if `back`.
+priv fn bit_of(t: TextPage, s: Spot, back: bool) -> Option<(u64, u64)> {
+    let near: Option<(u64, u64)> = .None
+    for r in 0..t.rows.len() {
+        for k in 0..t.rows[r].bits.len() {
+            let b: view Bit = t.rows[r].bits[k]
+            if b.line == s.line && s.at >= b.from && s.at <= b.to {
+                // At the end of a row that wrapped, the caret is on the next.
+                let ends: bool = s.at == b.to && b.to > b.from && k + 1u64 == t.rows[r].bits.len() && r + 1u64 < t.rows.len() && !t.rows[r + 1u64].bits.is_empty() && t.rows[r + 1u64].bits[0u64].line == s.line && t.rows[r + 1u64].bits[0u64].from == s.at
+                if !ends { return .Some((r, k)) }
+            }
+            let before: bool = b.line < s.line || (b.line == s.line && b.to < s.at)
+            if back && before { near = .Some((r, k)) }
+            if !back && !before && near is .None { near = .Some((r, k)) }
+        }
+    }
+    near
+}
+
+/// Puts the caret where there is text to put it in: a mark that is not drawn
+/// has no place for it.
+pub fn TextPage.settle(mut t: TextPage, back: bool) {
+    let c: Spot = t.caret
+    let hit: Option<(u64, u64)> = bit_of(t, c, back)
+    if hit is .None { hit = bit_of(t, c, !back) }
+    let .Some((r, k)) = hit else { return }
+    let b: view Bit = t.rows[r].bits[k]
+    let to: Spot = if c.line == b.line && c.at >= b.from && c.at <= b.to { c } else if back { Spot { line: b.line, at: b.to } } else { Spot { line: b.line, at: b.from } }
+    if c.line == b.line && c.at > b.to { to = Spot { line: b.line, at: b.to } }
+    if to != c {
+        if t.anchor == c { t.anchor = to }
+        t.caret = to
+    }
+}
+
+/// Where the text of a line begins after its marks, for taking them off.
+pub fn TextPage.text_start(t: TextPage, line: u64) -> u64 {
+    for r in t.rows {
+        for b in r.bits {
+            if b.line == line { return b.from }
+        }
+    }
+    0u64
+}
+
+pub fn place_caret(mut t: TextPage, sh: ui.Window) needs { ui.WindowHost } {
+    let .Some((r, k)) = bit_of(t, t.caret, false) else { return }
+    let b: view Bit = t.rows[r].bits[k]
+    let at: u64 = std.num.min(std.num.max(t.caret.at, b.from), b.to)
+    let x: f32 = b.x + sh.measure_text(shown_text(t.buf.lines[b.line].text, b.from, at), b.size, b.face, "")
+    t.caret_at = Area { x, y: t.rows[r].y, w: 2.0, h: t.rows[r].h }
+}
+
+/// The place in the source nearest `x` on a row.
+priv fn on_row(t: TextPage, sh: ui.Window, r: u64, x: f32) -> Spot needs { ui.WindowHost } {
+    let bits: view Vec<Bit> = t.rows[r].bits
+    if bits.is_empty() { return t.caret }
+    let k: u64 = 0u64
+    while k + 1u64 < bits.len() && x >= bits[k + 1u64].x { k += 1u64 }
+    let b: view Bit = bits[k]
+    let text: view str = t.buf.lines[b.line].text
+    let at: u64 = b.from
+    let left: f32 = b.x
+    while at < b.to {
+        let next: u64 = std.num.min(b.to, at + std.num.max(1u64, std.text.scalar_len(text.byte(at))))
+        let right: f32 = b.x + sh.measure_text(shown_text(text, b.from, next), b.size, b.face, "")
+        if x < (left + right) / 2.0 { break }
+        left = right
+        at = next
+    }
+    Spot { line: b.line, at }
+}
+
+pub fn reading_spot(t: TextPage, sh: ui.Window, x: f32, y: f32) -> Spot needs { ui.WindowHost } {
+    let best: Option<u64> = .None
+    for r in 0..t.rows.len() {
+        if t.rows[r].bits.is_empty() { continue }
+        if best is .None || t.rows[r].y <= y + t.top { best = .Some(r) }
+    }
+    match best { .Some(r) => on_row(t, sh, r, x), .None => t.caret }
+}
+
+/// Up or down by rows, keeping to where across the caret was.
+pub fn reading_vertical(mut t: TextPage, sh: ui.Window, by: i64, keep: bool) needs { ui.WindowHost } {
+    let .Some((r, _)) = bit_of(t, t.caret, false) else { return }
+    let goal: f32 = t.goal ?? t.caret_at.x
+    let left: u64 = if by < 0i64 { (0i64 - by).to_u64() } else { by.to_u64() }
+    let to: u64 = r
+    let at: u64 = r
+    while left > 0u64 {
+        if by < 0i64 && at == 0u64 { break }
+        at = if by < 0i64 { at - 1u64 } else { at + 1u64 }
+        if at >= t.rows.len() { break }
+        if !t.rows[at].bits.is_empty() {
+            to = at
+            left -= 1u64
+        }
+    }
+    let spot: Spot = on_row(t, sh, to, goal)
+    t.put_caret(spot, keep)
+    t.goal = .Some(goal)
+}
+
+/// Where the link at a place goes.
+pub fn TextPage.link_at(t: TextPage, s: Spot) -> Option<str> {
+    if t.lang.family != Family.Markdown { return .None }
+    let l: view str = t.buf.lines[s.line].text
+    for k in spans_of(l, 0u64) {
+        if k.ink != Ink.Link || s.at < k.from || s.at > k.to { continue }
+        let raw: str = if l.byte(k.from) == '<' { l[k.inner..k.inner_end].clone() } else { l[k.inner_end + 2u64..k.to - 1u64].clone() }
+        let cut: u64 = raw.find(" ") ?? raw.len()
+        return .Some(raw[0u64..cut].clone())
+    }
+    .None
+}
+
+pub fn draw_reading(m: Model, t: TextPage, a: Area, on: bool, mut v: ui.View<Msg>) -> Vec<Pasted> {
+    let pics: Vec<Pasted> = []
+    let p: view Palette = m.palette
+    let (from, to): (Spot, Spot) = t.span()
+    let wide: f32 = std.f32.min(WIDEST, a.w - READ_MARGIN * 2.0)
+    for r in t.rows {
+        let y: f32 = r.y - t.top
+        if y + r.h < 0.0 || y > a.h { continue }
+        match r.kind {
+            .Code => fill(mut v, READ_MARGIN, y, wide, r.h, ink(p.raised, 1.0)),
+            .Quote => fill(mut v, READ_MARGIN + 6.0, y, 3.0, r.h, ink(p.line, 1.0)),
+            .Rule => fill(mut v, READ_MARGIN, y + 8.0, wide, 1.0, ink(p.line, 1.0)),
+            _ => {}
+        }
+        if !r.label.is_empty() { write_at(mut v, r.label, r.label_x, y, 40.0, r.h, ink(p.code(.Marker), 1.0), 13.0, ui.FACE_REGULAR) }
+        for b in r.bits {
+            let text: view str = t.buf.lines[b.line].text
+            if b.to > text.len() { continue }
+            if from != to && (Spot { line: b.line, at: b.from }).before(to) && from.before(Spot { line: b.line, at: b.to }) {
+                let lo: u64 = if from.line == b.line { std.num.max(from.at, b.from) } else { b.from }
+                let hi: u64 = if to.line == b.line { std.num.min(to.at, b.to) } else { b.to }
+                let font: ui.Font = ui.Font.sized(b.size, b.face)
+                let x0: f32 = b.x + v.measure_text(shown_text(text, b.from, lo), font)
+                let x1: f32 = b.x + v.measure_text(shown_text(text, b.from, hi), font)
+                fill(mut v, x0, y, x1 - x0, r.h, ink(p.accent, 0.30))
+            }
+            let colour: u32 = match b.ink {
+                .Some(i) => p.code(i),
+                .None => if r.kind == RowKind.Quote { stand(p.dim, p.page, 4.5) } else if r.kind == RowKind.Heading { stand(p.accent, p.page, 4.5) } else { p.text },
+            }
+            if m.small_emoji.is_empty() || !may_have_emoji(text[b.from..b.to]) {
+                write_at(mut v, shown_text(text, b.from, b.to), b.x, y, b.w + 20.0, r.h, ink(colour, 1.0), b.size, b.face)
+                continue
+            }
+            let font: ui.Font = ui.Font.sized(b.size, b.face)
+            let (i, from_here): (u64, u64) = (b.from, b.from)
+            while i <= b.to {
+                let (end, pic): (u64, Option<ui.ImageId>) = if i == b.to { (i + 1u64, .None) } else {
+                    let (e, yes): (u64, bool) = emoji_at(text[0u64..b.to], i)
+                    (e, if yes { pictured(m.small_emoji, text[i..e]) } else { .None })
+                }
+                if (pic is .Some(_) || i == b.to) && i > from_here {
+                    write_at(mut v, shown_text(text, from_here, i), b.x + v.measure_text(shown_text(text, b.from, from_here), font), y, b.w + 20.0, r.h, ink(colour, 1.0), b.size, b.face)
+                }
+                if pic is .Some(id) {
+                    let (x0, x1): (f32, f32) = (b.x + v.measure_text(shown_text(text, b.from, i), font), b.x + v.measure_text(shown_text(text, b.from, end), font))
+                    let side: f32 = std.f32.min(b.size * 1.3, std.f32.max(8.0, x1 - x0))
+                    pics.push(Pasted { at: Area { x: (x0 + x1 - side) / 2.0, y: y + (r.h - side) / 2.0, w: side, h: side }, id })
+                    from_here = end
+                }
+                i = end
+            }
+        }
+    }
+    if on && from == to {
+        let c: Area = t.caret_at
+        fill(mut v, c.x - 0.5, c.y - t.top + 2.0, 2.0, std.f32.max(6.0, c.h - 4.0), ink(p.accent, 1.0))
+    }
+    pics
+}

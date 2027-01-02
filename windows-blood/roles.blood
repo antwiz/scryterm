@@ -1,0 +1,303 @@
+/// What a theme asks of text by what it is: a prompt, what was typed at it, what
+/// came of it, a link (`cell.…`), and how Scry still knows which is which once
+/// Windows has written a screen out again.
+namespace scry
+
+@derive(Copy)
+pub struct Role {
+    pub colour: Option<u32> = .None,
+    pub ground: Option<u32> = .None,
+    pub bold: Option<bool> = .None,
+    pub under: Option<bool> = .None,
+    /// Added to the letters' colour, all the time.
+    pub glow: f32 = 0.0,
+}
+
+pub fn Role.is_plain(p: Role) -> bool { p.colour is .None && p.ground is .None && p.bold is .None && p.under is .None && p.glow <= 0.0 }
+
+/// Prompt, typed, output and link, in that order.
+pub fn read_parts(s: Sheet) -> [Role; 4] {
+    let out: [Role; 4] = [Role {}, Role {}, Role {}, Role {}]
+    let names: [str; 4] = ["prompt", "input", "output", "hyperlink"]
+    for i in 0..4u64 {
+        let rules: Vec<str> = ["cell.${names[i]}", "cell"]
+        out[i] = Role {
+            colour: s.ink(rules, "color"),
+            ground: s.ink(rules, "background"),
+            bold: match s.near(rules, "font-weight") { .Some(w) => .Some(w == "bold"), .None => .None },
+            under: match s.near(rules, "text-decoration") { .Some(w) => .Some(w == "underline"), .None => .None },
+            glow: s.number(rules, "glow", 0.0, 0.0, 4.0),
+        }
+    }
+    out
+}
+
+/// A colour with light added to it, as a glow does to letters.
+pub fn lit_up(c: u32, much: f32) -> u32 {
+    let out: u32 = 0u32
+    for shift in [16u32, 8u32, 0u32] {
+        let v: f32 = std.f32.min(255.0, ((c >> shift) & 255u32).to_f32() + much * 255.0)
+        out = out | (v.to_u32() << shift)
+    }
+    out
+}
+
+/// Two colours as two lights on one spot.
+pub fn with_light(a: u32, b: u32) -> u32 {
+    let out: u32 = 0u32
+    for shift in [16u32, 8u32, 0u32] { out = out | (on_screen(in_light(((a >> shift) & 255u32).to_f32() / 255.0) + in_light(((b >> shift) & 255u32).to_f32() / 255.0)) << shift) }
+    out
+}
+
+// ---- which is which
+
+/// A prompt as it was, and what had been typed at it.
+pub struct Spoken {
+    pub prompt: str,
+    pub typed: str,
+}
+
+priv const KEPT: u64 = 200u64
+
+/// The letters of the line that begins at a mark, and what the terminal takes
+/// each for. Rows are counted from the top of the history.
+priv fn line_from(t: vt.Terminal, abs: u64, col: u64) -> (str, Vec<vt.SemanticKind>) {
+    let text: str = ""
+    let kinds: Vec<vt.SemanticKind> = []
+    let (cols, above): (u64, u64) = (t.size().cols, t.scrollback_len())
+    let view_top: u64 = above - std.num.min(above, t.primary.scroll_offset)
+    // Below what is in view there is nothing to be asked.
+    let all: u64 = view_top + t.size().rows
+    let (r, c): (u64, u64) = (abs, col)
+    // No prompt with its command is longer than this.
+    while r < all && kinds.len() < 2_000u64 {
+        let row: str = if r < above { t.scrollback_row_text(r) } else { t.row_text(r - view_top) }
+        // Only where a letter is a cell wide can one be found by its place.
+        if row.char_count() != row.len() { return (text, kinds) }
+        while c < cols {
+            text.push_byte(if c < row.len() { row.byte(c) } else { 32u8 })
+            kinds.push((if r < above { t.scrollback_cell(r, c) } else { t.cell(r - view_top, c) }).semantic())
+            c += 1u64
+        }
+        if !t.primary.row_meta(r).is_wrapped() { break }
+        c = 0u64
+        r += 1u64
+    }
+    (text, kinds)
+}
+
+/// How many letters of a line are its prompt, and how many after them were
+/// typed. What was noted before counts over what the terminal says.
+pub fn tell_apart(known: Vec<Spoken>, text: str, kinds: Vec<vt.SemanticKind>, last: bool) -> Option<(u64, u64)> {
+    let (best, long): (Option<u64>, u64) = (.None, 0u64)
+    for i in 0..known.len() {
+        let whole: u64 = known[i].prompt.len() + known[i].typed.len()
+        if whole >= long && text.starts_with(known[i].prompt) && text[known[i].prompt.len()..].starts_with(known[i].typed) {
+            best = .Some(i)
+            long = whole
+        }
+    }
+    let .Some(k) = best else { return .None }
+    let (p, n): (u64, u64) = (known[k].prompt.len(), known[k].typed.len())
+    // More may have been typed at the last one since.
+    if last { while p + n < kinds.len() && kinds[p + n] == vt.SemanticKind.Input { n += 1u64 } }
+    .Some((p, n))
+}
+
+/// Where each prompt begins: the terminal marks what was typed and what came of
+/// it as well.
+priv fn prompts_of(t: vt.Terminal) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    for i in 0..t.prompt_marks_len() {
+        if t.prompt_mark_at(i) is .Some(m) && m.phase == vt.PromptPhase.Prompt { out.push((m.abs_row, m.col)) }
+    }
+    out
+}
+
+/// Notes what each prompt on the screen says, before Windows writes the screen
+/// out again and all of it looks like one thing.
+pub fn note_spoken(s: ui.terminal.PaneState, mut known: Vec<Spoken>) {
+    if s.term.is_alt_screen() || s.term.primary.scroll_offset != 0u64 { return }
+    let above: u64 = s.term.scrollback_len()
+    let marks: Vec<(u64, u64)> = prompts_of(s.term)
+    let n: u64 = marks.len()
+    for i in 0..n {
+        let (row, col): (u64, u64) = marks[i]
+        if row < above { continue }
+        let (text, kinds): (str, Vec<vt.SemanticKind>) = line_from(s.term, row, col)
+        let (a, b): (u64, u64) = match tell_apart(known, text, kinds, i + 1u64 == n) {
+            .Some(x) => x,
+            .None => {
+                let (a, b): (u64, u64) = (0u64, 0u64)
+                while a < kinds.len() && kinds[a] == vt.SemanticKind.Prompt { a += 1u64 }
+                while a + b < kinds.len() && kinds[a + b] == vt.SemanticKind.Input { b += 1u64 }
+                (a, b)
+            }
+        }
+        if a == 0u64 { continue }
+        let one: Spoken = Spoken { prompt: text[0u64..a].clone(), typed: text[a..a + b].clone() }
+        if known.find_index(|k| k.prompt == one.prompt && k.typed == one.typed) is .Some(_) { continue }
+        if known.len() >= KEPT { let _ = known.try_remove(0u64) }
+        known.push(move one)
+    }
+}
+
+/// Where the terminal itself is to be asked.
+priv const ASK: u64 = 9u64
+
+/// What each row in view is made of, where Scry knows better than the terminal:
+/// up to which column, and which part that is.
+pub fn known_rows(s: ui.terminal.PaneState, known: Vec<Spoken>) -> Vec<Vec<(u64, u64)>> {
+    let out: Vec<Vec<(u64, u64)>> = []
+    if known.is_empty() || s.term.is_alt_screen() { return out }
+    let t: view vt.Terminal = s.term
+    let (rows, cols): (u64, u64) = (t.size().rows, t.size().cols)
+    let above: u64 = t.scrollback_len() - std.num.min(t.scrollback_len(), t.primary.scroll_offset)
+    // What came before any prompt in view is what something printed.
+    for _ in 0..rows { out.push([(cols, 2u64)]) }
+    let marks: Vec<(u64, u64)> = prompts_of(t)
+    let n: u64 = marks.len()
+    for i in 0..n {
+        let (row, col): (u64, u64) = marks[i]
+        let last: bool = i + 1u64 == n
+        let end: u64 = if last { above + rows } else { marks[i + 1u64].0 }
+        if end <= above { continue }
+        let (text, kinds): (str, Vec<vt.SemanticKind>) = line_from(t, row, col)
+        let told: Option<(u64, u64)> = tell_apart(known, text, kinds, last)
+        let gone: u64 = 0u64
+        let from: u64 = col
+        for abs in row..std.num.min(end, above + rows) {
+            let parts: Vec<(u64, u64)> = []
+            if told is .Some((a, b)) {
+                let wide: u64 = cols - from
+                if a > gone { parts.push((std.num.min(cols, from + a - gone), 0u64)) }
+                if a + b > gone { parts.push((std.num.min(cols, from + a + b - gone), 1u64)) }
+                parts.push((cols, if last { ASK } else { 2u64 }))
+                gone += wide
+                from = 0u64
+            } else { parts.push((cols, ASK)) }
+            if abs >= above { out[abs - above] = parts }
+        }
+    }
+    out
+}
+
+priv fn part_at(t: vt.Terminal, known: Vec<Vec<(u64, u64)>>, r: u64, c: u64) -> u64 {
+    if r < known.len() {
+        for (to, what) in known[r] {
+            if c < to {
+                if what != ASK { return what }
+                break
+            }
+        }
+    }
+    match t.cell(r, c).semantic() { .Prompt => 0u64, .Input => 1u64, .Output => 2u64, .None => 4u64 }
+}
+
+/// Dresses what is in view in a theme's parts, where a program left it plain.
+pub fn dress_parts(mut m: Model, ti: u64, pi: u64) {
+    let parts: [Role; 4] = match m.tabs[ti].panes[pi].own { .Some(_) => m.tabs[ti].panes[pi].own_parts, .None => m.skin.parts_of }
+    let plain: bool = true
+    for p in parts { if !p.is_plain() { plain = false } }
+    if plain { return }
+    let text: u32 = match m.tabs[ti].panes[pi].own { .Some(o) => o.text, .None => m.palette.text }
+    let known: Vec<Vec<(u64, u64)>> = known_rows(m.tabs[ti].panes[pi].state, m.tabs[ti].panes[pi].spoken)
+    for r in 0..m.tabs[ti].panes[pi].state.snap.rows.len() {
+        let k: u64 = 0u64
+        while k < m.tabs[ti].panes[pi].state.snap.rows[r].runs.len() {
+            let run: vt.CellRun = m.tabs[ti].panes[pi].state.snap.rows[r].runs[k].clone()
+            let what: u64 = part_at(m.tabs[ti].panes[pi].state.term, known, r, run.start_col)
+            let linked: bool = m.tabs[ti].panes[pi].state.snap.rows[r].links.any(|l| run.start_col >= l.start_col && run.start_col < l.end_col)
+            // A run of one style can be a prompt and what was typed at it.
+            if run.text.len() == run.end_col - run.start_col && run.text.char_count() == run.text.len() {
+                let c: u64 = run.start_col + 1u64
+                while c < run.end_col && part_at(m.tabs[ti].panes[pi].state.term, known, r, c) == what { c += 1u64 }
+                if c < run.end_col {
+                    let at: u64 = c - run.start_col
+                    let rest: vt.CellRun = vt.CellRun { start_col: c, end_col: run.end_col, text: run.text[at..].clone(), style: run.style, pinned: run.pinned }
+                    m.tabs[ti].panes[pi].state.snap.rows[r].runs[k].text = run.text[0u64..at].clone()
+                    m.tabs[ti].panes[pi].state.snap.rows[r].runs[k].end_col = c
+                    m.tabs[ti].panes[pi].state.snap.rows[r].runs.insert(k + 1u64, rest) catch { _ => {} }
+                }
+            }
+            if what < 3u64 || linked {
+                let p: Role = parts[if linked { 3u64 } else { what }]
+                let style: vt.Style = run.style
+                if style.fg.is_default() && (p.colour is .Some(_) || p.glow > 0.0) { style.fg = ui.tokens.PackedColor.hex(lit_up(p.colour ?? text, p.glow * 0.9)) }
+                if p.bold is .Some(b) { style.attrs = if b { style.attrs | ui.tokens.ATTR_BOLD } else { style.attrs & ~ui.tokens.ATTR_BOLD } }
+                if p.under is .Some(u) { style.attrs = if u { style.attrs | ui.tokens.ATTR_UNDERLINE } else { style.attrs & ~ui.tokens.ATTR_UNDERLINE } }
+                m.tabs[ti].panes[pi].state.snap.rows[r].runs[k].style = style
+            }
+            k += 1u64
+        }
+        for what in 0..3u64 {
+            let .Some(c) = parts[what].ground else { continue }
+            ground_cells(mut m.tabs[ti].panes[pi], known, r, what, c)
+        }
+    }
+}
+
+/// Puts a part's own ground under its cells that have none.
+priv fn ground_cells(mut p: Pane, known: Vec<Vec<(u64, u64)>>, r: u64, what: u64, c: u32) {
+    let cols: u64 = p.state.term.size().cols
+    // What was printed ends where its text does.
+    if what == 2u64 && r < known.len() {
+        let text: str = p.state.term.row_text(r).trim_end().clone()
+        cols = std.num.min(cols, col_of(text, text.len()))
+    }
+    let at: u64 = 0u64
+    while at < cols {
+        let from: u64 = at
+        while at < cols && part_at(p.state.term, known, r, at) == what { at += 1u64 }
+        if at > from && !p.state.snap.rows[r].bg_spans.any(|b| b.start_col < at && b.end_col > from) {
+            p.state.snap.rows[r].bg_spans.push(vt.BgSpan { start_col: from, end_col: at, color: vt.Color.from_packed(ui.tokens.PackedColor.hex(c)) })
+        }
+        at += 1u64
+    }
+}
+
+// ---- the other 240 colours
+
+/// The colour cube and the greys made from a theme's own colours, so that a
+/// program that asks for one of them still looks like the theme: the corners
+/// of the cube are its page, its six colours and its text.
+pub fn cube_of(p: Palette) -> Vec<u32> {
+    let base: Vec<[f32; 3]> = [to_lab(p.page), to_lab(p.ansi[1]), to_lab(p.ansi[2]), to_lab(p.ansi[3]), to_lab(p.ansi[4]), to_lab(p.ansi[5]), to_lab(p.ansi[6]), to_lab(p.text)]
+    let out: Vec<u32> = []
+    for r in 0..6u64 {
+        let tr: f32 = r.to_f32() / 5.0
+        let (c0, c1, c2, c3): ([f32; 3], [f32; 3], [f32; 3], [f32; 3]) = (between(base[0], base[1], tr), between(base[2], base[3], tr), between(base[4], base[5], tr), between(base[6], base[7], tr))
+        for g in 0..6u64 {
+            let tg: f32 = g.to_f32() / 5.0
+            let (c4, c5): ([f32; 3], [f32; 3]) = (between(c0, c1, tg), between(c2, c3, tg))
+            for b in 0..6u64 { out.push(from_lab(between(c4, c5, b.to_f32() / 5.0))) }
+        }
+    }
+    for i in 0..24u64 { out.push(from_lab(between(base[0], base[7], (i + 1u64).to_f32() / 25.0))) }
+    out
+}
+
+priv fn between(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] { [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t] }
+
+priv fn bend(t: f32) -> f32 { if t > 0.008856 { std.f32.pow(t, 1.0 / 3.0) } else { 7.787 * t + 16.0 / 116.0 } }
+priv fn unbend(t: f32) -> f32 { if t * t * t > 0.008856 { t * t * t } else { (t - 16.0 / 116.0) / 7.787 } }
+
+priv fn to_lab(c: u32) -> [f32; 3] {
+    let (r, g, b): (f32, f32, f32) = (in_light(((c >> 16u32) & 255u32).to_f32() / 255.0), in_light(((c >> 8u32) & 255u32).to_f32() / 255.0), in_light((c & 255u32).to_f32() / 255.0))
+    let (x, y, z): (f32, f32, f32) = (bend((r * 0.4124564 + g * 0.3575761 + b * 0.1804375) / 0.95047), bend(r * 0.2126729 + g * 0.7151522 + b * 0.072175), bend((r * 0.0193339 + g * 0.119192 + b * 0.9503041) / 1.08883))
+    [116.0 * y - 16.0, 500.0 * (x - y), 200.0 * (y - z)]
+}
+
+priv fn on_screen(v: f32) -> u32 {
+    let s: f32 = if v <= 0.0031308 { v * 12.92 } else { 1.055 * std.f32.pow(v, 1.0 / 2.4) - 0.055 }
+    std.f32.round(std.f32.min(1.0, std.f32.max(0.0, s)) * 255.0).to_u32()
+}
+
+priv fn from_lab(l: [f32; 3]) -> u32 {
+    let y: f32 = (l[0] + 16.0) / 116.0
+    let (x, yy, z): (f32, f32, f32) = (unbend(y + l[1] / 500.0) * 0.95047, unbend(y), unbend(y - l[2] / 200.0) * 1.08883)
+    let r: u32 = on_screen(x * 3.2404542 - yy * 1.5371385 - z * 0.4985314)
+    let g: u32 = on_screen(0.0 - x * 0.969266 + yy * 1.8760108 + z * 0.041556)
+    let b: u32 = on_screen(x * 0.0556434 - yy * 0.2040259 + z * 1.0572252)
+    (r << 16u32) | (g << 8u32) | b
+}

@@ -1,0 +1,176 @@
+/// What a tab is doing, in words: a card beside it while the pointer rests
+/// there, or for as long as it is pinned (`docs/explainers/tab-activity.md`).
+namespace scry
+
+pub const ACTIVITY_W: f32 = 320.0
+priv const EDGE: f32 = 12.0
+priv const BIG: f32 = 17.0
+priv const SMALL: f32 = 15.0
+priv const BETWEEN: f32 = 8.0
+
+/// A line of the card.
+priv struct Saying {
+    text: str,
+    /// After it, and whether that goes to the right edge.
+    note: str = "",
+    mood: Mood = Mood.Idle,
+    marked: bool = false,
+    pane: u64,
+    first: bool = false,
+    bold: bool = false,
+    /// How strong its words are, and whether they are in the mood's colour.
+    much: f32 = 0.6,
+    tinted: bool = false,
+    deep: f32 = 16.0,
+}
+
+priv fn place_words(p: Pane, room: u64) -> str {
+    let (tree, branch): (str, str) = if p.worktree.is_empty() { ("", p.branch.clone()) } else { tree_label(p.worktree, p.branch) }
+    let dir: str = short_dir(p.dir, room.saturating_sub(branch.char_count() + tree.char_count()))
+    let out: Vec<str> = []
+    for w in [dir, tree, branch] { if !w.is_empty() { out.push(w.clone()) } }
+    std.text.join(out, " · ")
+}
+
+priv fn Pane.stands_in_words(p: Pane, now: u64) -> str {
+    let out: str = p.standing(now)
+    if p.gauge_now() is .Some(g) && g.done is .Some(d) { out.push(" · ${(d * 100.0 + 0.5).to_u64()}%") }
+    out
+}
+
+priv fn sayings(m: Model, ti: u64) -> Vec<Saying> {
+    let t: view Tab = m.tabs[ti]
+    let out: Vec<Saying> = []
+    let home: str = if t.focus < t.panes.len() { t.panes[t.focus].dir.clone() } else { "" }
+    for i in 0..t.panes.len() {
+        let p: view Pane = t.panes[i]
+        if !p.page.is_main() { continue }
+        let mood: Mood = p.stands()
+        let who: str = if p.agent is .None && p.busy && p.run is .Some(r) && r.line is .Some(l) { untrusted_text(l.trim(), 120u64) } else { p.who() }
+        out.push(Saying { text: if p.opened { "$who  opened by an agent" } else { who }, note: p.stands_in_words(m.now), mood, marked: true, pane: p.id, first: true, bold: i == t.focus, much: 1.0 })
+        if p.dir != home && !p.dir.is_empty() { out.push(Saying { text: place_words(p, 46u64), pane: p.id, much: 0.5 }) }
+        // Who it is, the line above says; what it wants is news.
+        let why: str = if p.is_blocked() && !p.wants.is_empty() { p.wants.clone() } else if p.is_calling() { p.reason() } else { "" }
+        if !why.is_empty() { out.push(Saying { text: why, mood, pane: p.id, tinted: true }) }
+        let (_, files): (Vec<(u64, u64)>, Vec<str>) = m.sharing(p)
+        if !files.is_empty() {
+            let more: str = if files.len() > 1u64 { " and ${files.len() - 1u64} more" } else { "" }
+            out.push(Saying { text: "${files[0u64]}$more also changed by another agent", mood: Mood.Waiting, marked: true, pane: p.id, tinted: true, deep: 30.0 })
+        }
+        for s in p.subs {
+            out.push(Saying { text: s.name.clone(), note: "${if s.mood == Mood.Waiting { "waiting · " } else { "" }}${how_long(since(s.since, m.now))}", mood: s.mood, marked: true, pane: p.id, much: 0.8, deep: 30.0 })
+        }
+        if p.agent is .Some(_) && p.story.last_turn() is .Some(s) { out.push(Saying { text: "Last turn: ${s.summary(m.now)}", pane: p.id }) }
+    }
+    out
+}
+
+/// The card's place: beside its tab, and clear of half a pane's header, which
+/// would read as a torn strip.
+pub fn Model.card_area(m: Model) -> Option<Area> {
+    let .Some(id) = m.card else { return .None }
+    let .Some(ti) = m.tab_at(id) else { return .None }
+    let tall: f32 = EDGE * 2.0 + 18.0 + SMALL + 13.0 - BETWEEN
+    for s in sayings(m, ti) { tall += if s.first { BIG + BETWEEN } else { SMALL } }
+    let bar: Area = m.rooms().bar
+    let tab: Area = m.card_by
+    let (x, y): (f32, f32) = match m.look.tabs {
+        .Left => (bar.x + bar.w + 6.0, tab.y),
+        .Top => (tab.x, bar.y + bar.h + 6.0),
+        .Bottom => (tab.x, bar.y - tall - 6.0),
+    }
+    if m.look.heads && m.active < m.tabs.len() {
+        for s in m.shown(m.active) {
+            let head: f32 = if m.look.heads_below { s.area.y + s.area.h - HEAD_H } else { s.area.y }
+            if s.area.x >= x + ACTIVITY_W || s.area.x + s.area.w <= x { continue }
+            if head < y && head + HEAD_H > y { y = head + HEAD_H + 6.0 } else if head < y + tall && head + HEAD_H > y + tall { y = head - 6.0 - tall }
+        }
+    }
+    .Some(Area { x: std.f32.max(8.0, std.f32.min(x, m.w - ACTIVITY_W - 8.0)), y: std.f32.max(8.0, std.f32.min(y, m.h - tall - 8.0)), w: ACTIVITY_W, h: tall })
+}
+
+pub fn draw_activity(m: Model, mut v: ui.View<Msg>) {
+    let .Some(a) = m.card_area() else { return }
+    let .Some(ti) = m.tab_at(m.card ?? 0u64) else { return }
+    let p: view Palette = m.palette
+    let t: view Tab = m.tabs[ti]
+    let ground: u32 = mix(p.bar, p.tab_text, 0.06)
+    let style: ui.StyleId = v.style(ui.Style { bg: .Some(ink(ground, 1.0)), border: .Some(ink(mix(ground, p.tab_text, 0.16), 1.0)), border_w: 1.0, radius: 10.0, clip_children: true })
+    let press: ui.StyleId = v.style(ui.Style { hover_bg: .Some(ink(mix(ground, p.tab_text, 0.05), 1.0)) })
+    let wide: f32 = a.w - EDGE * 2.0
+    v.col("activity", ui.Box { w: .Fill, h: .Fill, pad: at(a) }) { mut v =>
+        v.col("in", ui.Box { style, w: .Fixed { pt: a.w }, h: .Fixed { pt: a.h } }) { mut v =>
+            let mood: Mood = t.mood()
+            let word: str = match mood { .Idle => "Idle", .Working => "Working", .Waiting => "Waiting on you", .Done => "Done", .Failed => "Failed" }
+            let told: f32 = put_right(mut v, word, a.w - EDGE, EDGE + 9.0, ink(stand(if mood == Mood.Idle { mix(ground, p.tab_text, 0.5) } else { p.mood(mood) }, ground, 3.0), 1.0), 11.0, ui.FACE_SEMIBOLD)
+            let _ = put(mut v, t.name(), EDGE, EDGE + 9.0, wide - told - 10.0, ink(p.tab_text, 1.0), 13.0, ui.FACE_SEMIBOLD)
+            if t.focus < t.panes.len() { let _ = put(mut v, place_words(t.panes[t.focus], 52u64), EDGE, EDGE + 18.0 + SMALL / 2.0, wide, ink(stand(mix(ground, p.tab_text, 0.5), ground, 4.5), 1.0), 11.0, ui.FACE_REGULAR) }
+            fill(mut v, EDGE, EDGE + 18.0 + SMALL + 6.0, wide, 1.0, ink(mix(ground, p.tab_text, 0.1), 1.0))
+            v.spacer("top", .Fill, .Fixed { pt: EDGE + 18.0 + SMALL + 13.0 - BETWEEN })
+            let all: Vec<Saying> = sayings(m, ti)
+            for k in 0..all.len() {
+                let s: view Saying = all[k]
+                let gap: f32 = if s.first { BETWEEN } else { 0.0 }
+                let tall: f32 = (if s.first { BIG } else { SMALL }) + gap
+                let mid: f32 = gap + (tall - gap) / 2.0
+                let tint: u32 = stand(if s.mood == Mood.Idle { mix(ground, p.tab_text, 0.55) } else { p.mood(s.mood) }, ground, 4.5)
+                v.row_at("s", k, ui.Box { style: press, w: .Fill, h: .Fixed { pt: tall } }) { mut v =>
+                    v.on_click(Msg.CardPane(s.pane))
+                    v.describe(0u8, "${s.text} ${s.note}")
+                    if s.marked {
+                        let x: f32 = EDGE + s.deep - 12.0
+                        let drawn: Vec<str> = m.skin.mark(s.mood, !s.first, m.step)
+                        paint_rows(if drawn.is_empty() { symbol("", s.mood, !s.first, m.step) } else { drawn }, x, mid, 2.0, stand(p.mood(s.mood), ground, 3.0), ground, mut v)
+                    }
+                    let x: f32 = EDGE + s.deep
+                    let room: f32 = a.w - EDGE - x
+                    let size: f32 = if s.first { 12.0 } else { 11.0 }
+                    let noted: f32 = if s.note.is_empty() { 0.0 } else { std.f32.min(room * 0.6, v.measure_text(s.note, ui.Font.sized(11.0, ui.FACE_REGULAR)) + 9.0) }
+                    let colour: u32 = if s.tinted { tint } else { stand(mix(ground, p.tab_text, s.much), ground, 4.5) }
+                    let said: f32 = put(mut v, s.text, x, mid, room - noted, ink(colour, 1.0), size, if s.bold { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR })
+                    if !s.note.is_empty() {
+                        if s.first { let _ = put_right(mut v, s.note, a.w - EDGE, mid, ink(tint, 1.0), 11.0, ui.FACE_REGULAR) } else { let _ = put(mut v, s.note, x + said + 8.0, mid, noted, ink(tint, 1.0), 11.0, ui.FACE_REGULAR) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv const LINGER: u64 = 300u64 * MS
+
+/// Puts up a tab's card once the pointer has rested on it, has it follow the
+/// pointer from tab to tab, and leaves it while the pointer goes onto it.
+pub fn rest_on_tab(mut app: App, now: u64) {
+    let may: bool = app.m.chooser is .None && app.m.carry is .None && app.hold is .Nothing
+    let hovered: bool = app.m.card is .Some(_) && app.card_touched != 0u64
+    let want: Option<u64> = .None
+    if may {
+        let over: Option<u64> = match app.over {
+            // One that is open says it all already.
+            .Some(id) => if app.m.tab_at(id) is .Some(i) && app.m.tabs[i].open && app.m.look.tabs == Side.Left { .None } else { .Some(id) },
+            .None => .None,
+        }
+        let on_it: bool = hovered && match app.m.card_area() { .Some(a) => a.contains(app.px, app.py), .None => false }
+        if over is .Some(id) && (app.m.card is .Some(_) || since(app.over_since, now) >= REST) {
+            want = .Some(id)
+            app.card_touched = now
+        } else if on_it {
+            want = app.m.card
+            app.card_touched = now
+        } else if hovered && since(app.card_touched, now) < LINGER { want = app.m.card }
+    }
+    if want is .None {
+        app.card_touched = 0u64
+        if app.m.pinned && may && app.m.active < app.m.tabs.len() { want = .Some(app.m.tabs[app.m.active].id) }
+    }
+    if want != app.m.card {
+        app.m.card = want
+        app.m.dirty = true
+    }
+    // Where its tab is now, which moves as others open.
+    if want is .Some(id) && tab_place(app, id) is .Some(a) && (a.x != app.m.card_by.x || a.y != app.m.card_by.y) {
+        app.m.card_by = a
+        app.m.dirty = true
+    }
+}

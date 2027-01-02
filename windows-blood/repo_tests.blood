@@ -1,0 +1,119 @@
+namespace scry
+
+test "a status reads back, renames and names with spaces too" {
+    let text: str = "1 .M N... 100644 100644 100644 aaa bbb src/main.blood\x001 D. N... 100644 000000 000000 aaa bbb old name.txt\x002 R. N... 100644 100644 100644 aaa bbb R100 new.txt\x00old.txt\0u UU N... 1 2 3 4 a b c clash.txt\0? notes/to do.md\0"
+    let f: Vec<Changed> = read_status(text)
+    assert f.len() == 5u64
+    assert f[0u64].path == "src/main.blood" && f[0u64].kind == .Edited
+    assert f[1u64].path == "old name.txt" && f[1u64].kind == .Deleted
+    assert f[2u64].path == "new.txt" && f[2u64].kind == .Renamed
+    assert f[3u64].path == "clash.txt" && f[3u64].kind == .Clashing
+    assert f[4u64].path == "notes/to do.md" && f[4u64].kind == .New
+    add_counts(mut f, "12\t3\tsrc/main.blood\0-\t-\told name.txt\0")
+    assert f[0u64].added == 12u64 && f[0u64].removed == 3u64 && f[1u64].added == 0u64
+    assert totals(f) == (12u64, 3u64)
+}
+
+test "only what changed since the last look is news" {
+    let before: Vec<Changed> = [Changed { path: "a", kind: .Edited, added: 1u64 }]
+    let after: Vec<Changed> = [Changed { path: "a", kind: .Edited, added: 1u64 }, Changed { path: "b", kind: .New }]
+    note_changes([], true, mut after, 9u64)
+    assert after[0u64].at == 0u64 && after[1u64].at == 0u64
+    note_changes(before, false, mut after, 9u64)
+    assert after[0u64].at == 0u64 && after[1u64].at == 9u64
+}
+
+test "the log, the worktrees and the branch" {
+    let c: Vec<Commit> = read_log("\x1eabc1234abc1234abc1234abc1234abc1234abc12\x1fdef5678def5678def5678def5678def5678def56 aaa1111aaa1111aaa1111aaa1111aaa1111aaa11\x1fAnn\x1f1700000000\x1fFix it\x1fHEAD -> main, tag: v1, origin/main, origin/HEAD\x1fClaude Opus <noreply@anthropic.com>\x1dBo <b@x>\n\n 3 files changed, 12 insertions(+), 1 deletion(-)\n\x1edef5678def5678def5678def5678def5678def56\x1f\x1fBo\x1f1690000000\x1fMore\x1f\x1fBo <claude@example.com>\n\x1enot a hash\x1f\x1f\x1f\x1f\x1f")
+    assert c.len() == 2u64 && c[0u64].subject == "Fix it" && c[1u64].hash == "def5678def5678def5678def5678def5678def56" && c[1u64].when == 1690000000u64
+    assert c[0u64].is_merge() && c[0u64].files == 3u64 && c[0u64].added == 12u64 && c[0u64].removed == 1u64
+    assert c[0u64].refs == [(RefKind.Head, "main"), (RefKind.Tag, "v1"), (RefKind.Remote, "origin/main")]
+    assert c[0u64].agent == "Claude" && c[1u64].agent == ""
+    let w: Vec<Tree> = read_worktrees("worktree C:/src/a\nHEAD abc\nbranch refs/heads/main\n\nworktree C:/src/b\nHEAD def\ndetached\n")
+    assert w.len() == 2u64 && w[0u64].path == "C:\\src\\a" && w[0u64].branch == "main" && w[1u64].branch == ""
+    assert head_branch("ref: refs/heads/feature/x\n") == "feature/x"
+    assert head_branch("0123456789abcdef\n") == "01234567"
+    assert git_file_target("gitdir: C:/src/a/.git/worktrees/b\n", "C:\\src\\b") == .Some("C:\\src\\a\\.git\\worktrees\\b")
+    assert git_file_target("gitdir: \\\\server\\x", "C:\\src") == .None
+}
+
+test "a repository cannot have git run its own programs or reach the network" {
+    let a: Vec<str> = git_args("C:\\src", ["status"])
+    assert a.contains("core.fsmonitor=false") && a.contains("core.hooksPath=NUL") && a[a.len() - 1u64] == "status"
+    let e: Vec<str> = git_env(["PATH=x", "Git_Dir=C:\\evil", "GIT_ALLOW_PROTOCOL=ssh"])
+    assert e.contains("PATH=x") && !e.contains("Git_Dir=C:\\evil") && !e.contains("GIT_ALLOW_PROTOCOL=ssh")
+    assert e.contains("GIT_ALLOW_PROTOCOL=none")
+}
+
+test "the map gives every file room inside the panel" {
+    let files: Vec<Changed> = []
+    for i in 0..40u64 { files.push(Changed { path: "f$i", kind: .Edited, added: i * i }) }
+    let whole: Area = Area { x: 10.0, y: 20.0, w: 300.0, h: 160.0 }
+    let tiles: Vec<Tile> = treemap(files, whole, 100u64)
+    assert tiles.len() == 40u64
+    let sum: f32 = 0.0
+    for t in tiles {
+        sum += t.area.w * t.area.h
+        assert t.area.x >= 9.9 && t.area.y >= 19.9
+        assert t.area.x + t.area.w <= 310.2 && t.area.y + t.area.h <= 180.2
+    }
+    assert std.f32.abs(sum - 48000.0) < 60.0
+}
+
+test "a file's name cannot add to the command that shows it" {
+    assert git_line("C:\\src\\a b", ["diff", "HEAD", "--", "src/main.rs"]).ends_with("'diff' 'HEAD' '--' 'src/main.rs'; exit")
+    assert git_line("C:\\src", ["diff", "--", "résumé/日本.txt"]) != ""
+    for bad in ["-x'; calc; '", "a'; calc; '", "x\u{2019}; calc", "$(calc)", "a`nb", "a;b", "a|b", "a&b"] {
+        assert git_line("C:\\src", ["diff", "--", bad.clone()]) == ""
+        assert !is_plain_path(bad)
+    }
+}
+
+test "a patch gives each file its counts and where it changed" {
+    let text: str = "diff --git a/src/a.txt b/src/a.txt\nindex 1..2 100644\n--- a/src/a.txt\n+++ b/src/a.txt\n@@ -3 +3,2 @@ fn x\n--- a/looks like a header\n+one\n+++ b/so does this\n@@ -9,2 +10,0 @@\n-x\n-y\n\\ No newline at end of file\ndiff --git a/b c.txt b/b c.txt\nnew file mode 100644\n--- /dev/null\n+++ b/b c.txt\t\n@@ -0,0 +1 @@\n+hi\ndiff --git a/p.png b/p.png\nBinary files a/p.png and b/p.png differ\n"
+    let f: Vec<Changed> = read_patch(text)
+    assert f.len() == 3u64
+    assert f[0u64].path == "src/a.txt" && f[0u64].added == 2u64 && f[0u64].removed == 3u64
+    assert f[0u64].hunks == [Hunk { from: 3u64, count: 2u64, gone: 1u64 }, Hunk { from: 10u64, count: 0u64, gone: 2u64 }]
+    assert f[1u64].path == "b c.txt" && f[1u64].kind == .New && f[1u64].added == 1u64
+    assert f[2u64].path == "p.png" && f[2u64].binary && f[2u64].share() == 1.0
+    f[0u64].lines = 14u64
+    assert f[0u64].share() == 0.25
+}
+
+priv fn one_commit(hash: str, parents: Vec<str>) -> Commit { Commit { hash: hash.clone(), parents: parents.clone(), subject: "", author: "", when: 0u64 } }
+
+test "a branch and its merge take two lanes, and the first parent keeps its own" {
+    let all: Vec<Commit> = [one_commit("m", ["a", "b"]), one_commit("b", ["r"]), one_commit("a", ["r"]), one_commit("r", [])]
+    let l: Vec<Lanes> = lanes_of(all)
+    assert l[0u64].lane == 0u64 && l[0u64].leaving == [0u64, 1u64]
+    assert l[1u64].lane == 1u64 && l[1u64].through == [0u64]
+    assert l[2u64].lane == 0u64 && l[2u64].through == [1u64]
+    assert l[3u64].lane == 0u64 && l[3u64].arriving == [0u64, 1u64] && l[3u64].leaving.is_empty()
+    assert lanes_wide(l) == 2u64
+}
+
+test "blame gives the lines a commit wrote" {
+    let h: str = "0123456789abcdef0123456789abcdef01234567"
+    assert read_blame("$h 5 7 2\nauthor x\nffff456789abcdef0123456789abcdef01234567 1 1 3\n$h 1 2 1\nfilename a\n", h) == [2u64, 7u64, 8u64]
+}
+
+test "the map keeps a folder's files together and inside it" {
+    let files: Vec<Changed> = []
+    for i in 0..12u64 { files.push(Changed { path: if i < 5u64 { "src/f$i" } else if i < 9u64 { "docs/a/f$i" } else { "f$i" }, kind: .Edited, added: i * 7u64 }) }
+    let (plots, tiles): (Vec<Plot>, Vec<Tile>) = folder_map(files, Area { x: 0.0, y: 0.0, w: 400.0, h: 300.0 }, 100u64, 3.0, 14.0)
+    assert plots.len() == 3u64 && tiles.len() == 12u64
+    for t in tiles {
+        let inside: u64 = 0u64
+        for p in plots { if t.area.x >= p.area.x && t.area.y >= p.area.y && t.area.x + t.area.w <= p.area.x + p.area.w + 0.1 && t.area.y + t.area.h <= p.area.y + p.area.h + 0.1 { inside += 1u64 } }
+        assert inside == 1u64
+    }
+}
+
+test "how much moved, and how often" {
+    let before: Vec<Changed> = [Changed { path: "a", kind: .Edited, added: 5u64, stamp: 1i64, edits: 1u64 }]
+    let after: Vec<Changed> = [Changed { path: "a", kind: .Edited, added: 5u64, stamp: 2i64 }, Changed { path: "b", kind: .New, added: 9u64 }]
+    note_changes(before, false, mut after, 7u64)
+    assert after[0u64].edits == 2u64 && after[1u64].edits == 1u64
+    assert churn(before, after, 7u64) == 10u64
+}

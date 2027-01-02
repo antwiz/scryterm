@@ -1,0 +1,69 @@
+namespace scry
+
+priv const MARK: str = "\x1b]133;A\x1b\\"
+
+priv fn screen_of(text: str, rows: u64, cols: u64) -> ui.terminal.PaneState {
+    let s: ui.terminal.PaneState = ui.terminal.PaneState.new(rows, cols, ui.terminal.ThemeKind.Dark)
+    let ignored: Vec<ui.terminal.PaneAction> = []
+    s.feed(std.bytes.of_str(text), 1u64, mut ignored)
+    s
+}
+
+priv fn sized(mut s: ui.terminal.PaneState, rows: u64, cols: u64) {
+    let .Some(was) = topmost(s.term) else { return }
+    s.term.resize(rows, cols)
+    reseat(mut s, was, 2u64)
+}
+
+/// What each mark is beside.
+priv fn marked(s: ui.terminal.PaneState) -> str {
+    let out: str = ""
+    for i in 0..s.term.prompt_marks_len() {
+        if s.term.prompt_mark_at(i) is .Some(m) {
+            let sb: u64 = s.term.scrollback_len()
+            out.push("${(if m.abs_row < sb { s.term.scrollback_row_text(m.abs_row) } else { s.term.row_text(m.abs_row - sb) }).trim()},")
+        }
+    }
+    out
+}
+
+test "a taller screen leaves history where it was" {
+    let s: ui.terminal.PaneState = screen_of("${MARK}p1\r\na\r\nb\r\n${MARK}p2\r\nc\r\n${MARK}p3", 4u64, 20u64)
+    assert s.term.scrollback_len() == 2u64 && s.term.row_text(0u64).trim() == "b"
+    sized(mut s, 8u64, 20u64)
+    assert s.term.scrollback_len() == 2u64 && s.term.row_text(0u64).trim() == "b"
+    assert s.term.cursor().row == 3u64 && s.term.cursor().col == 2u64
+    assert marked(s) == "p1,p2,p3,"
+    // Nothing to do when the size is the same, or smaller.
+    sized(mut s, 8u64, 20u64)
+    sized(mut s, 3u64, 20u64)
+    assert marked(s) == "p1,p2,p3,"
+}
+
+test "a wider screen that began within a line keeps the line, and a row for its end" {
+    let s: ui.terminal.PaneState = screen_of("${MARK}p1\r\nabcdefghijklmnopqrstuvwxyz\r\n${MARK}p2\r\nc\r\n${MARK}p3", 4u64, 10u64)
+    // The screen begins with the line's last third.
+    assert s.term.row_text(0u64).trim() == "uvwxyz"
+    sized(mut s, 6u64, 30u64)
+    assert s.term.scrollback_len() == 2u64
+    assert s.term.scrollback_row_text(1u64).trim() == "abcdefghijklmnopqrstuvwxyz"
+    assert s.term.row_text(0u64).trim().is_empty() && s.term.row_text(1u64).trim() == "p2"
+    assert s.term.cursor().row == 3u64 && marked(s) == "p1,p2,p3,"
+}
+
+test "a part of a sequence is not broken into" {
+    let s: ui.terminal.PaneState = screen_of("a\r\nb\r\nc\r\nd\r\ne\x1b[3", 4u64, 20u64)
+    sized(mut s, 8u64, 20u64)
+    let ignored: Vec<ui.terminal.PaneAction> = []
+    s.feed(std.bytes.of_str("1mX"), 3u64, mut ignored)
+    assert s.term.row_text(4u64).trim() == "eX"
+}
+
+test "no row is made for the end of a line that has one" {
+    // 26 letters: from the 21st on they take the rest of one row of 22 and all
+    // of the next, where the console has them on one.
+    let s: ui.terminal.PaneState = screen_of("${MARK}p1\r\nabcdefghijklmnopqrstuvwxyz\r\n${MARK}p2\r\nc\r\n${MARK}p3", 4u64, 10u64)
+    sized(mut s, 6u64, 22u64)
+    assert s.term.scrollback_len() == 2u64 && s.term.row_text(0u64).trim() == "wxyz" && s.term.row_text(1u64).trim() == "p2"
+    assert s.term.cursor().row == 3u64 && marked(s) == "p1,p2,p3,"
+}

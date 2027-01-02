@@ -1,0 +1,838 @@
+/// What a companion pane keeps back from the agents that read it, and blanks
+/// out of what it lets through. The Mac's rules (`CompanionFilter.swift`), with
+/// what Windows adds to them.
+///
+/// Each layer catches what the one before misses: a command typed with a leading
+/// space, or one the rules name, is withheld whole; what it assigned or printed
+/// is remembered and blanked wherever it shows up; and everything shared has the
+/// known shapes of secrets blanked.
+///
+/// A line is read twice, as PowerShell takes it and as a Unix shell would, since
+/// both are typed here and a script given to either is in the same line. What
+/// looks private in one reading is withheld. This keeps accidents from an agent.
+/// It is no boundary: an agent runs as the user and can read what the user can.
+namespace scry
+
+/// A rule is words, each a glob, matched with the first words of each command in
+/// a line. Options between them are passed over.
+pub fn private_commands() -> Vec<str> {
+    [
+        "export", "setenv", "typeset -*x*", "declare -*x*", "env", "printenv", "set", "history", "fc",
+        "security find-*-password", "security dump-keychain",
+        "gh auth token", "gh auth status --show-token", "gh auth status -t", "glab auth status -t", "glab auth status --show-token",
+        "op read", "op item get", "pass", "vault read", "vault kv get",
+        "aws configure get", "aws configure export-credentials", "aws sts get-session-token", "aws ecr get-login-password",
+        "gcloud auth print-*", "gcloud auth application-default print-*", "az account get-access-token",
+        "kubectl get secret*", "kubectl describe secret*",
+        "heroku auth:token", "npm token *", "doppler secrets*", "docker login", "gpg --export-secret-*",
+        // What Windows and PowerShell have for the same.
+        "setx", "get-history", "h", "ghy", "get-variable", "gv", "get-clipboard", "gcb", "cmdkey", "get-credential",
+        "get-secret", "get-storedcredential", "convertfrom-securestring", "*environment]::*environmentvariable*",
+        "netsh wlan show profile*", "doskey",
+    ]
+}
+
+/// Files whose contents are secrets, wherever they are named. `env:` is the
+/// drive PowerShell keeps the environment in.
+pub fn private_files() -> Vec<str> {
+    [
+        ".env", ".env.*", ".envrc", "*.pem", "*.key", "*.p12", "*.pfx", "*.keystore",
+        "id_rsa*", "id_dsa*", "id_ecdsa*", "id_ed25519*",
+        ".netrc", ".pgpass", ".npmrc", ".pypirc", ".git-credentials",
+        ".ssh/*", ".aws/*", ".kube/config", ".docker/config.json", ".gnupg/*",
+        "credentials.json", "service-account*.json",
+        "env:*", "*.ppk", "_netrc", ".azure/*", "consolehost_history.txt", "application_default_credentials.json",
+    ]
+}
+
+pub const BLANK: str = "[redacted]"
+const UNNAMED: str = "the shell did not say what ran"
+const SPACED: str = "typed with a leading space"
+const TOO_DEEP: str = "runs commands inside commands too deep to read"
+priv const KNOWN_MAX: u64 = 256u64
+
+pub fn evened(rule: str) -> str {
+    let out: str = ""
+    for w in std.text.split(std.text.replace(rule, "\t", " "), " ") {
+        if w.is_empty() { continue }
+        if !out.is_empty() { out.push(" ") }
+        out.push(w)
+    }
+    std.text.ascii_lower_str(out)
+}
+
+/// The built-in rules with the settings' lines: each adds one, and one that
+/// starts with `-` takes one away.
+pub fn with_rules(built_in: Vec<str>, lines: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    for b in built_in { out.push(evened(b)) }
+    for raw in lines {
+        let line: str = raw.trim().clone()
+        let off: bool = line.starts_with("-")
+        let rule: str = evened(if off { line[1u64..].clone() } else { line })
+        if rule.is_empty() { continue }
+        let at: Option<u64> = out.find_index(|r| r == rule)
+        if off {
+            if at is .Some(i) { let _ = out.try_remove(i) }
+        } else if at is .None { out.push(rule) }
+    }
+    out
+}
+
+// ---- globs
+
+/// A glob as its bytes, with -1 for a run of anything. A set or a list in braces
+/// is a run too: near enough to say what it might name.
+priv fn runs_of(glob: str) -> Vec<i32> {
+    let out: Vec<i32> = []
+    let closer: u8 = 0u8
+    for i in 0..glob.len() {
+        let b: u8 = glob.byte(i)
+        if closer != 0u8 {
+            if b == closer { closer = 0u8 }
+            continue
+        }
+        if b == '*' || b == '?' || b == '[' || b == '{' {
+            if out.is_empty() || out[out.len() - 1u64] != -1i32 { out.push(-1i32) }
+            closer = if b == '[' { ']' } else if b == '{' { '}' } else { 0u8 }
+        } else { out.push(b.to_i32()) }
+    }
+    out
+}
+
+/// Whether some name matches both.
+priv fn may_meet(a: Vec<i32>, b: Vec<i32>) -> bool {
+    let n: u64 = b.len()
+    // can[j]: what is read of `a` and the first j of `b` can be the same text.
+    let can: Vec<bool> = [true]
+    for j in 0..n { can.push(b[j] == -1i32 && can[j]) }
+    for x in a {
+        let next: Vec<bool> = [x == -1i32 && can[0u64]]
+        for j in 0..n {
+            let y: i32 = b[j]
+            let yes: bool = if x == -1i32 || y == -1i32 {
+                can[j] || (x == -1i32 && (can[j + 1u64] || next[j])) || (y == -1i32 && (next[j] || can[j + 1u64]))
+            } else { x == y && can[j] }
+            next.push(yes)
+        }
+        can = move next
+    }
+    can[n]
+}
+
+priv fn is_wild(b: u8) -> bool { b == '*' || b == '?' || b == '[' }
+
+/// Whether a word the shell would expand (`.e*`, `.en{v,x}`) could name a file
+/// the rule is about. One that begins with a wildcard names everything, and so
+/// nothing in particular; and a lone `.` before one is as often a regular
+/// expression, so that counts only against a rule that is a plain name.
+priv fn could_be(word: str, rule: str) -> bool {
+    if rule.is_empty() || is_wild(rule.byte(0u64)) { return false }
+    let pattern: Vec<i32> = runs_of(word)
+    let literal: u64 = pattern.find_index(|c| c == -1i32) ?? pattern.len()
+    if literal == pattern.len() || literal == 0u64 { return false }
+    let plain: bool = true
+    for i in 0..rule.len() {
+        if is_wild(rule.byte(i)) { plain = false }
+    }
+    if literal == 1u64 && !(pattern[0u64] == 46i32 && plain) { return false }
+    may_meet(pattern, runs_of(rule))
+}
+
+priv fn names_file(rule: str, path: str) -> bool {
+    if path.is_empty() { return false }
+    if glob(rule, path) || could_be(path, rule) { return true }
+    // Each tail from a folder down: `.aws/*` names `~/.aws/credentials`.
+    for i in 0..path.len() {
+        if path.byte(i) != '/' || i + 1u64 == path.len() { continue }
+        let tail: str = path[i + 1u64..].clone()
+        if glob(rule, tail) || could_be(tail, rule) { return true }
+    }
+    false
+}
+
+// ---- a line's commands
+
+/// What is being read: the line, or a command inside double quotes.
+priv struct Level {
+    closer: u8 = 0u8,
+    /// Where the command being read began among all of them.
+    order: u64,
+    words: Vec<str> = [],
+    word: std.bytes.Bytes,
+    inside: bool = false,
+    /// Brackets opened inside a `$(`, whose own must close first.
+    depth: u64 = 0u64,
+}
+
+priv fn Level.end_word(mut l: Level) {
+    let word: std.bytes.Bytes = std.mem.replace(mut l.word, std.bytes.Bytes.new())
+    if l.inside { l.words.push(word.into_str() ?? "") }
+    l.inside = false
+}
+
+priv struct Splitter {
+    done: Vec<(u64, Vec<str>)> = [],
+    started: u64 = 0u64,
+    /// The one being read is last. A list, not recursion: the line is a
+    /// program's to choose, however deep.
+    levels: Vec<Level>,
+}
+
+priv fn Splitter.end_command(mut s: Splitter) {
+    let n: u64 = s.levels.len() - 1u64
+    s.levels[n].end_word()
+    let words: Vec<str> = std.mem.replace(mut s.levels[n].words, [])
+    if !words.is_empty() { s.done.push((s.levels[n].order, move words)) }
+    s.started += 1u64
+    s.levels[n].order = s.started
+}
+
+priv fn Splitter.open(mut s: Splitter, closer: u8) {
+    s.started += 1u64
+    s.levels.push(Level { closer, order: s.started, word: std.bytes.Bytes.new() })
+}
+
+/// The words of each command in a line: cut where a shell begins another, outside
+/// quotes. Double quotes do not stop a command inside them from running, so one
+/// is listed after the command it is part of; single quotes do. Not a shell, but
+/// it gets quotes, escapes and what separates commands right.
+///
+/// PowerShell escapes with a backquote and leaves `\` alone; its braces hold
+/// commands, and its commas part one value from the next.
+fn commands_of(text: str, power: bool) -> Vec<Vec<str>> {
+    let line: str = text.clone()
+    if power {
+        // To PowerShell a typographer's quotes are quotes.
+        for (curly, plain) in [("“", "\""), ("”", "\""), ("„", "\""), ("‘", "'"), ("’", "'"), ("‚", "'")] { line = std.text.replace(line, curly, plain) }
+    }
+    let escape: u8 = if power { '`' } else { '\\' }
+    let s: Splitter = Splitter { levels: [Level { order: 0u64, word: std.bytes.Bytes.new() }] }
+    let quote: u8 = 0u8
+    let escaped: bool = false
+    let named: bool = false
+    let i: u64 = 0u64
+    let total: u64 = line.len()
+    while i < total {
+        let b: u8 = line.byte(i)
+        let next: u8 = if i + 1u64 < total { line.byte(i + 1u64) } else { 0u8 }
+        i += 1u64
+        let n: u64 = s.levels.len() - 1u64
+        if escaped {
+            s.levels[n].word.push_byte(b)
+            s.levels[n].inside = true
+            escaped = false
+            continue
+        }
+        if quote != 0u8 {
+            if b == quote { quote = 0u8 } else if quote == '\'' { s.levels[n].word.push_byte(b) } else if b == escape { escaped = true } else if b == '`' {
+                s.open('`')
+                quote = 0u8
+            } else if b == '$' && next == '(' {
+                i += 1u64
+                s.open(')')
+                quote = 0u8
+            } else { s.levels[n].word.push_byte(b) }
+            continue
+        }
+        if s.levels[n].closer != 0u8 && b == s.levels[n].closer && s.levels[n].depth == 0u64 {
+            s.end_command()
+            let _ = s.levels.try_remove(n)
+            quote = '"'
+            continue
+        }
+        if b == escape {
+            escaped = true
+            s.levels[n].inside = true
+            continue
+        }
+        match b {
+            '"' | '\'' => {
+                quote = b
+                s.levels[n].inside = true
+            }
+            ' ' | '\t' | '<' | '>' => s.levels[n].end_word(),
+            '(' => {
+                s.end_command()
+                s.levels[n].depth += 1u64
+            }
+            ')' => {
+                s.end_command()
+                s.levels[n].depth = s.levels[n].depth.saturating_sub(1u64)
+            }
+            ';' | '&' | '|' | '\n' | '\r' | '`' => s.end_command(),
+            _ => {
+                // `${name}` is one variable, not a command in braces.
+                if b == '$' && next == '{' { named = true }
+                if b == '$' && next == '(' { s.end_command() } else if power && (b == '{' || b == '}') && !named {
+                    s.end_command()
+                } else if power && b == ',' { s.levels[n].end_word() } else if b >= '0' && b <= '9' && next == '>' && !s.levels[n].inside {
+                    // The stream a redirection is of.
+                } else {
+                    s.levels[n].word.push_byte(b)
+                    s.levels[n].inside = true
+                    if b == '}' { named = false }
+                }
+            }
+        }
+    }
+    // A line cut short still names what it had begun.
+    while !s.levels.is_empty() {
+        s.end_command()
+        let _ = s.levels.try_remove(s.levels.len() - 1u64)
+    }
+    s.done.sort_by_key(|d| d.0)
+    let out: Vec<Vec<str>> = []
+    for (_, words) in s.done { out.push(words.clone()) }
+    out
+}
+
+// ---- what a command is
+
+fn is_name_byte(b: u8) -> bool { (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_' }
+
+/// `env:NAME` and `global:NAME` without what comes before the name.
+priv fn past_scope(name: str) -> str {
+    let cut: u64 = name.find(":") ?? return name.clone()
+    name[cut + 1u64..].clone()
+}
+
+priv fn rest_of(words: Vec<str>, from: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in from..words.len() { out.push(words[i].clone()) }
+    out
+}
+
+/// `NAME=value` as a name and a value, when the word is one. PowerShell's
+/// `$env:NAME=value` too.
+priv fn assigned(word: str) -> Option<(str, str)> {
+    let eq: u64 = word.find("=") ?? return .None
+    let name: str = word[0u64..eq].clone()
+    if name.starts_with("$") {
+        name = name[1u64..].clone()
+        name = past_scope(name)
+        if name.ends_with("+") { name = name[0u64..name.len() - 1u64].clone() }
+    }
+    if name.is_empty() || (name.byte(0u64) >= '0' && name.byte(0u64) <= '9') { return .None }
+    for i in 0..name.len() {
+        if !is_name_byte(name.byte(i)) { return .None }
+    }
+    .Some((name, word[eq + 1u64..].clone()))
+}
+
+/// `$name = value`, with its spaces, as PowerShell is mostly written: the name,
+/// and at which word the value begins.
+priv fn assigned_apart(words: Vec<str>) -> Option<(str, u64)> {
+    if words.len() < 2u64 || !words[0u64].starts_with("$") { return .None }
+    if words[1u64] != "=" && words[1u64] != "+=" && words[1u64] != "??=" { return .None }
+    let name: str = words[0u64][1u64..].clone()
+    name = past_scope(name)
+    .Some((name, 2u64))
+}
+
+/// Whether a name says it holds a secret, by its parts: `GITHUB_TOKEN`, `apiKey`,
+/// `db.password`, and not `AUTHOR`, `KEYBOARD` or `PWD`.
+pub fn is_secret_name(name: str) -> bool {
+    let part: str = ""
+    let lower: bool = false
+    for i in 0..name.len() + 1u64 {
+        let b: u8 = if i < name.len() { name.byte(i) } else { '_' }
+        let upper: bool = b >= 'A' && b <= 'Z'
+        let cut: bool = b == '_' || b == '-' || b == '.'
+        if (cut || (upper && lower)) && !part.is_empty() {
+            if " token tokens secret secrets password passwd pass passphrase credential credentials apikey auth privatekey key ".contains(" ${std.text.ascii_lower_str(part)} ") { return true }
+            part = ""
+        }
+        lower = b >= 'a' && b <= 'z'
+        if !cut && b < 0x80u8 { part.push_byte(b) }
+    }
+    false
+}
+
+/// The secret-looking variable a word expands, if any: `$TOKEN`, `${apiKey}`,
+/// `$env:TOKEN`, and Command Prompt's `%TOKEN%`.
+priv fn secret_in(word: str) -> Option<str> {
+    for i in 0..word.len() {
+        let b: u8 = word.byte(i)
+        if b != '$' && b != '%' { continue }
+        let at: u64 = i + 1u64
+        if b == '$' && at < word.len() && word.byte(at) == '{' { at += 1u64 }
+        let end: u64 = at
+        while end < word.len() && (is_name_byte(word.byte(end)) || (b == '$' && word.byte(end) == ':')) {
+            if word.byte(end) == ':' { at = end + 1u64 }
+            end += 1u64
+        }
+        if b == '%' && (end >= word.len() || word.byte(end) != '%') { continue }
+        if at < end && is_secret_name(word[at..end]) { return .Some(word[at..end].clone()) }
+    }
+    .None
+}
+
+/// Words a command is introduced by that are not the command.
+priv const WRAPPERS: str = " sudo doas command builtin exec time noglob nocorrect nohup nice gsudo . "
+
+priv fn wraps(word: str) -> bool { !word.contains(" ") && WRAPPERS.contains(" ${std.text.ascii_lower_str(word)} ") }
+
+/// A program by its name alone, as Windows takes it: no folder, no `.exe`.
+priv fn program_name(word: str) -> str {
+    let from: u64 = 0u64
+    for i in 0..word.len() {
+        if (word.byte(i) == '/' || word.byte(i) == '\\') && i + 1u64 < word.len() { from = i + 1u64 }
+    }
+    let out: str = word[from..].clone()
+    let low: str = std.text.ascii_lower_str(out)
+    for end in [".exe", ".cmd", ".bat", ".com", ".ps1"] {
+        if low.ends_with(end) && low.len() > end.len() { return out[0u64..out.len() - end.len()].clone() }
+    }
+    out
+}
+
+/// A command's own words, its program first.
+priv fn own_words(words: Vec<str>) -> Vec<str> {
+    let i: u64 = if assigned_apart(words) is .Some((_, from)) { from } else { 0u64 }
+    while i < words.len() {
+        let after: bool = i > 0u64 && wraps(words[i - 1u64]) && words[i].starts_with("-")
+        if !(wraps(words[i]) || assigned(words[i]) is .Some(_) || after) { break }
+        i += 1u64
+    }
+    let out: Vec<str> = []
+    for k in i..words.len() { out.push(if k == i { program_name(words[k]) } else { words[k].clone() }) }
+    out
+}
+
+/// What a command may run: itself, and for one that runs another, every place
+/// that one could begin, since where the options and the host end only the
+/// program knows.
+priv fn runs_within(words: Vec<str>) -> Vec<Vec<str>> {
+    let own: Vec<str> = own_words(words)
+    if own.is_empty() { return [] }
+    let out: Vec<Vec<str>> = [own.clone()]
+    for i in 0..words.len() {
+        if !wraps(words[i]) { continue }
+        // `sudo -u postgres printenv`: the first word left may be the option's.
+        if i + 1u64 < words.len() && words[i + 1u64].starts_with("-") { out.push(own_words(rest_of(own, 1u64))) }
+        break
+    }
+    let program: str = std.text.ascii_lower_str(own[0u64])
+    let from: u64 = own.len()
+    if " ssh xargs watch su parallel wsl start start-process saps runas ".contains(" $program ") { from = 1u64 } else if program == "docker" || program == "podman" || program == "kubectl" {
+        if own.find_index(|w| w == "exec") is .Some(i) { from = i + 1u64 }
+    }
+    // Not past what anyone types before a command: a line's length is a program's
+    // to choose, and every start is read to its end.
+    for k in from..std.num.min(own.len(), from + 32u64) { out.push(own_words(rest_of(own, k))) }
+    let some: Vec<Vec<str>> = []
+    for c in out {
+        if !c.is_empty() { some.push(c.clone()) }
+    }
+    some
+}
+
+/// The command lines a command is given as text.
+priv fn scripts_in(words: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    for c in runs_within(words) {
+        let program: str = std.text.ascii_lower_str(c[0u64])
+        if program == "eval" || program == "iex" || program == "invoke-expression" { out.push(std.text.join(rest_of(c, 1u64), " ")) }
+        if " sh bash zsh dash ksh fish ".contains(" $program ") {
+            let given: bool = false
+            for w in rest_of(c, 1u64) {
+                let option: bool = w.starts_with("-")
+                if option && !w.starts_with("--") && w.contains("c") { given = true }
+                if given && !option {
+                    out.push(w.clone())
+                    break
+                }
+            }
+        }
+        // These take the rest of the line for what to run.
+        if program == "powershell" || program == "pwsh" || program == "cmd" {
+            for k in 1..c.len() {
+                let w: str = std.text.ascii_lower_str(c[k])
+                let begins: bool = if program == "cmd" { w.starts_with("/c") || w.starts_with("/k") } else { w.starts_with("-c") || w.starts_with("/c") }
+                if begins {
+                    out.push(std.text.join(rest_of(c, k + 1u64), " "))
+                    // `cmd /cset` is `cmd /c set`.
+                    if program == "cmd" && w.len() > 2u64 { out.push("${c[k][2u64..]} ${std.text.join(rest_of(c, k + 1u64), " ")}") }
+                    break
+                }
+            }
+        }
+    }
+    // One quoted word that is a whole line: `ssh host 'cat .env'`.
+    let own: Vec<str> = own_words(words)
+    if !own.is_empty() && " ssh xargs watch su parallel wsl start start-process saps runas powershell pwsh cmd ".contains(" ${std.text.ascii_lower_str(own[0u64])} ") {
+        for w in words {
+            if !w.contains(" ") && !w.contains("\t") { continue }
+            out.push(w.clone())
+            // `Start-Process pwsh -ArgumentList '-c cat .env'`: after the options.
+            let left: str = w.clone()
+            while left.starts_with("-") || left.starts_with("/") {
+                left = left[left.find(" ") ?? left.len()..].trim().clone()
+                if !left.is_empty() { out.push(left.clone()) }
+            }
+        }
+    }
+    out
+}
+
+/// Every command a line runs, those it hands to another shell included, and
+/// whether that is all of them: reading one that nests past what anyone types
+/// must end.
+fn all_commands(line: str) -> (Vec<Vec<str>>, bool) {
+    let out: Vec<Vec<str>> = []
+    let seen: Vec<str> = [line.clone()]
+    let pending: Vec<str> = [line.clone()]
+    for _ in 0..5u64 {
+        let inner: Vec<str> = []
+        for text in pending {
+            for power in [true, false] {
+                for words in commands_of(text, power) {
+                    for script in scripts_in(words) {
+                        if seen.find_index(|s| s == script) is .Some(_) { continue }
+                        seen.push(script.clone())
+                        inner.push(script.clone())
+                    }
+                    out.push(words.clone())
+                }
+            }
+        }
+        if inner.is_empty() { return (out, true) }
+        if seen.len() > 400u64 { return (out, false) }
+        pending = move inner
+    }
+    (out, false)
+}
+
+/// Whether a rule's words are the command's first words, in order. Options may
+/// stand between them, each with a value or without.
+priv fn is_ruled(rule: Vec<str>, command: Vec<str>) -> bool {
+    if rule.is_empty() || command.is_empty() || !glob(rule[0u64], command[0u64]) { return false }
+    let n: u64 = command.len()
+    // The places in the command the rule could have been read up to.
+    let reached: Vec<bool> = []
+    for i in 0..n + 3u64 { reached.push(i == 1u64) }
+    for k in 1..rule.len() {
+        let next: Vec<bool> = []
+        for _ in 0..n + 3u64 { next.push(false) }
+        for i in 0..n {
+            if !reached[i] { continue }
+            if glob(rule[k], command[i]) { next[i + 1u64] = true }
+            if command[i].starts_with("-") {
+                reached[i + 1u64] = true
+                reached[i + 2u64] = true
+            }
+        }
+        reached = move next
+    }
+    reached.find_index(|r| r) is .Some(_)
+}
+
+/// The path a word names, if it names one, with forward slashes and the user's
+/// folder spelled `~`.
+priv fn path_in(word: str, home: str) -> str {
+    let p: str = std.text.ascii_lower_str(std.text.replace(word, "\\", "/"))
+    if p.starts_with("-") {
+        // An option's own value: `--env-file=.env`, `-Path:.env`.
+        let cut: u64 = p.find("=") ?? (p.find(":") ?? p.len())
+        if cut < p.len() { p = p[cut + 1u64..].clone() }
+    }
+    for h in [r"${home}", "$$home", "$$env:userprofile", r"${env:userprofile}", "%userprofile%", std.text.ascii_lower_str(std.text.replace(home, "\\", "/"))] {
+        if !h.is_empty() && p.starts_with(h) && (p.len() == h.len() || p.byte(h.len()) == '/') { return "~${p[h.len()..]}" }
+    }
+    p
+}
+
+// ---- the filter
+
+/// A command as a companion tells it. `why` is empty when it is shared whole.
+pub struct Shared {
+    pub ran: Ran,
+    pub why: str = "",
+}
+
+pub struct Keeper {
+    priv commands: Vec<Vec<str>>,
+    priv files: Vec<str>,
+    priv home: str,
+    /// What withheld commands revealed, longest first. Never written down.
+    known: Vec<str> = [],
+}
+
+pub fn Keeper.new(commands: Vec<str>, files: Vec<str>, home: str) -> Keeper {
+    let rules: Vec<Vec<str>> = []
+    for r in with_rules(private_commands(), commands) { rules.push(std.text.split(r, " ")) }
+    let named: Vec<str> = []
+    for f in with_rules(private_files(), files) { named.push(std.text.replace(f, "\\", "/")) }
+    Keeper { commands: move rules, files: move named, home: home.clone() }
+}
+
+/// Why a line is withheld, or nothing when it may be shared.
+pub fn Keeper.why(k: Keeper, line: str) -> str {
+    if line.starts_with(" ") || line.starts_with("\t") { return SPACED }
+    if line.trim().is_empty() { return UNNAMED }
+    let (all, whole): (Vec<Vec<str>>, bool) = all_commands(line)
+    if !whole { return TOO_DEEP }
+    for words in all {
+        // `TOKEN=…` on its own sets a shell variable: an export without the word.
+        let sets: bool = assigned_apart(words) is .Some(_) || words.find_index(|w| assigned(w) is .None) is .None
+        if sets || (words[0u64].starts_with("$") && assigned(words[0u64]) is .Some(_)) { return "assigns a variable" }
+        for w in words {
+            if secret_in(w) is .Some(name) { return "expands $$$name" }
+        }
+        for c in runs_within(words) {
+            let low: Vec<str> = []
+            for w in c { low.push(std.text.ascii_lower_str(w)) }
+            // Nobody can say what it runs without undoing that.
+            if low[0u64] == "powershell" || low[0u64] == "pwsh" {
+                if low.find_index(|w| w.starts_with("-e") && !w.starts_with("-ex")) is .Some(_) { return "runs an encoded command" }
+            }
+            for rule in k.commands {
+                if is_ruled(rule, low) { return "matches `${std.text.join(rule.clone(), " ")}`" }
+            }
+        }
+        for w in words {
+            let path: str = path_in(w, k.home)
+            for rule in k.files {
+                if names_file(rule, path) { return "names a file matching `$rule`" }
+            }
+        }
+    }
+    ""
+}
+
+/// The same for Command Prompt, to which an apostrophe is a letter, `^` escapes,
+/// `@` before a command only quiets it, and a comma, or the `/` of an option,
+/// needs no space before it. A line is kept back if any reading of it is.
+pub fn Keeper.why_dos(k: Keeper, line: str) -> str {
+    let bare: str = line.clone()
+    for c in ["^", "@", "'", "`"] { bare = std.text.replace(bare, c, "") }
+    let apart: str = std.text.replace(bare, "/", " /")
+    for c in [",", ";"] { apart = std.text.replace(apart, c, " ") }
+    for one in [line.clone(), bare, apart] {
+        let why: str = k.why(one)
+        if !why.is_empty() { return why }
+    }
+    ""
+}
+
+/// Keeps a value to blank. Short ones are words, numbers and booleans: blanking
+/// them would blank half the output and hide nothing. Nor a path, which would go
+/// from every listing after; nor an expansion, which is the shell's text.
+priv fn Keeper.know(mut k: Keeper, raw: str) {
+    let v: str = raw.trim().clone()
+    if v.len() >= 2u64 && (v.byte(0u64) == '"' || v.byte(0u64) == '\'') && v.byte(v.len() - 1u64) == v.byte(0u64) { v = v[1u64..v.len() - 1u64].clone() }
+    if v.char_count() < 6u64 || v.contains("$") || v.starts_with("/") || v.starts_with("~") || v.starts_with("%") || v.starts_with(".\\") { return }
+    if v.starts_with("\\\\") || (v.len() > 2u64 && v.byte(1u64) == ':' && (v.byte(2u64) == '\\' || v.byte(2u64) == '/')) { return }
+    if k.known.find_index(|o| o == v) is .Some(_) { return }
+    let at: u64 = k.known.find_index(|o| o.len() < v.len()) ?? k.known.len()
+    let all: Vec<str> = []
+    for i in 0..at { all.push(k.known[i].clone()) }
+    all.push(v)
+    all.append_cloned(rest_of(k.known, at))
+    if all.len() > KNOWN_MAX { let _ = all.try_remove(KNOWN_MAX) }
+    k.known = move all
+}
+
+/// What a line assigns; with `named`, only to a name that says secret.
+priv fn Keeper.learn_line(mut k: Keeper, line: str, named: bool) {
+    let (all, _): (Vec<Vec<str>>, bool) = all_commands(line)
+    for n in 0..all.len() {
+        let words: Vec<str> = all[n].clone()
+        // `[Environment]::SetEnvironmentVariable('NAME', 'value')`, whose bracket
+        // begins what is read as another command.
+        let sets: bool = n > 0u64 && !named && std.text.ascii_lower_str(all[n - 1u64][0u64]).ends_with("::setenvironmentvariable")
+        if assigned_apart(words) is .Some((name, from)) {
+            if from < words.len() && (!named || is_secret_name(name)) { k.know(words[from]) }
+        }
+        for i in 0..words.len() {
+            if assigned(words[i]) is .Some((name, value)) {
+                if !named || is_secret_name(name) { k.know(value) }
+                continue
+            }
+            if named || i == 0u64 { continue }
+            // `setx NAME value`, `Set-Item env:NAME value`.
+            let before: str = std.text.ascii_lower_str(words[i - 1u64])
+            let two_back: str = if i > 1u64 { std.text.ascii_lower_str(words[i - 2u64]) } else { "" }
+            if before.starts_with("env:") || before == "-value" || two_back == "setx" || two_back == "setenv" || sets { k.know(words[i]) }
+        }
+    }
+}
+
+/// What a withheld command printed: `NAME=value`, `NAME  value` as PowerShell
+/// lists the environment, `Value : …`, or a line that is one long word.
+priv fn Keeper.learn_output(mut k: Keeper, output: str) {
+    for raw in std.text.lines(output) {
+        let line: str = raw.trim().clone()
+        if line.is_empty() { continue }
+        let cut: u64 = line.len()
+        for i in 0..line.len() {
+            let b: u8 = line.byte(i)
+            if cut == line.len() && (b == '=' || b == ':' || b == ' ' || b == '\t') { cut = i }
+        }
+        if cut == line.len() {
+            if line.char_count() >= 8u64 { k.know(line) }
+            continue
+        }
+        let name: str = line[0u64..cut].clone()
+        let value: str = line[cut..].trim().clone()
+        if value.starts_with("=") || value.starts_with(":") { value = value[1u64..].trim().clone() }
+        if is_secret_name(name) || std.text.ascii_lower_str(name) == "value" { k.know(value) } else if !line.contains(" ") && !line.contains("=") && line.char_count() >= 8u64 { k.know(line) }
+    }
+}
+
+/// Filters a pane's commands, oldest first. Learns what the withheld ones reveal
+/// before blanking any, so a token that a later command printed is blanked in an
+/// earlier one too.
+pub fn Keeper.share(mut k: Keeper, all: Vec<Ran>) -> Vec<Shared> {
+    let whys: Vec<str> = []
+    for r in all {
+        let line: str = r.line ?? ""
+        let why: str = if r.dos { k.why_dos(line) } else { k.why(line) }
+        if !line.is_empty() { k.learn_line(line, why.is_empty()) }
+        if !why.is_empty() && r.output is .Some(text) { k.learn_output(text) }
+        whys.push(why)
+    }
+    let blanks: Blanks = Blanks.new()
+    let out: Vec<Shared> = []
+    for i in 0..all.len() {
+        let r: Ran = all[i].clone()
+        let why: str = whys[i].clone()
+        let line: str = r.line ?? ""
+        // Its program's name is no secret, and would say more than the line does.
+        r.program = ""
+        if why.is_empty() {
+            r.line = .Some(k.blank(blanks, line, true))
+            r.output = match all[i].output { .Some(text) => .Some(k.blank(blanks, text, false)), .None => .None }
+            out.push(Shared { ran: r })
+            continue
+        }
+        r.line = .Some(if why == SPACED || line.is_empty() { "" } else { k.blank(blanks, first_program(line), true) })
+        r.output = .None
+        r.cut = false
+        out.push(Shared { ran: r, why })
+    }
+    out
+}
+
+priv fn first_program(line: str) -> str {
+    let all: Vec<Vec<str>> = commands_of(line, true)
+    // The first word after `$x =` may be the value itself.
+    if all.is_empty() || assigned_apart(all[0u64]) is .Some(_) { return "" }
+    let own: Vec<str> = own_words(all[0u64])
+    if own.is_empty() { return "" }
+    // A word that could be a value is not said: programs have short, plain names.
+    let name: str = own[0u64].clone()
+    if name.len() > 40u64 || name.contains(" ") || name.starts_with("$") { "" } else { name }
+}
+
+// ---- blanking
+
+priv struct Shape {
+    seek: regex.Matcher,
+    /// How many of the groups before the secret stay.
+    keep: bool,
+    say: str,
+    line_only: bool,
+}
+
+pub struct Blanks {
+    priv shapes: Vec<Shape>,
+    priv pairs: Option<regex.Matcher>,
+}
+
+priv fn compiled(pattern: str) -> Option<regex.Matcher> {
+    try { .Some(regex.Matcher.compile(pattern, regex.CompileOptions {})?) } catch { regex.Refused { .. } => .None }
+}
+
+/// The shapes secrets have. The first group of one that keeps something is what
+/// stays before the blank.
+priv fn known_shapes() -> Vec<(str, bool, str, bool)> {
+    [
+        (r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----(?s:.*?)(?:-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|\z)", false, "[redacted private key]", false),
+        // Tokens, by the shape their issuers give them.
+        (r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})", false, BLANK, false),
+        (r"\bglpat-[A-Za-z0-9_\-]{20,}", false, BLANK, false),
+        (r"\bsk-[A-Za-z0-9_\-]{20,}", false, BLANK, false),
+        (r"\b(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]{16,}", false, BLANK, false),
+        (r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b", false, BLANK, false),
+        (r"\bxox[abposr]-[A-Za-z0-9\-]{10,}", false, BLANK, false),
+        (r"\bAIza[0-9A-Za-z_\-]{35,}", false, BLANK, false),
+        (r"\bnpm_[A-Za-z0-9]{36}\b", false, BLANK, false),
+        (r"\bhf_[A-Za-z0-9]{30,}\b", false, BLANK, false),
+        (r"\beyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}", false, BLANK, false),
+        // A password in a URL keeps the user and host, which say where.
+        (r"(\b[a-zA-Z][a-zA-Z0-9+.\-]*://[^\s/:@]+:)[^\s/@]+@", true, "$BLANK@", false),
+        (r"(?i)(\b(?:proxy-)?authorization:\s*(?:bearer\s+|basic\s+|token\s+|digest\s+)?)\S+", true, BLANK, false),
+        (r"(?i)(\bx-api-key:\s*)\S+", true, BLANK, false),
+        // Given as an option, as Unix or as PowerShell writes one.
+        (r#"(?i)(--?(?:password|passwd|pass|passphrase|token|secret|api-?key|auth-?token|access-?token|client-?secret)(?:=|:|\s+))(?:"[^"]*"|'[^']*'|\S+)"#, true, BLANK, false),
+        (r"(\s-p)[^\s-]\S*", true, BLANK, true),
+        (r#"(\bsshpass\s+(?:-\S+\s+)*?-p\s+)(?:"[^"]*"|'[^']*'|\S+)"#, true, BLANK, true),
+        // `curl -u user:secret` keeps the user, which says who.
+        (r#"(\bcurl(?:\.exe)?\b[^\n|;&]*?\s(?:-[a-zA-Z]*[uU]|--user|--proxy-user)(?:=|\s*)["']?[^\s:"'\-][^\s:"']*:)[^\s"']+"#, true, BLANK, true),
+        (r#"(?i)(\bconvertto-securestring\s+(?:-string\s+)?)(?:"[^"]*"|'[^']*'|[^\s\-]\S*)"#, true, BLANK, true),
+        (r"(?i)(\bnet\s+user\s+\S+\s+)[^\s/]\S*", true, BLANK, true),
+    ]
+}
+
+fn Blanks.new() -> Blanks {
+    let shapes: Vec<Shape> = []
+    for (pattern, keep, say, line_only) in known_shapes() {
+        if compiled(pattern) is .Some(seek) { shapes.push(Shape { seek: move seek, keep, say: say.clone(), line_only }) }
+    }
+    Blanks { shapes: move shapes, pairs: compiled(r#"([A-Za-z_][A-Za-z0-9_.\-]*)(["']?[ \t]*[=:][ \t]*)("[^"\n]*"|'[^'\n]*'|[^\s,;}\]]+)"#) }
+}
+
+/// Whether every shape could be read. Nothing is shared when one could not.
+fn Blanks.is_whole(b: Blanks) -> bool { b.shapes.len() == known_shapes().len() && b.pairs is .Some(_) }
+
+/// Text with every known value and every shape of a secret blanked. `line` adds
+/// what only means one on a command line: `-p` run into its value.
+fn Keeper.blank(k: Keeper, b: Blanks, text: str, line: bool) -> str {
+    if !b.is_whole() { return BLANK }
+    let out: str = text.clone()
+    for v in k.known { out = std.text.replace(out, v, BLANK) }
+    for s in b.shapes {
+        if s.line_only && !line { continue }
+        let next: str = ""
+        let from: u64 = 0u64
+        for c in s.seek.captures_all(out) {
+            let .Some(hit) = c.get(0u64) else { continue }
+            let stays: u64 = hit.lo
+            if s.keep && c.get(1u64) is .Some(g) { stays = g.hi }
+            next.push(out[from..stays])
+            next.push(s.say)
+            from = hit.hi
+        }
+        if from == 0u64 { continue }
+        next.push(out[from..])
+        out = move next
+    }
+    blank_pairs(b, out)
+}
+
+/// `NAME=value`, `name: value` and `"name": "value"` where the name says secret.
+/// One that does not is passed by its name alone, for its value may be a pair.
+priv fn blank_pairs(b: Blanks, text: str) -> str {
+    let .Some(seek) = b.pairs else { return BLANK }
+    let out: str = ""
+    let from: u64 = 0u64
+    let at: u64 = 0u64
+    while at < text.len() {
+        let .Some(c) = seek.captures_at(text, at) else { break }
+        let (.Some(name), .Some(link), .Some(value)) = (c.get(1u64), c.get(2u64), c.get(3u64)) else { break }
+        at = link.hi
+        if !is_secret_name(text[name.lo..name.hi]) { continue }
+        let raw: str = text[value.lo..value.hi].clone()
+        // Already blanked, or empty: nothing to hide.
+        if raw.contains(BLANK) || raw.starts_with("[redacted") || raw == "\"\"" || raw == "''" { continue }
+        let quote: str = if raw.starts_with("\"") { "\"" } else if raw.starts_with("'") { "'" } else { "" }
+        out.push(text[from..value.lo])
+        out.push("$quote$BLANK$quote")
+        from = value.hi
+        at = value.hi
+    }
+    out.push(text[from..])
+    out
+}

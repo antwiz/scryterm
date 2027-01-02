@@ -1,0 +1,30 @@
+namespace scry
+
+priv fn edited(path: str, at: u64) -> Changed { Changed { path: path.clone(), kind: Change.Edited, at } }
+
+test "a file two agents changed is marked until it is committed" {
+    let all: Vec<Written> = []
+    told_written(mut all, "C:\\Src\\a.txt", 1u64, 100u64)
+    let files: Vec<Changed> = [edited("a.txt", 200u64), edited("b.txt", 200u64)]
+    attribute(mut all, "C:\\src", mut files, [1u64, 2u64], 200u64)
+    assert files[0u64].by == .Some(1u64)
+    // Two were at work and neither said so.
+    assert files[1u64].by == .None
+    told_written(mut all, "c:\\src\\a.txt", 2u64, 300u64)
+    assert contested_by(all, "C:\\src", .Some(1u64)) == ["a.txt"]
+    assert contested_by(all, "C:\\src", .Some(3u64)).is_empty()
+    let later: u64 = 9_000_000_000u64
+    let left: Vec<Changed> = [edited("b.txt", 200u64)]
+    attribute(mut all, "C:\\src", mut left, [], later)
+    assert contested_by(all, "C:\\src", .None).is_empty()
+}
+
+test "a change with one agent at work is that agent's, until it goes" {
+    let all: Vec<Written> = []
+    let files: Vec<Changed> = [edited("x/y.txt", 50u64)]
+    attribute(mut all, "C:\\src", mut files, [4u64], 50u64)
+    assert files[0u64].by == .Some(4u64)
+    keep_authors(mut all, [5u64])
+    attribute(mut all, "C:\\src", mut files, [], 60u64)
+    assert files[0u64].by == .None
+}

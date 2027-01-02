@@ -1,0 +1,39 @@
+namespace scry
+
+priv const TINY: str = "STARTFONT 2.1\nFONTBOUNDINGBOX 5 7 0 -1\nFONT_ASCENT 6\nFONT_DESCENT 1\nSTARTCHAR A\nENCODING 65\nDWIDTH 5 0\nBBX 4 3 0 0\nBITMAP\n60\n90\nF0\nENDCHAR\nSTARTCHAR none\nENCODING -1\nBBX 1 1 0 0\nBITMAP\n80\nENDCHAR\nENDFONT\n"
+
+test "a bitmap font's letters are its pixels" {
+    let .Some(f) = read_bdf(TINY) else { assert false; return }
+    assert f.ascent == 6u64 && f.descent == 1u64 && f.advance == 5u64 && f.letters.len() == 1u64
+    let l: view Letter = f.letters[0u64]
+    assert !l.on[0u64] && l.on[1u64] && l.on[2u64] && !l.on[3u64] && l.on[4u64] && !l.on[5u64] && l.on[8u64] && l.on[11u64]
+    assert read_bdf("nonsense") is .None
+    let b: PixelFont = f.bolder()
+    assert b.letters[0u64].w == 5u64 && b.letters[0u64].on[3u64] && !b.letters[0u64].on[0u64]
+}
+
+test "it becomes a TrueType font with its tables in order" {
+    let .Some(f) = read_bdf(TINY) else { assert false; return }
+    let t: Vec<u8> = f.to_ttf()
+    assert t[1u64] == 1u8 && t[5u64] == 10u8 && t.len() % 4u64 == 0u64
+    // The first table is where the header ends.
+    assert t[12u64 + 11u64] == 172u8 && t[12u64] == 'O' && t[28u64] == 'c'
+}
+
+test "a font of this PC is cut into pixels, its space with it" {
+    let .Some(f) = provide { Gdi } { cut_font("Consolas", 12u64, false, 0u32) } else { assert false; return }
+    assert f.advance >= 5u64 && f.advance <= 9u64
+    assert f.letters.find_index(|l| l.code == 32u32) is .Some(_)
+    let .Some(i) = f.letters.find_index(|l| l.code == 72u32) else { assert false; return }
+    // An H has its bar, and is hollow above it.
+    assert f.letters[i].w >= 4u64 && f.letters[i].on[0u64] && !f.letters[i].on[f.letters[i].w / 2u64]
+}
+
+test "a theme says how dark a pixel must be" {
+    let .Some(thick) = provide { Gdi } { cut_font("Consolas", 16u64, false, 40u32) } else { assert false; return }
+    let .Some(thin) = provide { Gdi } { cut_font("Consolas", 16u64, false, 220u32) } else { assert false; return }
+    let (a, b): (u64, u64) = (0u64, 0u64)
+    for l in thick.letters { for on in l.on { if on { a += 1u64 } } }
+    for l in thin.letters { for on in l.on { if on { b += 1u64 } } }
+    assert thick.advance == thin.advance && a > b && b > 0u64
+}

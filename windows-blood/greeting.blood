@@ -1,0 +1,420 @@
+/// How the welcome is drawn: the squares of light, the small Scry, and the words
+/// and controls over them, in the colours of the theme that is up.
+namespace scry
+
+/// Faces for the samples in the list of fonts.
+pub const SAMPLES: u8 = 20u8
+
+/// From 0 to 1, quickly and then slowly.
+pub fn ease(t: u64, whole: u64) -> f32 {
+    if t >= whole { return 1.0 }
+    let left: f32 = 1.0 - t.to_f32() / whole.to_f32()
+    1.0 - left * left * left
+}
+
+/// The colours of the screens.
+priv struct Gaze {
+    page: u32,
+    text: u32,
+    accent: u32,
+    on: u32,
+    waiting: u32,
+    finished: u32,
+    failed: u32,
+    light: bool,
+}
+
+priv fn gaze(p: Palette) -> Gaze {
+    let (accent, on): (u32, u32) = greet_ink(p)
+    Gaze { page: p.page, text: stand(p.text, p.page, 4.5), accent, on, waiting: stand(p.ansi[3], p.page, 2.0), finished: stand(p.ansi[2], p.page, 2.0), failed: stand(p.ansi[9], p.page, 2.0), light: p.light }
+}
+
+priv fn Gaze.of(g: Gaze, mood: Mood) -> u32 { match mood { .Waiting => g.waiting, .Done => g.finished, .Failed => g.failed, _ => g.accent } }
+
+/// Words that let what is behind them through by as much as the Mac's do.
+priv fn say_in(mut v: ui.View<Msg>, c: u32, alpha: f32, size: f32, face: u8) -> ui.StyleId {
+    v.style(ui.Style { color: .Some(ink(c, alpha)), font: ui.Font.sized(size, face) })
+}
+
+/// What a control sits on: the page lifted a little, solid enough that the
+/// squares never run through the words.
+priv fn plate(g: Gaze, on: bool, mut v: ui.View<Msg>) -> ui.StyleId {
+    let base: u32 = mix(g.page, if on { g.accent } else { g.text }, if on { 0.16 } else { 0.055 })
+    v.style(ui.Style {
+        bg: .Some(ink(base, 1.0)), hover_bg: .Some(ink(mix(base, g.text, 0.04), 1.0)),
+        border: .Some(if on { ink(g.accent, 1.0) } else { ink(g.text, 0.09) }), border_w: if on { 1.5 } else { 1.0 }, radius: 9.0,
+    })
+}
+
+priv fn spot(x: f32, y: f32) -> ui.Insets { ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0 } }
+
+/// A part of a screen at its place, which fades and rises into it a beat after
+/// the part before.
+priv struct Stand { x: f32, alpha: f32, t: u64, still: bool }
+
+priv fn piece(s: Stand, key: str, order: u64, y: f32, w: f32, h: f32, mut v: ui.View<Msg>, body: (mut ui.View<Msg>) -> ()) {
+    let begins: u64 = (60u64 + order * 55u64) * MS
+    let e: f32 = if s.still { 1.0 } else { ease(since(begins, s.t), 400u64 * MS) }
+    let clear: ui.StyleId = v.style(ui.Style { opacity: std.f32.max(0.0, e * s.alpha) })
+    v.col(key, ui.Box { w: .Fill, h: .Fill, pad: spot(s.x, y + 10.0 * (1.0 - e)) }) { mut v =>
+        v.col("in", ui.Box { style: clear, w: .Fixed { pt: w }, h: .Fixed { pt: h } }) { mut v => body(mut v) }
+    }
+}
+
+pub fn draw_greeting(m: Model, mut v: ui.View<Msg>) {
+    let g: view Greeting = m.greet[0]
+    let p: view Palette = m.palette
+    let k: Gaze = gaze(p)
+    let root: ui.StyleId = v.style(ui.Style { bg: .Some(ink(p.page, 1.0)), clip_children: true })
+    let gone: f32 = if g.ending == 0u64 { 1.0 } else { 1.0 - ease(since(g.ending, m.now), 280u64 * MS) }
+    v.stack("root", ui.Box { style: root, w: .Fill, h: .Fill }) { mut v =>
+        if g.field is .Some(id) {
+            v.row("field", ui.Box { w: .Fill, h: .Fill }) { mut v => v.image("i", ui.Size { w: FIELD_COLS.to_f32() * 8.0, h: FIELD_ROWS.to_f32() * 8.0 }, id) }
+        }
+        // It comes in from the right as the first question is reached.
+        let in_it: f32 = if g.shifted == 0u64 { 0.0 } else if g.still { 1.0 } else { ease(since(g.shifted, m.now), 600u64 * MS) }
+        let seen: f32 = if g.step == 0u64 { if g.shifted == 0u64 { 0.0 } else { 1.0 - in_it } } else { in_it }
+        if seen * gone > 0.01 { draw_preview(m, k, seen, seen * gone, mut v) }
+        let t: u64 = since(g.turned, m.now)
+        let first: bool = g.was == g.step
+        if !first && t < 140u64 * MS && !g.still {
+            let back: f32 = if g.step > g.was { -34.0 } else { 34.0 }
+            let out: f32 = ease(t, 140u64 * MS)
+            let s: Stand = Stand { x: 48.0 + back * out, alpha: (1.0 - out) * gone, t: 10_000u64 * MS, still: true }
+            draw_screen(m, k, g.was, s, mut v)
+            if g.was > 0u64 && g.step > 0u64 { draw_footer(k, g.step, Stand { x: 48.0, ..s }, gone, mut v) }
+        } else {
+            let after: u64 = if first { t } else { since(140u64 * MS, t) }
+            let from: f32 = if first { 0.0 } else if g.step > g.was { 34.0 } else { -34.0 }
+            let e: f32 = if g.still { 1.0 } else { ease(after, 450u64 * MS) }
+            let s: Stand = Stand { x: 48.0 + from * (1.0 - e), alpha: gone, t: after, still: g.still }
+            draw_screen(m, k, g.step, s, mut v)
+            if g.step > 0u64 { draw_footer(k, g.step, Stand { x: 48.0, ..s }, if g.was == 0u64 { e * gone } else { gone }, mut v) }
+        }
+    }
+}
+
+priv fn draw_preview(m: Model, k: Gaze, seen: f32, alpha: f32, mut v: ui.View<Msg>) {
+    let x: f32 = 500.0 + 260.0 * (1.0 - seen)
+    let y: f32 = (GREET_H - PREVIEW_H) / 2.0
+    let shade: ui.StyleId = v.style(ui.Style { opacity: alpha, radius: 11.0, shadow_blur: 34.0, shadow_dy: 14.0, shadow_alpha: if k.light { 0.2 } else { 0.55 }, bg: .Some(ink(k.page, 1.0)) })
+    let clip: ui.StyleId = v.style(ui.Style { radius: 11.0, clip_children: true })
+    let edge: ui.StyleId = v.style(ui.Style { radius: 11.0, border: .Some(ink(k.text, if k.light { 0.12 } else { 0.14 })), border_w: 1.0 })
+    v.col("preview", ui.Box { w: .Fill, h: .Fill, pad: spot(x, y) }) { mut v =>
+        v.stack("window", ui.Box { style: shade, w: .Fixed { pt: PREVIEW_W }, h: .Fixed { pt: PREVIEW_H } }) { mut v =>
+            v.describe(0u8, "A preview of Scry with your choices")
+            v.stack("clip", ui.Box { style: clip, w: .Fill, h: .Fill }) { mut v => draw_window(m, mut v) }
+            v.row("edge", ui.Box { style: edge, w: .Fill, h: .Fill }) { _ => }
+        }
+    }
+}
+
+priv fn press(mut v: ui.View<Msg>, key: str, style: ui.StyleId, w: f32, h: f32, what: u64, n: u64, label: str, body: (mut ui.View<Msg>) -> ()) {
+    v.row(key, ui.Box { style, w: .Fixed { pt: w }, h: .Fixed { pt: h }, align: .Center, justify: .Center }) { mut v =>
+        v.on_click(Msg.Greet(what, n))
+        v.describe(0u8, label)
+        body(mut v)
+    }
+}
+
+/// The one button a screen is about.
+priv fn prominent(mut v: ui.View<Msg>, k: Gaze, label: str, w: f32, what: u64) {
+    let box: ui.StyleId = v.style(ui.Style { bg: .Some(ink(k.accent, 1.0)), hover_bg: .Some(ink(mix(k.accent, k.text, 0.12), 1.0)), pressed_bg: .Some(ink(mix(k.accent, k.page, 0.2), 1.0)), radius: 9.0 })
+    let said: ui.StyleId = say_in(mut v, k.on, 1.0, 14.0, ui.FACE_SEMIBOLD)
+    press(mut v, "go", box, w, 36.0, what, 0u64, label) { mut v => v.text("t", label, said) }
+}
+
+priv fn draw_footer(k: Gaze, step: u64, s: Stand, alpha: f32, mut v: ui.View<Msg>) {
+    let clear: ui.StyleId = v.style(ui.Style { opacity: std.f32.max(0.0, alpha) })
+    let none: ui.StyleId = v.style(ui.Style { radius: 6.0, hover_bg: .Some(ink(k.text, 0.06)) })
+    let quiet: ui.StyleId = say_in(mut v, k.text, 0.72, 13.0, ui.FACE_MEDIUM)
+    v.col("footer", ui.Box { w: .Fill, h: .Fill, pad: spot(s.x, GREET_H - 32.0 - 36.0) }) { mut v =>
+        v.row("in", ui.Box { style: clear, w: .Fixed { pt: 404.0 }, h: .Fixed { pt: 36.0 }, align: .Center }) { mut v =>
+            press(mut v, "back", none, 48.0, 30.0, G_BACK, 0u64, "Back") { mut v => v.text("t", "Back", quiet) }
+            v.spacer("a", .Fill, .Fixed { pt: 1.0 })
+            for i in 1..=4u64 {
+                let on: bool = i == step
+                v.row_at("step", i, ui.Box { w: .Fixed { pt: if on { 30.0 } else { 18.0 } }, h: .Fixed { pt: 16.0 } }) { mut v =>
+                    v.on_click(Msg.Greet(G_STEP, i))
+                    v.describe(0u8, "Step $i of 4")
+                    fill(mut v, 5.0, 5.0, if on { 18.0 } else { 6.0 }, 6.0, if on { ink(k.accent, 1.0) } else { ink(k.text, 0.25) })
+                }
+            }
+            v.spacer("b", .Fill, .Fixed { pt: 1.0 })
+            prominent(mut v, k, if step == 4u64 { "Open Scry" } else { "Continue" }, 104.0, G_NEXT)
+        }
+    }
+}
+
+priv fn heading(k: Gaze, s: Stand, title: str, detail: str, mut v: ui.View<Msg>) {
+    let big: ui.StyleId = say_in(mut v, k.text, 1.0, 30.0, ui.FACE_SEMIBOLD)
+    let small: ui.StyleId = say_in(mut v, k.text, 0.72, 14.0, ui.FACE_REGULAR)
+    piece(s, "title", 0u64, 72.0, 404.0, 40.0, mut v) { mut v => v.text("t", title, big) }
+    piece(s, "detail", 1u64, 118.0, 440.0, 20.0, mut v) { mut v => v.text("t", detail, small) }
+}
+
+priv fn small_print(k: Gaze, s: Stand, order: u64, y: f32, lines: Vec<str>, mut v: ui.View<Msg>) {
+    let small: ui.StyleId = say_in(mut v, k.text, 0.65, 12.0, ui.FACE_REGULAR)
+    piece(s, "note", order, y, 440.0, 40.0, mut v) { mut v =>
+        for i in 0..lines.len() { v.row_at("line", i, ui.Box { h: .Fixed { pt: 18.0 } }) { mut v => v.text("t", lines[i], small) } }
+    }
+}
+
+priv fn draw_screen(m: Model, k: Gaze, step: u64, s: Stand, mut v: ui.View<Msg>) {
+    match step {
+        0u64 => screen_hello(m, k, s, mut v),
+        1u64 => screen_theme(m, k, s, mut v),
+        2u64 => screen_font(m, k, s, mut v),
+        3u64 => screen_status(m, k, s, mut v),
+        _ => screen_keys(m, k, s, mut v),
+    }
+    if !m.note.is_empty() && step > 0u64 {
+        let warn: ui.StyleId = say_in(mut v, k.waiting, 1.0, 12.0, ui.FACE_REGULAR)
+        piece(s, "wrong", 0u64, 584.0, 404.0, 20.0, mut v) { mut v => v.text("t", ui.tokens.fit(m.note, 66u64, .Right), warn) }
+    }
+}
+
+priv fn screen_hello(m: Model, k: Gaze, s: Stand, mut v: ui.View<Msg>) {
+    let c: Stand = Stand { x: s.x - 48.0, ..s }
+    let middle: ui.Box = ui.Box { w: .Fill, h: .Fill, align: .Center }
+    if m.greet[0].icon is .Some(id) {
+        piece(c, "icon", 0u64, 154.0, GREET_W, 132.0, mut v) { mut v => v.col("m", middle) { mut v => v.image("i", ui.Size { w: 132.0, h: 132.0 }, id) } }
+    }
+    let big: ui.StyleId = say_in(mut v, k.text, 1.0, 40.0, ui.FACE_SEMIBOLD)
+    let small: ui.StyleId = say_in(mut v, k.text, 0.72, 16.0, ui.FACE_REGULAR)
+    let quiet: ui.StyleId = say_in(mut v, k.text, 0.72, 13.0, ui.FACE_MEDIUM)
+    let none: ui.StyleId = v.style(ui.Style { radius: 6.0, hover_bg: .Some(ink(k.text, 0.06)) })
+    piece(c, "title", 1u64, 308.0, GREET_W, 54.0, mut v) { mut v => v.col("m", middle) { mut v => v.text("t", "Welcome to Scry", big) } }
+    piece(c, "detail", 2u64, 372.0, GREET_W, 24.0, mut v) { mut v => v.col("m", middle) { mut v => v.text("t", "A terminal for working with coding agents.", small) } }
+    piece(c, "start", 3u64, 430.0, GREET_W, 36.0, mut v) { mut v => v.col("m", middle) { mut v => prominent(mut v, k, "Set up Scry", 128.0, G_NEXT) } }
+    piece(c, "skip", 4u64, 480.0, GREET_W, 30.0, mut v) { mut v => v.col("m", middle) { mut v => press(mut v, "skip", none, 56.0, 30.0, G_SKIP, 0u64, "Skip") { mut v => v.text("t", "Skip", quiet) } } }
+}
+
+priv fn theme_title(name: str) -> str { if name.is_empty() { "" } else { "${std.text.from_scalar(std.text.ascii_upper(name.byte(0u64)).to_u32())}${name[1u64..]}" } }
+
+/// A few lines of a terminal, in a theme's own colours.
+priv fn miniature(p: Palette, mut v: ui.View<Msg>) {
+    let t: u32 = p.text
+    let lines: [Vec<(f32, u32, f32)>; 6] = [
+        [(8.0, p.ansi[5], 1.0), (46.0, t, 0.9)],
+        [(8.0, p.ansi[2], 1.0), (28.0, p.ansi[4], 1.0), (36.0, t, 0.5)],
+        [(8.0, p.ansi[1], 1.0), (62.0, t, 0.5)],
+        [(8.0, p.ansi[3], 1.0), (22.0, p.ansi[6], 1.0), (18.0, p.ansi[3], 1.0)],
+        [(8.0, p.ansi[5], 1.0), (54.0, t, 0.9), (20.0, p.ansi[2], 1.0)],
+        [(40.0, t, 0.35)],
+    ]
+    for i in 0..6u64 {
+        let x: f32 = 13.0
+        for (w, c, a) in lines[i] {
+            fill(mut v, x, 13.0 + i.to_f32() * 12.0, w, 4.0, ink(c, a))
+            x += w + 5.0
+        }
+    }
+}
+
+priv fn screen_theme(m: Model, k: Gaze, s: Stand, mut v: ui.View<Msg>) {
+    let g: view Greeting = m.greet[0]
+    heading(k, s, "Theme", "The preview updates as you choose.", mut v)
+    let up: str = value_in(g.lines, "theme") ?? "scry"
+    piece(s, "cards", 2u64, 164.0, 404.0, 262.0, mut v) { mut v =>
+        for r in 0..2u64 {
+            v.row_at("line", r, ui.Box { w: .Fill, h: .Fixed { pt: 138.0 }, gap: 14.0 }) { mut v =>
+                for c in 0..2u64 {
+                    let i: u64 = r * 2u64 + c
+                    if i >= g.themes.len() || i >= g.colours.len() { continue }
+                    let on: bool = g.themes[i] == up
+                    let ring: ui.StyleId = v.style(ui.Style { radius: 11.0, border_w: 2.0, border: .Some(ink(k.accent, if on { 1.0 } else { 0.0 })), pad: ui.Insets { left: 4.0, top: 4.0, right: 4.0, bottom: 4.0 } })
+                    let mini: ui.StyleId = v.style(ui.Style { radius: 7.0, clip_children: true, bg: .Some(ink(g.colours[i].page, 1.0)), border_w: 1.0, border: .Some(ink(k.text, 0.16)), hover_border: .Some(ink(k.text, 0.4)) })
+                    let name: ui.StyleId = say_in(mut v, k.text, 1.0, 13.0, if on { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR })
+                    v.col_ix(i, ui.Box { w: .Fixed { pt: 195.0 }, h: .Fill, gap: 6.0 }) { mut v =>
+                        v.on_click(Msg.Greet(G_THEME, i))
+                        v.describe(0u8, "${theme_title(g.themes[i])}${if on { ", chosen" } else { "" }}")
+                        v.row("ring", ui.Box { style: ring, w: .Fill, h: .Fixed { pt: 100.0 } }) { mut v => v.row("mini", ui.Box { style: mini, w: .Fill, h: .Fill }) { mut v => miniature(g.colours[i], mut v) } }
+                        v.row("name", ui.Box { w: .Fill, h: .Hug, pad: spot(5.0, 0.0) }) { mut v => v.text("t", theme_title(g.themes[i]), name) }
+                    }
+                }
+            }
+        }
+    }
+    let at: u64 = match g.half { .Dark => 0u64, .Light => 1u64, .System => 2u64 }
+    let base: ui.StyleId = plate(k, false, mut v)
+    piece(s, "halves", 3u64, 446.0, 404.0, 38.0, mut v) { mut v =>
+        v.row("plate", ui.Box { style: base, w: .Fill, h: .Fill, gap: 4.0, align: .Center, pad: ui.Insets { left: 4.0, top: 4.0, right: 4.0, bottom: 4.0 } }) { mut v =>
+            let names: [str; 3] = ["Night", "Day", "Match Windows"]
+            for i in 0..3u64 {
+                let on: ui.StyleId = v.style(ui.Style { radius: 6.0, bg: .Some(ink(k.text, if i == at { 0.16 } else { 0.0 })), hover_bg: .Some(ink(k.text, if i == at { 0.16 } else { 0.06 })) })
+                let said: ui.StyleId = say_in(mut v, k.text, if i == at { 1.0 } else { 0.7 }, 12.0, ui.FACE_MEDIUM)
+                press(mut v, names[i], on, 129.0, 30.0, G_HALF, i, "${names[i]}${if i == at { ", chosen" } else { "" }}") { mut v => v.text("t", names[i], said) }
+            }
+        }
+    }
+}
+
+priv fn screen_font(m: Model, k: Gaze, s: Stand, mut v: ui.View<Msg>) {
+    let g: view Greeting = m.greet[0]
+    heading(k, s, "Font", "Choose a font and size for the terminal.", mut v)
+    let up: str = value_in(g.lines, "font-family") ?? ""
+    let n: u64 = g.fonts.len() + 1u64
+    let tall: f32 = n.to_f32() * 46.0
+    let name: ui.StyleId = say_in(mut v, k.text, 1.0, 13.0, ui.FACE_MEDIUM)
+    piece(s, "fonts", 2u64, 162.0, 404.0, tall, mut v) { mut v =>
+        for i in 0..n {
+            let on: bool = if i == 0u64 { up.is_empty() || up == "theme" } else { g.fonts[i - 1u64] == up }
+            let title: str = if i == 0u64 { "Theme default" } else { g.fonts[i - 1u64].clone() }
+            let base: ui.StyleId = plate(k, on, mut v)
+            let sample: ui.StyleId = say_in(mut v, k.text, 0.8, 13.0, if i == 0u64 { SAMPLES + 4u8 } else { SAMPLES + (i - 1u64).to_u8() })
+            v.row_at("font", i, ui.Box { w: .Fill, h: .Fixed { pt: 46.0 } }) { mut v =>
+                v.row("plate", ui.Box { style: base, w: .Fill, h: .Fixed { pt: 40.0 }, align: .Center, pad: ui.Insets { left: 14.0, top: 0.0, right: 14.0, bottom: 0.0 } }) { mut v =>
+                    v.on_click(Msg.Greet(G_FONT, i))
+                    v.describe(0u8, "$title${if on { ", chosen" } else { "" }}")
+                    v.text("n", title, name)
+                    v.spacer("gap", .Fill, .Fixed { pt: 1.0 })
+                    v.text("s", "{ 0O 1lI } =>", sample)
+                }
+            }
+        }
+    }
+    let base: ui.StyleId = plate(k, false, mut v)
+    let y: f32 = 162.0 + tall + 14.0
+    piece(s, "size", 3u64, y, 404.0, 36.0, mut v) { mut v =>
+        v.row("line", ui.Box { w: .Fill, h: .Fill, align: .Center }) { mut v =>
+            v.text("n", "Size", name)
+            v.spacer("gap", .Fill, .Fixed { pt: 1.0 })
+            v.row("plate", ui.Box { style: base, w: .Hug, h: .Fixed { pt: 36.0 }, gap: 2.0, align: .Center, pad: ui.Insets { left: 4.0, top: 4.0, right: 4.0, bottom: 4.0 } }) { mut v =>
+                let size: f32 = m.look.font
+                let none: ui.StyleId = v.style(ui.Style { radius: 6.0, hover_bg: .Some(ink(k.text, 0.08)) })
+                let less: ui.StyleId = say_in(mut v, k.text, if size > 9.0 { 1.0 } else { 0.3 }, 14.0, ui.FACE_BOLD)
+                let more: ui.StyleId = say_in(mut v, k.text, if size < 24.0 { 1.0 } else { 0.3 }, 14.0, ui.FACE_BOLD)
+                press(mut v, "less", none, 32.0, 28.0, G_SIZE, 0u64, "Smaller") { mut v => v.text("t", "−", less) }
+                v.row("pt", ui.Box { w: .Fixed { pt: 52.0 }, h: .Fill, align: .Center, justify: .Center }) { mut v => v.text("t", "${(size + 0.5).to_u64()} pt", name) }
+                press(mut v, "more", none, 32.0, 28.0, G_SIZE, 1u64, "Bigger") { mut v => v.text("t", "+", more) }
+            }
+        }
+    }
+    small_print(k, s, 4u64, y + 50.0, ["You can choose any font on this PC in Settings."], mut v)
+}
+
+/// A mood's mark in a set, or none where the theme's is a letter.
+priv fn mark_in(m: Model, set: str, mood: Mood) -> Vec<str> {
+    if set != "theme" { return symbol(set, mood, false, m.step) }
+    m.skin.own_mark(mood, m.step)
+}
+
+priv fn screen_status(m: Model, k: Gaze, s: Stand, mut v: ui.View<Msg>) {
+    let g: view Greeting = m.greet[0]
+    heading(k, s, "Status symbols", "Choose a set, or click a symbol to use it for one status.", mut v)
+    let moods: [(Mood, str); 4] = [(Mood.Working, "Working"), (Mood.Waiting, "Waiting"), (Mood.Done, "Finished"), (Mood.Failed, "Failed")]
+    let titles: [str; 5] = ["Theme's own", "Shapes", "Signs", "Faces", "Weather"]
+    let whole: bool = true
+    for c in 0..4u64 { if !m.skin.symbol[c].is_empty() { whole = false } }
+    let set: str = if m.skin.symbols.is_empty() { "theme" } else { m.skin.symbols.clone() }
+    let top: ui.StyleId = say_in(mut v, k.text, 0.65, 11.0, ui.FACE_MEDIUM)
+    let name: ui.StyleId = say_in(mut v, k.text, 1.0, 13.0, ui.FACE_MEDIUM)
+    piece(s, "table", 2u64, 152.0, 404.0, 204.0, mut v) { mut v =>
+        v.row("heads", ui.Box { w: .Fill, h: .Fixed { pt: 18.0 }, pad: ui.Insets { left: 132.0, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+            for c in 0..4u64 { v.row_at("h", c, ui.Box { w: .Fixed { pt: 66.0 }, h: .Fill, justify: .Center }) { mut v => v.text("t", moods[c].1, top) } }
+        }
+        for r in 0..5u64 {
+            let on: bool = whole && set == SYMBOL_SETS[r]
+            let base: ui.StyleId = plate(k, on, mut v)
+            v.row_at("set", r, ui.Box { w: .Fill, h: .Fixed { pt: 37.0 } }) { mut v =>
+                v.row("plate", ui.Box { style: base, w: .Fill, h: .Fixed { pt: 33.0 }, align: .Center }) { mut v =>
+                    v.row("name", ui.Box { w: .Fixed { pt: 132.0 }, h: .Fill, align: .Center, pad: spot(14.0, 0.0) }) { mut v =>
+                        v.on_click(Msg.Greet(G_SYMBOLS, r))
+                        v.describe(0u8, "${titles[r]}, all statuses${if on { ", chosen" } else { "" }}")
+                        v.text("t", titles[r], name)
+                    }
+                    for c in 0..4u64 {
+                        let mood: Mood = moods[c].0
+                        let from: str = if m.skin.symbol[c].is_empty() { set.clone() } else { m.skin.symbol[c].clone() }
+                        let mine: bool = !whole && from == SYMBOL_SETS[r]
+                        let cell: ui.StyleId = v.style(ui.Style { radius: 6.0, bg: .Some(ink(k.accent, if mine { 0.22 } else { 0.0 })), border: .Some(ink(k.accent, if mine { 1.0 } else { 0.0 })), border_w: 1.0, hover_bg: .Some(ink(k.text, 0.08)) })
+                        let letter: ui.StyleId = say_in(mut v, k.of(mood), 1.0, 15.0, ui.FACE_SEMIBOLD)
+                        v.row_at("cell", c, ui.Box { w: .Fixed { pt: 66.0 }, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                            v.row("in", ui.Box { style: cell, w: .Fixed { pt: 40.0 }, h: .Fixed { pt: 26.0 }, align: .Center, justify: .Center }) { mut v =>
+                                v.on_click(Msg.Greet(G_SYMBOL, r * 4u64 + c))
+                                v.describe(0u8, "${titles[r]}, ${moods[c].1}${if mine { ", chosen" } else { "" }}")
+                                let rows: Vec<str> = mark_in(m, SYMBOL_SETS[r], mood)
+                                if rows.is_empty() { v.text("t", mood.mark(m.beat), letter) } else { paint_rows(rows, 20.0, 13.0, 2.5, k.of(mood), k.page, mut v) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let rows: [(str, str); 3] = [("Desktop notifications", "When an agent in another pane finishes or needs you."), ("Open the changes panel automatically", "Shows which files an agent is editing."), ("Recaps", "A summary of what an agent did while you were away.")]
+    let base: ui.StyleId = plate(k, false, mut v)
+    piece(s, "switches", 3u64, 370.0, 404.0, 165.0, mut v) { mut v =>
+        v.col("plate", ui.Box { style: base, w: .Fill, h: .Fill, pad: ui.Insets { left: 14.0, top: 0.0, right: 14.0, bottom: 0.0 } }) { mut v =>
+            for i in 0..3u64 { draw_switch(k, i, rows[i].0, rows[i].1, switch_in(g.lines, i), 376.0, mut v) }
+        }
+    }
+    small_print(k, s, 4u64, 545.0, if g.claude { ["To see when Claude Code needs permission, set its notifications", "to Terminal Bell in /config."] } else { ["Claude Code, Codex and pi work without any setup."] }, mut v)
+}
+
+/// Whether a switch is on, by the settings file's lines.
+priv fn switch_in(lines: Vec<(str, str)>, i: u64) -> bool {
+    match i {
+        0u64 => (value_in(lines, "desktop-notifications") ?? "true") != "false",
+        1u64 => (value_in(lines, "changes-panel") ?? "agent") != "manual",
+        2u64 => (value_in(lines, "recaps") ?? "true") != "false",
+        _ => !(value_in(lines, "quick-terminal-hotkey") ?? "").is_empty(),
+    }
+}
+
+priv fn value_in(lines: Vec<(str, str)>, key: str) -> Option<str> {
+    let out: Option<str> = .None
+    for l in lines { if l.0 == key { out = .Some(l.1.clone()) } }
+    out
+}
+
+priv fn draw_switch(k: Gaze, i: u64, title: str, detail: str, on: bool, w: f32, mut v: ui.View<Msg>) {
+    let name: ui.StyleId = say_in(mut v, k.text, 1.0, 13.0, ui.FACE_MEDIUM)
+    let small: ui.StyleId = say_in(mut v, k.text, 0.65, 12.0, ui.FACE_REGULAR)
+    v.row_at("switch", i, ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: 55.0 }, align: .Center }) { mut v =>
+        v.on_click(Msg.Greet(G_SWITCH, i))
+        v.describe(0u8, "$title, ${if on { "on" } else { "off" }}")
+        if i == 1u64 || i == 2u64 { fill(mut v, 0.0, 0.0, w, 1.0, ink(k.text, 0.09)) }
+        v.col("words", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
+            v.text("t", title, name)
+            v.text("d", detail, small)
+        }
+        let track: ui.StyleId = v.style(ui.Style { radius: 9.0, bg: .Some(if on { ink(k.accent, 1.0) } else { ink(k.text, 0.2) }) })
+        v.row("track", ui.Box { style: track, w: .Fixed { pt: 32.0 }, h: .Fixed { pt: 18.0 } }) { mut v =>
+            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(if on { 16.0 } else { 2.0 }, 2.0, 14.0, 14.0), fill: ink(if on { k.on } else { k.page }, 1.0), radius: 7.0 })
+        }
+    }
+}
+
+priv fn screen_keys(m: Model, k: Gaze, s: Stand, mut v: ui.View<Msg>) {
+    let g: view Greeting = m.greet[0]
+    heading(k, s, "Shortcuts", "The command palette lists every command and its shortcut.", mut v)
+    let all: [(Vec<str>, str); 4] = [(["Ctrl", "Shift", "P"], "Command palette"), (["Ctrl", "Shift", "T"], "New tab"), (["Ctrl", "Shift", "D"], "Split pane"), (["Ctrl", "Shift", "B"], "Show files")]
+    let what: ui.StyleId = say_in(mut v, k.text, 1.0, 14.0, ui.FACE_REGULAR)
+    let cap: ui.StyleId = say_in(mut v, k.text, 1.0, 12.5, ui.FACE_MEDIUM)
+    let low: ui.StyleId = v.style(ui.Style { radius: 6.0, bg: .Some(ink(mix(k.page, k.text, 0.3), 1.0)) })
+    let key: ui.StyleId = v.style(ui.Style { radius: 6.0, bg: .Some(ink(mix(k.page, k.text, 0.1), 1.0)) })
+    piece(s, "keys", 2u64, 164.0, 404.0, 160.0, mut v) { mut v =>
+        for i in 0..4u64 {
+            v.row_at("line", i, ui.Box { w: .Fill, h: .Fixed { pt: 40.0 }, align: .Center }) { mut v =>
+                v.row("caps", ui.Box { w: .Fixed { pt: 144.0 }, h: .Fixed { pt: 29.0 }, gap: 4.0 }) { mut v =>
+                    for c in 0..all[i].0.len() {
+                        let wide: f32 = if all[i].0[c].len() > 1u64 { 46.0 } else { 27.0 }
+                        v.row_at("cap", c, ui.Box { style: low, w: .Fixed { pt: wide }, h: .Fixed { pt: 28.5 } }) { mut v =>
+                            v.row("top", ui.Box { style: key, w: .Fill, h: .Fixed { pt: 27.0 }, align: .Center, justify: .Center }) { mut v => v.text("t", all[i].0[c], cap) }
+                        }
+                    }
+                }
+                v.text("what", all[i].1, what)
+            }
+        }
+    }
+    let base: ui.StyleId = plate(k, false, mut v)
+    piece(s, "quick", 3u64, 350.0, 404.0, 57.0, mut v) { mut v =>
+        v.row("plate", ui.Box { style: base, w: .Fill, h: .Fill, align: .Center, pad: ui.Insets { left: 14.0, top: 0.0, right: 14.0, bottom: 0.0 } }) { mut v =>
+            draw_switch(k, 3u64, "Quick terminal (Ctrl+`)", "Press Ctrl+` in any app to show Scry, or hide it.", switch_in(g.lines, 3u64), 376.0, mut v)
+        }
+    }
+    small_print(k, s, 4u64, 421.0, ["You can change these choices in Settings (Ctrl+,)."], mut v)
+}

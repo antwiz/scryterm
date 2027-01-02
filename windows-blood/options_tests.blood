@@ -1,0 +1,56 @@
+namespace scry
+
+priv fn said(lines: Vec<(str, str)>) -> Sheets { Sheets { lines: lines.clone(), themes: ["scry", "cozy"], fonts: ["Consolas"] } }
+
+priv fn choose(s: Sheets, key: str, what: u64) -> str {
+    let all: Vec<Opt> = options(s)
+    let .Some(i) = all.find_index(|o| o.key == key) else { return "no such" }
+    match edit_for(s, all[i], what, 13.0) {
+        .Set(k, v) => "$k=$v",
+        .Unset(k) => "-$k",
+        .Add(k, v) => "+$k=$v",
+        .Drop(k, v) => "x$k=$v",
+        .Nothing => "",
+    }
+}
+
+test "every setting in the window is one the file takes, as it would write it" {
+    let s: Sheets = said([])
+    for o in options(s) {
+        assert o.page < FILE_PAGE && !o.name.is_empty()
+        let value: str = match o.how {
+            .Switch(yes, _) => yes.clone(),
+            .OneOf(w) => w[w.len() - 1u64].0.clone(),
+            .Number { most, .. } => plain_number(most),
+            .Words(w) => w.clone(),
+            .Keys => "ctrl+grave",
+            .Many(w) => w.clone(),
+        }
+        let got: Settings = Settings.read("${o.key} = $value\n")
+        assert got.problem == ""
+    }
+}
+
+test "a choice is a line of the file" {
+    let s: Sheets = said([("confirm-close", "false"), ("font-size", "15"), ("theme-rule", "host a -> cozy"), ("theme-rule", "host b -> scry")])
+    assert choose(s, "confirm-close", 0u64) == "confirm-close=true"
+    assert choose(s, "restore-session", 0u64) == "restore-session=false"
+    assert choose(s, "font-size", STEP_UP) == "font-size=16" && choose(s, "font-size", GIVE_BACK) == "-font-size"
+    assert choose(s, "theme", 1u64) == "theme=cozy" && choose(s, "theme", 9u64) == ""
+    assert choose(s, "theme-rule", DROP + 1u64) == "xtheme-rule=host b -> scry"
+    assert choose(s, "recency-glow", STEP_DOWN) == "recency-glow=4"
+}
+
+test "lines are taken out and put in without touching the others" {
+    let text: str = "# mine\ntheme = cozy\ntheme-rule = host a -> cozy\n# between\ntheme-rule = host b -> scry\n"
+    assert without_setting(text, "theme-rule", .Some("host a -> cozy")) == "# mine\ntheme = cozy\n# between\ntheme-rule = host b -> scry\n"
+    assert without_setting(text, "theme-rule", .None) == "# mine\ntheme = cozy\n# between\n"
+    assert with_line(text, "theme-rule", "host c -> cozy") == "${text}theme-rule = host c -> cozy\n"
+}
+
+test "a feed's newest version is found, and compared by its numbers" {
+    let feed: str = "<item><sparkle:shortVersionString>0.1.1</sparkle:shortVersionString></item><item><sparkle:shortVersionString>0.1.10</sparkle:shortVersionString></item><enclosure sparkle:shortVersionString=\"0.1.9\"/>"
+    assert newest(feed) == .Some("0.1.10")
+    assert newest("<html>nothing</html>") is .None && newest("<sparkle:shortVersionString>bad; rm</") is .None
+    assert is_newer("0.2", "0.1.9") && !is_newer("0.1.1", "0.1.1") && !is_newer("0.1", "0.1.0")
+}

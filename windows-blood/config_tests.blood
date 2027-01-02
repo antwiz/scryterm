@@ -1,0 +1,136 @@
+namespace scry
+
+test "settings are read, and a bad line spoils only itself" {
+    let s: Settings = Settings.read("# mine\r\ntheme = cozy\r\nfont-size=15.5\nshell = cmd\nrestore-session = false\nshell-integration = false")
+    assert s.theme == "cozy" && s.font == 15.5 && s.cmd_shell && !s.restore && !s.integration
+    assert s.problem == ""
+    let bad: Settings = Settings.read("theme = ..\\x\nfont-size = 900\nshell = cmd\n")
+    assert bad.theme == "scry" && bad.font == 0.0 && bad.cmd_shell
+    assert bad.problem == "Settings line 1 is not understood: theme = ..\\x"
+    assert Settings.read("fnt-size = 12").problem == "Settings line 1 is not understood: fnt-size = 12"
+    assert Settings.read("theme").problem != ""
+    assert Settings.read("").problem == "" && Settings.read(NEW_CONFIG).problem == ""
+}
+
+test "a change touches only its own line" {
+    let text: str = "# keep  me\r\ntheme=scry\r\n\r\nfont-size = 13 \r\n"
+    assert with_setting(text, "theme", "cozy") == "# keep  me\r\ntheme = cozy\r\n\r\nfont-size = 13 \r\n"
+    assert with_setting(text, "shell", "cmd") == "# keep  me\r\ntheme=scry\r\n\r\nfont-size = 13 \r\nshell = cmd\r\n"
+    assert with_setting("# theme = scry", "theme", "cozy") == "# theme = scry\ntheme = cozy\n"
+    assert with_setting("theme = a\ntheme = b\n", "theme", "c") == "theme = a\ntheme = c\n"
+    assert with_setting("", "theme", "cozy") == "theme = cozy\n"
+    assert with_setting("theme = scry", "theme", "cozy") == "theme = cozy"
+}
+
+test "a file shared with the Mac app is not wrong for its settings" {
+    let s: Settings = Settings.read("recency-glow = 0\nsecure-keyboard-entry = true\ntab-bar-position = top\ntab-trail = always\nagent-marks = squares\nresume-agents = off\nci = off")
+    assert s.problem == "" && s.tabs == .Some(Side.Top) && s.trail == .Always && !s.creatures && s.resume == .Off && !s.ci
+    assert Settings.read("tab-bar-position = right").problem != "" && Settings.read("tab-bar-width = 5").problem != ""
+}
+
+test "only a folder on a drive of this PC is believed" {
+    assert local_dir("C:\\Users\\me") == .Some("C:\\Users\\me")
+    assert local_dir("d:/work/日本") == .Some("d:\\work\\日本")
+    assert local_dir("C:\\") == .Some("C:\\")
+    for bad in ["", "C:", "C:work", "\\\\server\\share", "//server/share", "\\\\?\\C:\\x", "file:///C:/x", "/home/me", "C:\\a\x1bb", "C:\\a\"b", "C:\\a:stream", "~\\x"] {
+        assert local_dir(bad) == .None
+    }
+}
+
+test "a saved session reads back, and anything else is refused" {
+    let s: Saved = Saved { version: 1u64, active: 1u64, width: 980u64, height: 620u64, tabs: [
+        SavedTab { focus: 1u64, layout: "d30 0 1", open: true, panes: [SavedPane { cmd: false, dir: "C:\\a \"b\"", agent: "claude-code", session: "0a1b2c3d-1111" }, SavedPane { cmd: true, dir: "" }] },
+        SavedTab { focus: 0u64, panes: [SavedPane { cmd: true, dir: "D:\\日本" }] },
+    ] }
+    assert Saved.read(std.json.encode(s)) == .Some(s.clone())
+    for bad in ["", "{", "null", "{\"version\":1}", "{\"version\":1,\"active\":0,\"width\":1,\"height\":1,\"tabs\":[]}",
+        "{\"version\":2,\"active\":0,\"width\":1,\"height\":1,\"tabs\":[{\"focus\":0,\"panes\":[{\"cmd\":true,\"dir\":\"\"}]}]}",
+        "{\"version\":1,\"active\":0,\"width\":1,\"height\":1,\"tabs\":[{\"focus\":0,\"panes\":[]}]}"] {
+        assert Saved.read(bad) == .None
+    }
+}
+
+test "a session saved before there were layouts still opens" {
+    let old: str = "{\"version\":1,\"active\":0,\"width\":900,\"height\":600,\"tabs\":[{\"focus\":1,\"panes\":[{\"cmd\":true,\"dir\":\"C:\\\\a\"},{\"cmd\":false,\"dir\":\"\"}]}]}"
+    let .Some(s) = Saved.read(old) else { assert false; return }
+    assert s.tabs[0u64].panes.len() == 2u64 && s.tabs[0u64].layout == "" && !s.tabs[0u64].open
+}
+
+test "only a real conversation id is ever typed" {
+    assert resume_command(SavedPane { cmd: false, dir: "", agent: "claude-code", session: "0a1b2c3d-1111-2222" }) == "claude --resume 0a1b2c3d-1111-2222"
+    for bad in ["", "x; del *", "--help-me-now", "a b c d e f g h", "$(calc)xxxxxx"] {
+        assert resume_command(SavedPane { cmd: false, dir: "", agent: "claude-code", session: bad.clone() }) == ""
+    }
+}
+
+test "only a line being read is told of a new width" {
+    let ms: u64 = 1_000_000u64
+    let l: LineEditor = LineEditor {}
+    l.resized(0u64)
+    assert !l.take_due(500u64 * ms, true)
+    l.prompted()
+    assert !l.take_due(500u64 * ms, true)
+    // Each new width starts the wait again, and it is told once.
+    l.resized(0u64)
+    l.resized(60u64 * ms)
+    assert !l.take_due(120u64 * ms, false)
+    assert l.take_due(160u64 * ms, false) && !l.take_due(900u64 * ms, false)
+    // The user's key goes after it, however soon.
+    l.resized(1000u64 * ms)
+    assert l.take_due(1001u64 * ms, true)
+    // A program that was started meanwhile never hears of it.
+    l.resized(2000u64 * ms)
+    l.entered()
+    assert !l.take_due(3000u64 * ms, true)
+}
+
+test "Command Prompt reports its folder in front of the user's own prompt" {
+    assert cmd_prompt(r"$P$G") == r"$e]777;scry;prompt$e\$e]133;A$e\$e]9;9;$P$e\$P$G$e]133;B$e\"
+    // A Command Prompt started from one of ours has it already.
+    assert cmd_prompt(cmd_prompt(r"$T $G")) == cmd_prompt(r"$T $G")
+}
+
+test "every window comes back, and a file from before there were several is one" {
+    let one: str = "{\"version\":1,\"active\":0,\"width\":900,\"height\":600,\"tabs\":[{\"focus\":0,\"panes\":[{\"cmd\":true,\"dir\":\"C:\\\\a\"}]}]}"
+    let old: SavedSession = SavedSession.read(one)
+    assert old.windows.len() == 1u64 && old.front == 0u64 && old.windows[0u64].spot() is .None
+    let .Some(w) = Saved.read(one) else { assert false; return }
+    let moved: Saved = Saved { at: [-1200i32, 40i32], ..w.clone() }
+    let both: SavedSession = SavedSession { front: 1u64, windows: [w.clone(), moved] }
+    let back: SavedSession = SavedSession.read(std.json.encode(both))
+    assert back == both
+    assert back.windows[1u64].spot() == .Some((-1200i32, 40i32))
+    // One that is not right is left out, and the rest still open.
+    let bad: Saved = Saved { version: 9u64, ..w.clone() }
+    assert SavedSession.read(std.json.encode(SavedSession { windows: [bad, w.clone()] })).windows == [w]
+    for junk in ["", "{", "[]", "{\"front\":0}"] { assert SavedSession.read(junk).windows.is_empty() }
+}
+
+test "a window's size in letters, the program in it and its history are settings" {
+    let s: Settings = Settings.read("window-width = 120\nwindow-height = 40\ncommand = cmd.exe /k dir\nscrollback-limit-bytes = 2000000\n")
+    assert s.problem == ""
+    assert s.columns == 120u64 && s.rows == 40u64 && s.command == "cmd.exe /k dir" && s.history == 2_000_000u64
+    assert Settings.read("window-width = 3").problem != ""
+    assert !Settings.read("theme = scry").updates_said
+    assert Settings.read("update-checks = false").updates_said
+}
+
+test "the file takes what the Mac app's takes" {
+    let s: Settings = Settings.read("directory-bar = bottom\nfont-size = 72\ntab-font-size = 40\ntab-bar-width = 900\nwindow-height = 4\nrecency-decay = 100")
+    assert s.problem == "" && s.heads && s.heads_below && s.font == 72.0
+    assert !Settings.read("directory-bar = bottom\ndirectory-bar = top").heads_below
+    assert Settings.read("window-height = 3").problem != "" && Settings.read("font-size = 101").problem != ""
+}
+
+test "a key with nothing after it takes back the lines above" {
+    let s: Settings = Settings.read("font-size = 20\nfont-size =\ntheme = cozy\ntheme =")
+    assert s.problem == "" && s.font == 0.0 && s.theme == "scry"
+    assert Settings.read("font-size =\nfont-size = 20").font == 20.0
+    assert Settings.read("fnt-size =").problem != ""
+    assert Settings.read("experimental = tabs").problem.contains("can go")
+}
+
+test "a theme may be a file of its own" {
+    assert Settings.read("theme = C:\\themes\\mine.css").theme == "C:\\themes\\mine.css"
+    for bad in ["\\\\server\\x.css", "..\\x.css", "C:\\x.txt"] { assert Settings.read("theme = $bad").problem != "" }
+}

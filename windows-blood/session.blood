@@ -1,0 +1,132 @@
+/// What comes back after a restart: the tabs, their splits, the folder and shell
+/// of each pane, and the conversation an agent was in. Never a command. What a
+/// pane printed is kept beside this, in files of its own (`restore-scrollback`).
+namespace scry
+
+@derive(std.Json, Eq, Show)
+pub struct SavedPane {
+    pub cmd: bool,
+    pub dir: str,
+    /// The agent in it and its conversation, where a hook said which.
+    pub agent: str = "",
+    pub session: str = "",
+    /// The tab's companion. What it shared is not kept.
+    pub companion: bool = false,
+}
+
+@derive(std.Json, Eq, Show)
+pub struct SavedTab {
+    pub focus: u64,
+    pub panes: Vec<SavedPane>,
+    /// The splits, as `layout_text` writes them.
+    pub layout: str = "",
+    pub open: bool = false,
+}
+
+@derive(std.Json, Eq, Show)
+pub struct Saved {
+    pub version: u64,
+    pub active: u64,
+    pub width: u64,
+    pub height: u64,
+    pub tabs: Vec<SavedTab>,
+    /// Where its window was, across and down, if it was known.
+    pub at: Vec<i32> = [],
+}
+
+/// Every window.
+@derive(std.Json, Eq, Show)
+pub struct SavedSession {
+    pub front: u64 = 0u64,
+    pub windows: Vec<Saved>,
+}
+
+priv const SAVED_VERSION: u64 = 1u64
+/// Blood opens sixteen, and the welcome is one.
+pub const WINDOWS_MAX: u64 = 15u64
+priv const SAVED_TABS_MAX: u64 = 64u64
+
+/// A folder a pane names, if it is one on this PC. The name is program text,
+/// maybe from another machine: only a path from a drive's root is taken. One
+/// that starts `\\` names a server, and merely looking there would sign in to it.
+pub fn local_dir(raw: str) -> Option<str> {
+    if raw.len() < 3u64 || raw.len() > 1024u64 { return .None }
+    let drive: u8 = std.text.ascii_lower(raw.byte(0u64))
+    if drive < 'a' || drive > 'z' || raw.byte(1u64) != ':' { return .None }
+    let out: str = ""
+    for i in 0..raw.len() {
+        let b: u8 = raw.byte(i)
+        if b < 32u8 || b == 127u8 || b == '"' || b == '<' || b == '>' || b == '|' || b == '?' || b == '*' { return .None }
+        // A second colon names a stream inside a file, never a folder.
+        if b == ':' && i != 1u64 { return .None }
+    }
+    out = std.text.replace(raw, "/", "\\")
+    if out.byte(2u64) != '\\' { return .None }
+    .Some(out)
+}
+
+pub fn Model.saved(m: Model) -> Saved {
+    let tabs: Vec<SavedTab> = []
+    let active: u64 = 0u64
+    for ti in 0..m.tabs.len() {
+        let t: view Tab = m.tabs[ti]
+        let panes: Vec<SavedPane> = []
+        let order: Vec<u64> = []
+        let slots: Vec<Slot> = t.slots.clone()
+        for p in t.panes {
+            if p.exited || !p.is_shell() {
+                slots = without(slots, p.id)
+                continue
+            }
+            let (agent, session): (str, str) = match p.agent {
+                .Some(a) => (a.name.clone(), a.session.clone()),
+                .None => ("", ""),
+            }
+            order.push(p.id)
+            panes.push(SavedPane { cmd: p.cmd_shell, dir: p.dir.clone(), agent, session, companion: p.companion })
+        }
+        if panes.is_empty() { continue }
+        if ti == m.active { active = tabs.len() }
+        // Panes that are not kept are not counted, either.
+        let kept: u64 = if t.focus < t.panes.len() { t.panes[t.focus].id } else { 0u64 }
+        let focus: u64 = order.find_index(|id| id == kept) ?? 0u64
+        tabs.push(SavedTab { focus, panes: move panes, layout: layout_text(slots, order), open: t.open })
+    }
+    Saved { version: SAVED_VERSION, active, width: m.w.to_u64(), height: m.h.to_u64(), tabs: move tabs }
+}
+
+/// Reads a session back, or nothing when the file is not one: half of a session
+/// is worse than a fresh window.
+pub fn Saved.read(text: str) -> Option<Saved> {
+    let s: Saved = try { std.json.decode<Saved>(text)? } catch { std.json.Bad { .. } => return .None }
+    if s.version != SAVED_VERSION || s.tabs.is_empty() || s.tabs.len() > SAVED_TABS_MAX { return .None }
+    for t in s.tabs {
+        if t.panes.is_empty() || t.panes.len() > PANES_MAX { return .None }
+    }
+    .Some(s)
+}
+
+/// Reads every window back. A file from when Scry kept one window is that one.
+pub fn SavedSession.read(text: str) -> SavedSession {
+    if text.is_empty() { return SavedSession { windows: [] } }
+    let all: Option<SavedSession> = try { .Some(std.json.decode<SavedSession>(text)?) } catch { std.json.Bad { .. } => .None }
+    let out: SavedSession = SavedSession { windows: [] }
+    match all {
+        .Some(s) => {
+            out.front = s.front
+            for w in s.windows {
+                if out.windows.len() < WINDOWS_MAX && Saved.read(std.json.encode(w)) is .Some(good) { out.windows.push(good) }
+            }
+        }
+        .None => { if Saved.read(text) is .Some(one) { out.windows.push(one) } }
+    }
+    out
+}
+
+/// What to type to go back to a conversation, for an agent that can.
+pub fn resume_command(p: SavedPane) -> str {
+    if p.agent == "claude-code" && is_session_id(p.session) { "claude --resume ${p.session}" } else { "" }
+}
+
+/// Where its window was, if the file says.
+pub fn Saved.spot(s: Saved) -> Option<(i32, i32)> { if s.at.len() == 2u64 { .Some((s.at[0u64], s.at[1u64])) } else { .None } }

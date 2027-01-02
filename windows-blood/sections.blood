@@ -1,0 +1,548 @@
+/// Where the sections of the side panel go, their headers, and what they have in
+/// common. Each one scrolls by itself, so a long history cannot push the changes
+/// out of reach. A section with nothing to say is not there.
+namespace scry
+
+/// From the top down.
+pub const ORDER: [u64; 8] = [FILES, WORKTREES, CI, PORTS, CONTAINERS, JOBS, HISTORY, CHANGES]
+pub const SECTION_H: f32 = 28.0
+pub const SIDE_PAD: f32 = 14.0
+
+@derive(Copy)
+pub struct Place {
+    pub section: u64,
+    pub head: Area,
+    /// Nothing tall while it is closed.
+    pub body: Area,
+}
+
+/// Something in a section that can be clicked. What is drawn there is painted,
+/// and these are laid over it.
+pub struct Hit {
+    pub at: Area,
+    pub msg: Msg,
+    pub says: str,
+    /// Whether it is lit as the pointer crosses it.
+    pub lights: bool = true,
+}
+
+/// The text colour, fainter. Mixed here, since the window blends in linear light
+/// and would make a faint line on a dark panel a bright one.
+pub fn faint(p: Palette, much: f32) -> ui.Color { ink(mix(p.bar, p.tab_text, much), 1.0) }
+
+/// Whether a section has anything to say.
+pub fn Model.has(m: Model, i: u64) -> bool {
+    let q: view Panel = m.panel
+    if i == JOBS { return m.jobs.on }
+    if i == FILES || q.asked == .Some(i) { return true }
+    match i {
+        WORKTREES => q.trees.len() > 1u64,
+        CI => q.ci.ground is .Some(_),
+        PORTS => !q.served.is_empty() || !q.nets.is_empty(),
+        CONTAINERS => !q.containers.is_empty(),
+        HISTORY => !q.past.log.is_empty(),
+        _ => !q.root.is_empty(),
+    }
+}
+
+/// As tall as a section would be with room for all of it.
+pub fn natural_tall(m: Model, i: u64, w: f32) -> f32 {
+    match i {
+        JOBS => m.jobs.list.len().to_f32() * 44.0 + 32.0,
+        HISTORY => if m.panel.past.log.is_empty() { ROW_H + 8.0 } else { past_tall(m, w) + 4.0 },
+        WORKTREES => (std.num.max(1u64, trees_shown(m).0.len()) + (if trees_shown(m).1 > 0u64 { 1u64 } else { 0u64 })).to_f32() * 26.0 + 10.0,
+        CI => builds_tall(m),
+        PORTS => running_tall(m),
+        CONTAINERS => containers_tall(m),
+        _ => ROW_H + 8.0,
+    }
+}
+
+/// Lays sections down a column. Files and Changes take what the rest leave.
+priv fn column(m: Model, list: Vec<u64>, a: Area, all: bool) -> Vec<Place> {
+    let open: Vec<u64> = []
+    for i in list { if all || m.panel.sections[i] { open.push(i) } }
+    let room: f32 = std.f32.max(0.0, a.h - list.len().to_f32() * SECTION_H)
+    let bends: bool = open.contains(FILES) || open.contains(CHANGES)
+    let tall: [f32; 8] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    let fixed: f32 = 0.0
+    for k in 0..open.len() {
+        let i: u64 = open[k]
+        if i == FILES || i == CHANGES { continue }
+        let last: bool = !bends && k + 1u64 == open.len()
+        tall[i] = if last { std.f32.max(0.0, room - fixed) } else { std.f32.min(natural_tall(m, i, a.w), std.f32.max(90.0, a.h * 0.42)) }
+        fixed += tall[i]
+    }
+    // In a short window the others give up some, so that an open tree or map is
+    // never squeezed out altogether.
+    let least: f32 = std.f32.min(room * 0.4, (if open.contains(FILES) { 110.0 } else { 0.0 }) + (if open.contains(CHANGES) { 74.0 } else { 0.0 }))
+    let over: f32 = std.f32.min(fixed, least - (room - fixed))
+    if over > 0.0 {
+        // From the tall ones first: a row or two is worth little if cut.
+        let spare: f32 = 0.0
+        for i in open { if i != FILES && i != CHANGES { spare += std.f32.max(0.0, tall[i] - 90.0) } }
+        let (from, all): (f32, f32) = (std.f32.min(over, spare), fixed - std.f32.min(over, spare))
+        for i in open {
+            if i == FILES || i == CHANGES { continue }
+            if spare > 0.0 { tall[i] -= from * std.f32.max(0.0, tall[i] - 90.0) / spare }
+            if all > 0.0 { tall[i] = std.f32.floor(tall[i] * (all - (over - from)) / all) }
+        }
+        fixed -= over
+    }
+    let rest: f32 = std.f32.max(0.0, room - fixed)
+    let share: f32 = (if open.contains(FILES) { 3.0 } else { 0.0 }) + (if open.contains(CHANGES) { 2.0 } else { 0.0 })
+    if open.contains(FILES) { tall[FILES] = std.f32.round(rest * 3.0 / share) }
+    if open.contains(CHANGES) { tall[CHANGES] = std.f32.round(rest * 2.0 / share) }
+    let out: Vec<Place> = []
+    let y: f32 = a.y
+    for i in list {
+        out.push(Place { section: i, head: Area { x: a.x, y, w: a.w, h: SECTION_H }, body: Area { x: a.x, y: y + SECTION_H, w: a.w, h: std.f32.min(tall[i], std.f32.max(0.0, a.y + a.h - y - SECTION_H)) } })
+        y += SECTION_H + tall[i]
+    }
+    out
+}
+
+/// How tall what is above the sections is: the repository and its changes, or
+/// only the folder.
+pub fn Model.top_tall(m: Model) -> f32 { if m.panel.root.is_empty() { 48.0 } else { 70.0 } }
+
+/// The sections of the panel, where they are in the window.
+pub fn Model.places(m: Model) -> Vec<Place> {
+    if !m.panel.open { return [] }
+    let a: Area = m.rooms().panel
+    let list: Vec<u64> = []
+    for i in ORDER { if !m.panel.out[i] && m.has(i) { list.push(i) } }
+    column(m, list, Area { y: a.y + m.top_tall(), h: std.f32.max(0.0, a.h - m.top_tall()), ..a }, false)
+}
+
+/// Every section there is, in columns, for the dashboard in `a`.
+pub fn Model.board_places(m: Model, a: Area) -> Vec<Place> {
+    let columns: Vec<Vec<u64>> = []
+    for c in 0..3u64 {
+        let list: Vec<u64> = []
+        for i in ORDER {
+            let at: u64 = match i { FILES | WORKTREES | HISTORY => 0u64, CI | CHANGES => 1u64, _ => 2u64 }
+            if at == c && m.has(i) { list.push(i) }
+        }
+        if !list.is_empty() { columns.push(list) }
+    }
+    let n: f32 = std.num.max(1u64, columns.len()).to_f32()
+    let w: f32 = std.f32.floor((a.w - (n - 1.0)) / n)
+    let out: Vec<Place> = []
+    for c in 0..columns.len() {
+        for p in column(m, columns[c], Area { x: a.x + c.to_f32() * (w + 1.0), y: a.y + m.top_tall(), w, h: std.f32.max(0.0, a.h - m.top_tall()) }, true) { out.push(p) }
+    }
+    out
+}
+
+/// The section under a point of the window, and its room.
+pub fn Model.section_at(m: Model, x: f32, y: f32) -> Option<(u64, Area)> {
+    if m.chooser is .Some(_) { return .None }
+    for p in m.places() { if p.body.contains(x, y) { return .Some((p.section, p.body)) } }
+    if m.active >= m.tabs.len() { return .None }
+    for s in m.shown(m.active) {
+        if !s.area.contains(x, y) { continue }
+        let .Some(i) = m.tabs[m.active].panes.find_index(|q| q.id == s.pane) else { continue }
+        match m.tabs[m.active].panes[i].page {
+            .Section(k) => return .Some((k, Area { y: s.area.y + HEAD_H, h: s.area.h - HEAD_H, ..s.area })),
+            .Board => for p in m.board_places(s.area) { if p.body.contains(x, y) { return .Some((p.section, p.body)) } },
+            _ => {}
+        }
+    }
+    .None
+}
+
+/// The height of what scrolls in a section, and of the room it scrolls in.
+pub fn scrolls(m: Model, i: u64, a: Area) -> (f32, f32) {
+    match i {
+        CHANGES => {
+            let list: Area = changes_rooms(m.panel.changes.len(), a.w, a.h).1
+            (m.panel.changes.len().to_f32() * CHANGE_H, list.h)
+        }
+        FILES => (m.panel.files.len().to_f32() * FILE_H, a.h - 8.0),
+        HISTORY => (past_tall(m, a.w) - SKY_H, a.h - SKY_H),
+        _ => (natural_tall(m, i, a.w), a.h),
+    }
+}
+
+/// The wheel over a section. Says whether one took it.
+pub fn slide_section(mut app: App, by: f32, now: u64) -> bool {
+    let .Some((i, a)) = app.m.section_at(app.px, app.py) else { return false }
+    if i == JOBS { return false }
+    let (tall, room): (f32, f32) = scrolls(app.m, i, a)
+    let to: f32 = std.f32.max(0.0, std.f32.min(tall - room, app.m.panel.slid[i] - by))
+    if i == FILES { app.m.panel.slid_at = now }
+    if to != app.m.panel.slid[i] {
+        app.m.panel.slid[i] = to
+        app.m.dirty = true
+    }
+    true
+}
+
+/// How far down a section is drawn from: never past its end, though what is in
+/// it, or its room, is less than it was.
+pub fn Model.slid(m: Model, i: u64, a: Area) -> f32 {
+    let (tall, room): (f32, f32) = scrolls(m, i, a)
+    std.f32.max(0.0, std.f32.min(tall - room, m.panel.slid[i]))
+}
+
+// ---- headers
+
+/// What a header says at its right, whether the section is open or not.
+pub struct Mark {
+    pub mood: Mood = .Idle,
+    pub label: str = "",
+    pub swatch: Option<u32> = .None,
+    pub bar: Option<(u64, u64)> = .None,
+    /// Beside the title.
+    pub badge: str = "",
+}
+
+pub fn section_mark(m: Model, i: u64) -> Mark {
+    let q: view Panel = m.panel
+    match i {
+        CHANGES => if q.changes.is_empty() { Mark {} } else { Mark { bar: .Some(totals(q.changes)) } },
+        FILES => Mark {
+            mood: if contested_by(m.written, q.root, .None).is_empty() { Mood.Idle } else { Mood.Waiting },
+            swatch: match m.newest_write() { .Some(k) => match q.changes[k].by { .Some(by) => .Some(m.palette.agent(by)), .None => .None }, .None => .None },
+        },
+        HISTORY => {
+            let head: str = ""
+            for c in q.past.log { for r in c.refs { if r.0 == RefKind.Head && head.is_empty() { head = ui.tokens.fit(r.1, 24u64, .Right) } } }
+            if q.changes.is_empty() {
+                Mark { label: if q.past.log.is_empty() { "" } else { age_of(q.past.log[0u64].when, m.wall) }, badge: head }
+            } else { Mark { label: "${q.changes.len()} uncommitted", bar: .Some(totals(q.changes)), badge: head } }
+        }
+        WORKTREES => {
+            let clash: bool = false
+            for t in q.trees { if !contested_by(m.written, t.path, .None).is_empty() { clash = true } }
+            Mark { mood: if clash { Mood.Waiting } else { Mood.Idle }, badge: if q.trees.is_empty() { "" } else { "${q.trees.len()}" } }
+        }
+        CI => Mark { mood: q.ci.mood(), badge: match q.ci.ground { .Some(g) => if g.systems.len() > 1u64 { "${g.systems[0u64]} + ${g.systems[1u64]}" } else { g.systems[0u64].clone() }, .None => "" } },
+        PORTS => running_mark(m),
+        CONTAINERS => containers_mark(m),
+        _ => Mark { label: jobs_note(m) },
+    }
+}
+
+/// The same in words, for the head of a pane.
+pub fn section_note(m: Model, i: u64) -> str {
+    let k: Mark = section_mark(m, i)
+    let parts: Vec<str> = []
+    if !k.badge.is_empty() { parts.push(k.badge) }
+    if !k.label.is_empty() { parts.push(k.label) }
+    if k.bar is .Some((added, removed)) { parts.push("+$added −$removed") }
+    std.text.join(parts, " · ")
+}
+
+/// The last file an agent wrote, while that is still news.
+pub fn Model.newest_write(m: Model) -> Option<u64> {
+    let best: Option<u64> = .None
+    for i in 0..m.panel.changes.len() {
+        let f: view Changed = m.panel.changes[i]
+        if f.by is .None || glow(f, m.now) <= 0.0 { continue }
+        if best is .None || f.at > m.panel.changes[best ?? 0u64].at { best = .Some(i) }
+    }
+    best
+}
+
+/// How long ago, in as few letters as say it.
+pub fn age_of(when: u64, wall: u64) -> str {
+    let s: u64 = wall.saturating_sub(when)
+    if s < 60u64 { return "now" }
+    if s < 3600u64 { return "${s / 60u64}m" }
+    if s < 86_400u64 { return "${s / 3600u64}h" }
+    if s < 604_800u64 { return "${s / 86_400u64}d" }
+    if s < 5_184_000u64 { return "${s / 604_800u64}w" }
+    if s < 31_536_000u64 { return "${s / 2_592_000u64}mo" }
+    "${s / 31_536_000u64}y"
+}
+
+/// Text at `x` with its middle at `mid`, cut short to fit `w`. Returns how wide
+/// it came out.
+pub fn put(mut v: ui.View<Msg>, text: str, x: f32, mid: f32, w: f32, colour: ui.Color, size: f32, face: u8) -> f32 {
+    put_cut(mut v, text, x, mid, w, colour, size, face, .Right)
+}
+
+/// The same, cut at the end that says least.
+pub fn put_cut(mut v: ui.View<Msg>, text: str, x: f32, mid: f32, w: f32, colour: ui.Color, size: f32, face: u8, side: ui.tokens.Cut) -> f32 {
+    if w <= 2.0 || text.is_empty() { return 0.0 }
+    let font: ui.Font = ui.Font.sized(size, face)
+    let shown: str = text.clone()
+    let wide: f32 = v.measure_text(shown, font)
+    let n: u64 = text.char_count()
+    while wide > w && n > 1u64 {
+        // By how much too long it is, and then a letter at a time.
+        n = std.num.min(n - 1u64, (n.to_f32() * w / wide).to_u64() + 1u64)
+        shown = ui.tokens.fit(text, n, side)
+        wide = v.measure_text(shown, font)
+    }
+    if wide > w { return 0.0 }
+    let tall: f32 = size * 1.5
+    write_at(mut v, shown, x, mid - tall / 2.0, wide + 2.0, tall, colour, size, face)
+    wide
+}
+
+/// Text that ends at `right`. Returns how wide it came out.
+pub fn put_right(mut v: ui.View<Msg>, text: str, right: f32, mid: f32, colour: ui.Color, size: f32, face: u8) -> f32 {
+    let wide: f32 = v.measure_text(text, ui.Font.sized(size, face))
+    put(mut v, text, right - wide, mid, wide + 1.0, colour, size, face)
+}
+
+/// Added against removed, as one bar.
+priv fn draw_share(mut v: ui.View<Msg>, p: Palette, a: Area, added: u64, removed: u64) {
+    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(a.x, a.y, a.w, a.h), fill: faint(p, 0.08), radius: a.h / 2.0 })
+    if added + removed == 0u64 { return }
+    let cut: f32 = a.w * added.to_f32() / (added + removed).to_f32()
+    if added > 0u64 { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(a.x, a.y, std.f32.max(2.0, cut), a.h), fill: ink(p.good, 1.0), radius: a.h / 2.0 }) }
+    if removed > 0u64 { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(a.x + std.f32.min(cut, a.w - 2.0), a.y, std.f32.max(2.0, a.w - cut), a.h), fill: ink(p.bad, 1.0), radius: a.h / 2.0 }) }
+}
+
+priv fn draw_mark_of(m: Model, k: Mark, right: f32, left: f32, mid: f32, mut v: ui.View<Msg>) {
+    let p: view Palette = m.palette
+    let x: f32 = right
+    if k.mood != Mood.Idle {
+        draw_build_mark(k.mood, x - 6.0, mid, ink(match k.mood { .Done => p.good, .Failed => p.bad, .Waiting => p.warn, _ => p.accent }, 1.0), mut v)
+        x -= 18.0
+    }
+    if !k.label.is_empty() {
+        let wide: f32 = v.measure_text(k.label, ui.Font.sized(10.0, ui.FACE_MEDIUM))
+        if x - wide < left { return }
+        let _ = put(mut v, k.label, x - wide, mid, wide + 1.0, faint(p, 0.6), 10.0, ui.FACE_MEDIUM)
+        x -= wide + 8.0
+    }
+    if k.swatch is .Some(c) {
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x - 9.0, mid - 4.5, 9.0, 9.0), fill: ink(c, 1.0), radius: 2.0 })
+        x -= 17.0
+    }
+    if k.bar is .Some((added, removed)) && x - 60.0 >= left { draw_share(mut v, p, Area { x: x - 60.0, y: mid - 2.5, w: 60.0, h: 5.0 }, added, removed) }
+}
+
+/// A section's name, and what it says at the right, between `left` and `right`.
+pub fn draw_title(m: Model, i: u64, left: f32, right: f32, mid: f32, mut v: ui.View<Msg>) {
+    let p: view Palette = m.palette
+    let k: Mark = section_mark(m, i)
+    let x: f32 = left + put(mut v, std.text.ascii_upper_str(section_name(i)), left, mid, right - left, faint(p, 0.68), 10.5, ui.FACE_SEMIBOLD) + 8.0
+    if !k.badge.is_empty() {
+        let wide: f32 = std.f32.min(v.measure_text(k.badge, ui.Font.sized(9.5, ui.FACE_MEDIUM)), (right - left) * 0.4)
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x, mid - 8.0, wide + 10.0, 16.0), fill: ui.Color.clear(), radius: 4.0, border_w: 1.0, border_color: faint(p, 0.16) })
+        let _ = put(mut v, k.badge, x + 5.0, mid, wide + 1.0, faint(p, 0.55), 9.5, ui.FACE_MEDIUM)
+        x += wide + 18.0
+    }
+    draw_mark_of(m, k, right, x, mid, mut v)
+}
+
+priv fn draw_section_head(m: Model, i: u64, open: bool, board: bool, w: f32, mut v: ui.View<Msg>) {
+    let p: view Palette = m.palette
+    let press: ui.StyleId = v.style(ui.Style { hover_bg: .Some(faint(p, 0.04)), clip_children: true })
+    let small: ui.StyleId = v.style(ui.Style { hover_bg: .Some(faint(p, 0.10)), radius: 4.0 })
+    v.row_at("head", i, ui.Box { style: press, w: .Fixed { pt: w }, h: .Fixed { pt: SECTION_H }, align: .Center, justify: .End, pad: ui.Insets { left: 0.0, right: 6.0 } }) { mut v =>
+        fill(mut v, 0.0, 0.0, w, 1.0, faint(p, 0.08))
+        if !board { paint_rows(if open { ["x.....x", ".x...x.", "..x.x..", "...x..."] } else { ["x...", ".x..", "..x.", "...x", "..x.", ".x..", "x..."] }, 17.0, 14.0, 1.0, mix(p.bar, p.tab_text, 0.5), p.bar, mut v) }
+        draw_title(m, i, if board { SIDE_PAD } else { 28.0 }, w - 30.0, 14.0, mut v)
+        if !board { v.on_click(Msg.Section(i)) }
+        v.describe(0u8, "${section_name(i)}, ${if open { "open" } else { "closed" }}")
+        v.row("out", ui.Box { style: small, w: .Fixed { pt: 22.0 }, h: .Fixed { pt: 22.0 } }) { mut v =>
+            let ring: ui.Color = faint(p, 0.45)
+            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(5.0, 9.0, 8.0, 7.0), fill: ui.Color.clear(), radius: 1.5, border_w: 1.0, border_color: ring })
+            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(9.0, 6.0, 8.0, 7.0), fill: ink(p.bar, 1.0), radius: 1.5, border_w: 1.0, border_color: ring })
+            v.on_click(Msg.SectionOut(i))
+            v.describe(0u8, "Make ${section_name(i)} a pane")
+        }
+    }
+}
+
+// ---- what is in them
+
+priv fn empty_words(m: Model, i: u64) -> str {
+    let q: view Panel = m.panel
+    if !q.why[i].is_empty() { return q.why[i].clone() }
+    let about_repo: bool = i != PORTS && i != CONTAINERS && i != FILES
+    if about_repo && q.root.is_empty() { return "Not in a Git repository" }
+    match i {
+        CHANGES => if q.looked { "No changes since the last commit" } else { "Looking…" },
+        FILES => if q.read[FILES] { "Empty folder" } else { "Looking…" },
+        WORKTREES => if q.read[i] { "Only this checkout" } else { "Looking…" },
+        CI => if m.panel.ci.looked_at == 0u64 { "Looking…" } else { "No CI that Scry can read" },
+        PORTS => "Nothing is listening",
+        CONTAINERS => "No containers",
+        _ => "No commits yet",
+    }
+}
+
+pub fn draw_nothing(m: Model, i: u64, a: Area, mut v: ui.View<Msg>) {
+    let text: str = empty_words(m, i)
+    let wide: f32 = std.f32.min(v.measure_text(text, ui.Font.sized(11.5, ui.FACE_REGULAR)), a.w - SIDE_PAD * 2.0)
+    let _ = put(mut v, text, (a.w - wide) / 2.0, std.f32.min(a.h * 0.5, 40.0), wide + 1.0, faint(m.palette, 0.5), 11.5, ui.FACE_REGULAR)
+}
+
+/// The trees worth a row, and how many more there are with nobody in them.
+pub fn trees_shown(m: Model) -> (Vec<u64>, u64) {
+    let out: Vec<u64> = []
+    let idle: u64 = 0u64
+    for k in 0..m.panel.trees.len() {
+        let matters: bool = k == 0u64 || same_dir(m.panel.trees[k].path, m.panel.root) || !m.people_in(m.panel.trees[k].path).is_empty()
+        if !matters { idle += 1u64 }
+        if matters || m.panel.all_trees { out.push(k) }
+    }
+    (out, idle)
+}
+
+priv fn same_dir(a: str, b: str) -> bool { std.text.ascii_lower_str(a) == std.text.ascii_lower_str(b) }
+
+/// The shells whose folder is in a checkout, as tab and pane.
+pub fn Model.people_in(m: Model, root: str) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    for ti in 0..m.tabs.len() {
+        for pi in 0..m.tabs[ti].panes.len() {
+            if m.tabs[ti].panes[pi].is_shell() && same_dir(m.tabs[ti].panes[pi].root, root) { out.push((ti, pi)) }
+        }
+    }
+    out
+}
+
+/// A row for each checkout of the repository, with who is in it.
+priv fn draw_trees(m: Model, a: Area, mut v: ui.View<Msg>) -> Vec<Hit> {
+    let p: view Palette = m.palette
+    let out: Vec<Hit> = []
+    let (shown, idle): (Vec<u64>, u64) = trees_shown(m)
+    if shown.is_empty() { draw_nothing(m, WORKTREES, a, mut v) }
+    let y: f32 = 5.0 - m.slid(WORKTREES, a)
+    for k in shown {
+        let t: view Tree = m.panel.trees[k]
+        let people: Vec<(u64, u64)> = m.people_in(t.path)
+        let here: bool = same_dir(t.path, m.panel.root)
+        let lively: bool = here || !people.is_empty()
+        let row: Area = Area { x: 6.0, y, w: a.w - 12.0, h: 24.0 }
+        let mid: f32 = y + 12.0
+        y += 26.0
+        if row.y + row.h < 0.0 || row.y > a.h { continue }
+        if here { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(row.x, row.y, row.w, row.h), fill: faint(p, 0.08), radius: 6.0 }) }
+        let tint: ui.Color = if k > 0u64 && lively { ink(p.accent, 1.0) } else { faint(p, if lively { 0.6 } else { 0.35 }) }
+        // One sheet for the main checkout, two for a worktree.
+        if k > 0u64 { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(SIDE_PAD, mid - 5.0, 7.0, 7.0), fill: ui.Color.clear(), radius: 1.2, border_w: 1.2, border_color: tint }) }
+        let _ = v.paint_rect(ui.PaintRect { at: if k > 0u64 { ui.Rect.new(SIDE_PAD + 3.0, mid - 2.0, 7.0, 7.0) } else { ui.Rect.new(SIDE_PAD + 1.0, mid - 4.0, 8.0, 8.0) }, fill: ink(p.bar, 1.0), radius: 1.2, border_w: 1.2, border_color: tint })
+        out.push(Hit { at: row, msg: .TreeRow(k), says: "${folder_name(t.path) ?? t.path}, ${t.branch}, ${people.len()} panes" })
+        // From the right: who is in it, then whether they have collided.
+        let x: f32 = row.x + row.w - 8.0
+        for n in 0..std.num.min(people.len(), 6u64) {
+            let who: view Pane = m.tabs[people[people.len() - 1u64 - n].0].panes[people[people.len() - 1u64 - n].1]
+            if who.agent is .Some(g) {
+                x -= 11.0
+                let ring: Option<u32> = match who.turn.mood { .Waiting => .Some(p.warn), .Failed => .Some(p.bad), .Done => .Some(p.good), _ => .None }
+                if ring is .Some(c) { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x - 2.0, mid - 7.0, 14.5, 14.0), fill: ui.Color.clear(), radius: 3.5, border_w: 1.3, border_color: ink(c, 1.0) }) }
+                draw_mark(m, g.mark, x, mid, p.bar, mut v)
+            } else {
+                x -= 9.0
+                let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x, mid - 4.5, 9.0, 9.0), fill: ui.Color.clear(), radius: 1.5, border_w: 1.2, border_color: faint(p, 0.4) })
+            }
+            out.push(Hit { at: Area { x: x - 2.5, y: row.y + 2.0, w: 14.0, h: 20.0 }, msg: .Focus(who.id), says: "${who.name()}, ${who.turn.mood.words()}" })
+            x -= 5.0
+        }
+        if !contested_by(m.written, t.path, .None).is_empty() {
+            x -= 9.0
+            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x, mid - 4.0, 8.0, 8.0), fill: ink(p.warn, 1.0), radius: 4.0 })
+            x -= 5.0
+        }
+        let left: f32 = SIDE_PAD + 19.0
+        let used: f32 = put(mut v, untrusted_text(folder_name(t.path) ?? t.path, 80u64), left, mid, x - left, faint(p, if lively { 0.92 } else { 0.6 }), 12.0, if here { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR })
+        if t.branch != (folder_name(t.path) ?? "") { let _ = put(mut v, t.branch, left + used + 8.0, mid, x - left - used - 8.0, faint(p, 0.5), 10.5, ui.FACE_REGULAR) }
+    }
+    if idle > 0u64 {
+        let _ = put(mut v, if m.panel.all_trees { "Show fewer" } else { "$idle more, nobody in them" }, SIDE_PAD + 19.0, y + 12.0, a.w - 50.0, faint(p, 0.5), 11.0, ui.FACE_REGULAR)
+        out.push(Hit { at: Area { x: 6.0, y, w: a.w - 12.0, h: 24.0 }, msg: .TreeFold, says: if m.panel.all_trees { "Show fewer worktrees" } else { "Show every worktree" } })
+    }
+    out
+}
+
+/// One section in `a`, which is as big as it is given and no bigger.
+priv fn draw_body(m: Model, i: u64, a: Area, mut v: ui.View<Msg>) {
+    if a.h < 1.0 || a.w < 1.0 { return }
+    let clip: ui.StyleId = v.style(ui.Style { clip_children: true })
+    if i == JOBS {
+        v.scroll("jobs", ui.Box { w: .Fixed { pt: a.w }, h: .Fixed { pt: a.h }, pad: ui.Insets { left: 8.0, right: 8.0, top: 2.0, bottom: 4.0 } }) { mut v => draw_jobs(m, a.w - 16.0, mut v) }
+        return
+    }
+    let soft: ui.StyleId = v.style(ui.Style { hover_bg: .Some(ink(m.palette.tab_text, if m.palette.light { 0.05 } else { 0.02 })), radius: 4.0 })
+    v.stack("body", ui.Box { style: clip, w: .Fixed { pt: a.w }, h: .Fixed { pt: a.h } }) { mut v =>
+        let hits: Vec<Hit> = match i {
+            FILES => draw_files(m, a, mut v),
+            CHANGES => draw_changes(m, a, mut v),
+            HISTORY => draw_past(m, a, mut v),
+            WORKTREES => draw_trees(m, a, mut v),
+            CI => draw_builds(m, a, mut v),
+            PORTS => draw_running(m, a, mut v),
+            _ => draw_containers(m, a, mut v),
+        }
+        for k in 0..hits.len() {
+            let h: view Hit = hits[k]
+            let (top, end): (f32, f32) = (std.f32.max(0.0, h.at.y), std.f32.min(a.h, h.at.y + h.at.h))
+            if end - top < 1.0 || h.at.w < 1.0 { continue }
+            v.col_ix(k, ui.Box { w: .Fill, h: .Fill, pad: at(Area { y: top, ..h.at }) }) { mut v =>
+                v.col("t", if h.lights { ui.Box { style: soft, w: .Fixed { pt: h.at.w }, h: .Fixed { pt: end - top } } } else { ui.Box { w: .Fixed { pt: h.at.w }, h: .Fixed { pt: end - top } } }) { mut v =>
+                    v.on_click(h.msg)
+                    v.describe(0u8, h.says)
+                }
+            }
+        }
+    }
+}
+
+/// The repository, its branch and what has changed in it, above the sections.
+priv fn draw_top(m: Model, w: f32, mut v: ui.View<Msg>) {
+    let p: view Palette = m.palette
+    let q: view Panel = m.panel
+    let pad: f32 = SIDE_PAD
+    let pane: view Pane = m.tabs[m.active].panes[m.tabs[m.active].focus]
+    if q.root.is_empty() {
+        let dir: str = pane.dir.clone()
+        let _ = put(mut v, untrusted_text(folder_name(dir) ?? "No folder to show", 80u64), pad, 17.0, w - pad * 2.0, faint(p, 0.92), 12.5, ui.FACE_SEMIBOLD)
+        let _ = put_cut(mut v, untrusted_text(dir, 200u64), pad, 33.0, w - pad * 2.0, faint(p, 0.5), 10.5, ui.FACE_REGULAR, .Left)
+        return
+    }
+    let x: f32 = pad + put(mut v, untrusted_text(folder_name(q.root) ?? q.root, 60u64), pad, 21.0, w * 0.5, faint(p, 0.92), 12.5, ui.FACE_SEMIBOLD)
+    if !pane.branch.is_empty() { let _ = put(mut v, pane.branch, x + 10.0, 21.5, w - x - 10.0 - pad, faint(p, 0.55), 11.0, ui.FACE_REGULAR) }
+    let (added, removed): (u64, u64) = totals(q.changes)
+    if !q.changes.is_empty() {
+        let right: f32 = w - pad
+        right -= put_right(mut v, "−$removed", right, 41.5, ink(stand(p.bad, p.bar, 3.0), 1.0), 10.0, ui.FACE_MEDIUM) + 8.0
+        right -= put_right(mut v, "+$added", right, 41.5, ink(stand(p.good, p.bar, 3.0), 1.0), 10.0, ui.FACE_MEDIUM) + 10.0
+        right -= put_right(mut v, if q.changes.len() == 1u64 { "1 file" } else { "${q.changes.len()} files" }, right, 41.5, faint(p, 0.5), 10.5, ui.FACE_REGULAR) + 10.0
+        draw_share(mut v, p, Area { x: pad, y: 39.0, w: std.f32.max(10.0, right - pad), h: 5.0 }, added, removed)
+    }
+    // Where the last write was, or else where the pane is.
+    let under: str = if q.here.is_empty() { "" } else { std.text.replace(q.here, "/", " › ") }
+    if m.newest_write() is .Some(k) {
+        let path: str = q.changes[k].path.clone()
+        let name: str = untrusted_text(path_name(path), 120u64)
+        let wide: f32 = std.f32.min(v.measure_text(name, ui.Font.sized(10.5, ui.FACE_SEMIBOLD)), w - pad * 2.0)
+        let folder: str = path_folder(path)
+        let used: f32 = if folder.is_empty() { 0.0 } else { put_cut(mut v, "${std.text.replace(untrusted_text(folder, 200u64), "/", " › ")} › ", pad, 57.0, w - pad * 2.0 - wide, faint(p, 0.5), 10.5, ui.FACE_REGULAR, .Left) }
+        let c: u32 = match q.changes[k].by { .Some(by) => p.agent(by), .None => p.accent }
+        let _ = put(mut v, name, pad + used, 57.0, wide + 1.0, ink(stand(c, p.bar, 4.5), 1.0), 10.5, ui.FACE_SEMIBOLD)
+    } else if !under.is_empty() { let _ = put_cut(mut v, "in ${untrusted_text(under, 200u64)}", pad, 57.0, w - pad * 2.0, faint(p, 0.5), 10.5, ui.FACE_REGULAR, .Left) }
+}
+
+/// One section, filling a pane.
+pub fn draw_section(m: Model, i: u64, a: Area, mut v: ui.View<Msg>) {
+    let back: ui.StyleId = v.style(ui.Style { bg: .Some(ink(m.palette.bar, 1.0)), clip_children: true })
+    v.col("page", ui.Box { style: back, w: .Fixed { pt: a.w }, h: .Fixed { pt: a.h } }) { mut v => draw_body(m, i, a, mut v) }
+}
+
+priv fn draw_places(m: Model, all: Vec<Place>, a: Area, board: bool, mut v: ui.View<Msg>) {
+    let back: ui.StyleId = v.style(ui.Style { bg: .Some(ink(m.palette.bar, 1.0)), clip_children: true })
+    v.stack("list", ui.Box { style: back, w: .Fixed { pt: a.w }, h: .Fixed { pt: a.h } }) { mut v =>
+        draw_top(m, a.w, mut v)
+        for s in all {
+            v.col_ix(s.section, ui.Box { w: .Fill, h: .Fill, pad: at(Area { x: s.head.x - a.x, y: s.head.y - a.y, ..s.head }) }) { mut v =>
+                draw_section_head(m, s.section, board || m.panel.sections[s.section], board, s.head.w, mut v)
+                if board || m.panel.sections[s.section] { draw_body(m, s.section, s.body, mut v) }
+            }
+        }
+    }
+}
+
+/// Every section there is, as a dashboard.
+pub fn draw_board(m: Model, a: Area, mut v: ui.View<Msg>) { draw_places(m, m.board_places(a), a, true, mut v) }
+
+pub fn draw_panel(m: Model, a: Area, mut v: ui.View<Msg>) { draw_places(m, m.places(), a, false, mut v) }

@@ -1,0 +1,48 @@
+namespace scry
+
+test "a command that fails unseen calls once, and looking answers it" {
+    let a: Alarm = Alarm {}
+    a.finish("npm test", 1i64, 9u64 * A_SECOND)
+    assert a.raised && a.broke == "npm test exited 1"
+    assert a.seen() && a.broke.is_empty() && !a.raised && !a.seen()
+    a.finish("npm test", 0i64, 9u64 * A_SECOND)
+    assert !a.raised && a.ended == "npm test finished"
+}
+
+test "a program that does nothing but ring is told of five times, then once a second" {
+    let a: Alarm = Alarm {}
+    let n: u64 = 0u64
+    for i in 0..50u64 {
+        a.raised = false
+        a.ring(100u64 * A_SECOND + i)
+        if a.raised { n += 1u64 }
+    }
+    assert n == 5u64
+    a.raised = false
+    a.ring(102u64 * A_SECOND)
+    assert a.raised
+}
+
+test "the same notification again so soon is not news" {
+    let a: Alarm = Alarm {}
+    a.hear("Build", "done", 50u64 * A_SECOND)
+    assert a.raised && a.said == "Build: done"
+    a.raised = false
+    a.hear("Build", "done", 52u64 * A_SECOND)
+    assert !a.raised
+    a.hear("Build", "done", 58u64 * A_SECOND)
+    assert a.raised
+}
+
+test "a strip flashes for what is news" {
+    let s: Strip = Strip {}
+    assert s.show(Mood.Working, true, 10u64 * A_SECOND) && s.is_moving(true, 10u64 * A_SECOND) && !s.is_moving(false, 10u64 * A_SECOND)
+    // Done in half a second, in front of the user.
+    assert s.show(Mood.Done, true, 10u64 * A_SECOND + 500u64 * MS) && !s.flash
+    let _ = s.show(Mood.Working, true, 20u64 * A_SECOND)
+    let _ = s.show(Mood.Done, true, 25u64 * A_SECOND)
+    assert s.flash && s.is_moving(true, 26u64 * A_SECOND) && !s.is_moving(true, 28u64 * A_SECOND)
+    let _ = s.show(Mood.Working, false, 30u64 * A_SECOND)
+    let _ = s.show(Mood.Done, false, 30u64 * A_SECOND + 1u64)
+    assert s.flash
+}

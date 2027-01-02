@@ -1,0 +1,26 @@
+namespace scry
+
+priv fn cut_up(text: str) -> Vec<(str, bool)> {
+    let out: Vec<(str, bool)> = []
+    let i: u64 = 0u64
+    while i < text.len() {
+        let (end, yes): (u64, bool) = emoji_at(text, i)
+        out.push((text[i..end].clone(), yes))
+        i = end
+    }
+    out
+}
+
+test "an emoji is taken whole, with its skin, its box and what it is joined to" {
+    assert cut_up("a👍🏽b") == [("a", false), ("👍🏽", true), ("b", false)]
+    assert cut_up("👩‍💻👨‍👩‍👧") == [("👩‍💻", true), ("👨‍👩‍👧", true)]
+    assert cut_up("1️⃣ 1") == [("1️⃣", true), (" ", false), ("1", false)]
+    assert cut_up("✅✔✔️") == [("✅", true), ("✔", false), ("✔️", true)]
+}
+
+test "letters, marks and lines are not emoji" {
+    for t in ["abc", "é", "日本", "─│┌", "●✓→", "✳", "★"] {
+        for (_, yes) in cut_up(t) { assert !yes }
+    }
+    assert !may_have_emoji("plain text: é")
+}

@@ -1,0 +1,26 @@
+namespace scry
+
+test "every set has a symbol for every mood, and it fits" {
+    for set in ["shapes", "signs", "faces", "weather"] {
+        for mood in [Mood.Idle, Mood.Working, Mood.Waiting, Mood.Done, Mood.Failed] {
+            for step in 0..24u64 {
+                let big: Vec<str> = symbol(set, mood, false, step)
+                let small: Vec<str> = symbol(set, mood, true, step)
+                assert big.len() <= 5u64 && small.len() <= 3u64 && !big.is_empty() && !small.is_empty()
+                for r in big { assert r.len() == big[0u64].len() && r.len() <= 5u64 }
+            }
+        }
+    }
+    // A spinner ends where it began.
+    assert symbol("shapes", .Working, false, 0u64) == symbol("shapes", .Working, false, 24u64)
+}
+
+test "a set the user chose is drawn over the theme's own marks" {
+    let k: Skin = Skin {}
+    assert k.mark(.Done, false, 0u64).is_empty() && !k.draws_marks()
+    k.symbols = "signs"
+    assert k.mark(.Done, false, 0u64) == symbol("signs", .Done, false, 0u64)
+    k.symbol[2u64] = "weather"
+    assert k.mark(.Done, false, 0u64) == symbol("weather", .Done, false, 0u64)
+    assert k.mark(.Failed, false, 0u64) == symbol("signs", .Failed, false, 0u64) && k.draws_marks()
+}

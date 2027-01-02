@@ -1,0 +1,432 @@
+/// The settings file: `key = value` lines, in the Mac app's format and with its
+/// names where a setting is in both. The file is the source of truth. A change
+/// made in the window goes into it, touching only its own line.
+namespace scry
+
+@derive(Copy, Eq, Show)
+pub enum Side { Left, Top, Bottom }
+
+@derive(Copy, Eq, Show)
+pub enum TrailIn { Expanded, Always, Off }
+
+@derive(Copy, Eq, Show)
+pub enum Resume { Type, Run, Off }
+
+@derive(Copy, Eq, Show)
+pub enum Half { Dark, Light, System }
+
+pub struct Settings {
+    pub theme: str = "scry",
+    pub half: Half = .Dark,
+    /// 0 is the theme's size.
+    pub font: f32 = 0.0,
+    pub cmd_shell: bool = false,
+    pub integration: bool = true,
+    pub restore: bool = true,
+    pub scrollback: bool = true,
+    /// Unset, the theme decides.
+    pub tabs: Option<Side> = .None,
+    /// Unset, the theme's.
+    pub tab_width: f32 = 0.0,
+    pub tab_light: bool = true,
+    pub trail: TrailIn = .Expanded,
+    pub creatures: bool = true,
+    pub heads: bool = true,
+    /// Under each pane instead of over it.
+    pub heads_below: bool = false,
+    pub confirm_close: bool = true,
+    pub notify: bool = true,
+    pub panel_follows: bool = true,
+    pub resume: Resume = .Type,
+    pub control: bool = true,
+    /// Whether any program of the user's may use scry-ctl.
+    pub control_all: bool = false,
+    pub ci: bool = true,
+    pub ports: bool = true,
+    pub containers: bool = true,
+    pub hotkey: str = "",
+    /// Whether a file that is clicked opens in the editor.
+    pub file_links: bool = true,
+    /// Empty, or 0 and below where that is not a choice, leaves it to the theme.
+    pub family: str = "",
+    pub contrast: f32 = 0.0,
+    pub glow: f32 = -1.0,
+    pub glow_decay: f32 = 0.0,
+    pub pixelize: bool = false,
+    /// Whether that was said at all, or is the theme's to say.
+    pub pixel_said: bool = false,
+    pub pixel_scale: u64 = 0u64,
+    pub bitmap_font: str = "",
+    pub sprites: bool = false,
+    pub sprite_scale: f32 = 1.0,
+    pub tab_family: str = "",
+    pub tab_font: f32 = 0.0,
+    pub detail_font: f32 = 0.0,
+    pub tab_height: f32 = 0.0,
+    pub tab_folder: bool = false,
+    /// The set of pixel marks, and another for any one state: working,
+    /// waiting, finished and failed.
+    pub symbols: str = "theme",
+    pub symbol: [str; 4] = ["", "", "", ""],
+    pub theme_watch: bool = true,
+    pub rules: Vec<ThemeRule> = [],
+    pub folder_in_title: bool = false,
+    pub recaps: bool = true,
+    pub jobs: bool = false,
+    pub updates: bool = false,
+    /// Whether the file says anything about updates, either way.
+    pub updates_said: bool = false,
+    /// Of a new window, 0 for no wish; and what its panes run.
+    pub columns: u64 = 0u64,
+    pub rows: u64 = 0u64,
+    pub command: str = "",
+    /// Bytes of history to a pane.
+    pub history: u64 = 50_000_000u64,
+    /// What a companion is never shown, over Scry's own lists.
+    pub withhold: Vec<str> = [],
+    pub secret_files: Vec<str> = [],
+    /// What is wrong with the file, first problem only: one is shown at a time.
+    pub problem: str = "",
+}
+
+/// What the file may say, as on the Mac. Dragging the edge of the tabs stays
+/// within what is of use.
+pub const FONT_MIN: f32 = 4.0
+pub const FONT_MAX: f32 = 100.0
+pub const TAB_WIDTH_MIN: f32 = 120.0
+pub const TAB_WIDTH_MAX: f32 = 480.0
+
+/// What a new file says, so that opening it shows what there is to set.
+pub const NEW_CONFIG: str = r#"# Scry's settings. A change here takes effect as you save it.
+# theme = scry                    (or cozy, cyberpunk, fantasy, red-alert, or one of your own)
+# appearance = dark               (or light, or system)
+# font-size = 13
+# shell = powershell              (or cmd; for new tabs)
+# shell-integration = true
+# restore-session = true
+# restore-scrollback = true
+# confirm-close = true
+# file-links = editor             (or system; where a clicked file opens)
+# quick-terminal-hotkey =         (such as ctrl+grave; drops a terminal from the top of the screen)
+# tab-bar-position = left         (or top, or bottom)
+# tab-bar-width = 220
+# tab-light = true
+# tab-trail = expanded            (or always, or off)
+# agent-marks = emblems           (or squares)
+# directory-bar = top             (or bottom, or off)
+# desktop-notifications = true
+# changes-panel = agent           (or manual)
+# resume-agents = type            (or run, or off)
+# control = panes                 (or all, or off)
+# ci = auto                       (or off)
+# ports = auto                    (or off)
+# containers = auto               (or off)
+# recaps = true
+# scheduled-jobs = false          (true runs agents on a schedule)
+# update-checks = false           (true asks scryterm.com once a day)
+# companion-withhold =            (a command whose output a companion pane keeps back)
+# companion-secret-file =         (a file whose contents it keeps back)
+"#
+
+/// Settings of the Mac app that do nothing here. A file shared between the two
+/// is not wrong for having them.
+priv const ELSEWHERE: str = " secure-keyboard-entry "
+
+priv fn setting_line(line: str) -> Option<(str, str)> {
+    let text: str = line.trim()
+    if text.is_empty() || text.starts_with("#") { return .None }
+    let at: u64 = text.find("=") ?? text.len()
+    if at == text.len() { return .Some((text.clone(), "")) }
+    .Some((text[0u64..at].trim(), text[at + 1u64..].trim()))
+}
+
+/// Sets `on` from one of two words, and says whether it was either.
+priv fn either(mut on: bool, value: str, yes: str, no: str) -> bool {
+    if value == yes || value == "true" {
+        on = true
+    } else if value == no || value == "false" {
+        on = false
+    } else {
+        return false
+    }
+    true
+}
+
+priv fn is_symbols(value: str) -> bool { value == "theme" || value == "shapes" || value == "signs" || value == "faces" || value == "weather" }
+
+/// Sets `n` from a number between two others, and says whether it was one.
+priv fn within(mut n: f32, value: str, least: f32, most: f32) -> bool {
+    let got: f64 = std.num.parse_f64(value) ?? -1.0e9
+    if !(got >= least.to_f64() && got <= most.to_f64()) { return false }
+    n = got.to_f32()
+    true
+}
+
+pub fn is_theme_name(name: str) -> bool { is_theme_file("$name.css") }
+
+/// A theme given by its whole path, on a drive of this PC.
+pub fn theme_path(name: str) -> Option<str> {
+    if !name.ends_with(".css") || !(name.contains("\\") || name.contains("/")) { return .None }
+    local_dir(name)
+}
+
+priv fn Settings.take(mut s: Settings, key: str, value: str) -> bool {
+    match key {
+        "theme" => {
+            if theme_path(value) is .Some(path) {
+                s.theme = path
+                return true
+            }
+            let name: str = if value.ends_with(".css") { value[0u64..value.len() - 4u64].clone() } else { value.clone() }
+            if !is_theme_name(name) { return false }
+            s.theme = name
+        }
+        "appearance" => match value {
+            "dark" => { s.half = .Dark }
+            "light" => { s.half = .Light }
+            "system" => { s.half = .System }
+            _ => return false,
+        },
+        "font-size" => {
+            if value == "theme" {
+                s.font = 0.0
+                return true
+            }
+            let size: f64 = std.num.parse_f64(value) ?? 0.0
+            if !(size >= FONT_MIN.to_f64() && size <= FONT_MAX.to_f64()) { return false }
+            s.font = size.to_f32()
+        }
+        "shell" => return either(mut s.cmd_shell, value, "cmd", "powershell"),
+        "shell-integration" => return either(mut s.integration, value, "true", "false"),
+        "restore-session" => return either(mut s.restore, value, "true", "false"),
+        "restore-scrollback" => return either(mut s.scrollback, value, "true", "false"),
+        "tab-bar-position" => match value {
+            "left" => { s.tabs = .Some(Side.Left) }
+            "top" => { s.tabs = .Some(Side.Top) }
+            "bottom" => { s.tabs = .Some(Side.Bottom) }
+            _ => return false,
+        },
+        "tab-bar-width" => {
+            let w: f64 = std.num.parse_f64(value) ?? 0.0
+            if !(w >= 20.0 && w <= 4000.0) { return false }
+            s.tab_width = w.to_f32()
+        }
+        "tab-light" => return either(mut s.tab_light, value, "true", "false"),
+        "tab-trail" => match value {
+            "expanded" => { s.trail = .Expanded }
+            "always" => { s.trail = .Always }
+            "off" => { s.trail = .Off }
+            _ => return false,
+        },
+        "agent-marks" => return either(mut s.creatures, value, "emblems", "squares"),
+        "directory-bar" => match value {
+            "top" | "bottom" => {
+                s.heads = true
+                s.heads_below = value == "bottom"
+            }
+            "off" => { s.heads = false }
+            _ => return false,
+        },
+        "window-width" | "window-height" => {
+            let n: u64 = std.num.parse_u64(value) ?? 0u64
+            if key == "window-width" && (n < 10u64 || n > 1000u64) { return false }
+            if key == "window-height" && (n < 4u64 || n > 500u64) { return false }
+            if key == "window-width" { s.columns = n } else { s.rows = n }
+        }
+        "command" => { s.command = value.clone() }
+        "scrollback-limit-bytes" => {
+            let n: u64 = std.num.parse_u64(value) ?? std.u64.MAX
+            if n > 2_000_000_000u64 { return false }
+            s.history = n
+        }
+        "confirm-close" => return either(mut s.confirm_close, value, "true", "false"),
+        "file-links" => return either(mut s.file_links, value, "editor", "system"),
+        "desktop-notifications" => return either(mut s.notify, value, "true", "false"),
+        "changes-panel" => return either(mut s.panel_follows, value, "agent", "manual"),
+        "resume-agents" => match value {
+            "type" => { s.resume = .Type }
+            "run" => { s.resume = .Run }
+            "off" => { s.resume = .Off }
+            _ => return false,
+        },
+        "control" => match value {
+            "panes" | "all" | "off" => {
+                s.control = value != "off"
+                s.control_all = value == "all"
+            }
+            _ => return false,
+        },
+        "ci" => return either(mut s.ci, value, "auto", "off"),
+        "ports" => return either(mut s.ports, value, "auto", "off"),
+        "containers" => return either(mut s.containers, value, "auto", "off"),
+        "quick-terminal-hotkey" => {
+            if !value.is_empty() && hotkey(value) is .None { return false }
+            s.hotkey = value.clone()
+        }
+        "font-family" => { s.family = std.text.trim_matches(value, "\"").clone() }
+        "minimum-contrast" => return within(mut s.contrast, value, 1.0, 21.0),
+        "recency-glow" => return within(mut s.glow, value, 0.0, 4.0),
+        "recency-decay" => return within(mut s.glow_decay, value, 0.1, 100.0),
+        "pixel-mode" => {
+            if !either(mut s.pixelize, value, "threshold", "off") { return false }
+            s.pixel_said = true
+        }
+        "pixel-scale" => {
+            let n: u64 = std.num.parse_u64(value) ?? 0u64
+            if n < 1u64 || n > 8u64 { return false }
+            s.pixel_scale = n
+        }
+        "bitmap-font" => { s.bitmap_font = std.text.trim_matches(value, "\"").clone() }
+        "sprites" => return either(mut s.sprites, value, "true", "false"),
+        "sprite-scale" => return within(mut s.sprite_scale, value, 0.25, 8.0),
+        "tab-font-family" => { s.tab_family = std.text.trim_matches(value, "\"").clone() }
+        "tab-font-size" => return within(mut s.tab_font, value, 4.0, 100.0),
+        "tab-detail-font-size" => return within(mut s.detail_font, value, 4.0, 100.0),
+        "tab-bar-height" => return within(mut s.tab_height, value, 20.0, 4000.0),
+        "tab-folder" => return either(mut s.tab_folder, value, "true", "false"),
+        "status-symbols" => {
+            if !is_symbols(value) { return false }
+            s.symbols = value.clone()
+        }
+        "status-symbol-working" | "status-symbol-waiting" | "status-symbol-finished" | "status-symbol-failed" => {
+            if !is_symbols(value) { return false }
+            s.symbol[match key { "status-symbol-working" => 0u64, "status-symbol-waiting" => 1u64, "status-symbol-finished" => 2u64, _ => 3u64 }] = value.clone()
+        }
+        "theme-watch" => return either(mut s.theme_watch, value, "true", "false"),
+        "theme-rule" => {
+            let .Some(r) = read_rule(value) else { return false }
+            if s.rules.len() < 64u64 { s.rules.push(r) }
+        }
+        "window-directory" => return either(mut s.folder_in_title, value, "true", "false"),
+        "recaps" => return either(mut s.recaps, value, "true", "false"),
+        "scheduled-jobs" => return either(mut s.jobs, value, "true", "false"),
+        "update-checks" => {
+            s.updates_said = true
+            return either(mut s.updates, value, "true", "false")
+        }
+        "companion-withhold" => if s.withhold.len() < 200u64 { s.withhold.push(value.clone()) },
+        "companion-secret-file" => if s.secret_files.len() < 200u64 { s.secret_files.push(value.clone()) },
+        _ => return ELSEWHERE.contains(" $key "),
+    }
+    true
+}
+
+/// Whether there is such a setting: every one of them is in the new file's list,
+/// or is the Mac's alone.
+pub fn Settings.knows(key: str) -> bool { NEW_CONFIG.contains("# $key = ") || NEW_CONFIG.contains("\n$key = ") || NEW_CONFIG.contains("# $key =") || ELSEWHERE.contains(" $key ") }
+
+/// A bad line is reported and skipped; the rest of the file still counts.
+pub fn Settings.read(text: str) -> Settings {
+    let s: Settings = Settings {}
+    let number: u64 = 0u64
+    // A key with nothing after it takes back what the lines above it said.
+    let reset: Vec<(str, u64)> = []
+    for line in std.text.lines(text) {
+        number += 1u64
+        if setting_line(line) is .Some((k, v)) && v.is_empty() && line.contains("=") { reset.push((k, number)) }
+    }
+    number = 0u64
+    for line in std.text.lines(text) {
+        number += 1u64
+        let .Some((key, value)) = setting_line(line) else { continue }
+        if value.is_empty() && line.contains("=") && Settings.knows(key) { continue }
+        if reset.find_index(|r| r.0 == key && r.1 > number) is .Some(_) { continue }
+        if key == "experimental" {
+            if s.problem.is_empty() { s.problem = "Settings line $number can go: nothing is experimental any more, and tabs are on for everyone" }
+            continue
+        }
+        if !s.take(key, value) && s.problem.is_empty() {
+            s.problem = "Settings line $number is not understood: ${untrusted_text(line, 48u64)}"
+        }
+    }
+    s
+}
+
+/// `text` with one setting changed: its last line that sets `key`, which is the
+/// one that counts, or a new line at the end. Every other byte stays.
+pub fn with_setting(text: str, key: str, value: str) -> str {
+    let ending: str = if text.contains("\r\n") { "\r\n" } else { "\n" }
+    let from: u64 = 0u64
+    let hit: Option<(u64, u64)> = .None
+    while from < text.len() {
+        let next: u64 = from
+        while next < text.len() && text.byte(next) != '\n' { next += 1u64 }
+        let end: u64 = if next > from && text.byte(next - 1u64) == '\r' { next - 1u64 } else { next }
+        if setting_line(text[from..end].clone()) is .Some((k, _)) && k == key { hit = .Some((from, end)) }
+        from = next + 1u64
+    }
+    if hit is .Some((a, b)) { return "${text[0u64..a]}$key = $value${text[b..]}" }
+    let gap: str = if text.is_empty() || text.ends_with("\n") { "" } else { ending.clone() }
+    "$text$gap$key = $value$ending"
+}
+
+/// The lines of a settings file that set something.
+pub fn setting_lines(text: str) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    for line in std.text.lines(text) {
+        if setting_line(line) is .Some(l) { out.push(l) }
+    }
+    out
+}
+
+/// `text` with one more line, for a key that may be there more than once.
+pub fn with_line(text: str, key: str, value: str) -> str {
+    let ending: str = if text.contains("\r\n") { "\r\n" } else { "\n" }
+    "$text${if text.is_empty() || text.ends_with("\n") { "" } else { ending.clone() }}$key = $value$ending"
+}
+
+/// `text` without the lines that set `key`, or only those that set it to `value`.
+pub fn without_setting(text: str, key: str, value: Option<str>) -> str {
+    let out: str = ""
+    let from: u64 = 0u64
+    while from < text.len() {
+        let next: u64 = from
+        while next < text.len() && text.byte(next) != '\n' { next += 1u64 }
+        next = std.num.min(text.len(), next + 1u64)
+        let line: str = text[from..next].clone()
+        let goes: bool = if setting_line(line) is .Some((k, v)) { k == key && (value is .None || value == .Some(v)) } else { false }
+        if !goes { out.push(line) }
+        from = next
+    }
+    out
+}
+
+/// A key for the whole PC, as `ctrl+alt+t`: the key as Windows numbers it, and
+/// whether Ctrl, Alt, Shift and Windows go with it. One with no modifier would
+/// take a letter away from every other program.
+pub fn hotkey(text: str) -> Option<(u32, [bool; 4])> {
+    let with: [bool; 4] = [false, false, false, false]
+    let key: u32 = 0u32
+    for word in std.text.split(std.text.ascii_lower_str(text), "+") {
+        let w: str = word.trim()
+        match w {
+            "ctrl" | "control" => { with[0] = true }
+            "alt" | "opt" | "option" => { with[1] = true }
+            "shift" => { with[2] = true }
+            "win" | "super" | "cmd" => { with[3] = true }
+            _ => {
+                if key != 0u32 { return .None }
+                key = match w {
+                    "grave" | "`" => 0xC0u32,
+                    "space" => 0x20u32,
+                    "tab" => 9u32,
+                    "escape" | "esc" => 27u32,
+                    _ => named_key(w),
+                }
+                if key == 0u32 { return .None }
+            }
+        }
+    }
+    if key == 0u32 || !(with[0] || with[1] || with[3]) { return .None }
+    .Some((key, with))
+}
+
+priv fn named_key(w: str) -> u32 {
+    if w.len() == 1u64 {
+        let b: u8 = std.text.ascii_upper(w.byte(0u64))
+        return if (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') { b.to_u32() } else { 0u32 }
+    }
+    if !w.starts_with("f") { return 0u32 }
+    let n: u64 = std.num.parse_u64(w[1u64..].clone()) ?? 0u64
+    if n >= 1u64 && n <= 24u64 { 111u32 + n.to_u32() } else { 0u32 }
+}

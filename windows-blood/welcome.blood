@@ -1,0 +1,583 @@
+/// The first time: a window of its own, with no terminal behind it, as on the
+/// Mac (`docs/explainers/onboarding.md`). Five screens of choices beside a small
+/// Scry that is the real one, its panes fed by a script instead of by shells.
+///
+/// Each choice goes into the settings file as it is made, and one never made
+/// writes nothing. At the end the same window grows into the first terminal.
+namespace scry
+
+pub const GREET_W: f32 = 1080.0
+pub const GREET_H: f32 = 680.0
+pub const PREVIEW_W: f32 = 700.0
+pub const PREVIEW_H: f32 = 500.0
+priv const PREVIEW_X: f32 = 500.0
+priv const LAST_STEP: u64 = 4u64
+
+// What a click in the welcome means; `Msg.Greet` has one of these and a number.
+pub const G_NEXT: u64 = 0u64
+pub const G_BACK: u64 = 1u64
+pub const G_SKIP: u64 = 2u64
+pub const G_STEP: u64 = 3u64
+pub const G_THEME: u64 = 4u64
+pub const G_HALF: u64 = 5u64
+pub const G_FONT: u64 = 6u64
+pub const G_SIZE: u64 = 7u64
+pub const G_SYMBOLS: u64 = 8u64
+pub const G_SYMBOL: u64 = 9u64
+pub const G_SWITCH: u64 = 10u64
+
+priv const GREET_THEMES: [str; 4] = ["scry", "cozy", "cyberpunk", "fantasy"]
+pub const SYMBOL_SETS: [str; 5] = ["theme", "shapes", "signs", "faces", "weather"]
+priv const SYMBOL_KEYS: [str; 4] = ["working", "waiting", "finished", "failed"]
+/// The switches' keys, and the words of the file for on and off.
+priv const SWITCHES: [(str, str, str); 4] = [
+    ("desktop-notifications", "true", "false"), ("changes-panel", "agent", "manual"), ("recaps", "true", "false"), ("quick-terminal-hotkey", "ctrl+grave", ""),
+]
+
+pub struct Greeting {
+    /// Whether a terminal opens when it ends, rather than one being there.
+    pub opens: bool,
+    pub step: u64 = 0u64,
+    pub was: u64 = 0u64,
+    /// When the screen changed, and when the preview came or went.
+    pub turned: u64,
+    pub shifted: u64 = 0u64,
+    pub ending: u64 = 0u64,
+    /// The user has asked Windows for no animation.
+    pub still: bool = false,
+    /// The window's whole size; the model's is the preview's.
+    pub w: f32 = GREET_W,
+    pub h: f32 = GREET_H,
+    pub themes: Vec<str> = [],
+    /// Each theme's colours, in the half that is up.
+    pub colours: Vec<Palette> = [],
+    pub fonts: Vec<str> = [],
+    pub theme_font: str = "",
+    pub theme_size: f32 = 13.0,
+    /// What the settings file sets.
+    pub lines: Vec<(str, str)> = [],
+    pub half: Half = .Dark,
+    pub claude: bool = false,
+    pub icon: Option<ui.ImageId> = .None,
+    pub field: Option<ui.ImageId> = .None,
+    pub cells: Field,
+    /// Where the preview's script has got to, and when it goes on.
+    pub told: u64 = 0u64,
+    pub tell_at: u64 = 0u64,
+    /// The window's outer edges as it began to grow.
+    pub grew: Option<[i32; 4]> = .None,
+}
+
+pub fn Model.is_greeting(m: Model) -> bool { !m.greet.is_empty() }
+
+priv const SLIDE: u64 = 600u64 * MS
+priv const LEAVE: u64 = 140u64 * MS
+priv const ARRIVE: u64 = 1000u64 * MS
+// The end, from its beginning: the words go, the window grows, the terminal comes.
+priv const END_FADE: u64 = 280u64 * MS
+priv const END_GROW: u64 = 420u64 * MS
+priv const END_OPEN: u64 = 820u64 * MS
+pub const VEIL: u64 = 220u64 * MS
+
+/// Whether anything is under way that needs drawing again and again.
+pub fn Model.is_moving(m: Model) -> bool {
+    if m.greet.is_empty() { return m.veil > 0.0 }
+    let g: view Greeting = m.greet[0]
+    g.ending != 0u64 || g.cells.started != 0u64 || since(g.turned, m.now) < ARRIVE || since(g.shifted, m.now) < SLIDE
+}
+
+// ---- the pixel field
+
+pub const FIELD_COLS: u64 = 135u64
+pub const FIELD_ROWS: u64 = 85u64
+priv const CELL: f32 = 8.0
+priv const WAVE_SPEED: f32 = 1500.0
+priv const WAVE_TAIL: f32 = 170.0
+
+/// Squares of light behind everything, brightest at the lower right. A change of
+/// theme crosses them as a wave from wherever it was chosen.
+pub struct Field {
+    /// How lit each is at rest, and how late a wave is to reach it.
+    light: Vec<f32>,
+    lag: Vec<f32>,
+    /// The colours on screen, those the wave found, and how far off it began.
+    pub shown: Vec<u32>,
+    before: Vec<u32>,
+    reach: Vec<f32>,
+    far: f32 = 0.0,
+    pub started: u64 = 0u64,
+    page: u32 = 0u32,
+    accent: u32 = 0u32,
+    strength: f32 = 0.0,
+}
+
+/// The same numbers as the Mac's, which wrap around at 32 bits.
+pub fn field_hash(x: i64, y: i64) -> f32 {
+    let wrap: i64 = 0xFFFF_FFFFi64
+    let h: i64 = (x * 374_761_393i64 + y * 668_265_263i64) & wrap
+    h = ((h ^ (h >> 13i64)) * 1_274_126_177i64) & wrap
+    ((h ^ (h >> 16i64)) & 0xFFFFi64).to_f32() / 65_535.0
+}
+
+priv fn smooth(a: f32, b: f32, x: f32) -> f32 {
+    let t: f32 = std.f32.max(0.0, std.f32.min(1.0, (x - a) / (b - a)))
+    t * t * (3.0 - 2.0 * t)
+}
+
+priv fn noise(x: f32, y: f32) -> f32 {
+    let (ix, iy): (f32, f32) = (std.f32.floor(x), std.f32.floor(y))
+    let (u, w): (f32, f32) = (smooth(0.0, 1.0, x - ix), smooth(0.0, 1.0, y - iy))
+    let (cx, cy): (i64, i64) = (ix.to_i64(), iy.to_i64())
+    let top: f32 = field_hash(cx, cy) * (1.0 - u) + field_hash(cx + 1i64, cy) * u
+    let low: f32 = field_hash(cx, cy + 1i64) * (1.0 - u) + field_hash(cx + 1i64, cy + 1i64) * u
+    top * (1.0 - w) + low * w
+}
+
+/// How lit a square is, in quarters.
+pub fn field_light(x: u64, y: u64) -> f32 {
+    let (fx, fy): (f32, f32) = (x.to_f32(), y.to_f32())
+    let mist: f32 = noise(fx / 19.0, fy / 15.0) * 0.65 + noise(fx / 7.0, fy / 6.0) * 0.35
+    let place: f32 = smooth(0.35, 1.5, fx / (FIELD_COLS - 1u64).to_f32() * 0.95 + fy / (FIELD_ROWS - 1u64).to_f32() * 0.7)
+    let depth: f32 = std.f32.max(0.0, mist - 0.2) * 1.25 * place
+    std.f32.min(1.0, std.f32.floor(depth * 4.0 + field_hash(x.to_i64(), y.to_i64()) * 0.9) / 4.0)
+}
+
+pub fn Field.new(page: u32) -> Field {
+    let f: Field = Field { light: [], lag: [], shown: [], before: [], reach: [], page, accent: page }
+    for y in 0..FIELD_ROWS {
+        for x in 0..FIELD_COLS {
+            f.light.push(field_light(x, y))
+            f.lag.push((field_hash(x.to_i64() + 977i64, y.to_i64() + 311i64) - 0.5) * 70.0)
+            f.shown.push(page)
+        }
+    }
+    f
+}
+
+/// Starts a wave from a place, to these colours.
+pub fn Field.wave(mut f: Field, x: f32, y: f32, page: u32, accent: u32, strength: f32, still: bool, now: u64) {
+    f.page = page
+    f.accent = accent
+    f.strength = strength
+    f.before = f.shown.clone()
+    f.reach = []
+    f.far = 0.0
+    for i in 0..f.light.len() {
+        let (dx, dy): (f32, f32) = (((i % FIELD_COLS).to_f32() + 0.5) * CELL - x, ((i / FIELD_COLS).to_f32() + 0.5) * CELL - y)
+        let r: f32 = std.f32.sqrt(dx * dx + dy * dy) + f.lag[i]
+        f.reach.push(r)
+        f.far = std.f32.max(f.far, r)
+    }
+    f.started = std.num.max(1u64, now)
+    if still { f.settle() }
+}
+
+priv fn Field.settle(mut f: Field) {
+    for i in 0..f.light.len() { f.shown[i] = mix(f.page, f.accent, f.light[i] * f.strength) }
+    f.started = 0u64
+}
+
+/// Takes the squares on to now. Says whether any may have changed.
+pub fn Field.step(mut f: Field, now: u64) -> bool {
+    if f.started == 0u64 { return false }
+    let front: f32 = since(f.started, now).to_f32() / 1.0e9 * WAVE_SPEED
+    if front > f.far + WAVE_TAIL * 6.0 {
+        f.settle()
+        return true
+    }
+    for i in 0..f.light.len() {
+        let behind: f32 = front - f.reach[i]
+        if behind < 0.0 {
+            f.shown[i] = f.before[i]
+            continue
+        }
+        let base: u32 = mix(f.page, f.accent, f.light[i] * f.strength)
+        if behind > WAVE_TAIL * 6.0 {
+            f.shown[i] = base
+            continue
+        }
+        let glow: f32 = std.f32.exp(0.0 - behind / WAVE_TAIL) * 0.5 * (0.4 + 0.6 * f.light[i])
+        f.shown[i] = mix(base, f.accent, glow)
+    }
+    true
+}
+
+/// The squares as a picture, each `big` of the screen's pixels wide.
+pub fn Field.picture(f: Field, big: u64) -> std.bytes.Bytes {
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    let line: std.bytes.Bytes = std.bytes.Bytes.new()
+    for y in 0..FIELD_ROWS {
+        line.clear()
+        for x in 0..FIELD_COLS {
+            let c: u32 = f.shown[y * FIELD_COLS + x]
+            let at: u32 = 0xFF00_0000u32 | ((c & 0xFFu32) << 16u32) | (c & 0xFF00u32) | ((c >> 16u32) & 0xFFu32)
+            for _ in 0..big { line.push_u32_le(at) }
+        }
+        for _ in 0..big { out.push_bytes(line.view_of()) }
+    }
+    out
+}
+
+// ---- the preview
+
+/// What its first pane is told, and how long after the line before: an agent at
+/// work, over and over. The marks in the tabs come from the same reports as any
+/// agent's hooks send.
+priv fn script() -> Vec<(u64, str)> {
+    let (r, b, d): (str, str, str) = ("\x1b[0m", "\x1b[1m", "\x1b[2m")
+    let (red, green, yellow, purple, cyan): (str, str, str, str, str) = ("\x1b[31m", "\x1b[32m", "\x1b[33m", "\x1b[35m", "\x1b[36m")
+    let did: str = "$purple●$r $b"
+    [
+        (0u64, "\x1b[H\x1b[2J\x1b[3J\x1b[?25l$d>$r Add rate limiting to the API, with tests.\r\n\r\n"),
+        (1000u64, "${did}Read$r src/server.ts\r\n"),
+        (800u64, "${did}Edit$r src/server.ts  $d+4 -1$r\r\n"),
+        (400u64, "  $d 41$r $red- return route(request)$r\r\n  $d 41$r $green+ const key = apiKey(request)$r\r\n  $d 42$r $green+ if (!limits.take(key)) return$r\r\n  $d 43$r $green+   tooMany($yellow\"60 a minute\"$green)$r\r\n"),
+        (1200u64, "${did}Write$r tests/limiter.test.ts  $d+48$r\r\n"),
+        (1000u64, "\r\n  $d$$$r npm test\r\n"),
+        (900u64, "  $green✓$r tests/keys.test.ts\r\n"),
+        (250u64, "  $green✓$r tests/links.test.ts\r\n"),
+        (250u64, "  $green✓$r tests/limiter.test.ts\r\n"),
+        (250u64, "  ${b}31 passed$r $d(1.8s)$r\r\n\r\nSee ${cyan}docs/rate-limits.md$r for the limits."),
+        (12_000u64, ""),
+    ]
+}
+
+priv fn osc(text: str) -> str { "\x1b]$text\x1b\\" }
+
+/// Gives a pane text as if its program had printed it.
+priv fn recite(mut app: App, ti: u64, text: str, now: u64) needs { Desk } {
+    let id: u64 = app.m.tabs[ti].panes[0].id
+    let actions: Vec<ui.terminal.PaneAction> = []
+    app.m.tabs[ti].panes[0].state.feed(std.bytes.of_str(text), now, mut actions)
+    act(mut app, id, mut actions, now)
+    app.m.dirty = true
+}
+
+priv fn open_preview(mut app: App, now: u64) needs { Desk } {
+    let disk: str = "${std.sys.Env.var_non_empty("SystemDrive") ?? "C:"}\\"
+    for _ in 0..4u64 {
+        let size: vt.GridSize = app.metrics.grid_for(PREVIEW_W, PREVIEW_H)
+        let p: Pane = bare_pane(mut app, Start {}, disk, size, "", now)
+        p.ready = true
+        p.touched = true
+        let id: u64 = p.id
+        app.m.tabs.push(Tab { id, panes: [move p], slots: [Slot.Leaf(id)] })
+    }
+    app.m.active = 0u64
+    arrange(mut app, now)
+    let yellow: str = "\x1b[33m"
+    recite(mut app, 0u64, "${osc("2;◐ Add rate limiting")}${osc("7501;state=working:app=claude-code")}", now)
+    recite(mut app, 1u64, "${osc("2;Migrate the users table")}${osc("7501;state=blocked:kind=permission:app=claude-code")}${yellow}Run this command?\x1b[0m\r\n", now)
+    recite(mut app, 2u64, "${osc("2;Fix the flaky test")}${osc("7501;state=working:app=codex")}${osc("7501;state=done:app=codex")}", now)
+    recite(mut app, 3u64, "${osc("2;Deploy to staging")}${osc("7501;state=working:app=claude-code")}${osc("7501;state=error:app=claude-code")}", now)
+}
+
+// ---- who is new, and the window
+
+/// Whether nobody has used Scry here: it has not greeted them, and they have no
+/// settings. The mark goes down first: a fault in the welcome must not be one
+/// at every start.
+pub fn is_new_here(p: Places) -> bool needs { std.sys.Fs } {
+    if p.welcomed.is_empty() || is_file(p.welcomed) { return false }
+    let new: bool = !is_file(p.config)
+    write_file(p.welcomed, "") && new
+}
+
+/// Opens the welcome, or brings forward the one that is open.
+pub fn House.welcome(mut h: House, opens: bool, now: u64) -> bool needs { Desk } {
+    if h.apps.find_index(|a| a.m.is_greeting()) is .Some(i) {
+        h.come_forward(i)
+        return true
+    }
+    let s: Settings = h.settings_now()
+    if !h.make(GREET_W, GREET_H, s, "", now) { return false }
+    let i: u64 = h.apps.len() - 1u64
+    greet_up(mut h.apps[i], opens, now)
+    h.hold_again(i)
+    h.show(i, .None)
+    if h.apps[i].window != 0u64 { fix_size(h.apps[i].window, true) }
+    true
+}
+
+priv fn greet_up(mut app: App, opens: bool, now: u64) needs { Desk } {
+    let g: Greeting = Greeting { opens, turned: now, still: !animates(), cells: Field.new(app.m.palette.page) }
+    let have: Vec<str> = app.places.theme_names()
+    for t in GREET_THEMES { if have.contains(t) { g.themes.push(t.clone()) } }
+    let home: str = app.places.home.clone()
+    g.claude = !home.is_empty() && !usable_dir("$home\\.claude").is_empty()
+    let scale: f32 = app.metrics.scale_factor
+    let raw: str = "${folder_of(app.program)}\\icon.rgba"
+    let bytes: Vec<u8> = try { std.sys.Fs.read_regular_bounded(raw, 262_144u64)?.into_vec() } catch { std.sys.IoError { .. } => [] }
+    if bytes.len() == 262_144u64 {
+        let id: ui.ImageId = app.sh.upload_image(bytes, 256u64, 256u64)
+        if id.raw != 0u32 { g.icon = .Some(id) }
+    }
+    app.m.greet = [move g]
+    app.m.w = PREVIEW_W
+    app.m.h = PREVIEW_H
+    app.m.note = ""
+    let _ = app.sh.set_title("Welcome to Scry")
+    open_preview(mut app, now)
+    greet_reread(mut app, now)
+    start_wave(mut app, GREET_W / 2.0, GREET_H * 0.32, now)
+    let _ = scale
+}
+
+/// Takes up what the settings file says now.
+priv fn greet_reread(mut app: App, now: u64) needs { Desk } {
+    reread(mut app, now)
+    let text: str = read_file(app.places.config)
+    app.m.greet[0].lines = setting_lines(text)
+    app.m.greet[0].half = app.settings.half
+    app.m.look.tab_width = 196.0
+    app.m.greet[0].theme_font = app.m.skin.family.clone()
+    app.m.greet[0].theme_size = if app.m.skin.size >= FONT_MIN { app.m.skin.size } else { FONT_PT }
+    let light: bool = app.is_light()
+    let all: Vec<Palette> = []
+    for t in app.m.greet[0].themes {
+        all.push(match app.places.sheet(t, .None, light) { .Some(s) => Palette.of(s) ?? Palette.plain(), .None => Palette.plain() })
+    }
+    app.m.greet[0].colours = move all
+    // The theme's own font has a row of its own, and the one in use is there.
+    let fonts: Vec<str> = []
+    let own: str = if app.m.skin.family.is_empty() { "Cascadia Mono" } else { app.m.skin.family.clone() }
+    for f in FONTS {
+        if fonts.len() < 4u64 && f != own && has_font(f) { fonts.push(f.clone()) }
+    }
+    let mine: str = app.settings.family.clone()
+    if !mine.is_empty() && mine != own && !fonts.contains(mine) {
+        if fonts.len() == 4u64 { let _ = fonts.try_remove(3u64) }
+        fonts.push(mine)
+    }
+    for i in 0..fonts.len() { let _ = app.sh.font(SAMPLES + i.to_u8(), fonts[i], 0u8) }
+    let _ = app.sh.font(SAMPLES + 4u8, own, 0u8)
+    app.m.greet[0].fonts = move fonts
+    arrange(mut app, now)
+}
+
+priv fn start_wave(mut app: App, x: f32, y: f32, now: u64) {
+    let p: Palette = app.m.palette.clone()
+    let ending: bool = app.m.greet[0].ending != 0u64
+    let still: bool = app.m.greet[0].still
+    let strength: f32 = if ending { 0.0 } else if p.light { 0.22 } else { 0.34 }
+    app.m.greet[0].cells.wave(x, y, p.page, greet_ink(p).0, strength, still, now)
+    app.m.dirty = true
+}
+
+/// The accent as the welcome uses it, and what is written on it.
+priv fn greet_ink(p: Palette) -> (u32, u32) {
+    let accent: u32 = stand(p.accent, p.page, 3.0)
+    let on: u32 = if contrast(p.page, accent) >= 4.5 { p.page } else if contrast(0xFFFFFFu32, accent) >= contrast(0u32, accent) { 0xFFFFFFu32 } else { 0u32 }
+    (accent, on)
+}
+
+// ---- its turn
+
+/// Once a turn, in place of everything that goes on around real panes.
+pub fn greet_settings(mut app: App, now: u64) needs { Desk } {
+    if app.m.greet[0].tell_at <= now {
+        let all: Vec<(u64, str)> = script()
+        let k: u64 = app.m.greet[0].told % all.len()
+        let text: str = all[k].1.clone()
+        if !text.is_empty() { recite(mut app, 0u64, text, now) }
+        app.m.greet[0].told = k + 1u64
+        app.m.greet[0].tell_at = now + all[(k + 1u64) % all.len()].0 * MS
+    }
+    if app.m.greet[0].field is .None || app.m.greet[0].cells.started != 0u64 && since(app.painted, now) >= 15u64 * MS {
+        let _ = app.m.greet[0].cells.step(now)
+        app.painted = now
+        let big: u64 = std.num.max(1u64, (CELL * app.metrics.scale_factor + 0.5).to_u64())
+        let pixels: std.bytes.Bytes = app.m.greet[0].cells.picture(big)
+        let (w, tall): (u64, u64) = (FIELD_COLS * big, FIELD_ROWS * big)
+        let id: ui.ImageId = match app.m.greet[0].field {
+            .Some(old) => app.sh.replace_image(old, pixels.view_of(), w, tall),
+            .None => app.sh.upload_image(pixels.view_of(), w, tall),
+        }
+        app.m.greet[0].field = if id.raw != 0u32 { .Some(id) } else { .None }
+        app.m.dirty = true
+    }
+    if app.m.is_moving() { app.m.dirty = true }
+    if app.m.greet[0].ending != 0u64 { greet_leaves(mut app, now) }
+    if now >= app.next_config {
+        app.next_config = now + A_SECOND
+        let at: i64 = written_at(app.places.config)
+        if at != app.config_at { greet_reread(mut app, now) }
+    }
+}
+
+/// The end: the words fade, the squares clear, and the window grows to the size
+/// of the terminal that takes its place.
+priv fn greet_leaves(mut app: App, now: u64) needs { Desk } {
+    let t: u64 = since(app.m.greet[0].ending, now)
+    let opens: bool = app.m.greet[0].opens
+    if !opens {
+        if t >= END_FADE || app.m.greet[0].still { app.wishes.push(.Welcomed(false)) }
+        return
+    }
+    if t >= END_GROW && !app.headless && app.window != 0u64 && !app.m.greet[0].still {
+        if app.m.greet[0].grew is .None { app.m.greet[0].grew = window_place(app.window) }
+        if app.m.greet[0].grew is .Some(r) {
+            let s: f32 = app.metrics.scale_factor
+            let u: f32 = ease(since(END_GROW, t), END_OPEN - END_GROW)
+            let (dw, dh): (i32, i32) = (((1180.0 - GREET_W) * s * u).to_i32(), ((740.0 - GREET_H) * s * u).to_i32())
+            let _ = Windows.put(app.window, 0u64, r[0] - dw / 2i32, r[1] - dh / 2i32, r[2] - r[0] + dw, r[3] - r[1] + dh, 0x14u32)
+        }
+    }
+    if t >= END_OPEN || app.m.greet[0].still { app.wishes.push(.Welcomed(true)) }
+}
+
+/// Turns the welcome into the first terminal, or closes it.
+pub fn House.welcomed(mut h: House, i: u64, opens: bool, now: u64) needs { Desk } {
+    if !h.apps[i].m.is_greeting() { return }
+    if !opens {
+        h.apps[i].quit = true
+        return
+    }
+    h.hold(i)
+    if h.apps[i].m.greet[0].field is .Some(id) { h.apps[i].sh.release_image(id) }
+    if h.apps[i].m.greet[0].icon is .Some(id) { h.apps[i].sh.release_image(id) }
+    for ti in 0..h.apps[i].m.tabs.len() { h.apps[i].m.tabs[ti].panes[0].state.release_gpu_media(mut h.apps[i].sh) }
+    h.apps[i].m.tabs = []
+    h.apps[i].m.active = 0u64
+    h.apps[i].m.greet = []
+    h.apps[i].m.note = ""
+    h.apps[i].m.w = 1180.0
+    h.apps[i].m.h = 740.0
+    h.hold_again(i)
+    if h.apps[i].window != 0u64 { fix_size(h.apps[i].window, false) }
+    h.apps[i].dir = h.places.home.clone()
+    reread(mut h.apps[i], now)
+    if h.headless { handle(mut h.apps[i], ui.engine.HostEvent { kind: ui.engine.EV_RESIZE, mods: 0u32, a: 18_880i32, b: 11_840i32, t_ns: now }, "", now) } else { h.apps[i].sh.set_logical_size(1180u32, 740u32) }
+    size_to_cells(mut h.apps[i], now)
+    open_usual(mut h.apps[i], false, false, now)
+    set_hotkey(mut h.apps[i])
+    h.apps[i].m.veil = 1.0
+    h.apps[i].veiled = now
+}
+
+/// Lifts the plain page off the first terminal.
+pub fn lift_veil(mut app: App, now: u64) {
+    if app.m.veil <= 0.0 { return }
+    app.m.veil = std.f32.max(0.0, 1.0 - since(app.veiled, now).to_f32() / VEIL.to_f32())
+    app.m.dirty = true
+}
+
+// ---- what is done in it
+
+priv fn greet_go(mut app: App, step: u64, x: f32, y: f32, now: u64) {
+    let was: u64 = app.m.greet[0].step
+    if step == was || step > LAST_STEP { return }
+    app.m.greet[0].was = was
+    app.m.greet[0].step = step
+    app.m.greet[0].turned = now
+    if was == 0u64 || step == 0u64 { app.m.greet[0].shifted = now }
+    start_wave(mut app, x, y, now)
+}
+
+priv fn greet_ends(mut app: App, now: u64) {
+    if app.m.greet[0].ending != 0u64 { return }
+    app.m.greet[0].ending = std.num.max(1u64, now)
+    if app.m.greet[0].opens { start_wave(mut app, GREET_W / 2.0, GREET_H / 2.0, now) }
+}
+
+priv fn greet_write(mut app: App, e: FileEdit) needs { Desk } {
+    if !app.places.rewrite(e) { app.m.note = "Could not write to the settings file" }
+}
+
+priv fn put_or_drop(key: str, value: str, usual: str) -> FileEdit { if value == usual { .Unset(key.clone()) } else { .Set(key.clone(), value.clone()) } }
+
+pub fn greet_does(mut app: App, what: u64, n: u64, x: f32, y: f32, now: u64) needs { Desk } {
+    if app.m.greet[0].ending != 0u64 { return }
+    let step: u64 = app.m.greet[0].step
+    match what {
+        G_NEXT => if step == LAST_STEP { greet_ends(mut app, now) } else { greet_go(mut app, step + 1u64, x, y, now) },
+        G_BACK => if step > 0u64 { greet_go(mut app, step - 1u64, x, y, now) },
+        G_SKIP => greet_ends(mut app, now),
+        G_STEP => greet_go(mut app, n, x, y, now),
+        _ => {
+            app.m.note = ""
+            match what {
+                G_THEME => if n < app.m.greet[0].themes.len() {
+                    let name: str = app.m.greet[0].themes[n].clone()
+                    greet_write(mut app, put_or_drop("theme", name, "scry"))
+                },
+                G_HALF => greet_write(mut app, put_or_drop("appearance", match n { 1u64 => "light", 2u64 => "system", _ => "dark" }, "dark")),
+                G_FONT => {
+                    let e: FileEdit = if n == 0u64 { .Unset("font-family") } else if n <= app.m.greet[0].fonts.len() { .Set("font-family", app.m.greet[0].fonts[n - 1u64].clone()) } else { .Nothing }
+                    greet_write(mut app, e)
+                }
+                G_SIZE => {
+                    let to: f32 = app.asked_size() + (if n == 0u64 { -1.0 } else { 1.0 })
+                    if to < 9.0 || to > 24.0 { return }
+                    let own: bool = to == app.m.greet[0].theme_size
+                    greet_write(mut app, if own { .Unset("font-size") } else { .Set("font-size", "${to.to_u64()}") })
+                }
+                G_SYMBOLS => {
+                    for k in SYMBOL_KEYS { greet_write(mut app, .Unset("status-symbol-$k")) }
+                    greet_write(mut app, put_or_drop("status-symbols", SYMBOL_SETS[n % 5u64], "theme"))
+                }
+                G_SYMBOL => greet_write(mut app, .Set("status-symbol-${SYMBOL_KEYS[n % 4u64]}", SYMBOL_SETS[n / 4u64 % 5u64].clone())),
+                _ => {
+                    let (key, yes, no): (str, str, str) = (SWITCHES[n % 4u64].0.clone(), SWITCHES[n % 4u64].1.clone(), SWITCHES[n % 4u64].2.clone())
+                    let on: bool = app.m.switch_on(n % 4u64, app.settings)
+                    let usual: str = if n == 3u64 { no.clone() } else { yes.clone() }
+                    greet_write(mut app, put_or_drop(key, if on { no } else { yes }, usual))
+                }
+            }
+            greet_reread(mut app, now)
+            // Nobody else has it to try yet, and it may be another program's.
+            if what == G_SWITCH && n == 3u64 && app.m.greet[0].opens { set_hotkey(mut app) }
+            if what == G_THEME || what == G_HALF { start_wave(mut app, x, y, now) }
+        }
+    }
+    app.m.dirty = true
+}
+
+pub fn Model.switch_on(m: Model, n: u64, s: Settings) -> bool {
+    match n { 0u64 => s.notify, 1u64 => s.panel_follows, 2u64 => s.recaps, _ => !s.hotkey.is_empty() }
+}
+
+/// Every event of the welcome's window. None of them reaches the preview.
+pub fn greet_event(mut app: App, ev: ui.engine.HostEvent, now: u64) needs { Desk } {
+    let k: u32 = ev.kind
+    let (mx, my): (f32, f32) = (PREVIEW_X + PREVIEW_W / 2.0, GREET_H / 2.0)
+    match k {
+        ui.engine.EV_QUIT => if app.m.greet[0].ending != 0u64 { app.quit = true } else { greet_ends(mut app, now) },
+        ui.engine.EV_RESIZE => {
+            let (w, tall): (f32, f32) = (ev.a.to_f32() / 16.0, ev.b.to_f32() / 16.0)
+            if w <= 0.0 || tall <= 0.0 { return }
+            app.m.greet[0].w = w
+            app.m.greet[0].h = tall
+            app.scene.input_with(mut app.m, ui.Input.Resize { width: w, height: tall }, draw, on)
+            restyle(mut app, now)
+        }
+        ui.engine.EV_FOCUS | ui.engine.EV_BLUR => {
+            app.m.focused = k == ui.engine.EV_FOCUS
+            if app.m.focused && app.window == 0u64 { app.window = Windows.active_window() }
+        }
+        ui.engine.EV_KEY => match ev.a {
+            ui.engine.HOST_KEY_ENTER => greet_does(mut app, G_NEXT, 0u64, mx, my, now),
+            ui.engine.HOST_KEY_ESCAPE => greet_does(mut app, G_BACK, 0u64, mx, my, now),
+            _ => {}
+        },
+        ui.engine.EV_DOWN | ui.engine.EV_UP | ui.engine.EV_MOVE | ui.engine.EV_SCROLL => {
+            if k != ui.engine.EV_SCROLL {
+                app.px = ev.a.to_f32() / 16.0
+                app.py = ev.b.to_f32() / 16.0
+            }
+            let (x, y): (f32, f32) = (app.px, app.py)
+            let over: bool = app.m.greet[0].step > 0u64 && x >= PREVIEW_X
+            if k == ui.engine.EV_SCROLL || over && k != ui.engine.EV_UP { return }
+            if ui.engine.HostEvent.input(ev, x, y) is .Some(input) { app.scene.input_with(mut app.m, input, draw, on) }
+            let clicks: Vec<Msg> = std.mem.replace(mut app.m.clicks, [])
+            for c in clicks {
+                if c is .Greet(what, n) {
+                    greet_does(mut app, what, n, x, y, now)
+                    break
+                }
+            }
+            app.m.dirty = true
+        }
+        _ => {}
+    }
+}

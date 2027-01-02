@@ -1,0 +1,212 @@
+/// A theme's stylesheet: its rules, and looking a property up in them. It is the
+/// same format the Mac app reads (`docs/themes.md`).
+namespace scry
+
+/// One `property: value` of one rule.
+pub struct Decl {
+    pub rule: str,
+    pub key: str,
+    pub value: str,
+    /// Which half it is for: 0 both, 1 day, 2 night.
+    pub half: u8,
+}
+
+priv fn without_comments(text: str) -> str {
+    let out: str = ""
+    let i: u64 = 0u64
+    loop {
+        let from: u64 = std.text.find_from(text, "/*", i) ?? text.len()
+        out.push(text[i..from])
+        if from == text.len() { break }
+        let to: u64 = std.text.find_from(text, "*/", from + 2u64) ?? text.len()
+        if to == text.len() { break }
+        i = to + 2u64
+    }
+    out
+}
+
+pub fn declarations(raw: str) -> Vec<Decl> {
+    let text: str = without_comments(raw)
+    let out: Vec<Decl> = []
+    let rule: str = ""
+    let half: u8 = 0u8
+    let depth: u64 = 0u64
+    let from: u64 = 0u64
+    let quoted: bool = false
+    for i in 0..text.len() {
+        let b: u8 = text.byte(i)
+        if b == '"' { quoted = !quoted }
+        if quoted || (b != '{' && b != '}' && b != ';') { continue }
+        let piece: str = text[from..i].trim().clone()
+        from = i + 1u64
+        if b == '{' {
+            if piece.starts_with("@media") {
+                half = if piece.contains("light") { 1u8 } else if piece.contains("dark") { 2u8 } else { 3u8 }
+                depth += 1u64
+            } else {
+                rule = piece
+            }
+            continue
+        }
+        if !piece.is_empty() {
+            let at: u64 = piece.find(":") ?? piece.len()
+            if piece.starts_with("@") {
+                let gap: u64 = piece.find(" ") ?? piece.len()
+                out.push(Decl { rule: "@", key: piece[0u64..gap].clone(), value: std.text.trim_matches(piece[gap..].trim(), "\""), half: 0u8 })
+            } else if at < piece.len() && !rule.is_empty() {
+                out.push(Decl { rule: rule.clone(), key: piece[0u64..at].trim(), value: piece[at + 1u64..].trim(), half })
+            }
+        }
+        if b == '}' {
+            if !rule.is_empty() {
+                rule = ""
+            } else if depth > 0u64 {
+                depth -= 1u64
+                half = 0u8
+            }
+        }
+    }
+    out
+}
+
+/// The file a theme builds on, by its name in the same folder.
+pub fn theme_base(text: str) -> Option<str> {
+    for d in declarations(text) {
+        if d.rule == "@" && d.key == "@import" && is_theme_file(d.value) { return .Some(d.value.clone()) }
+    }
+    .None
+}
+
+/// A plain file name ending `.css`: never a path, which could lead anywhere.
+pub fn is_theme_file(name: str) -> bool {
+    if name.len() < 5u64 || name.len() > 64u64 || !name.ends_with(".css") { return false }
+    for i in 0..name.len() {
+        let b: u8 = std.text.ascii_lower(name.byte(i))
+        if !((b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') || b == '-' || b == '_' || b == '.' || b == ' ') { return false }
+    }
+    !name.starts_with(".")
+}
+
+pub fn hex(text: str) -> Option<u32> {
+    if !text.starts_with("#") { return .None }
+    let digits: str = ""
+    for i in 1..text.len() {
+        let b: u8 = std.text.ascii_lower(text.byte(i))
+        if !((b >= '0' && b <= '9') || (b >= 'a' && b <= 'f')) { return .None }
+        digits.push_byte(b)
+        if text.len() <= 5u64 { digits.push_byte(b) }
+    }
+    if digits.len() != 6u64 && digits.len() != 8u64 { return .None }
+    let n: u32 = 0u32
+    for i in 0..6u64 {
+        let b: u8 = digits.byte(i)
+        n = n * 16u32 + (if b <= '9' { b - '0' } else { b - 'a' + 10u8 }).to_u32()
+    }
+    .Some(n)
+}
+
+pub struct Sheet { pub all: Vec<Decl>, pub light: bool }
+
+priv fn Sheet.counts(s: Sheet, d: Decl) -> bool { d.half == 0u8 || d.half == (if s.light { 1u8 } else { 2u8 }) }
+
+/// The last value that applies, a half's own over one for both.
+pub fn Sheet.value(s: Sheet, rule: str, key: str) -> Option<str> {
+    let found: Option<str> = .None
+    let own: bool = false
+    for d in s.all {
+        if d.rule != rule || d.key != key || !s.counts(d) || (own && d.half == 0u8) { continue }
+        own = d.half != 0u8
+        found = .Some(d.value.clone())
+    }
+    found
+}
+
+/// `#rrggbb`, `var(--name)` or `light-dark(day, night)`, one inside another.
+pub fn Sheet.colour(s: Sheet, value: str, depth: u64) -> Option<u32> {
+    let v: str = value.trim()
+    if depth > 8u64 { return .None }
+    if v.starts_with("var(") && v.ends_with(")") {
+        let name: str = v[4u64..v.len() - 1u64].trim()
+        let .Some(next) = s.value(":root", name) else { return .None }
+        return s.colour(next, depth + 1u64)
+    }
+    if v.starts_with("light-dark(") && v.ends_with(")") {
+        let inside: str = v[11u64..v.len() - 1u64].clone()
+        let at: u64 = inside.find(",") ?? inside.len()
+        if at == inside.len() { return .None }
+        return s.colour(if s.light { inside[0u64..at].clone() } else { inside[at + 1u64..].clone() }, depth + 1u64)
+    }
+    hex(v)
+}
+
+pub fn Sheet.of(s: Sheet, rule: str, key: str, other: u32) -> u32 {
+    match s.value(rule, key) {
+        .Some(v) => s.colour(v, 0u64) ?? other,
+        .None => other,
+    }
+}
+
+/// A property of the most particular rule that has it: `sprite.pane:working`
+/// before `sprite.pane`.
+pub fn Sheet.near(s: Sheet, rules: Vec<str>, key: str) -> Option<str> {
+    for r in rules {
+        if s.value(r, key) is .Some(v) { return .Some(v) }
+    }
+    .None
+}
+
+/// A number, kept within what the property allows.
+pub fn Sheet.number(s: Sheet, rules: Vec<str>, key: str, other: f32, least: f32, most: f32) -> f32 {
+    let .Some(text) = s.near(rules, key) else { return other }
+    let n: f64 = std.num.parse_f64(text) ?? other.to_f64()
+    if !(n == n) { return other }
+    std.f32.min(most, std.f32.max(least, n.to_f32()))
+}
+
+pub fn Sheet.word(s: Sheet, rules: Vec<str>, key: str, other: str) -> str {
+    match s.near(rules, key) { .Some(v) => std.text.trim_matches(v, "\"").clone(), .None => other.clone() }
+}
+
+pub fn Sheet.yes(s: Sheet, rules: Vec<str>, key: str) -> bool { s.near(rules, key) == .Some("true") }
+
+/// A list of colours, each of which may be a `var()` or a `light-dark()`.
+pub fn Sheet.colours(s: Sheet, rules: Vec<str>, key: str) -> Vec<u32> {
+    let out: Vec<u32> = []
+    let .Some(text) = s.near(rules, key) else { return out }
+    let word: str = ""
+    let deep: u64 = 0u64
+    for i in 0..text.len() {
+        let b: u8 = text.byte(i)
+        if b == '(' { deep += 1u64 }
+        if b == ')' && deep > 0u64 { deep -= 1u64 }
+        if deep == 0u64 && (b == ' ' || b == '\n' || b == '\r' || b == '\t') {
+            if s.colour(word, 0u64) is .Some(c) { out.push(c) }
+            word = ""
+        } else {
+            word.push_byte(b)
+        }
+    }
+    if s.colour(word, 0u64) is .Some(c) { out.push(c) }
+    out
+}
+
+/// One colour of a rule, if it has one.
+pub fn Sheet.ink(s: Sheet, rules: Vec<str>, key: str) -> Option<u32> {
+    let .Some(v) = s.near(rules, key) else { return .None }
+    s.colour(v, 0u64)
+}
+
+/// The rules of `text` read over `base`. A file either names is made whole
+/// here, while it is known which folder the naming was done in. One that
+/// climbs out of that folder is dropped.
+pub fn Sheet.read(base: str, text: str, folder: str, light: bool) -> Sheet {
+    let all: Vec<Decl> = declarations(base)
+    all.append_move(declarations(text))
+    for i in 0..all.len() {
+        if all[i].key != "source" && all[i].key != "bitmap-font" { continue }
+        let file: str = std.text.trim_matches(all[i].value, "\"").clone()
+        let fine: bool = !file.is_empty() && !file.contains("..") && !file.contains(":") && !file.starts_with("/") && !file.starts_with("\\")
+        all[i].value = if fine && !folder.is_empty() { "$folder\\${std.text.replace(file, "/", "\\")}" } else { "" }
+    }
+    Sheet { all: move all, light }
+}

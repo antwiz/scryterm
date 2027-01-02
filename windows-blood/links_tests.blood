@@ -1,0 +1,28 @@
+namespace scry
+
+test "a web link opens, and a file is only shown" {
+    assert opening(.Url("https://example.com/a?b=c#d"), "") == .Address("https://example.com/a?b=c#d")
+    assert opening(.Url("HTTP://localhost:3000"), "") == .Address("HTTP://localhost:3000")
+    assert opening(.Url("mailto:a@example.com"), "") == .Address("mailto:a@example.com")
+    assert opening(.File { path: "C:\\src\\main.rs", line: .Some(3u64), col: .None }, "C:\\src") == .Place("C:\\src\\main.rs")
+    assert opening(.File { path: "/D:/src/run.exe", line: .None, col: .None }, "C:\\src") == .Place("D:\\src\\run.exe")
+}
+
+test "nothing opens that could run, or that reaches another machine" {
+    for uri in ["javascript:alert(1)", "ms-settings:display", "search-ms:query=x", "file://server/share/x", "file:///home/me/x", "file:///%5C%5Cserver/x", "file:///C:/a%22b", "file:///C:/a%zz", "\\\\server\\share",
+        "https://a\nb", "https://a\" --flag", "https://a b", "https://", "https:a", "mailto:", "calc.exe", ""] {
+        assert opening(.Url(uri.clone()), "C:\\src") == .Nothing
+    }
+    for path in ["\\\\server\\share\\x", "//server/share/x", "/home/me/x", "~/x", "\\x", "D:x", "C:\\a\" \"b", ""] {
+        assert opening(.File { path: path.clone(), line: .None, col: .None }, "C:\\src") == .Nothing
+    }
+}
+
+test "a file is found from an address, and from the pane's folder" {
+    assert opening(.Url("file:///C:/a%20b/%E6%97%A5.md"), "") == .Place("C:\\a b\\日.md")
+    assert opening(.Url("file:///C:/c++/a"), "") == .Place("C:\\c++\\a")
+    assert opening(.Url("file://localhost/C:/x.exe"), "") == .Place("C:\\x.exe")
+    assert opening(.File { path: "src/main.rs", line: .Some(3u64), col: .None }, "C:\\scry") == .Place("C:\\scry\\src\\main.rs")
+    assert opening(.File { path: "x.md", line: .None, col: .None }, "D:\\") == .Place("D:\\x.md")
+    assert opening(.File { path: "x.md", line: .None, col: .None }, "") == .Nothing
+}

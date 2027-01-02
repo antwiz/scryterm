@@ -1,0 +1,51 @@
+namespace scry
+
+priv const SECOND: u64 = 1_000_000_000u64
+
+test "every creature is a whole drawing, and no two are alike" {
+    let seen: Vec<str> = []
+    for i in 0..CREATURES {
+        let art: str = creature(i)
+        assert art.len() == CREATURE_W * CREATURE_H
+        assert !seen.contains(art)
+        seen.push(art)
+    }
+}
+
+test "a subagent is listed while it runs and gone when it stops" {
+    let subs: Vec<Sub> = []
+    note_sub(mut subs, "agents/a", "Explore", .Working, 5u64)
+    note_sub(mut subs, "agents/b", "", .Working, 6u64)
+    note_sub(mut subs, "agents/a", "", .Waiting, 7u64)
+    assert subs.len() == 2u64 && subs[0u64].name == "Explore" && subs[0u64].mood == Mood.Waiting && subs[0u64].since == 5u64
+    note_sub(mut subs, "agents/a", "", .Clear, 8u64)
+    assert subs.len() == 1u64 && subs[0u64].name == "subagent"
+    for i in 0..100u64 { note_sub(mut subs, "x$i", "", .Working, 9u64) }
+    assert subs.len() == SUBS_MAX
+}
+
+test "the trail says how the last minutes went" {
+    let t: Trail = Trail.new()
+    let hour: u64 = 3600u64 * SECOND
+    t.note(.Working, hour)
+    t.note(.Waiting, hour + 30u64 * SECOND)
+    t.note(.Working, hour + 60u64 * SECOND)
+    t.note(.Done, hour + 62u64 * SECOND)
+    let bars: Vec<Bar> = t.bars(hour + 65u64 * SECOND)
+    assert bars.len() == TRAIL_MINUTES
+    assert bars[18u64] == Bar { worked: 3u64, waited: 3u64, ended: .Idle }
+    assert bars[19u64] == Bar { worked: 1u64, waited: 0u64, ended: .Done }
+    assert bars[0u64] == Bar { worked: 0u64, waited: 0u64, ended: .Idle }
+}
+
+test "a long trail does not grow" {
+    let t: Trail = Trail.new()
+    for i in 0..5000u64 { t.note(if i % 2u64 == 0u64 { .Working } else { .Done }, i * 30u64 * SECOND) }
+    assert t.turns.len() < 60u64
+}
+
+test "an agent is known by how it writes its title" {
+    assert titled_agent("✳ fix the build") == "claude-code"
+    assert titled_agent("⠋ thinking") == "codex"
+    assert titled_agent("vim notes.md") == ""
+}

@@ -1,0 +1,867 @@
+/// The window's panes and tabs: opening, closing and arranging them, and what
+/// their programs ask for.
+namespace scry
+
+/// All that running the window takes.
+pub bundle Desk = {
+    ui.WindowHost, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random,
+    WindowsShell, Processes, Pipes, Windows, Gdi, Shaping, WindowsClock, Crypt, Sockets, Ears,
+}
+
+pub const FONT_PT: f32 = 13.0
+pub const MS: u64 = 1_000_000u64
+
+pub struct Session {
+    pub pane: u64,
+    pub local: ui.terminal.LocalSession,
+}
+
+/// What the pointer has hold of, from its press to its release.
+@derive(Copy)
+pub enum Hold {
+    Nothing,
+    /// The tabs, the panel, a pane's header or a card.
+    Chrome,
+    /// Text in a pane, which gets the drag wherever the pointer goes.
+    Text(u64),
+    /// The line between two panes, by its slot in the tab's layout.
+    Between(u64),
+    /// The edge of the sidebar.
+    Edge,
+    /// A tab, a pane or a section, on its way somewhere.
+    Carried,
+    /// The text of a file.
+    Page(u64),
+}
+
+pub struct App {
+    pub sh: ui.Window,
+    pub scene: ui.Scene<Msg>,
+    pub m: Model,
+    pub sessions: Vec<Session>,
+    pub tracker: ui.terminal.InputTracker,
+    pub metrics: ui.terminal.CellMetrics,
+    pub font: f32,
+    pub bold: u8,
+    pub italic: u8 = ui.FACE_MONO,
+    pub dir: str,
+    pub settings: Settings,
+    pub places: Places,
+    /// Whether this Scry is the one whose tabs are brought back, and which runs
+    /// the scheduled jobs; and whether this is its first window.
+    pub keeps_session: bool = false,
+    pub first: bool = false,
+    /// The one that drops from the top of the screen.
+    pub quick: bool = false,
+    /// What it asks of the house, and the panes that other windows have.
+    pub wishes: Vec<Wish> = [],
+    pub elsewhere: Vec<Elsewhere> = [],
+    /// Nothing in it minds Scry closing.
+    pub agreed: bool = false,
+    pub jobs_seen: u64 = 0u64,
+    pub next_follow: u64 = 0u64,
+    /// When the welcome's squares were last painted, and the first terminal shown.
+    pub painted: u64 = 0u64,
+    pub veiled: u64 = 0u64,
+    /// A question to put once nobody is typing.
+    pub asks_updates: bool = false,
+    pub headless: bool,
+    /// Run from a script, with the settings and session of a real one.
+    pub driven: bool = false,
+    /// Stands in for the clipboard when there is no window.
+    pub clip: str = "",
+    /// What the card up asks about running.
+    pub line: str = "",
+    pub next_id: u64 = 1u64,
+    pub px: f32 = 0.0,
+    pub py: f32 = 0.0,
+    pub hold: Hold = .Nothing,
+    /// What the press on the tabs, a header or the panel would drag.
+    pub grip: Option<Grip> = .None,
+    /// The tab the pointer is on, and since when.
+    pub over: Option<u64> = .None,
+    pub over_since: u64 = 0u64,
+    pub resting: Resting = Resting {},
+    /// When the pointer was last on the tab of the card that is up, or on the card.
+    pub card_touched: u64 = 0u64,
+    /// Since when the pointer has been on, or off, what opens the news.
+    pub news_since: u64 = 0u64,
+    pub news_near: bool = false,
+    /// When the edge of the tabs was last pressed.
+    pub edge_at: u64 = 0u64,
+    pub cursor: ui.PointerCursor = .Default,
+    pub shown_title: str = "",
+    pub last_active: u64 = 0u64,
+    pub last_frame: u64 = 0u64,
+    pub quit: bool = false,
+    pub program: str = "",
+    /// The window as Windows knows it, once it has been in front.
+    pub window: u64 = 0u64,
+    pub hidden: bool = false,
+    pub noticed_at: u64 = 0u64,
+    /// The pane it is about, and the window that hears of clicks on it.
+    pub noticed_pane: u64 = 0u64,
+    pub ear: u64 = 0u64,
+    /// The name of the pipe that panes' programs ask through, or nothing.
+    pub door: str = "",
+    pub errands: Vec<Running>,
+    /// When each section of the panel is next to be asked about.
+    pub due: [u64; 8] = [0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64],
+    pub next_processes: u64 = 0u64,
+    pub network_at: u64 = 0u64,
+    pub lan_at: u64 = 0u64,
+    pub events_due: u64 = 0u64,
+    /// What each program in a pane was started with, by its number and name.
+    pub lines: Vec<(u32, str, str)> = [],
+    pub next_config: u64 = 0u64,
+    pub config_at: i64 = 0i64,
+    pub told: Vec<Told>,
+    pub sched: Scheduler,
+    pub looked_at_files: u64 = 0u64,
+    pub last_find: str = "",
+    /// Pictures on the graphics card, for sprites and ornaments.
+    pub pictures: Vec<Picture> = [],
+    pub emoji: Vec<EmojiPic> = [],
+    pub emoji_font: EmojiFont = EmojiFont {},
+    pub theme_at: i64 = 0i64,
+    /// The user asked whether there is a newer Scry, and is owed an answer.
+    /// The note that is up, and since when.
+    pub noted: str = "",
+    pub noted_at: u64 = 0u64,
+    pub asked_new: bool = false,
+    pub renewal: Renewal = Renewal {},
+    pub next_day: u64 = 0u64,
+    /// The face of the terminal's letters, and what the fonts were loaded for.
+    pub mono: u8 = ui.FACE_MONO,
+    pub fonts_key: str = "",
+    pub fonts_made: u64 = 0u64,
+    /// The one size a pixel font is sharp at, or 0.
+    pub pixel_size: f32 = 0.0,
+}
+
+pub fn since(then: u64, now: u64) -> u64 { if now > then { now - then } else { 0u64 } }
+
+// ---- glyphs
+
+pub fn measure(sh: ui.Window, size: f32, face: u8, headless: bool) -> ui.terminal.CellMetrics needs { ui.WindowHost } {
+    let base: ui.terminal.CellMetrics = ui.terminal.CellMetrics.default_mono()
+    let scale: f32 = if headless {
+        2.0
+    } else {
+        match sh.window_display() {
+            .Some(d) => if d.scale > 0.0 { d.scale * std.f32.max(0.1, sh.ui_scale()) } else { 1.0 },
+            .None => 1.0,
+        }
+    }
+    let ten: f32 = sh.measure_text("MMMMMMMMMM", size, face, "")
+    let ratio: f32 = size / FONT_PT
+    let cell_w: f32 = if ten > 10.0 { ten / 10.0 } else { base.cell_w * ratio }
+    match sh.font_metrics(size, face) {
+        .Some(f) => if f.valid() {
+            ui.terminal.CellMetrics { cell_w, cell_h: if face == MONO { f.line_h() * 1.0 } else { f.line_h() * 1.12 }, ascent: f.ascent, descent: f.descent, scale_factor: scale, ..base }
+        } else {
+            ui.terminal.CellMetrics { cell_w, cell_h: base.cell_h * ratio, scale_factor: scale, ..base }
+        },
+        .None => ui.terminal.CellMetrics { cell_w, cell_h: base.cell_h * ratio, scale_factor: scale, ..base },
+    }
+}
+
+// ---- shells
+
+pub fn App.is_light(app: App) -> bool needs { Windows } {
+    match app.settings.half { .Dark => false, .Light => true, .System => is_windows_light() }
+}
+
+pub fn kind_of(p: Palette) -> ui.terminal.ThemeKind { if p.light { ui.terminal.ThemeKind.Light } else { ui.terminal.ThemeKind.Dark } }
+
+/// What a pane is drawn with, apart from its colours.
+@derive(Copy)
+pub struct Dress {
+    pub mono: u8,
+    pub bold: u8,
+    pub contrast: f32,
+    pub paper: bool,
+    pub icons: bool,
+    pub metrics: ui.terminal.CellMetrics,
+    pub size: f32,
+}
+
+pub fn App.dress(app: App) -> Dress needs { ui.WindowHost } {
+    Dress {
+        mono: app.mono, bold: app.bold, contrast: app.m.skin.least_contrast, paper: app.m.skin.paper > 0.0 || app.m.skin.vignette > 0.0,
+        icons: app.sh.has_cap(ui.CAP_ICONS), metrics: app.metrics, size: app.font,
+    }
+}
+
+pub fn Dress.put(d: Dress, mut s: ui.terminal.PaneState, c: Palette, own: bool) {
+    s.mono_face = d.mono
+    s.bold_face = d.bold
+    s.italic_face = d.mono
+    s.bold_italic_face = d.bold
+    s.min_contrast = d.contrast
+    // Paper shows through, except under a theme of the pane's own.
+    s.bg_alpha = if d.paper && !own { 0.0 } else { 1.0 }
+    s.color_emoji_icons = d.icons
+    s.set_metrics(d.metrics, d.size)
+    s.set_custom_theme(c.terminal(), kind_of(c))
+    if c.makes_cube {
+        let cube: Vec<u32> = cube_of(c)
+        for i in 0..cube.len() { s.term.palette.set(vt.ColorTarget.Palette((i + 16u64).to_u8()), srgb(cube[i])) }
+    }
+    s.dirty = true
+}
+
+pub fn say(mut p: Pane, text: str, now: u64) {
+    let ignored: Vec<ui.terminal.PaneAction> = []
+    p.state.feed(std.bytes.of_str(text), now, mut ignored)
+}
+
+/// The shell just started: the newest of this program's own, of that name, that
+/// no pane has. Blood starts it and does not say which process it is.
+priv fn new_shell(app: App, cmd_shell: bool) -> u32 needs { Processes } {
+    let own: u32 = Processes.own_id()
+    let name: str = if cmd_shell { "cmd" } else { "powershell" }
+    let found: u32 = 0u32
+    for p in processes() {
+        if p.parent != own || p.name != name { continue }
+        let taken: bool = app.elsewhere.find_index(|e| e.pid == p.pid) is .Some(_)
+        for t in app.m.tabs {
+            for q in t.panes {
+                if q.pid == p.pid { taken = true }
+            }
+        }
+        if !taken { found = p.pid }
+    }
+    found
+}
+
+/// How many rows fit in so many bytes of history.
+fn history_rows(bytes: u64, size: vt.GridSize) -> u64 {
+    let one: u64 = std.num.max(1u64, vt.default_scrollback_bytes(size.rows, size.cols, 1000u64) / 1000u64)
+    std.num.min(std.num.max(bytes / one, 100u64), 1_000_000u64)
+}
+
+/// A pane with no program in it yet.
+pub fn bare_pane(mut app: App, start: Start, dir: str, size: vt.GridSize, token: str, now: u64) -> Pane needs { ui.WindowHost } {
+    let id: u64 = app.next_id
+    app.next_id += 1u64
+    let state: ui.terminal.PaneState = ui.terminal.PaneState.with_scrollback(size.rows, size.cols, kind_of(app.m.palette), history_rows(app.settings.history, size), ui.terminal.HostPlatform.Other)
+    app.dress().put(mut state, app.m.palette, false)
+    Pane {
+        id, state: move state, notices: NoticeScan.new(), subs: [], trail: Trail.new(),
+        title: if start.cmd_shell { "Command Prompt" } else { "PowerShell" },
+        cmd_shell: start.cmd_shell,
+        dir: dir.clone(),
+        token: token.clone(),
+        since: now,
+        // Without its part in the prompt a shell never says that it is ready.
+        ready: !app.settings.integration,
+        born: now,
+        first: start.first.clone(),
+        opened: start.opened,
+    }
+}
+
+/// A pane the size of `room`, with its shell started.
+priv fn open_pane(mut app: App, start: Start, room: Area, now: u64) -> Pane needs { Desk } {
+    let wanted: str = if !start.dir.is_empty() {
+        start.dir.clone()
+    } else if app.m.active < app.m.tabs.len() {
+        app.m.tabs[app.m.active].panes[app.m.tabs[app.m.active].focus].dir.clone()
+    } else {
+        app.dir.clone()
+    }
+    let dir: str = usable_dir(wanted)
+    let size: vt.GridSize = app.metrics.grid_for(room.w, room.h)
+    let token: str = random_word()
+    let id: u64 = app.next_id
+    let env: Vec<(str, str)> = [("SCRY_PANE_ID", "$id")]
+    if !app.door.is_empty() && !token.is_empty() {
+        env.push(("SCRY_SOCKET", app.door.clone()))
+        env.push(("SCRY_PANE_TOKEN", token.clone()))
+        // Last, so that nothing of the user's is hidden by it.
+        env.push(("PATH", "${std.sys.Env.var_non_empty("PATH") ?? ""};${folder_of(app.program)}"))
+    }
+    let pane: Pane = bare_pane(mut app, start, dir, size, token, now)
+    if !start.before.is_empty() {
+        say(mut pane, start.before, now)
+        // The console clears the screen as it starts, so what was here has to
+        // be above it by then.
+        let push: str = "\x1b[0m"
+        for _ in 0..size.rows { push.push("\r\n") }
+        say(mut pane, push, now)
+    }
+    let opened: Result<ui.terminal.LocalSession, std.sys.IoError> = try {
+        .Ok(start_session(start, dir, size, app.settings.integration, env, app.headless || std.sys.Env.var_non_empty("SCRY_TESTING") is .Some(_))?)
+    } catch {
+        err => .Err(err),
+    }
+    match move opened {
+        .Ok(local) => {
+            app.sessions.push(Session { pane: id, local: move local })
+            pane.pid = new_shell(app, start.cmd_shell)
+        }
+        .Err(err) => {
+            pane.exited = true
+            pane.turn.mood = Mood.Failed
+            say(mut pane, "Could not start the shell: ${std.text.show(err)}\r\nPress Enter to close this pane.", now)
+        }
+    }
+    place_pane(mut pane)
+    pane
+}
+
+/// Looks up the repository a pane is in now.
+pub fn place_pane(mut p: Pane) needs { std.sys.Fs } {
+    p.root = ""
+    p.branch = ""
+    p.worktree = ""
+    if find_repo(p.dir) is .Some((root, git)) {
+        p.branch = head_branch(read_file("$git\\HEAD"))
+        if git != "$root\\.git" { p.worktree = folder_name(root) ?? "" }
+        p.root = root
+    }
+}
+
+pub fn session_of(app: App, pane: u64) -> Option<u64> { app.sessions.find_index(|s| s.pane == pane) }
+
+pub fn send(mut app: App, pane: u64, bytes: [u8]) needs { pty.PtySys, std.os.Libc } {
+    let .Some(i) = session_of(app, pane) else { return }
+    // A failed write means the shell is going; the read side hears of it and
+    // closes the pane.
+    let _ = try { app.sessions[i].local.send(bytes)? } catch { std.sys.IoError { .. } => 0u64 }
+}
+
+pub fn tell_reflowed(mut app: App, ti: u64, pi: u64, now: u64, typing: bool) needs { pty.PtySys, std.os.Libc } {
+    if app.m.tabs[ti].panes[pi].editor.take_due(now, typing) {
+        let id: u64 = app.m.tabs[ti].panes[pi].id
+        send(mut app, id, std.bytes.of_str(REFLOWED_KEY))
+    }
+}
+
+priv fn end_session(mut app: App, pane: u64) needs { pty.PtySys, std.os.Libc } {
+    let .Some(i) = session_of(app, pane) else { return }
+    if app.sessions.try_remove(i) is .Some(s) {
+        let Session { local, .. } = move s
+        let _ = local.kill_and_close()
+    }
+}
+
+// ---- the clipboard
+
+/// Only one program can have the clipboard open, and Windows' own history opens
+/// it after every copy. A single try would lose a paste made right after one.
+priv const CLIPBOARD_TRIES: u64 = 12u64
+
+priv fn clipboard_text(sh: ui.Window) -> Option<str> needs { ui.WindowHost, std.sys.Clock } {
+    for _ in 0..CLIPBOARD_TRIES {
+        if sh.clipboard_read() is .Some(text) && !text.is_empty() { return .Some(text) }
+        std.sys.Clock.sleep(std.time.millis(8i64))
+    }
+    .None
+}
+
+pub fn copy_text(sh: ui.Window, text: str) needs { ui.WindowHost, std.sys.Clock } {
+    for _ in 0..CLIPBOARD_TRIES {
+        if sh.clipboard_write(text) { return }
+        std.sys.Clock.sleep(std.time.millis(8i64))
+    }
+}
+
+pub fn copy_out(mut app: App, text: str) needs { ui.WindowHost, std.sys.Clock } {
+    if app.headless { app.clip = text.clone() } else { copy_text(app.sh, text) }
+}
+
+pub fn paste_in(app: App) -> Option<str> needs { ui.WindowHost, std.sys.Clock } {
+    if !app.headless { return clipboard_text(app.sh) }
+    if app.clip.is_empty() { .None } else { .Some(app.clip.clone()) }
+}
+
+/// Opens a link, or with no window only says so.
+pub fn follow_link(mut app: App, target: ui.terminal.LinkTarget, dir: str) needs { Desk } {
+    // A file is read here, never run. What is not text, and a folder, is shown
+    // in the Explorer.
+    if app.settings.file_links && opening(target, dir) is .Place(path) && is_file(path) {
+        let (line, col): (Option<u64>, Option<u64>) = match target {
+            .File { line, col, .. } => (line, col),
+            .Url(_) => (.None, .None),
+        }
+        if edit_file(mut app, path, line, col, false, std.sys.Clock.now()).is_empty() { return }
+    }
+    if !app.headless {
+        open_link(target, dir)
+        return
+    }
+    app.m.note = match target { .Url(u) => "opens $u", .File { path, .. } => "opens $path" }
+    app.m.dirty = true
+}
+
+// ---- agents
+
+/// An agent is in the pane. It keeps the mark it has.
+pub fn meet(mut m: Model, ti: u64, pi: u64, name: str) {
+    if name.is_empty() { return }
+    if m.tabs[ti].panes[pi].agent is .Some(a) && a.name == name { return }
+    let mark: u64 = match m.tabs[ti].panes[pi].agent { .Some(a) => a.mark, .None => m.free_mark() }
+    m.tabs[ti].panes[pi].agent = .Some(Agent { name: name.clone(), mark })
+    m.dirty = true
+}
+
+/// The agent has gone: its shell is asking for a command.
+pub fn agent_left(mut p: Pane) {
+    if p.agent is .None { return }
+    p.agent = .None
+    p.subs = []
+    p.wants = ""
+    p.need = ""
+    p.trail = Trail.new()
+    p.turn = Turn {}
+}
+
+pub fn App.in_view(app: App, ti: u64) -> bool { app.m.focused && !app.hidden && ti == app.m.active }
+
+/// Whether the user is looking at this very pane. One beside it can want them
+/// as much as a tab they cannot see.
+pub fn App.in_use(app: App, ti: u64, pi: u64) -> bool { app.in_view(ti) && pi == app.m.tabs[ti].focus }
+
+/// Whether a pane's shell is still starting. One that says nothing for this
+/// long is not going to.
+pub fn Pane.is_starting(p: Pane, now: u64) -> bool { !p.ready && !p.exited && now < p.born + 15_000u64 * MS }
+
+/// Marks where the prompt ends and what is typed begins (OSC 133;B). Scry says
+/// it to its own screen as the first key goes, since a shell's editor reads the
+/// prompt it is given and may take a mark at its end for part of it.
+pub fn begin_input(mut p: Pane, now: u64) {
+    if p.inked || !p.editor.is_reading() { return }
+    p.inked = true
+    say(mut p, "\x1b]133;B\x1b\\", now)
+}
+
+/// The line the shell was reading has been entered.
+pub fn entered(mut p: Pane, now: u64) {
+    if p.editor.is_reading() {
+        // What comes next is the command's (OSC 133;C).
+        say(mut p, "\x1b]133;C\x1b\\", now)
+        p.busy = true
+        p.began = now
+        p.code = .None
+        p.reflowed = false
+        // Command Prompt asks between the lines of a batch file too. Enter so
+        // soon was not meant for what it asks now.
+        if p.cmd_shell && p.companion { p.run = .Some(Ran { dir: p.dir.clone(), began: now, kept: now >= p.asked_at + 150u64 * MS, dos: true }) }
+    }
+    p.editor.entered()
+}
+
+/// The shell says what it is about to run, which it may have been typed before
+/// it asked.
+priv fn Pane.runs(mut p: Pane, line: Option<str>, now: u64) {
+    if !p.busy {
+        p.busy = true
+        p.began = now
+        p.reflowed = false
+    }
+    p.editor.entered()
+    let blank: bool = match line { .Some(l) => l.trim().is_empty(), .None => false }
+    p.run = if blank { .None } else { .Some(Ran { line: line.clone(), dir: p.dir.clone(), began: now, kept: p.companion }) }
+}
+
+/// The shell is asking for a command, so whatever ran in it has ended. Returns
+/// what was kept to type there.
+priv fn Pane.at_prompt(mut p: Pane, seen: bool, now: u64) -> str needs { std.sys.Fs } {
+    p.editor.prompted()
+    // One that was interrupted never took down how far it was.
+    p.gauge = .None
+    p.percent = .None
+    // Command Prompt marks it itself.
+    p.inked = p.cmd_shell
+    p.ready = true
+    p.asked_at = now
+    let ran: bool = p.busy
+    let agent: bool = p.agent is .Some(_)
+    if !p.program.is_empty() { p.last = p.program.clone() }
+    let done: Option<Ran> = std.mem.replace(mut p.run, .None)
+    // Command Prompt does not say what it ran, so only what is known to have run.
+    if done is .None && p.cmd_shell && ran && !p.program.is_empty() { done = .Some(Ran { program: p.program.clone(), dir: p.dir.clone(), began: p.began }) }
+    if done is .Some(r) && !agent {
+        let ended: Ran = r.clone()
+        ended.program = p.program.clone()
+        ended.code = p.notices.code
+        ended.ended = .Some(now)
+        if p.companion && ended.kept { p.hear_out(mut ended) }
+        // Enter on an empty line runs nothing.
+        if !p.cmd_shell || !p.program.is_empty() || ended.line is .Some(_) { p.story.note_ran(ended) }
+    }
+    if p.cmd_shell && p.companion { p.told = last_input(p.state.term) }
+    p.program = ""
+    p.busy = false
+    agent_left(mut p)
+    if ran {
+        p.code = p.notices.code
+        if !agent && !seen {
+            p.turn.mood = if p.code is .Some(c) && c != 0i64 { Mood.Failed } else { Mood.Done }
+            let what: str = match done { .Some(r) => r.line.clone() ?? r.program.clone(), .None => p.last.clone() }
+            p.alarm.finish(what, p.code ?? 0i64, now)
+        }
+    }
+    place_pane(mut p)
+    let first: str = std.mem.replace(mut p.first, "")
+    if first.ends_with("\r") { entered(mut p, now) }
+    first
+}
+
+/// What the hooks and OSC 7501 report. A report with an id is a subagent's.
+pub fn report(mut m: Model, ti: u64, pi: u64, state: vt.ProgramState, app: str, id: str, title: str, wants: str, need: str, percent: Option<u8>, now: u64) {
+    if !app.is_empty() && state != vt.ProgramState.Clear { meet(mut m, ti, pi, untrusted_text(app, 32u64)) }
+    if !id.is_empty() {
+        note_sub(mut m.tabs[ti].panes[pi].subs, untrusted_text(id, 80u64), untrusted_text(title, 60u64), state, now)
+    } else {
+        m.tabs[ti].panes[pi].turn.report(state, false)
+        m.tabs[ti].panes[pi].percent = if state == vt.ProgramState.Working || state == vt.ProgramState.Waiting { percent } else { .None }
+        m.tabs[ti].panes[pi].need = if state == vt.ProgramState.Waiting { untrusted_text(need, 20u64) } else { "" }
+        m.tabs[ti].panes[pi].wants = if state == vt.ProgramState.Waiting { untrusted_text(wants, 160u64) } else { "" }
+        if state == vt.ProgramState.Clear { agent_left(mut m.tabs[ti].panes[pi]) }
+    }
+    m.dirty = true
+}
+
+priv fn from_base64(text: str) -> str {
+    let raw: Vec<u8> = try { std.enc.base64_decode_vec(std.bytes.of_str(text), .Standard)? } catch { std.Malformed { .. } => return "" }
+    std.bytes.to_str(raw.view_of()) ?? ""
+}
+
+// ---- what a pane asks for
+
+pub fn act(mut app: App, pane: u64, mut actions: Vec<ui.terminal.PaneAction>, now: u64) needs { Desk } {
+    if actions.is_empty() { return }
+    let todo: Vec<ui.terminal.PaneAction> = std.mem.replace(mut actions, [])
+    for a in move todo {
+        let .Some((ti, pi)) = app.m.find(pane) else { return }
+        match move a {
+            .SendBytes(bytes) => {
+                // A paste of whole lines runs them.
+                for b in bytes.view_of() {
+                    if b == '\r' { entered(mut app.m.tabs[ti].panes[pi], now) }
+                }
+                send(mut app, pane, bytes.view_of())
+            }
+            .ResizePty { size, pixels } => {
+                if session_of(app, pane) is .Some(i) {
+                    let _ = try { app.sessions[i].local.resize(size, pixels)?; true } catch { std.sys.IoError { .. } => false }
+                    app.m.tabs[ti].panes[pi].editor.resized(now)
+                    app.m.tabs[ti].panes[pi].reflowed = true
+                    // The console writes the screen out again, and none of it is new.
+                    app.m.tabs[ti].panes[pi].repaints_until = now + 400u64 * MS
+                    app.m.stage.glows.retain(|g| g.pane != pane)
+                }
+            }
+            .CopyText(text) => copy_out(mut app, text),
+            .RequestPaste => {
+                if paste_in(app) is .Some(clip) {
+                    let more: Vec<ui.terminal.PaneAction> = []
+                    app.m.tabs[ti].panes[pi].state.handle_input(ui.terminal.PaneInput.Paste(clip), now, mut more)
+                    act(mut app, pane, mut more, now)
+                }
+            }
+            .Bell => {
+                app.m.tabs[ti].panes[pi].turn.noticed()
+                if !app.in_use(ti, pi) { app.m.tabs[ti].panes[pi].alarm.ring(now) }
+                spark(mut app, pane, .Bell, now)
+                app.m.dirty = true
+            }
+            .TitleChanged(raw) => {
+                let title: str = untrusted_text(raw, 160u64)
+                meet(mut app.m, ti, pi, titled_agent(title))
+                app.m.tabs[ti].panes[pi].turn.titled(title)
+                app.m.tabs[ti].panes[pi].title = move title
+                app.m.dirty = true
+            }
+            .OscExt(ext) => match ext {
+                .ProgramStatus { status, term } => match status {
+                    .Query => send(mut app, pane, vt.osc_ext_format_program_status_reply(term).view_of()),
+                    .Report { state, fields } => {
+                        let name: str = ""
+                        let id: str = ""
+                        let title: str = ""
+                        let wants: str = ""
+                        let need: str = ""
+                        let percent: Option<u8> = .None
+                        for f in fields {
+                            match f.key {
+                                "app" => { name = f.value.clone() }
+                                "id" => { id = f.value.clone() }
+                                "kind" => { need = f.value.clone() }
+                                "progress" => { percent = try { .Some(std.num.min(std.num.parse_u64(f.value)?, 100u64).to_u8()) } catch { _ => .None } }
+                                "title" => { title = from_base64(f.value) }
+                                "msg" => { wants = from_base64(f.value) }
+                                _ => {}
+                            }
+                        }
+                        report(mut app.m, ti, pi, state, name, id, title, wants, need, percent, now)
+                    }
+                },
+                .Progress { state, progress } => {
+                    app.m.tabs[ti].panes[pi].gauge = if state == vt.ProgressState.Hidden { .None } else { .Some(Gauge { state, done: match progress { .Some(n) => .Some(n.to_f32() / 100.0), .None => .None } }) }
+                    app.m.dirty = true
+                }
+                .Notification { title, body } => {
+                    app.m.tabs[ti].panes[pi].turn.noticed()
+                    if !app.in_use(ti, pi) { app.m.tabs[ti].panes[pi].alarm.hear(title, body, now) }
+                    app.m.dirty = true
+                }
+                .KittyNotification { .. } => {
+                    app.m.tabs[ti].panes[pi].turn.noticed()
+                    if !app.in_use(ti, pi) { app.m.tabs[ti].panes[pi].alarm.ring(now) }
+                    app.m.dirty = true
+                }
+                _ => {}
+            },
+            .OpenLink(target) => {
+                let dir: str = app.m.tabs[ti].panes[pi].dir.clone()
+                follow_link(mut app, target, dir)
+            }
+            .CwdChanged(raw) => {
+                if local_dir(raw) is .Some(dir) && dir != app.m.tabs[ti].panes[pi].dir {
+                    app.m.tabs[ti].panes[pi].dir = dir
+                    place_pane(mut app.m.tabs[ti].panes[pi])
+                    app.m.dirty = true
+                }
+            }
+            .TmuxControl(_) => {}
+        }
+    }
+}
+
+priv const READ_MAX: u64 = 262_144u64
+
+pub fn read_panes(mut app: App, now: u64) needs { Desk } {
+    let i: u64 = 0u64
+    let rx: std.bytes.Bytes = std.bytes.Bytes.new()
+    while i < app.sessions.len() {
+        let pane: u64 = app.sessions[i].pane
+        rx.clear()
+        let ended: bool = false
+        if app.sessions[i].local.has_pending_tx() { send(mut app, pane, []) }
+        while rx.len() < READ_MAX {
+            let got: ui.terminal.PollRead = try {
+                app.sessions[i].local.poll_read(mut rx)?
+            } catch {
+                std.sys.IoError { .. } => ui.terminal.PollRead.Eof,
+            }
+            match got {
+                .Ready(_) => {}
+                .Pending => break,
+                .Eof => {
+                    ended = true
+                    break
+                }
+            }
+        }
+        if rx.len() > 0u64 {
+            if app.m.find(pane) is .Some((ti, pi)) {
+                let actions: Vec<ui.terminal.PaneAction> = []
+                app.m.tabs[ti].panes[pi].printed += 1u64
+                if !app.in_use(ti, pi) && now > app.m.tabs[ti].panes[pi].repaints_until && !app.m.tabs[ti].panes[pi].is_starting(now) { app.m.tabs[ti].panes[pi].alarm.fresh = true }
+                app.m.tabs[ti].panes[pi].state.feed_deferred(rx.view_of(), now, mut actions)
+                let noticed: bool = app.m.tabs[ti].panes[pi].notices.feed(rx.view_of())
+                act(mut app, pane, mut actions, now)
+                // After the titles in the same read: a prompt's notice follows
+                // the spinner that it interrupts.
+                if noticed {
+                    app.m.tabs[ti].panes[pi].turn.noticed()
+                    app.m.dirty = true
+                }
+                let marks: Vec<ShellMark> = std.mem.replace(mut app.m.tabs[ti].panes[pi].notices.marks, [])
+                for mark in marks {
+                    match mark {
+                        .Ran(line) => app.m.tabs[ti].panes[pi].runs(line.clone(), now),
+                        .Prompted(code) => {
+                            app.m.tabs[ti].panes[pi].notices.code = code
+                            let seen: bool = app.in_use(ti, pi)
+                            if app.m.tabs[ti].panes[pi].busy && app.m.tabs[ti].panes[pi].agent is .None && code is .Some(c) {
+                                spark(mut app, pane, if c == 0i64 { Cause.Success } else { Cause.Failure }, now)
+                            }
+                            let first: str = app.m.tabs[ti].panes[pi].at_prompt(seen, now)
+                            if !first.is_empty() { send(mut app, pane, std.bytes.of_str(first)) }
+                        }
+                    }
+                    app.m.dirty = true
+                }
+            }
+            app.last_active = now
+        }
+        if ended && session_of(app, pane) is .Some(si) {
+            if app.sessions[si].local.try_wait() is .Some(status) {
+                end_session(mut app, pane)
+                exited(mut app, pane, status, now)
+                continue
+            }
+        }
+        i += 1u64
+    }
+}
+
+priv fn exited(mut app: App, pane: u64, status: pty.ExitStatus, now: u64) needs { Desk } {
+    if status.is_success() {
+        close_pane(mut app, pane, now)
+        return
+    }
+    let .Some((ti, pi)) = app.m.find(pane) else { return }
+    let code: str = match status {
+        .Exited(n) => " with code $n",
+        .Signaled(_) | .Unknown => "",
+    }
+    agent_left(mut app.m.tabs[ti].panes[pi])
+    app.m.tabs[ti].panes[pi].exited = true
+    app.m.tabs[ti].panes[pi].busy = false
+    app.m.tabs[ti].panes[pi].turn = Turn { mood: Mood.Failed }
+    say(mut app.m.tabs[ti].panes[pi], "\r\nThe shell ended$code. Press Enter to close this pane.", now)
+    app.m.dirty = true
+}
+
+// ---- the arrangement
+
+/// Tells every pane its size and whether it has the keyboard. Hidden tabs
+/// too: their programs would otherwise redraw as each is brought forward.
+pub fn arrange(mut app: App, now: u64) needs { Desk } {
+    for ti in 0..app.m.tabs.len() {
+        for pi in 0..app.m.tabs[ti].panes.len() {
+            if !app.m.tabs[ti].panes[pi].is_shell() { continue }
+            let id: u64 = app.m.tabs[ti].panes[pi].id
+            let a: Area = app.m.text_area(ti, id)
+            let keys: bool = app.m.focused && ti == app.m.active && pi == app.m.tabs[ti].focus && app.m.chooser is .None
+            let actions: Vec<ui.terminal.PaneAction> = []
+            app.m.tabs[ti].panes[pi].state.handle_input(ui.terminal.PaneInput.Resize { width_pt: a.w, height_pt: a.h }, now, mut actions)
+            // It waits a moment, for a size that is still changing.
+            if app.metrics.grid_for(a.w, a.h) != app.m.tabs[ti].panes[pi].state.term.size() { app.m.tabs[ti].panes[pi].resizing = true }
+            if app.m.tabs[ti].panes[pi].state.focused != keys {
+                app.m.tabs[ti].panes[pi].state.handle_input(ui.terminal.PaneInput.Focus(keys), now, mut actions)
+            }
+            act(mut app, id, mut actions, now)
+        }
+    }
+    app.m.dirty = true
+}
+
+/// Opens what `start` says beside pane `by`, or in a tab of its own, and
+/// returns the new pane. `stay` leaves the user where they were.
+pub fn open_at(mut app: App, start: Start, by: Option<u64>, stay: bool, now: u64) -> Option<u64> needs { Desk } {
+    let was: u64 = app.m.active
+    let made: Option<u64> = .None
+    let place: Option<(u64, u64)> = match by { .Some(id) => app.m.find(id), .None => .None }
+    if start.split && place is .Some((ti, pi)) {
+        if app.m.tabs[ti].panes.len() >= PANES_MAX { return .None }
+        let beside: u64 = app.m.tabs[ti].panes[pi].id
+        app.m.tabs[ti].zoom = false
+        let slots: Vec<Slot> = cut(app.m.tabs[ti].slots, beside, app.next_id, start.down)
+        let room: Area = app.m.look.body(app.m.rooms().panes)
+        for s in placed(slots, app.m.rooms().panes, app.m.look.gap) {
+            if s.pane == app.next_id { room = app.m.look.body(s.area) }
+        }
+        let from: Start = start.clone()
+        if from.dir.is_empty() { from.dir = app.m.tabs[ti].panes[pi].dir.clone() }
+        let pane: Pane = open_pane(mut app, from, room, now)
+        made = .Some(pane.id)
+        app.m.tabs[ti].slots = slots
+        app.m.tabs[ti].panes.push(move pane)
+        if !stay { app.m.tabs[ti].focus = app.m.tabs[ti].panes.len() - 1u64 }
+    } else {
+        let room: Area = app.m.look.body(app.m.rooms().panes)
+        let pane: Pane = open_pane(mut app, start, room, now)
+        let id: u64 = pane.id
+        made = .Some(id)
+        let opener: Option<u64> = if stay && place is .Some((ti, _)) { .Some(app.m.tabs[ti].id) } else { .None }
+        app.m.tabs.push(Tab { id, panes: [move pane], slots: [Slot.Leaf(id)], opener })
+        app.m.active = if stay { was } else { app.m.tabs.len() - 1u64 }
+    }
+    app.last_active = now
+    arrange(mut app, now)
+    made
+}
+
+/// Beside the focused pane, or in a tab of its own, and goes there.
+pub fn open(mut app: App, start: Start, now: u64) needs { Desk } {
+    let by: Option<u64> = if app.m.active < app.m.tabs.len() { .Some(app.m.tabs[app.m.active].panes[app.m.tabs[app.m.active].focus].id) } else { .None }
+    let _ = open_at(mut app, start, by, false, now)
+}
+
+pub fn close_pane(mut app: App, pane: u64, now: u64) needs { Desk } {
+    let .Some((ti, pi)) = app.m.find(pane) else { return }
+    end_session(mut app, pane)
+    let kept: u64 = app.m.tabs[ti].panes[app.m.tabs[ti].focus].id
+    let room: Area = app.m.rooms().panes
+    let left: Area = room
+    for s in placed(app.m.tabs[ti].slots, room, app.m.look.gap) {
+        if s.pane == pane { left = s.area }
+    }
+    let front: u64 = app.m.tabs[app.m.active].id
+    if app.m.tabs[ti].panes.try_remove(pi) is .Some(gone) {
+        if gone.page is .Section(i) { app.m.panel.out[i] = false }
+        gone.state.release_gpu_media(mut app.sh)
+    }
+    app.m.tabs[ti].slots = without(app.m.tabs[ti].slots, pane)
+    if app.m.tabs[ti].mains() == 0u64 { sweep(mut app, front) } else {
+        if kept == pane {
+            app.m.tabs[ti].zoom = false
+            // On to the pane that has its room now.
+            for s in placed(app.m.tabs[ti].slots, room, app.m.look.gap) {
+                if s.area.contains(left.x + left.w / 2.0, left.y + left.h / 2.0) { kept = s.pane }
+            }
+        }
+        refocus(mut app.m, ti, kept)
+    }
+    if app.m.tabs.is_empty() { app.quit = true } else { arrange(mut app, now) }
+}
+
+pub fn close_tab(mut app: App, id: u64, now: u64) needs { Desk } {
+    let panes: Vec<u64> = []
+    for t in app.m.tabs {
+        if t.id == id {
+            for p in t.panes { panes.push(p.id) }
+        }
+    }
+    for p in panes { close_pane(mut app, p, now) }
+}
+
+pub fn go(mut app: App, tab: u64, pane: u64, now: u64) needs { Desk } {
+    if tab >= app.m.tabs.len() || pane >= app.m.tabs[tab].panes.len() { return }
+    if !app.m.tabs[tab].panes[pane].page.is_main() { return }
+    app.m.active = tab
+    app.m.tabs[tab].focus = pane
+    // A command's end has now been seen. An agent's turn waits for an answer.
+    for i in 0..app.m.tabs[tab].panes.len() {
+        if app.m.tabs[tab].panes[i].agent is .None && !app.m.tabs[tab].panes[i].exited { app.m.tabs[tab].panes[i].turn.typed() }
+    }
+    app.panel_follow()
+    arrange(mut app, now)
+}
+
+pub fn restyle(mut app: App, now: u64) needs { Desk } {
+    load_fonts(mut app)
+    drop_emoji(mut app)
+    app.metrics = measure(app.sh, app.font, app.mono, app.headless)
+    app.metrics.pad_x = app.m.skin.pad
+    app.metrics.pad_y = app.m.skin.pad
+    app.m.look = Look { cell_w: app.metrics.cell_w, cell_h: app.metrics.cell_h, font: app.font, mono: app.mono, ..app.m.look }
+    let d: Dress = app.dress()
+    for ti in 0..app.m.tabs.len() {
+        for pi in 0..app.m.tabs[ti].panes.len() {
+            let own: bool = app.m.tabs[ti].panes[pi].own is .Some(_)
+            let c: Palette = match app.m.tabs[ti].panes[pi].own { .Some(o) => o.clone(), .None => app.m.palette.clone() }
+            d.put(mut app.m.tabs[ti].panes[pi].state, c, own)
+        }
+    }
+    arrange(mut app, now)
+}
+
+/// The panel is about wherever the focused pane is.
+pub fn App.panel_follow(mut app: App) {
+    if app.m.active >= app.m.tabs.len() { return }
+    let t: view Tab = app.m.tabs[app.m.active]
+    let root: str = t.panes[t.focus].root.clone()
+    if root != app.m.panel.root {
+        app.m.panel.follow(root)
+        for i in 0..SECTIONS { app.due[i] = 0u64 }
+        app.m.dirty = true
+    }
+}

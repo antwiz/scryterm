@@ -1,0 +1,29 @@
+namespace scry
+
+test "the squares are lit as on the Mac" {
+    // A row of them, by the Mac's formula worked out apart from this code.
+    let row: str = ""
+    for x in 0..FIELD_COLS { row = "$row${(field_light(x, 70u64) * 4.0).to_u64()}" }
+    assert row == "000000000000000000000001101101011010111000011011111111011001111101011010000110010001000111222222221122211101112212121111111111111111101"
+    for y in 0..20u64 { for x in 0..20u64 { assert field_light(x, y) == 0.0 } }
+}
+
+test "a wave leaves what it has not reached, and settles" {
+    let f: Field = Field.new(0x101010u32)
+    f.wave(0.0, 0.0, 0xFFFFFFu32, 0xFF0000u32, 0.0, false, 1u64)
+    assert f.step(200u64 * MS)
+    let last: u64 = f.shown.len() - 1u64
+    assert f.shown[last] == 0x101010u32
+    assert f.shown[0] != 0x101010u32
+    assert f.step(5_000u64 * MS)
+    assert f.shown[last] == 0xFFFFFFu32
+    assert f.started == 0u64
+    assert !f.step(6_000u64 * MS)
+}
+
+test "with no animation the squares change at once" {
+    let f: Field = Field.new(0u32)
+    f.wave(0.0, 0.0, 0xFFFFFFu32, 0xFF0000u32, 0.0, true, 1u64)
+    assert f.started == 0u64
+    assert f.shown[0] == 0xFFFFFFu32
+}

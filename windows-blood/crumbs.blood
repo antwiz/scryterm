@@ -1,0 +1,304 @@
+/// The bar with each pane's folder: a path whose parts open, the branch and how
+/// its build went, the worktree, a server running here, and the other agents at
+/// work in the same checkout.
+namespace scry
+
+/// A part of a path: what it is called, and where it leads.
+pub struct Crumb { pub name: str, pub path: str }
+
+pub fn crumbs_of(dir: str, home: str) -> Vec<Crumb> {
+    let out: Vec<Crumb> = []
+    let clean: str = dir.clone()
+    while clean.len() > 3u64 && clean.ends_with("\\") { clean = drop_last(clean) }
+    if clean.is_empty() { return out }
+    let low: str = std.text.ascii_lower_str(clean)
+    let base: str = std.text.ascii_lower_str(home)
+    let built: str = ""
+    let rest: str = clean.clone()
+    if !base.is_empty() && (low == base || low.starts_with("$base\\")) {
+        built = clean[0u64..home.len()].clone()
+        out.push(Crumb { name: "~", path: built.clone() })
+        rest = clean[home.len()..].clone()
+    }
+    for part in std.text.split(rest, "\\") {
+        if part.is_empty() { continue }
+        built = if built.is_empty() { part.clone() } else { "$built\\$part" }
+        let name: str = untrusted_text(part, 80u64)
+        out.push(Crumb { name: if name.is_empty() { "?" } else { name }, path: if built.len() == 2u64 { "$built\\" } else { built.clone() } })
+    }
+    out
+}
+
+/// The first part to show so that it and all after it fit: the folder the pane
+/// is in says the most, so what is left out is left out at the start.
+pub fn first_crumb(widths: Vec<f32>, between: f32, dots: f32, room: f32) -> u64 {
+    for from in 0..widths.len() {
+        let sum: f32 = if from > 0u64 { dots + between } else { 0.0 }
+        for i in from..widths.len() { sum += widths[i] + (if i > from { between } else { 0.0 }) }
+        if sum <= room { return from }
+    }
+    widths.len().saturating_sub(1u64)
+}
+
+/// What the outline says and what the branch does, without saying a name twice:
+/// `worktree-fix` in the worktree `fix` is only `fix`.
+pub fn tree_label(tree: str, branch: str) -> (str, str) {
+    if branch.is_empty() || branch == "worktree-$tree" { return (tree.clone(), "") }
+    let last: u64 = try { std.text.rfind(branch, "/")? + 1u64 } catch { std.NotFound { .. } => 0u64 }
+    if branch[last..] == tree { (branch.clone(), "") } else { (tree.clone(), branch.clone()) }
+}
+
+/// The agents in other panes of this one's checkout, by pane and mark, and the
+/// files that this one's agent and another have both changed. A pane with no
+/// agent shares nothing: what it does is the user's.
+pub fn Model.sharing(m: Model, q: Pane) -> (Vec<(u64, u64)>, Vec<str>) {
+    let with: Vec<(u64, u64)> = []
+    let .Some(mine) = q.agent else { return (with, []) }
+    if q.root.is_empty() { return (with, []) }
+    for t in m.tabs {
+        for p in t.panes {
+            if p.id != q.id && p.root == q.root && p.agent is .Some(a) { with.push((p.id, a.mark)) }
+        }
+    }
+    for a in m.abroad { if a.root == q.root { with.push((a.pane, a.mark)) } }
+    let files: Vec<str> = contested_by(m.written, q.root, .Some(mine.mark))
+    (with, files)
+}
+
+pub fn Model.build_of(m: Model, root: str, branch: str) -> Mood {
+    for g in m.green { if g.0 == root && g.1 == branch { return g.2 } }
+    .Idle
+}
+
+priv fn width(mut v: ui.View<Msg>, text: str, size: f32, face: u8) -> f32 { v.measure_text(text, ui.Font.sized(size, face)) }
+
+priv fn outline(mut v: ui.View<Msg>, x: f32, y: f32, w: f32, h: f32, radius: f32, thick: f32, colour: ui.Color) {
+    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x, y, w, h), fill: ui.Color.clear(), radius, border_w: thick, border_color: colour })
+}
+
+priv fn dot(mut v: ui.View<Msg>, x: f32, y: f32, across: f32, colour: ui.Color) {
+    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x - across / 2.0, y - across / 2.0, across, across), fill: colour, radius: across / 2.0 })
+}
+
+/// How a build went: a ring for passed or failed, a dot while it waits on
+/// someone, and three dots while it runs.
+pub fn draw_build_mark(mood: Mood, x: f32, y: f32, colour: ui.Color, mut v: ui.View<Msg>) {
+    match mood {
+        .Idle => {}
+        .Working => for i in 0..3u64 { dot(mut v, x + (i.to_f32() - 1.0) * 3.5, y, 2.4, colour) },
+        .Waiting => dot(mut v, x, y, 7.0, colour),
+        _ => outline(mut v, x - 4.5, y - 4.5, 9.0, 9.0, 4.5, 1.8, colour),
+    }
+}
+
+priv fn draw_folder(mut v: ui.View<Msg>, colour: u32, on: u32) {
+    let edge: ui.Color = ink(colour, 1.0)
+    fill(mut v, 0.0, 7.0, 6.0, 2.0, edge)
+    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 8.0, 12.5, 8.0), fill: ink(mix(on, colour, 0.25), 1.0), radius: 1.0, border_w: 1.2, border_color: edge })
+}
+
+priv const CRUMB: f32 = 11.0
+pub const HEAD_BUTTONS: f32 = 140.0
+
+pub fn draw_head(m: Model, q: Pane, on: bool, w: f32, mut v: ui.View<Msg>) {
+    let p: view Palette = m.palette
+    let mood: Mood = q.turn.mood
+    let under: u32 = if on { p.raised } else { p.page }
+    let back: ui.StyleId = v.style(ui.Style { bg: .Some(ink(under, 1.0)), clip_children: true })
+    let press: ui.StyleId = v.style(ui.Style { hover_bg: .Some(ink(p.line, 1.0)), radius: 4.0 })
+    let ink_last: u32 = stand(if on { p.text } else { p.dim }, under, 4.5)
+    let last: ui.StyleId = words(mut v, ink_last, CRUMB, ui.FACE_SEMIBOLD)
+    let quiet: ui.StyleId = words(mut v, stand(p.dim, under, 4.5), CRUMB, ui.FACE_REGULAR)
+    let faint: ui.StyleId = words(mut v, stand(p.dim, under, 3.0), CRUMB, ui.FACE_REGULAR)
+    let accent: u32 = stand(p.accent, under, 4.5)
+    let linked: ui.StyleId = words(mut v, accent, CRUMB, ui.FACE_REGULAR)
+    let named: ui.StyleId = words(mut v, ink_last, CRUMB, ui.FACE_MEDIUM)
+    let icon: ui.Color = ink(stand(p.dim, under, 3.0), 1.0)
+    let buttons: bool = w >= HEAD_BUTTONS
+
+    let parts: Vec<Crumb> = crumbs_of(q.dir, m.home)
+    let widths: Vec<f32> = []
+    for i in 0..parts.len() { widths.push(width(mut v, parts[i].name, CRUMB, if i + 1u64 == parts.len() { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR }) + 1.0) }
+    let folder: f32 = if widths.is_empty() { 0.0 } else { widths[widths.len() - 1u64] }
+    // What is left once the folder has its place. The rest goes, least telling
+    // first, as a pane narrows: the branch is on the tab's card as well.
+    let all: f32 = w - 10.0 - (if buttons { 70.0 } else { 6.0 }) - (if q.companion { 22.0 } else { 0.0 })
+    let room: f32 = all - 19.0 - std.f32.min(folder, w * 0.4)
+    let (others, files): (Vec<(u64, u64)>, Vec<str>) = m.sharing(q)
+    others.truncate(4u64)
+    let squares: f32 = others.len().to_f32() * 13.5
+    let shared: f32 = if others.is_empty() { 0.0 } else if files.is_empty() { squares + 8.0 } else { squares + 30.0 + width(mut v, "${files.len()}", CRUMB, ui.FACE_SEMIBOLD) }
+    room -= shared
+
+    let (tree, branch): (str, str) = if q.worktree.is_empty() { ("", q.branch.clone()) } else { tree_label(q.worktree, q.branch) }
+    let tree_w: f32 = 0.0
+    if !tree.is_empty() {
+        tree_w = std.f32.min(width(mut v, tree, CRUMB, ui.FACE_MEDIUM) + 1.0, w * 0.3) + 26.0
+        if tree_w + 8.0 <= room { room -= tree_w + 8.0 } else { tree_w = 0.0 }
+    }
+    let port: str = match m.page_of(q.id) { .Some(i) => ":${m.panel.served[i].port}", .None => "" }
+    let port_w: f32 = 0.0
+    if !port.is_empty() {
+        port_w = width(mut v, port, CRUMB, ui.FACE_REGULAR) + 18.0
+        if port_w + 8.0 <= room { room -= port_w + 8.0 } else { port_w = 0.0 }
+    }
+    let branch_w: f32 = 0.0
+    if !branch.is_empty() {
+        let whole: f32 = width(mut v, branch, CRUMB, ui.FACE_REGULAR) + 1.0
+        branch_w = std.f32.min(whole, std.f32.min(w * 0.4, room - 24.0))
+        // Cut to a letter or two it says nothing.
+        if branch_w >= std.f32.min(whole, 40.0) { room -= branch_w + 24.0 } else { branch_w = 0.0 }
+    }
+    let build: Mood = m.build_of(q.root, q.branch)
+    let green: bool = build != Mood.Idle && (branch_w > 0.0 || tree_w > 0.0) && room >= 14.0
+    let taken: f32 = shared + (if tree_w > 0.0 { tree_w + 8.0 } else { 0.0 }) + (if port_w > 0.0 { port_w + 8.0 } else { 0.0 }) + (if branch_w > 0.0 { branch_w + 24.0 } else { 0.0 }) + (if green { 16.0 } else { 0.0 })
+    let path: f32 = std.f32.max(8.0, all - 19.0 - taken)
+
+    v.row("head", ui.Box { style: back, w: .Fill, h: .Fixed { pt: HEAD_H }, align: .Center, pad: ui.Insets { left: 10.0, right: 4.0 } }) { mut v =>
+        let edge: u32 = if on { p.accent } else { p.line }
+        // Under a strip that moves, the line is only a hint of itself.
+        let busy: bool = !m.look.heads_below && (q.strip.mood == Mood.Working || q.strip.mood == Mood.Waiting)
+        fill(mut v, 0.0, if m.look.heads_below { HEAD_H - 1.0 } else { 0.0 }, w, if on { 2.0 } else { 1.0 }, ink(mix(under, edge, if busy { 0.25 } else if on { 1.0 } else { 0.6 }), 1.0))
+        if !m.look.heads_below { draw_strip(m, q, w, under, mut v) }
+        v.on_click(Msg.Focus(q.id))
+        v.describe(0u8, "${q.who()}, ${mood.words()}, ${untrusted_text(q.dir, 400u64)}")
+        if q.companion && m.find(q.id) is .Some((ti, _)) {
+            v.row("companion", ui.Box { style: press, w: .Fixed { pt: 22.0 }, h: .Fixed { pt: 20.0 } }) { mut v =>
+                draw_companion(m, m.tabs[ti], 4.0, 10.0, under, mut v)
+                v.on_click(Msg.Companion(q.id))
+                v.describe(0u8, if q.agent_within().is_empty() { "This tab's companion: its agents can read what you run here" } else { "Paused: an agent is running in this companion" })
+            }
+        }
+        if !parts.is_empty() { v.row("folder", ui.Box { w: .Fixed { pt: 19.0 }, h: .Fixed { pt: HEAD_H } }) { mut v => draw_folder(mut v, accent, under) } }
+        v.row("path", ui.Box { w: .Fixed { pt: path }, h: .Fixed { pt: HEAD_H }, align: .Center }) { mut v =>
+            let joint: f32 = 15.0
+            let dots: f32 = width(mut v, "…", CRUMB, ui.FACE_REGULAR) + 1.0
+            let from: u64 = first_crumb(widths, joint, dots, path)
+            let x: f32 = 0.0
+            if from > 0u64 && dots + joint + folder <= path {
+                v.text_box("dots", "…", .Fixed { pt: dots }, .Hug, faint)
+                v.row("j", ui.Box { w: .Fixed { pt: joint }, h: .Hug, justify: .Center }) { mut v => v.text("t", "›", faint) }
+                x = dots + joint
+            }
+            for i in from..parts.len() {
+                let end: bool = i + 1u64 == parts.len()
+                let wide: f32 = std.f32.min(widths[i], path - x)
+                if wide < 8.0 && wide < widths[i] { break }
+                let text: str = if wide < widths[i] { ui.tokens.fit(parts[i].name, letters(wide, CRUMB), .Right) } else { parts[i].name.clone() }
+                v.row_ix(i, ui.Box { style: press, w: .Fixed { pt: wide }, h: .Fixed { pt: 18.0 }, align: .Center }) { mut v =>
+                    v.on_click(Msg.Crumb(q.id, i))
+                    v.describe(0u8, "Show ${untrusted_text(parts[i].path, 400u64)} in Explorer")
+                    v.text("t", text, if end { last } else { quiet })
+                }
+                x += wide
+                if !end {
+                    v.row_at("j", i, ui.Box { w: .Fixed { pt: joint }, h: .Hug, justify: .Center }) { mut v => v.text("t", "›", faint) }
+                    x += joint
+                }
+            }
+        }
+        if port_w > 0.0 {
+            v.row("port", ui.Box { style: press, w: .Fixed { pt: port_w }, h: .Fixed { pt: 18.0 }, align: .Center, pad: ui.Insets { left: 16.0, right: 0.0 } }) { mut v =>
+                v.on_click(Msg.PaneLink(q.id))
+                v.describe(0u8, "Open localhost$port in the browser")
+                let line: ui.Color = ink(accent, 0.85)
+                outline(mut v, 1.0, 4.0, 10.0, 10.0, 5.0, 1.0, line)
+                outline(mut v, 3.8, 4.0, 4.4, 10.0, 2.2, 1.0, line)
+                fill(mut v, 1.0, 8.5, 10.0, 1.0, line)
+                v.text("t", port, linked)
+            }
+            v.spacer("port-gap", .Fixed { pt: 8.0 }, .Fixed { pt: 1.0 })
+        }
+        if !others.is_empty() {
+            v.row("shared", ui.Box { style: press, w: .Fixed { pt: shared - 6.0 }, h: .Fixed { pt: 18.0 }, align: .Center }) { mut v =>
+                v.on_click(Msg.Overlap(q.id))
+                let who: str = ""
+                for (pane, _) in others {
+                    let one: str = match m.find(pane) { .Some((ti, pi)) => m.tabs[ti].panes[pi].who(), .None => match m.abroad.find_index(|a| a.pane == pane) { .Some(k) => "${m.abroad[k].who} in another window", .None => continue } }
+                    who = if who.is_empty() { one } else { "$who and $one" }
+                }
+                v.describe(0u8, if files.is_empty() { "Shares this checkout with $who" } else { "$who also changed ${untrusted_text(files[0u64], 200u64)}${if files.len() > 1u64 { " and ${files.len() - 1u64} more" } else { "" }}" })
+                // All that is painted comes before what is laid out, or is not seen.
+                let x: f32 = if files.is_empty() { 1.0 } else { shared - 10.0 - squares }
+                if !files.is_empty() {
+                    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 1.0, shared - 6.0, 16.0), fill: ink(mix(under, p.warn, 0.24), 1.0), radius: 5.0, border_w: 1.0, border_color: ink(p.warn, 1.0) })
+                    dot(mut v, 9.0, 9.0, 7.0, ink(p.warn, 1.0))
+                }
+                for k in 0..others.len() { draw_mark(m, others[k].1, x + k.to_f32() * 13.5, 9.0, under, mut v) }
+                if !files.is_empty() {
+                    v.spacer("d", .Fixed { pt: 16.0 }, .Fixed { pt: 1.0 })
+                    v.text("n", "${files.len()}", last)
+                }
+            }
+            v.spacer("shared-gap", .Fixed { pt: 6.0 }, .Fixed { pt: 1.0 })
+        }
+        if green {
+            v.row("build", ui.Box { w: .Fixed { pt: 16.0 }, h: .Fixed { pt: 18.0 } }) { mut v =>
+                draw_build_mark(build, 6.0, 9.0, ink(stand(p.mood(build), under, 3.0), 1.0), mut v)
+                v.on_click(Msg.PaneBuild(q.id))
+                v.describe(0u8, "CI: ${build.words()}")
+            }
+        }
+        if tree_w > 0.0 {
+            v.row("tree", ui.Box { w: .Fixed { pt: tree_w }, h: .Fixed { pt: 18.0 }, align: .Center, pad: ui.Insets { left: 20.0, right: 0.0 } }) { mut v =>
+                v.describe(0u8, "Worktree ${untrusted_text(q.worktree, 80u64)}")
+                let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 1.0, tree_w, 16.0), fill: ink(mix(under, accent, 0.14), 1.0), radius: 5.0, border_w: 1.0, border_color: ink(mix(under, accent, 0.55), 1.0) })
+                let c: ui.Color = ink(accent, 0.95)
+                fill(mut v, 6.0, 5.0, 6.0, 1.2, c)
+                fill(mut v, 6.0, 5.0, 1.2, 6.0, c)
+                outline(mut v, 8.5, 7.5, 6.5, 6.5, 1.0, 1.2, c)
+                v.text("t", ui.tokens.fit(tree, letters(tree_w - 20.0, CRUMB), .Right), named)
+            }
+            v.spacer("tree-gap", .Fixed { pt: 8.0 }, .Fixed { pt: 1.0 })
+        }
+        if branch_w > 0.0 {
+            v.row("branch", ui.Box { w: .Fixed { pt: branch_w + 24.0 }, h: .Fixed { pt: 18.0 }, align: .Center, pad: ui.Insets { left: 14.0, right: 0.0 } }) { mut v =>
+                fill(mut v, 2.4, 4.5, 1.2, 9.0, icon)
+                fill(mut v, 3.0, 9.4, 5.6, 1.2, icon)
+                fill(mut v, 8.0, 5.5, 1.2, 5.0, icon)
+                dot(mut v, 3.0, 13.5, 3.4, icon)
+                dot(mut v, 8.6, 5.0, 3.4, icon)
+                v.text("t", ui.tokens.fit(branch, std.num.max(3u64, (branch_w / 5.3).to_u64() + 1u64), .Right), quiet)
+            }
+        }
+        if !buttons { return }
+        v.row("right", ui.Box { style: press, w: .Fixed { pt: 20.0 }, h: .Fixed { pt: 20.0 } }) { mut v =>
+            draw_cut_icon(false, icon, mut v)
+            v.on_click(Msg.SplitRight(q.id))
+            v.describe(0u8, "Split right  Ctrl+Shift+D")
+        }
+        v.row("down", ui.Box { style: press, w: .Fixed { pt: 20.0 }, h: .Fixed { pt: 20.0 } }) { mut v =>
+            draw_cut_icon(true, icon, mut v)
+            v.on_click(Msg.SplitDown(q.id))
+            v.describe(0u8, "Split down  Ctrl+Shift+S")
+        }
+        v.row("shut", ui.Box { style: press, w: .Fixed { pt: 20.0 }, h: .Fixed { pt: 20.0 }, align: .Center, justify: .Center }) { mut v =>
+            v.on_click(Msg.ShutPane(q.id))
+            v.describe(0u8, "Close pane  Ctrl+Shift+W")
+            v.text("x", "×", quiet)
+        }
+    }
+}
+
+test "a path is its parts, from home when it is under it" {
+    let c: Vec<Crumb> = crumbs_of("C:\\Users\\me\\src\\scry", "c:\\users\\Me")
+    assert c.len() == 3u64 && c[0u64].name == "~" && c[0u64].path == "C:\\Users\\me" && c[2u64].name == "scry" && c[2u64].path == "C:\\Users\\me\\src\\scry"
+    let d: Vec<Crumb> = crumbs_of("D:\\work\\", "C:\\Users\\me")
+    assert d.len() == 2u64 && d[0u64].name == "D:" && d[0u64].path == "D:\\" && d[1u64].path == "D:\\work"
+    // A folder that only begins with the same letters is not under it.
+    assert crumbs_of("C:\\Users\\meg", "C:\\Users\\me")[0u64].name == "C:"
+    assert crumbs_of("", "C:\\Users\\me").is_empty() && crumbs_of("C:\\", "")[0u64].path == "C:\\"
+}
+
+test "a path too long loses its start" {
+    let w: Vec<f32> = [10.0, 40.0, 40.0, 30.0]
+    assert first_crumb(w, 10.0, 8.0, 150.0) == 0u64
+    assert first_crumb(w, 10.0, 8.0, 149.0) == 1u64
+    assert first_crumb(w, 10.0, 8.0, 100.0) == 2u64
+    assert first_crumb(w, 10.0, 8.0, 5.0) == 3u64
+}
+
+test "a worktree and its branch are not said twice" {
+    assert tree_label("fix", "worktree-fix") == ("fix", "") && tree_label("fix", "me/fix") == ("me/fix", "")
+    assert tree_label("fix", "main") == ("fix", "main") && tree_label("fix", "") == ("fix", "")
+}

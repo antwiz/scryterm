@@ -26,3 +26,10 @@ GHOSTTY_DESCRIBE="libghostty-vt $GHOSTTY_VT_VERSION (2026-11-24)"
 # that sign an update, so one hash covers both.
 SPARKLE_VERSION="2.11.1"
 SPARKLE_SHA256="a2117a9371eae8058cee212525e16c0613b553ab068e66e70642e3b0a3ef9628"
+
+# --- Blood toolchain, for windows-blood --------------------------------------
+# Blood compiles through a clang it does not ship, so LLVM is pinned beside it.
+BLOOD_VERSION="0.0.26"
+BLOOD_SHA256_x86_64_windows="99ce754484151e748bb0a02d67c5e2889c25ba56f1b1a805a28bc4d96d3f3cbb"
+BLOOD_LLVM_VERSION="23.1.7"
+BLOOD_LLVM_SHA256_x86_64_windows="525654af41500b4ead89a02f1657d23fc1351ffb3950a936155fd19bf77c5322"

@@ -1,0 +1,923 @@
+/// The builds of the commit that is checked out: which service runs them, what
+/// it says of each job and step, and the request that is open for the branch.
+///
+/// Which service comes from the files a repository carries and where it is from
+/// the remote in its config. GitHub's `gh` or GitLab's `glab` asks for it when it
+/// is signed in to that host, and keeps the login to itself. Without one, what
+/// anyone may read is asked for with curl.
+namespace scry
+
+@derive(Copy, Eq, Show)
+pub enum CiState { Queued, Running, Waiting, Passed, Failed, Cancelled, Skipped }
+
+pub fn CiState.is_active(s: CiState) -> bool { s == CiState.Queued || s == CiState.Running || s == CiState.Waiting }
+
+pub fn CiState.word(s: CiState) -> str {
+    match s { .Queued => "queued", .Running => "running", .Waiting => "waiting", .Passed => "passed", .Failed => "failed", .Cancelled => "cancelled", .Skipped => "skipped" }
+}
+
+pub fn CiState.mood(s: CiState) -> Mood {
+    match s { .Queued | .Running => .Working, .Waiting => .Waiting, .Failed => .Failed, .Passed => .Done, _ => .Idle }
+}
+
+/// What several come to: what needs someone first.
+pub fn ci_combined(all: Vec<CiState>) -> Option<CiState> {
+    for want in [CiState.Waiting, CiState.Failed, CiState.Running, CiState.Queued, CiState.Passed, CiState.Cancelled, CiState.Skipped] {
+        for s in all { if s == want { return .Some(want) } }
+    }
+    .None
+}
+
+pub struct CiStep {
+    pub number: u64,
+    pub name: str,
+    pub state: CiState,
+    /// In seconds by the clock, or nought.
+    pub from: u64 = 0u64,
+    pub to: u64 = 0u64,
+}
+
+pub struct CiJob {
+    pub id: str,
+    pub name: str,
+    pub state: CiState,
+    pub from: u64 = 0u64,
+    pub to: u64 = 0u64,
+    pub url: str = "",
+    pub steps: Vec<CiStep> = [],
+}
+
+pub struct Pipeline {
+    pub id: str,
+    pub name: str,
+    pub state: CiState,
+    pub url: str = "",
+    /// Its number, when a tool can be told of it.
+    pub run: str = "",
+    pub jobs: Vec<CiJob> = [],
+}
+
+/// A pull request, or GitLab's merge request.
+pub struct Review {
+    pub number: u64,
+    pub title: str,
+    pub url: str,
+    pub draft: bool,
+}
+
+/// A checkout, for what its service has to know of it.
+pub struct Ground {
+    pub root: str,
+    pub host: str,
+    pub path: str,
+    pub lab: bool,
+    pub systems: Vec<str>,
+    pub branch: str,
+    pub head: str,
+    pub pushed: str,
+}
+
+@derive(Copy, Eq, Show)
+priv enum CiAsk { Runs, Jobs, Checks, Statuses, Pulls }
+
+pub struct Builds {
+    pub ground: Option<Ground> = .None,
+    pub looked_at: u64 = 0u64,
+    pub pipes: Vec<Pipeline> = [],
+    pub review: Option<Review> = .None,
+    pub trouble: str = "",
+    /// Whether the service has answered for this commit.
+    pub known: bool = false,
+    pub due: u64 = 0u64,
+    pub fails: u64 = 0u64,
+    pub pushed_at: u64 = 0u64,
+    /// The agent that was at work as it was pushed: the commit, its mark and name.
+    pub pushed_by: Option<(str, u64, str)> = .None,
+    /// When a job was last seen to change.
+    pub moved: Vec<(str, u64)> = [],
+    pub picked: str = "",
+    /// What is still to be asked in this round, what it has said so far, and how
+    /// many rounds there have been.
+    /// When `scry-ctl` last asked.
+    pub wanted: u64 = 0u64,
+    asks: Vec<CiAsk> = [],
+    asked: Option<CiAsk> = .None,
+    next: Vec<Pipeline> = [],
+    next_review: Option<Review> = .None,
+    rounds: u64 = 0u64,
+    full: bool = true,
+    /// Whether the service's own tool is signed in, when that was found out.
+    pub signed: bool = true,
+    signed_at: u64 = 0u64,
+    by_tool: bool = false,
+}
+
+pub fn Builds.state(b: Builds) -> Option<CiState> {
+    let all: Vec<CiState> = []
+    for p in b.pipes { all.push(p.state) }
+    ci_combined(all)
+}
+
+pub fn Builds.mood(b: Builds) -> Mood { match b.state() { .Some(s) => s.mood(), .None => .Idle } }
+
+pub fn Builds.is_active(b: Builds) -> bool {
+    for p in b.pipes { if p.state.is_active() { return true } }
+    false
+}
+
+/// Whether any of it is drawn moving: a job that runs or has just changed.
+pub fn Builds.is_moving(b: Builds, now: u64) -> bool {
+    for p in b.pipes { for j in p.jobs { if j.state == CiState.Running { return true } } }
+    for m in b.moved { if since(m.1, now) < 12_000u64 * MS { return true } }
+    false
+}
+
+// ---- which service
+
+/// A host without who signs in to it.
+priv fn past_user(host: str) -> str {
+    let from: u64 = 0u64
+    for i in 0..host.len() { if host.byte(i) == '@' { from = i + 1u64 } }
+    host[from..].clone()
+}
+
+/// The host and the repository's path there, from a remote's address.
+pub fn read_remote(url: str) -> Option<(str, str)> {
+    let rest: str = url.trim().clone()
+    let host: str = ""
+    let at: u64 = rest.find("://") ?? rest.len()
+    if at < rest.len() {
+        rest = rest[at + 3u64..].clone()
+        let slash: u64 = rest.find("/") ?? rest.len()
+        if slash == rest.len() { return .None }
+        host = rest[0u64..slash].clone()
+        rest = rest[slash + 1u64..].clone()
+        host = past_user(host)
+        host = host[0u64..host.find(":") ?? host.len()].clone()
+    } else {
+        // git@host:o/r.git, and not a folder: C:\x.
+        let colon: u64 = rest.find(":") ?? rest.len()
+        if colon == rest.len() || colon < 2u64 || rest.starts_with("/") || rest.starts_with("\\") { return .None }
+        host = rest[0u64..colon].clone()
+        rest = rest[colon + 1u64..].clone()
+        host = past_user(host)
+    }
+    while rest.starts_with("/") { rest = rest[1u64..].clone() }
+    while rest.ends_with("/") { rest = rest[0u64..rest.len() - 1u64].clone() }
+    if rest.ends_with(".git") { rest = rest[0u64..rest.len() - 4u64].clone() }
+    let parts: Vec<str> = std.text.split(rest, "/")
+    if host.is_empty() || parts.len() < 2u64 { return .None }
+    for p in parts { if p.is_empty() || p == "." || p == ".." { return .None } }
+    for i in 0..host.len() {
+        let b: u8 = host.byte(i)
+        if !is_word(b) && b != '.' && b != '-' { return .None }
+    }
+    if host.starts_with("-") { return .None }
+    .Some((std.text.ascii_lower_str(host), rest))
+}
+
+priv fn is_word(b: u8) -> bool { (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') }
+
+/// One value of a Git config, by section, name and key.
+pub fn git_value(text: str, section: str, name: str, key: str) -> Option<str> {
+    let here: bool = false
+    let out: Option<str> = .None
+    for raw in std.text.lines(text) {
+        let line: str = raw.trim().clone()
+        if line.is_empty() || line.starts_with("#") || line.starts_with(";") { continue }
+        if line.starts_with("[") && line.ends_with("]") {
+            let inner: str = line[1u64..line.len() - 1u64].clone()
+            let gap: u64 = inner.find(" ") ?? inner.len()
+            let of: str = if gap < inner.len() { std.text.replace(inner[gap + 1u64..].trim().clone(), "\"", "") } else { "" }
+            here = std.text.ascii_lower_str(inner[0u64..gap].clone()) == section && of == name
+            continue
+        }
+        let eq: u64 = line.find("=") ?? line.len()
+        if here && eq < line.len() && std.text.ascii_lower_str(line[0u64..eq].trim().clone()) == key { out = .Some(line[eq + 1u64..].trim().clone()) }
+    }
+    out
+}
+
+/// Whether the service is GitLab, if it is one Scry can ask. A host of the
+/// user's own is told by the file the repository carries for it.
+pub fn is_lab(host: str, systems: Vec<str>) -> Option<bool> {
+    if systems.is_empty() { return .None }
+    if host == "github.com" { return .Some(false) }
+    if host == "gitlab.com" { return .Some(true) }
+    if systems.contains("GitLab CI") { return .Some(true) }
+    if systems.contains("GitHub Actions") { return .Some(false) }
+    if host.contains("gitlab") { return .Some(true) }
+    if host.contains("github") { return .Some(false) }
+    .None
+}
+
+priv fn systems_in(root: str) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    let flows: Vec<std.sys.DirEntry> = try { std.sys.Fs.list("$root\\.github\\workflows")? } catch { std.sys.IoError { .. } => [] }
+    if flows.find_index(|f| f.name.ends_with(".yml") || f.name.ends_with(".yaml")) is .Some(_) { out.push("GitHub Actions") }
+    for (file, name) in [
+        (".gitlab-ci.yml", "GitLab CI"), (".circleci\\config.yml", "CircleCI"), ("bitbucket-pipelines.yml", "Bitbucket Pipelines"), ("azure-pipelines.yml", "Azure Pipelines"),
+        (".buildkite", "Buildkite"), ("Jenkinsfile", "Jenkins"), (".travis.yml", "Travis CI"), (".drone.yml", "Drone"), (".woodpecker.yml", "Woodpecker"), (".woodpecker", "Woodpecker"),
+    ] {
+        if !out.contains(name) && is_there("$root\\$file") { out.push(name.clone()) }
+    }
+    out
+}
+
+/// What a name of a commit stands for, loose or packed.
+priv fn resolve_ref(name: str, git: str, shared: str) -> str needs { std.sys.Fs } {
+    if name.contains("..") { return "" }
+    for dir in [git.clone(), shared.clone()] {
+        let hash: str = read_file("$dir\\${std.text.replace(name, "/", "\\")}").trim().clone()
+        if is_hash(hash) { return hash }
+    }
+    for line in std.text.lines(read_file("$shared\\packed-refs")) {
+        if line.ends_with(" $name") && is_hash(line[0u64..line.find(" ") ?? line.len()].clone()) { return line[0u64..line.find(" ") ?? line.len()].clone() }
+    }
+    ""
+}
+
+/// Reads a checkout, if a service Scry can ask builds it.
+pub fn read_ground(root: str) -> Option<Ground> needs { std.sys.Fs } {
+    let .Some((_, git)) = find_repo(root) else { return .None }
+    let to: str = read_file("$git\\commondir").trim().clone()
+    let shared: str = if to.is_empty() { git.clone() } else { local_dir(if to.len() > 1u64 && to.byte(1u64) == ':' { to } else { "$git\\$to" }) ?? git.clone() }
+    let text: str = read_file("$git\\HEAD").trim().clone()
+    let on: str = if text.starts_with("ref: refs/heads/") { text[16u64..].clone() } else { "" }
+    let config: str = read_file("$shared\\config")
+    let remote: str = if on.is_empty() { "origin" } else { git_value(config, "branch", on, "remote") ?? "origin" }
+    let .Some((host, path)) = read_remote(git_value(config, "remote", remote, "url") ?? "") else { return .None }
+    let systems: Vec<str> = systems_in(root)
+    let .Some(lab) = is_lab(host, systems) else { return .None }
+    let head: str = if text.starts_with("ref: ") { resolve_ref(text[5u64..].clone(), git, shared) } else if is_hash(text) { text } else { "" }
+    if head.is_empty() { return .None }
+    let pushed: str = if on.is_empty() { "" } else { resolve_ref("refs/remotes/$remote/$on", git, shared) }
+    .Some(Ground { root: root.clone(), host, path, lab, systems, branch: on, head, pushed })
+}
+
+// ---- what it says
+
+@derive(std.Json)
+priv struct GhStepJson { number: u64 = 0u64, name: Option<str> = .None, status: Option<str> = .None, conclusion: Option<str> = .None, started_at: Option<str> = .None, completed_at: Option<str> = .None }
+
+@derive(std.Json)
+priv struct GhAppJson { slug: Option<str> = .None, name: Option<str> = .None }
+
+/// A run, a job of one or a check: they have the same names for most things.
+@derive(std.Json)
+priv struct GhItemJson {
+    id: u64 = 0u64, workflow_id: u64 = 0u64, name: Option<str> = .None, status: Option<str> = .None, conclusion: Option<str> = .None, html_url: Option<str> = .None,
+    created_at: Option<str> = .None, started_at: Option<str> = .None, completed_at: Option<str> = .None, steps: Option<Vec<GhStepJson>> = .None, app: Option<GhAppJson> = .None,
+}
+
+@derive(std.Json)
+priv struct GhStatusJson { context: Option<str> = .None, state: Option<str> = .None, target_url: Option<str> = .None }
+
+@derive(std.Json)
+priv struct GhListJson { workflow_runs: Vec<GhItemJson> = [], jobs: Vec<GhItemJson> = [], check_runs: Vec<GhItemJson> = [], statuses: Vec<GhStatusJson> = [] }
+
+@derive(std.Json)
+priv struct LabItemJson { id: u64 = 0u64, name: Option<str> = .None, status: Option<str> = .None, started_at: Option<str> = .None, finished_at: Option<str> = .None, web_url: Option<str> = .None }
+
+/// A request on either: GitHub calls its number `number` and GitLab `iid`.
+@derive(std.Json)
+priv struct ReviewJson { number: u64 = 0u64, iid: u64 = 0u64, title: Option<str> = .None, html_url: Option<str> = .None, web_url: Option<str> = .None, draft: Option<bool> = .None }
+
+pub fn gh_state(status: str, ended: str) -> CiState {
+    match status {
+        "queued" | "requested" | "pending" => return .Queued,
+        "in_progress" => return .Running,
+        "waiting" | "action_required" => return .Waiting,
+        _ => {}
+    }
+    match ended {
+        "success" | "neutral" => .Passed,
+        "failure" | "timed_out" | "startup_failure" => .Failed,
+        "action_required" => .Waiting,
+        "cancelled" | "stale" => .Cancelled,
+        "skipped" => .Skipped,
+        _ => .Queued,
+    }
+}
+
+pub fn lab_state(status: str) -> CiState {
+    match status { "running" => .Running, "manual" => .Waiting, "success" => .Passed, "failed" => .Failed, "canceled" | "canceling" => .Cancelled, "skipped" => .Skipped, _ => .Queued }
+}
+
+/// `2026-12-05T09:00:07Z`, with or without a fraction or an offset, in seconds.
+pub fn read_stamp(text: Option<str>) -> u64 {
+    let .Some(t) = text else { return 0u64 }
+    if t.len() < 19u64 || t.byte(10u64) != 'T' { return 0u64 }
+    let .Some(wall) = read_moment("${t[0u64..10u64].clone()} ${t[11u64..16u64].clone()}") else { return 0u64 }
+    let out: i64 = wall + (std.num.parse_u64(t[17u64..19u64].clone()) ?? 0u64).to_i64()
+    for i in 19u64..t.len() {
+        if t.byte(i) != '+' && t.byte(i) != '-' { continue }
+        let off: str = std.text.replace(t[i + 1u64..].clone(), ":", "")
+        if off.len() == 4u64 {
+            let min: i64 = ((std.num.parse_u64(off[0u64..2u64].clone()) ?? 0u64) * 60u64 + (std.num.parse_u64(off[2u64..4u64].clone()) ?? 0u64)).to_i64() * 60i64
+            out = if t.byte(i) == '+' { out - min } else { out + min }
+        }
+        break
+    }
+    if out < 0i64 { 0u64 } else { out.to_u64() }
+}
+
+/// A page of the service itself, or nothing: what it is told by others is not
+/// followed.
+priv fn own_page(url: Option<str>, host: str) -> str {
+    let .Some(u) = url else { return "" }
+    if !u.starts_with("https://") || u.len() > 2000u64 { return "" }
+    let rest: str = u[8u64..].clone()
+    let at: str = std.text.ascii_lower_str(rest[0u64..rest.find("/") ?? rest.len()].clone())
+    if at == host || at.ends_with(".$host") { u.clone() } else { "" }
+}
+
+priv fn gh_list(text: str) -> Option<GhListJson> { try { .Some(std.json.decode<GhListJson>(text)?) } catch { std.json.Bad { .. } => .None } }
+
+priv fn gh_job(j: GhItemJson, host: str) -> CiJob {
+    let steps: Vec<CiStep> = []
+    match j.steps {
+        .Some(all) => for k in 0..std.num.min(all.len(), 200u64) {
+            let s: view GhStepJson = all[k]
+            steps.push(CiStep { number: if s.number == 0u64 { k + 1u64 } else { s.number }, name: untrusted_text(s.name ?? "step", 120u64), state: gh_state(s.status ?? "", s.conclusion ?? ""), from: read_stamp(s.started_at.clone()), to: read_stamp(s.completed_at.clone()) })
+        },
+        .None => {}
+    }
+    CiJob { id: "${j.id}", name: untrusted_text(j.name ?? "job", 120u64), state: gh_state(j.status ?? "", j.conclusion ?? ""), from: read_stamp(j.started_at.clone()), to: read_stamp(j.completed_at.clone()), url: own_page(j.html_url.clone(), host), steps }
+}
+
+/// The newest run of each workflow, in the order they were given.
+pub fn read_runs(text: str, host: str) -> Option<Vec<Pipeline>> {
+    let .Some(all) = gh_list(text) else { return .None }
+    let keep: Vec<u64> = []
+    for i in 0..all.workflow_runs.len() {
+        let r: view GhItemJson = all.workflow_runs[i]
+        let same: Option<u64> = keep.find_index(|k| if r.workflow_id != 0u64 { all.workflow_runs[k].workflow_id == r.workflow_id } else { (all.workflow_runs[k].name ?? "") == (r.name ?? "") })
+        match same {
+            .Some(k) => if read_stamp(r.created_at.clone()) > read_stamp(all.workflow_runs[keep[k]].created_at.clone()) { keep[k] = i },
+            .None => keep.push(i),
+        }
+    }
+    let out: Vec<Pipeline> = []
+    for i in keep {
+        let r: view GhItemJson = all.workflow_runs[i]
+        out.push(Pipeline { id: "gh-run-${r.id}", name: untrusted_text(r.name ?? "workflow", 120u64), state: gh_state(r.status ?? "", r.conclusion ?? ""), url: own_page(r.html_url.clone(), host), run: "${r.id}" })
+    }
+    .Some(out)
+}
+
+pub fn read_run_jobs(text: str, host: str) -> Option<Vec<CiJob>> {
+    let .Some(all) = gh_list(text) else { return .None }
+    let out: Vec<CiJob> = []
+    for j in all.jobs { out.push(gh_job(j, host)) }
+    .Some(out)
+}
+
+/// What services other than GitHub's own say of the commit.
+pub fn read_checks(text: str, host: str) -> Option<Vec<Pipeline>> {
+    let .Some(all) = gh_list(text) else { return .None }
+    let jobs: Vec<CiJob> = []
+    let states: Vec<CiState> = []
+    let from: Vec<str> = []
+    for c in all.check_runs {
+        let (slug, name): (str, str) = match c.app.clone() { .Some(a) => (a.slug.clone() ?? "", a.name.clone() ?? "Checks"), .None => ("", "Checks") }
+        if slug == "github-actions" { continue }
+        let j: CiJob = gh_job(c, host)
+        states.push(j.state)
+        jobs.push(move j)
+        if !from.contains(name) { from.push(name) }
+    }
+    if jobs.is_empty() { return .Some([]) }
+    .Some([Pipeline { id: "gh-checks", name: if from.len() == 1u64 { untrusted_text(from[0u64], 60u64) } else { "Checks" }, state: ci_combined(states) ?? .Passed, jobs }])
+}
+
+pub fn read_statuses(text: str, host: str) -> Option<Vec<Pipeline>> {
+    let .Some(all) = gh_list(text) else { return .None }
+    let jobs: Vec<CiJob> = []
+    let states: Vec<CiState> = []
+    for s in all.statuses {
+        // The newest is first, and is how that one stands.
+        let name: str = untrusted_text(s.context ?? "status", 120u64)
+        if jobs.find_index(|j| j.name == name) is .Some(_) { continue }
+        let state: CiState = match s.state ?? "" { "success" => .Passed, "failure" | "error" => .Failed, _ => .Running }
+        states.push(state)
+        jobs.push(CiJob { id: "status-$name", name, state, url: own_page(s.target_url.clone(), host) })
+    }
+    if jobs.is_empty() { return .Some([]) }
+    .Some([Pipeline { id: "gh-statuses", name: "Statuses", state: ci_combined(states) ?? .Passed, jobs }])
+}
+
+pub fn read_review(text: str, host: str) -> Option<Review> {
+    let all: Vec<ReviewJson> = try { std.json.decode<Vec<ReviewJson>>(text)? } catch { std.json.Bad { .. } => return .None }
+    if all.is_empty() { return .None }
+    let r: ReviewJson = all[0u64].clone()
+    let number: u64 = if r.number > 0u64 { r.number } else { r.iid }
+    if number == 0u64 { return .None }
+    let page: str = own_page(r.html_url.clone(), host)
+    if page.is_empty() { page = own_page(r.web_url.clone(), host) }
+    .Some(Review { number, title: untrusted_text(r.title ?? "", 200u64), url: page, draft: r.draft ?? false })
+}
+
+priv fn lab_list(text: str) -> Option<Vec<LabItemJson>> { try { .Some(std.json.decode<Vec<LabItemJson>>(text)?) } catch { std.json.Bad { .. } => .None } }
+
+/// The commit's newest pipeline: one that was tried again replaces the last.
+pub fn read_lab_pipe(text: str, host: str) -> Option<Vec<Pipeline>> {
+    let .Some(all) = lab_list(text) else { return .None }
+    if all.is_empty() { return .Some([]) }
+    let p: view LabItemJson = all[0u64]
+    .Some([Pipeline { id: "gl-${p.id}", name: untrusted_text(p.name ?? "pipeline", 120u64), state: lab_state(p.status ?? ""), url: own_page(p.web_url.clone(), host), run: "${p.id}" }])
+}
+
+pub fn read_lab_jobs(text: str, host: str) -> Option<Vec<CiJob>> {
+    let .Some(all) = lab_list(text) else { return .None }
+    let out: Vec<CiJob> = []
+    // The newest is first, and the stages run from the oldest.
+    for k in 0..all.len() {
+        let j: view LabItemJson = all[all.len() - 1u64 - k]
+        out.push(CiJob { id: "${j.id}", name: untrusted_text(j.name ?? "job", 120u64), state: lab_state(j.status ?? ""), from: read_stamp(j.started_at.clone()), to: read_stamp(j.finished_at.clone()), url: own_page(j.web_url.clone(), host) })
+    }
+    .Some(out)
+}
+
+/// What kind of refusal an answer is, as the web numbers them, or nought.
+pub fn refusal_in(text: str) -> u64 {
+    let t: str = text[0u64..std.num.min(text.len(), 600u64)].clone()
+    if !t.starts_with("{") || !t.contains("\"message\"") { return 0u64 }
+    if t.contains("rate limit") { return 429u64 }
+    for code in [401u64, 403u64, 404u64, 429u64] {
+        if t.contains("\"status\":\"$code\"") || t.contains("\"status\": \"$code\"") || t.contains("\"message\":\"$code") { return code }
+    }
+    if t.contains("Bad credentials") || t.contains("Requires authentication") { return 401u64 }
+    if t.contains("Not Found") { 404u64 } else { 500u64 }
+}
+
+// ---- asking
+
+priv fn escaped(text: str) -> str {
+    let out: str = ""
+    for i in 0..text.len() {
+        let b: u8 = text.byte(i)
+        if is_word(b) || b == '-' || b == '.' || b == '_' || b == '~' { out = "$out${text[i..i + 1u64].clone()}" } else {
+            let digits: str = "0123456789ABCDEF"
+            let (hi, lo): (u64, u64) = ((b >> 4u8).to_u64(), (b & 15u8).to_u64())
+            out = "$out%${digits[hi..hi + 1u64].clone()}${digits[lo..lo + 1u64].clone()}"
+        }
+    }
+    out
+}
+
+/// Where the answer to a question is, from the top of the service's API.
+pub fn ci_path(g: Ground, ask: CiAsk, run: str) -> str {
+    if g.lab {
+        let top: str = "projects/${escaped(g.path)}"
+        return match ask {
+            .Jobs => "$top/pipelines/$run/jobs?per_page=100",
+            .Pulls => "$top/merge_requests?source_branch=${escaped(g.branch)}&state=opened&per_page=1",
+            _ => "$top/pipelines?sha=${g.head}&per_page=5",
+        }
+    }
+    let cut: u64 = g.path.find("/") ?? g.path.len()
+    let owner: str = escaped(g.path[0u64..cut].clone())
+    let top: str = "repos/$owner/${escaped(g.path[std.num.min(cut + 1u64, g.path.len())..].clone())}"
+    match ask {
+        .Runs => "$top/actions/runs?head_sha=${g.head}&per_page=30",
+        .Jobs => "$top/actions/runs/$run/jobs?per_page=100",
+        .Checks => "$top/commits/${g.head}/check-runs?per_page=100",
+        .Statuses => "$top/commits/${g.head}/status",
+        .Pulls => "$top/pulls?head=$owner:${escaped(g.branch)}&state=open&per_page=1",
+    }
+}
+
+/// Puts one question, through the service's tool or as anyone may.
+priv fn put_ask(mut app: App, ask: CiAsk, now: u64) needs { Desk } {
+    let .Some(g) = app.m.panel.ci.ground.clone() else { return }
+    let run: str = ""
+    for p in app.m.panel.ci.next { if run.is_empty() && p.jobs.is_empty() && !p.run.is_empty() && ask == CiAsk.Jobs { run = p.run.clone() } }
+    let path: str = ci_path(g, ask, run)
+    let tag: str = "${g.root}|${g.head}"
+    app.m.panel.ci.asked = .Some(ask)
+    if !app.m.panel.ci.signed && now > app.m.panel.ci.signed_at + 600_000u64 * MS { app.m.panel.ci.signed = true }
+    if app.m.panel.ci.signed {
+        app.m.panel.ci.by_tool = true
+        if begin(mut app.errands, .Ci, tag, if g.lab { "glab" } else { "gh" }, ["api", "--hostname", g.host.clone(), path.clone()], now) { return }
+        app.m.panel.ci.signed = false
+        app.m.panel.ci.signed_at = now
+    }
+    app.m.panel.ci.by_tool = false
+    let top: str = if g.lab { "https://${g.host}/api/v4" } else if g.host == "github.com" { "https://api.github.com" } else { "https://${g.host}/api/v3" }
+    // A test with no window asks nobody outside.
+    if app.headless {
+        end_round(mut app, "Can't reach the server; trying again", now)
+        return
+    }
+    let system: str = std.sys.Env.var_non_empty("SystemRoot") ?? "C:\\Windows"
+    if !begin(mut app.errands, .Ci, tag, "$system\\System32\\curl.exe", ["--silent", "--proto", "=https", "--max-time", "12", "--max-filesize", "8000000", "--", "$top/$path"], now) { end_round(mut app, "Can't reach the server; trying again", now) }
+}
+
+/// Follows a repository: a commit or a push is asked about at once, and
+/// otherwise as often as what it is doing calls for.
+pub fn follow_builds(mut app: App, root: str, seen: bool, now: u64) needs { Desk } {
+    if !app.settings.ci || root.is_empty() {
+        if app.m.panel.ci.ground is .Some(_) { app.m.panel.ci = Builds {} }
+        return
+    }
+    if app.m.panel.ci.looked_at == 0u64 || since(app.m.panel.ci.looked_at, now) >= 2000u64 * MS {
+        app.m.panel.ci.looked_at = now
+        let g: Option<Ground> = read_ground(root)
+        let was: Option<Ground> = app.m.panel.ci.ground.clone()
+        let moved: bool = match (g, was) { (.Some(a), .Some(b)) => a.root != b.root || a.head != b.head, (.None, .None) => false, _ => true }
+        if moved {
+            let keep: (bool, u64) = (app.m.panel.ci.signed, app.m.panel.ci.signed_at)
+            app.m.panel.ci = Builds { looked_at: now, signed: keep.0, signed_at: keep.1 }
+            app.m.dirty = true
+        } else if g is .Some(a) && was is .Some(b) && a.pushed != b.pushed && !a.pushed.is_empty() {
+            // Its runs are about to start. Who was at work, if only one was?
+            app.m.panel.ci.pushed_at = now
+            app.m.panel.ci.due = now
+            let (working, _): (Vec<u64>, Vec<u64>) = marks_at_work(app.m, root, now)
+            if working.len() == 1u64 {
+                for t in app.m.tabs { for p in t.panes { if p.agent is .Some(who) && who.mark == working[0u64] { app.m.panel.ci.pushed_by = .Some((a.pushed.clone(), who.mark, agent_label(who.name))) } } }
+            }
+        }
+        app.m.panel.ci.ground = g
+    }
+    if app.m.panel.ci.ground is .None || app.m.panel.ci.asked is .Some(_) { return }
+    let busy: bool = app.m.panel.ci.is_active() || (app.m.panel.ci.pushed_at != 0u64 && since(app.m.panel.ci.pushed_at, now) < 120_000u64 * MS)
+    // While nobody sees it, only what is running is worth a look.
+    if !seen && app.m.panel.ci.known && !busy { return }
+    let hidden: u64 = if seen { 0u64 } else { 25_000u64 * MS }
+    if now < app.m.panel.ci.due + hidden { return }
+    app.m.panel.ci.rounds += 1u64
+    // Jobs are asked about every time. The rest changes seldom.
+    app.m.panel.ci.full = !busy || app.m.panel.ci.rounds % 6u64 == 1u64
+    app.m.panel.ci.next = []
+    app.m.panel.ci.next_review = .None
+    app.m.panel.ci.asks = []
+    put_ask(mut app, .Runs, now)
+}
+
+priv fn end_round(mut app: App, trouble: str, now: u64) needs { Desk } {
+    app.m.panel.ci.asked = .None
+    app.m.panel.ci.asks = []
+    app.m.panel.ci.trouble = trouble.clone()
+    app.m.panel.ci.known = true
+    app.m.dirty = true
+    if !trouble.is_empty() {
+        app.m.panel.ci.fails += 1u64
+        let wait: u64 = std.num.min(300u64, 5u64 << std.num.min(app.m.panel.ci.fails - 1u64, 6u64))
+        app.m.panel.ci.due = now + wait * 1000u64 * MS
+        return
+    }
+    app.m.panel.ci.fails = 0u64
+    let before: Option<CiState> = app.m.panel.ci.state()
+    let old: Vec<Pipeline> = std.mem.replace(mut app.m.panel.ci.pipes, [])
+    let new: Vec<Pipeline> = std.mem.replace(mut app.m.panel.ci.next, [])
+    for p in new {
+        for j in p.jobs {
+            let was: Option<CiState> = .None
+            for o in old { for q in o.jobs { if q.id == j.id { was = .Some(q.state) } } }
+            if !old.is_empty() && was != .Some(j.state) {
+                app.m.panel.ci.moved.retain(|m| m.0 != j.id)
+                app.m.panel.ci.moved.push((j.id.clone(), now))
+            }
+        }
+    }
+    app.m.panel.ci.pipes = move new
+    if app.m.panel.ci.full { app.m.panel.ci.review = std.mem.replace(mut app.m.panel.ci.next_review, .None) }
+    let after: Option<CiState> = app.m.panel.ci.state()
+    // As often as GitHub lets one person ask, and far less for a stranger, who
+    // gets sixty answers an hour.
+    let busy: bool = app.m.panel.ci.is_active()
+    app.m.panel.ci.due = now + (if app.m.panel.ci.by_tool { if busy { 5u64 } else { 60u64 } } else if busy { 120u64 } else { 600u64 }) * 1000u64 * MS
+    let .Some(g) = app.m.panel.ci.ground.clone() else { return }
+    let mood: Mood = app.m.panel.ci.mood()
+    app.m.green.retain(|x| x.0 != g.root)
+    app.m.green.push((g.root.clone(), if g.branch.is_empty() { g.head[0u64..7u64].clone() } else { g.branch.clone() }, mood))
+    if before is .Some(b) && b.is_active() && after is .Some(a) && (a == CiState.Failed || a == CiState.Waiting) && !app.m.focused {
+        let which: Vec<str> = []
+        for p in app.m.panel.ci.pipes { if p.state == a { which.push(p.name.clone()) } }
+        let on: str = if g.branch.is_empty() { g.head[0u64..7u64].clone() } else { untrusted_text(g.branch, 60u64) }
+        announce(mut app, if a == CiState.Failed { "Build failed on $on" } else { "Build waiting for approval on $on" }, "${folder_name(g.root) ?? g.root}: ${std.text.join(which, ", ")}", 0u64, now)
+    }
+}
+
+/// An answer to one question, and the next one.
+pub fn take_build(mut app: App, a: Answer, now: u64) needs { Desk } {
+    let .Some(g) = app.m.panel.ci.ground.clone() else { return }
+    let .Some(ask) = app.m.panel.ci.asked else { return }
+    if a.root != "${g.root}|${g.head}" { 
+        app.m.panel.ci.asked = .None
+        return
+    }
+    let code: u64 = refusal_in(a.text)
+    if app.m.panel.ci.by_tool && ((!a.ok && a.text.trim().is_empty()) || code == 401u64) {
+        // Not signed in, or the tool cannot be used: ask as anyone may.
+        app.m.panel.ci.signed = false
+        app.m.panel.ci.signed_at = now
+        put_ask(mut app, ask, now)
+        return
+    }
+    if code != 0u64 || a.text.trim().is_empty() {
+        let signed: bool = app.m.panel.ci.by_tool
+        // Who is open about the branch is worth no more than a shrug.
+        if ask == CiAsk.Pulls && code != 429u64 { end_round(mut app, "", now); return }
+        // To a stranger a private repository is not there. The tool is asked
+        // again next time, so that signing in is noticed.
+        if !signed && code != 0u64 { app.m.panel.ci.signed_at = 0u64 }
+        let sign_in: str = if g.lab { "Sign in with `glab auth login --hostname ${g.host}` to see this repository's builds" } else { "Sign in with `gh auth login --hostname ${g.host}` to see this repository's builds" }
+        let says: str = match code { 401u64 => sign_in, 404u64 => if signed { "This repository's builds can't be found" } else { sign_in }, 403u64 | 429u64 => if signed { "The server asks Scry to slow down; trying again soon" } else { sign_in }, _ => "Can't reach the server; trying again" }
+        end_round(mut app, says, now)
+        if code == 403u64 || code == 429u64 { app.m.panel.ci.due = std.num.max(app.m.panel.ci.due, now + 60_000u64 * MS) }
+        return
+    }
+    let odd: bool = false
+    match ask {
+        .Runs => match if g.lab { read_lab_pipe(a.text, g.host) } else { read_runs(a.text, g.host) } {
+            .Some(all) => {
+                // One that has ended, and has been read since, has not changed.
+                for p in all {
+                    let jobs: Vec<CiJob> = []
+                    for o in app.m.panel.ci.pipes { if o.id == p.id && o.state == p.state && !p.state.is_active() { jobs = o.jobs.clone() } }
+                    if jobs.is_empty() && !p.run.is_empty() { app.m.panel.ci.asks.push(.Jobs) }
+                    app.m.panel.ci.next.push(Pipeline { jobs, ..p.clone() })
+                }
+                if !g.lab && app.m.panel.ci.full {
+                    app.m.panel.ci.asks.push(.Checks)
+                    app.m.panel.ci.asks.push(.Statuses)
+                } else if !g.lab { for o in app.m.panel.ci.pipes { if o.id == "gh-checks" || o.id == "gh-statuses" { app.m.panel.ci.next.push(o.clone()) } } }
+                if app.m.panel.ci.full && !g.branch.is_empty() { app.m.panel.ci.asks.push(.Pulls) }
+            }
+            .None => { odd = true }
+        },
+        .Jobs => match if g.lab { read_lab_jobs(a.text, g.host) } else { read_run_jobs(a.text, g.host) } {
+            .Some(jobs) => if app.m.panel.ci.next.find_index(|p| p.jobs.is_empty() && !p.run.is_empty()) is .Some(i) {
+                let none: bool = jobs.is_empty()
+                app.m.panel.ci.next[i].jobs = jobs
+                // Asked, and it has none yet: the next answer is another's.
+                if none { app.m.panel.ci.next[i].jobs = [CiJob { id: app.m.panel.ci.next[i].id.clone(), name: app.m.panel.ci.next[i].name.clone(), state: app.m.panel.ci.next[i].state }] }
+            },
+            .None => { odd = true }
+        },
+        .Checks | .Statuses => match if ask == CiAsk.Checks { read_checks(a.text, g.host) } else { read_statuses(a.text, g.host) } {
+            .Some(all) => for p in all { app.m.panel.ci.next.push(p.clone()) },
+            .None => { odd = true }
+        },
+        .Pulls => { app.m.panel.ci.next_review = read_review(a.text, g.host) }
+    }
+    if odd {
+        end_round(mut app, "The server's answer wasn't understood", now)
+        return
+    }
+    match app.m.panel.ci.asks.try_remove(0u64) {
+        .Some(next) => put_ask(mut app, next, now),
+        .None => end_round(mut app, "", now),
+    }
+}
+
+// ---- what scry-ctl is told
+
+@derive(std.Json)
+priv struct StepOut { number: u64, name: str, state: str }
+@derive(std.Json)
+priv struct JobOut { name: str, state: str, url: str, steps: Vec<StepOut> }
+@derive(std.Json)
+priv struct PipeOut { name: str, state: str, url: str, run: str, jobs: Vec<JobOut> }
+@derive(std.Json)
+priv struct BuildsOut { commit: str, branch: str, state: str, problem: str, pipelines: Vec<PipeOut> }
+
+pub fn builds_json(b: Builds) -> str {
+    let out: BuildsOut = BuildsOut { commit: match b.ground { .Some(g) => g.head.clone(), .None => "" }, branch: match b.ground { .Some(g) => g.branch.clone(), .None => "" }, state: match b.state() { .Some(s) => s.word(), .None => "none" }, problem: b.trouble.clone(), pipelines: [] }
+    for p in b.pipes {
+        let jobs: Vec<JobOut> = []
+        for j in p.jobs {
+            let steps: Vec<StepOut> = []
+            for s in j.steps { steps.push(StepOut { number: s.number, name: s.name.clone(), state: s.state.word() }) }
+            jobs.push(JobOut { name: j.name.clone(), state: j.state.word(), url: j.url.clone(), steps })
+        }
+        out.pipelines.push(PipeOut { name: p.name.clone(), state: p.state.word(), url: p.url.clone(), run: p.run.clone(), jobs })
+    }
+    std.json.encode(out)
+}
+
+// ---- how it looks
+
+priv const PIPE_H: f32 = 38.0
+priv const CLOCK: f32 = 132.0
+
+/// The job on the clock: the one that was picked, or else what is running, what
+/// failed, or the first.
+pub fn Builds.on_clock(b: Builds) -> Option<(u64, u64)> {
+    let best: Option<(u64, u64)> = .None
+    let rank: u64 = 9u64
+    for i in 0..b.pipes.len() {
+        for k in 0..b.pipes[i].jobs.len() {
+            let j: view CiJob = b.pipes[i].jobs[k]
+            let r: u64 = if !b.picked.is_empty() && j.id == b.picked { 0u64 } else if j.state == CiState.Running { 1u64 } else if j.state == CiState.Failed { 2u64 } else { 3u64 }
+            if r < rank {
+                rank = r
+                best = .Some((i, k))
+            }
+        }
+    }
+    best
+}
+
+/// What the clock counts: the job's steps, or the jobs when it has none.
+pub fn Builds.ticks(b: Builds) -> Vec<CiStep> {
+    let .Some((i, k)) = b.on_clock() else { return [] }
+    if !b.pipes[i].jobs[k].steps.is_empty() { return b.pipes[i].jobs[k].steps.clone() }
+    let out: Vec<CiStep> = []
+    for n in 0..b.pipes[i].jobs.len() {
+        let j: view CiJob = b.pipes[i].jobs[n]
+        out.push(CiStep { number: n + 1u64, name: j.name.clone(), state: j.state, from: j.from, to: j.to })
+    }
+    out
+}
+
+pub fn builds_tall(m: Model) -> f32 {
+    let b: view Builds = m.panel.ci
+    if !b.known { return 40.0 }
+    34.0 + (if b.trouble.is_empty() { 0.0 } else { 20.0 }) + (if b.pipes.is_empty() { 22.0 } else { b.pipes.len().to_f32() * PIPE_H }) + (if b.on_clock() is .Some(_) { 34.0 + CLOCK } else { 0.0 }) + (if b.review is .Some(_) { 34.0 } else { 0.0 })
+}
+
+priv fn ci_colour(p: Palette, s: CiState) -> u32 {
+    match s { .Passed => p.good, .Failed => p.bad, .Running => p.accent, .Waiting => p.warn, .Queued => mix(p.bar, p.tab_text, 0.3), _ => mix(p.bar, p.tab_text, 0.28) }
+}
+
+/// One job or step: full once it has run, hollow before that or when it never
+/// will, and pulsing while it does.
+priv fn draw_job_dot(m: Model, s: CiState, x: f32, y: f32, glow: f32, faded: bool, mut v: ui.View<Msg>) {
+    let p: view Palette = m.palette
+    let c: u32 = mix(p.bar, ci_colour(p, s), if faded { 0.45 } else { 1.0 })
+    let hollow: bool = s == CiState.Queued || s == CiState.Skipped || s == CiState.Cancelled
+    if !paint_icon(m, if hollow { "ci-queued" } else { "ci-job" }, 0u64, p.tones(c), x + 5.0, y + 5.0, 14.0, mut v) {
+        if hollow { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x, y, 10.0, 10.0), fill: ui.Color.clear(), border_w: 2.0, border_color: ink(c, 1.0) }) } else { fill(mut v, x, y, 10.0, 10.0, ink(c, 1.0)) }
+        if glow > 0.0 { fill(mut v, x, y, 10.0, 2.0, ink(mix(c, p.tab_text, 0.6 * glow), 1.0)) }
+    }
+    if s == CiState.Running && !m.calm {
+        let pulse: f32 = [0.0f32, 1.0, 2.0, 1.0][(m.now / 300_000_000u64) % 4u64]
+        if pulse > 0.0 { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x - pulse - 1.0, y - pulse - 1.0, 12.0 + pulse * 2.0, 12.0 + pulse * 2.0), fill: ui.Color.clear(), border_w: 1.0, border_color: ink(mix(p.bar, p.accent, 0.45), 1.0) }) }
+    }
+}
+
+/// `4m 07s`
+pub fn span_words(secs: u64) -> str { if secs < 60u64 { "${secs}s" } else if secs < 3600u64 { "${secs / 60u64}m ${secs % 60u64}s" } else { "${secs / 3600u64}h ${(secs / 60u64) % 60u64}m" } }
+
+priv fn took(from: u64, to: u64, wall: u64) -> str { if from == 0u64 { "" } else { span_words((if to >= from { to } else { wall }).saturating_sub(from)) } }
+
+/// Part of a ring, clockwise from the top, in turns.
+priv fn draw_arc(mut v: ui.View<Msg>, cx: f32, cy: f32, r: f32, from: f32, to: f32, colour: ui.Color) {
+    let n: u64 = std.f32.ceil((to - from) * 150.0).to_u64()
+    for k in 0..n + 1u64 {
+        let turn: f32 = std.f32.min(to, from + k.to_f32() / 150.0) * 6.283185
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(cx + std.f32.sin(turn) * r - 1.5, cy - std.f32.cos(turn) * r - 1.5, 3.0, 3.0), fill: colour, radius: 1.5 })
+    }
+}
+
+priv fn draw_clock(m: Model, i: u64, k: u64, top: f32, w: f32, mut v: ui.View<Msg>) -> Vec<Hit> {
+    let p: view Palette = m.palette
+    let j: view CiJob = m.panel.ci.pipes[i].jobs[k]
+    let out: Vec<Hit> = []
+    let used: f32 = put(mut v, j.name, SIDE_PAD, top + 8.0, w - SIDE_PAD * 2.0 - 40.0, faint(p, 0.85), 11.5, ui.FACE_SEMIBOLD)
+    let _ = put(mut v, if j.steps.is_empty() { "jobs" } else { "steps" }, SIDE_PAD + used + 8.0, top + 8.0, 40.0, faint(p, 0.45), 10.5, ui.FACE_REGULAR)
+    let ticks: Vec<CiStep> = m.panel.ci.ticks()
+    if ticks.is_empty() { return out }
+    let (cx, cy, r): (f32, f32, f32) = (w / 2.0, top + 20.0 + CLOCK / 2.0, CLOCK / 2.0 - 12.0)
+    let n: f32 = ticks.len().to_f32()
+    draw_arc(mut v, cx, cy, r, 0.0, 1.0, faint(p, 0.12))
+    let (done, failed): (u64, bool) = (0u64, false)
+    for t in ticks {
+        if !t.state.is_active() { done += 1u64 }
+        if t.state == CiState.Failed { failed = true }
+    }
+    if done > 0u64 { draw_arc(mut v, cx, cy, r, 0.0, done.to_f32() / n, ink(if failed { mix(p.bar, p.bad, 0.7) } else { p.good }, 1.0)) }
+    // More of the way to the next the longer it has run, and never there: how
+    // long it will take is not known.
+    if ticks.find_index(|t| t.state == CiState.Running) is .Some(c) && ticks[c].from > 0u64 {
+        let ran: f32 = m.wall.saturating_sub(ticks[c].from).to_f32()
+        draw_arc(mut v, cx, cy, r, c.to_f32() / n, (c.to_f32() + std.f32.min(0.9, ran / (ran + 45.0))) / n, ink(p.accent, 1.0))
+    }
+    for c in 0..ticks.len() {
+        let t: view CiStep = ticks[c]
+        let turn: f32 = c.to_f32() / n * 6.283185
+        let (x, y): (f32, f32) = (std.f32.round(cx + std.f32.sin(turn) * r - 5.0), std.f32.round(cy - std.f32.cos(turn) * r - 5.0))
+        fill(mut v, x - 2.0, y - 2.0, 14.0, 14.0, ink(p.bar, 1.0))
+        draw_job_dot(m, t.state, x, y, 0.0, false, mut v)
+        let time: str = took(t.from, t.to, m.wall)
+        out.push(Hit { at: Area { x: x - 4.0, y: y - 4.0, w: 18.0, h: 18.0 }, msg: .CiTick(c), says: "${if j.steps.is_empty() { "Job" } else { "Step" }} ${t.number}, ${t.name}, ${t.state.word()}${if time.is_empty() { "" } else { ", $time" }}${if t.state == CiState.Failed { ", click for its log" } else { "" }}" })
+    }
+    let count: str = "$done/${ticks.len()}"
+    let _ = put(mut v, count, cx - v.measure_text(count, ui.Font.sized(17.0, ui.FACE_SEMIBOLD)) / 2.0, cy - 9.0, 90.0, faint(p, 0.88), 17.0, ui.FACE_SEMIBOLD)
+    let time: str = took(j.from, j.to, m.wall)
+    let _ = put(mut v, time, cx - v.measure_text(time, ui.Font.sized(10.0, ui.FACE_REGULAR)) / 2.0, cy + 10.0, 90.0, if j.state == CiState.Running { ink(stand(p.accent, p.bar, 4.5), 1.0) } else { faint(p, 0.5) }, 10.0, ui.FACE_REGULAR)
+    out
+}
+
+pub fn draw_builds(m: Model, a: Area, mut v: ui.View<Msg>) -> Vec<Hit> {
+    let p: view Palette = m.palette
+    let b: view Builds = m.panel.ci
+    let .Some(g) = b.ground.clone() else {
+        draw_nothing(m, CI, a, mut v)
+        return []
+    }
+    let out: Vec<Hit> = []
+    let y: f32 = 0.0 - m.slid(CI, a)
+    let wide: f32 = a.w - SIDE_PAD * 2.0
+    if !b.known {
+        let _ = put(mut v, "Asking…", SIDE_PAD, y + 16.0, wide, faint(p, 0.45), 11.5, ui.FACE_REGULAR)
+        return out
+    }
+    let x: f32 = SIDE_PAD + put(mut v, g.head[0u64..7u64].clone(), SIDE_PAD, y + 14.0, wide, faint(p, 0.75), 10.5, ui.FACE_MONO) + 10.0
+    if b.pushed_by is .Some((hash, mark, name)) && hash == g.head {
+        x += put(mut v, "pushed by", x, y + 14.0, a.w - x - SIDE_PAD, faint(p, 0.5), 11.0, ui.FACE_REGULAR) + 5.0
+        draw_mark(m, mark, x, y + 14.0, p.bar, mut v)
+        let _ = put(mut v, name, x + 15.0, y + 14.0, a.w - x - SIDE_PAD - 15.0, ink(stand(p.agent(mark), p.bar, 4.5), 1.0), 11.0, ui.FACE_MEDIUM)
+    }
+    y += 26.0
+    if !b.trouble.is_empty() {
+        let _ = put(mut v, b.trouble, SIDE_PAD, y + 8.0, wide, faint(p, 0.55), 11.0, ui.FACE_REGULAR)
+        out.push(Hit { at: Area { x: 6.0, y, w: a.w - 12.0, h: 18.0 }, msg: .Nothing, says: b.trouble.clone(), lights: false })
+        y += 20.0
+    } else if b.pipes.is_empty() { let _ = put(mut v, "No runs for this commit yet", SIDE_PAD, y + 8.0, wide, faint(p, 0.45), 11.5, ui.FACE_REGULAR) }
+    if b.pipes.is_empty() { y += 22.0 }
+    let clock: Option<(u64, u64)> = b.on_clock()
+    let faded: bool = !b.trouble.is_empty()
+    for i in 0..b.pipes.len() {
+        let l: view Pipeline = b.pipes[i]
+        let done: u64 = 0u64
+        for j in l.jobs { if !j.state.is_active() { done += 1u64 } }
+        let active: bool = l.state.is_active() && !l.jobs.is_empty()
+        let right: f32 = put_right(mut v, if active { "$done of ${l.jobs.len()}" } else { l.state.word() }, a.w - SIDE_PAD, y + 8.0, if active { faint(p, 0.55) } else { ink(stand(ci_colour(p, l.state), p.bar, 3.0), if faded { 0.5 } else { 1.0 }) }, 10.5, ui.FACE_MEDIUM)
+        let named: f32 = put(mut v, l.name, SIDE_PAD, y + 8.0, wide - right - 10.0, faint(p, if faded { 0.45 } else { 0.85 }), 12.0, ui.FACE_MEDIUM)
+        if !l.url.is_empty() { out.push(Hit { at: Area { x: SIDE_PAD - 3.0, y, w: named + 6.0, h: 17.0 }, msg: .CiRow(i), says: "${l.name}, ${l.state.word()}, open in the browser" }) }
+        let step: f32 = std.f32.min(16.0, wide / std.num.max(1u64, l.jobs.len()).to_f32())
+        for k in 0..l.jobs.len() {
+            let j: view CiJob = l.jobs[k]
+            let dx: f32 = std.f32.round(SIDE_PAD + k.to_f32() * step)
+            let lit: f32 = match b.moved.find_index(|q| q.0 == j.id) { .Some(n) => std.f32.max(0.0, 1.0 - since(b.moved[n].1, m.now).to_f32() / 12_000_000_000.0), .None => 0.0 }
+            draw_job_dot(m, j.state, dx, y + 21.0, lit, faded, mut v)
+            if clock == .Some((i, k)) { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(dx - 3.0, y + 18.0, 16.0, 16.0), fill: ui.Color.clear(), border_w: 1.0, border_color: faint(p, 0.7) }) }
+            let time: str = took(j.from, j.to, m.wall)
+            let at_step: str = match j.steps.find_index(|s| s.state == CiState.Running) { .Some(n) => ", on ${j.steps[n].name}", .None => "" }
+            out.push(Hit { at: Area { x: dx - 3.0, y: y + 17.0, w: step, h: 18.0 }, msg: .CiJobDot(i, k), says: "${j.name}, ${j.state.word()}$at_step${if time.is_empty() { "" } else { ", $time" }}", lights: false })
+        }
+        y += PIPE_H
+    }
+    if clock is .Some((i, k)) {
+        for h in draw_clock(m, i, k, y, a.w, mut v) { out.push(Hit { at: h.at, msg: h.msg, says: h.says.clone() }) }
+        y += CLOCK + 26.0
+    }
+    if b.review is .Some(r) {
+        let box: Area = Area { x: SIDE_PAD, y: y + 4.0, w: wide, h: 26.0 }
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(box.x, box.y, box.w, box.h), fill: faint(p, 0.07), radius: 6.0 })
+        let _ = put(mut v, "${if g.lab { "MR !" } else { "PR #" }}${r.number} · ${r.title}", box.x + 9.0, box.y + 13.0, wide - 34.0, faint(p, 0.8), 11.5, ui.FACE_REGULAR)
+        if r.draft { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(box.x + box.w - 16.0, box.y + 9.0, 8.0, 8.0), fill: faint(p, 0.4), radius: 4.0 }) }
+        out.push(Hit { at: box, msg: .CiReview, says: "${if r.draft { "Draft request" } else { "Request" }} ${r.number}, ${r.title}, open in the browser" })
+    }
+    out
+}
+
+/// The line that shows why a job failed, or nothing when its tool cannot.
+pub fn log_line(b: Builds, i: u64, k: u64) -> str {
+    let .Some(g) = b.ground.clone() else { return "" }
+    if i >= b.pipes.len() || k >= b.pipes[i].jobs.len() { return "" }
+    if g.lab { return if is_digits(b.pipes[i].jobs[k].id) { "glab ci trace ${b.pipes[i].jobs[k].id}" } else { "" } }
+    if is_digits(b.pipes[i].run) { "gh run view ${b.pipes[i].run} --log-failed" } else { "" }
+}
+
+pub fn rerun_line(b: Builds, i: u64) -> str {
+    let .Some(g) = b.ground.clone() else { return "" }
+    if i >= b.pipes.len() || b.pipes[i].state != CiState.Failed { return "" }
+    if !g.lab { return if is_digits(b.pipes[i].run) { "gh run rerun ${b.pipes[i].run} --failed" } else { "" } }
+    let all: Vec<str> = []
+    for j in b.pipes[i].jobs { if j.state == CiState.Failed && is_digits(j.id) { all.push("glab ci retry ${j.id}") } }
+    std.text.join(all, "; ")
+}
+
+priv fn is_digits(text: str) -> bool {
+    if text.is_empty() || text.len() > 24u64 { return false }
+    for i in 0..text.len() { if text.byte(i) < '0' || text.byte(i) > '9' { return false } }
+    true
+}
+
+/// A step or job on the clock: a failed one's log, and the page of any other.
+pub fn press_tick(mut app: App, c: u64, now: u64) needs { Desk } {
+    let .Some((i, k)) = app.m.panel.ci.on_clock() else { return }
+    let ticks: Vec<CiStep> = app.m.panel.ci.ticks()
+    if c >= ticks.len() { return }
+    let steps: bool = !app.m.panel.ci.pipes[i].jobs[k].steps.is_empty()
+    let of: u64 = if steps { k } else { c }
+    let line: str = log_line(app.m.panel.ci, i, of)
+    let root: str = app.m.panel.root.clone()
+    if ticks[c].state == CiState.Failed && app.m.panel.ci.signed && !line.is_empty() {
+        show_line(mut app, line, root, now)
+        return
+    }
+    let page: str = app.m.panel.ci.pipes[i].jobs[of].url.clone()
+    if page.is_empty() { page = app.m.panel.ci.pipes[i].url.clone() } else if steps { page = "$page#step:${ticks[c].number}:1" }
+    if !page.is_empty() { follow_link(mut app, .Url(page), "") }
+}
+
+pub fn open_page(mut app: App, page: str) needs { Desk } {
+    if !page.is_empty() { follow_link(mut app, .Url(page.clone()), "") }
+}

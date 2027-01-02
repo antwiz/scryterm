@@ -1,0 +1,175 @@
+/// Who is working in a pane, what works beneath it, and how its last minutes
+/// went. A tab is read from these: `docs/explainers/agent-lights.md`.
+namespace scry
+
+/// An agent in a pane. `mark` picks its creature and colour, and is its own
+/// for as long as it is there.
+pub struct Agent {
+    pub name: str,
+    pub mark: u64,
+    /// The id its own `--resume` takes, once a hook has said it.
+    pub session: str = "",
+}
+
+/// A subagent, while it runs.
+pub struct Sub {
+    pub id: str,
+    pub name: str,
+    pub mood: Mood = Mood.Working,
+    pub since: u64,
+}
+
+pub const SUBS_MAX: u64 = 32u64
+
+pub const CREATURE_W: u64 = 7u64
+pub const CREATURE_H: u64 = 6u64
+pub const CREATURES: u64 = 8u64
+
+/// The Mac app's eight, in the order agents get them. Each is told from the
+/// others by its outline, without its colour.
+pub fn creature(i: u64) -> str {
+    match i % CREATURES {
+        0u64 => "..x.x...xxxxx.xx.x.xxxxxxxxx.x.x.x.x.....x", // Squid
+        1u64 => "x.....xxx...xxxxxxxxxx.xxx.xxxxxxxx..xxx..", // Cat
+        2u64 => "..xxx...xxxxx.xx.x.xxxxxxxxx..x.x....xxx..", // Mushroom
+        3u64 => "...x...xxxxxxxx.xxx.xxxxxxxx.x...x.xx...xx", // Robot
+        4u64 => ".xxxxx.xx.x.xxxx.x.xxxxxxxxxxxxxxxxx.x.x.x", // Ghost
+        5u64 => "x.....xx.x.x.x.xxxxx..xxxxx.x.x.x.xx.....x", // Crab
+        6u64 => "..xx....x.xx..xxxxx.x..xxxxx..xxxx....x.x.", // Bird
+        _ => ".x...x...xxx..x.xxx.x.xx.xx.x.xxx.x.x...x.", // Beetle
+    }
+}
+
+/// The agent a title names by the way it writes one.
+pub fn titled_agent(title: str) -> str {
+    if title.starts_with("✳") || title.starts_with("◐") || title.starts_with("◑") { return "claude-code" }
+    if is_braille(title) || title.starts_with("[ ! ] Action Required") { return "codex" }
+    ""
+}
+
+/// An agent's name as people say it.
+pub fn agent_label(name: str) -> str {
+    match name {
+        "claude-code" => "Claude",
+        "codex" => "Codex",
+        "opencode" => "OpenCode",
+        "gemini" | "gemini-cli" => "Gemini",
+        _ => untrusted_text(name, 24u64),
+    }
+}
+
+// ---- subagents
+
+pub fn note_sub(mut subs: Vec<Sub>, id: str, name: str, state: vt.ProgramState, now: u64) {
+    let mood: Mood = match state {
+        .Working => Mood.Working,
+        .Waiting => Mood.Waiting,
+        // A record shows only while it changes. A finished one is gone.
+        _ => {
+            subs.retain(|s| s.id != id)
+            return
+        }
+    }
+    for i in 0..subs.len() {
+        if subs[i].id == id {
+            subs[i].mood = mood
+            if !name.is_empty() { subs[i].name = name.clone() }
+            return
+        }
+    }
+    if subs.len() < SUBS_MAX {
+        subs.push(Sub { id: id.clone(), name: if name.is_empty() { "subagent" } else { name.clone() }, mood, since: now })
+    }
+}
+
+// ---- the trail
+
+pub const TRAIL_MINUTES: u64 = 20u64
+priv const TRAIL_STEP: u64 = 10_000_000_000u64
+priv const STEPS: u64 = 6u64
+
+@derive(Copy, Eq, Show)
+pub struct Bar {
+    /// Steps of the minute spent working, and waiting for the user, of six.
+    pub worked: u64,
+    pub waited: u64,
+    pub ended: Mood,
+}
+
+@derive(Copy)
+priv struct Turned {
+    at: u64,
+    mood: Mood,
+}
+
+/// When an agent started and stopped working or waiting.
+pub struct Trail { priv turns: Vec<Turned> }
+
+pub fn Trail.new() -> Trail { Trail { turns: [] } }
+
+pub fn Trail.is_empty(t: Trail) -> bool { t.turns.is_empty() }
+
+pub fn Trail.note(mut t: Trail, mood: Mood, now: u64) {
+    let n: u64 = t.turns.len()
+    let was: Mood = if n > 0u64 { t.turns[n - 1u64].mood } else { Mood.Idle }
+    if was == mood { return }
+    t.turns.push(Turned { at: now, mood })
+    // What is older than the trail shows can go, but for the one that says how
+    // it began.
+    let from: u64 = now.saturating_sub((TRAIL_MINUTES + 1u64) * STEPS * TRAIL_STEP)
+    while t.turns.len() > 1u64 && t.turns[1u64].at < from { let _ = t.turns.try_remove(0u64) }
+}
+
+/// The last twenty minutes, oldest first.
+pub fn Trail.bars(t: Trail, now: u64) -> Vec<Bar> {
+    let out: Vec<Bar> = []
+    let minute: u64 = STEPS * TRAIL_STEP
+    let this: u64 = now / minute
+    for back in 0..TRAIL_MINUTES {
+        let ago: u64 = TRAIL_MINUTES - 1u64 - back
+        if ago > this {
+            out.push(Bar { worked: 0u64, waited: 0u64, ended: .Idle })
+            continue
+        }
+        let from: u64 = (this - ago) * minute
+        let to: u64 = std.num.min(from + minute, now)
+        let worked: u64 = t.spent(.Working, from, to)
+        let waited: u64 = t.spent(.Waiting, from, to)
+        // Together never more than the minute: the longer state gives way.
+        if worked + waited > STEPS {
+            if worked >= waited { worked = STEPS - waited } else { waited = STEPS - worked }
+        }
+        out.push(Bar { worked, waited, ended: t.end_in(from, to) })
+    }
+    out
+}
+
+/// Steps of the minute spent so. A turn too short for a step is given one.
+priv fn Trail.spent(t: Trail, mood: Mood, from: u64, to: u64) -> u64 {
+    let total: u64 = 0u64
+    for i in 0..t.turns.len() {
+        if t.turns[i].mood != mood { continue }
+        let end: u64 = if i + 1u64 < t.turns.len() { t.turns[i + 1u64].at } else { to }
+        let a: u64 = std.num.max(from, t.turns[i].at)
+        let b: u64 = std.num.min(to, end)
+        if b > a { total += b - a }
+    }
+    if total == 0u64 { 0u64 } else { std.num.max(1u64, std.num.min(STEPS, (total + TRAIL_STEP / 2u64) / TRAIL_STEP)) }
+}
+
+priv fn Trail.end_in(t: Trail, from: u64, to: u64) -> Mood {
+    let found: Mood = .Idle
+    for e in t.turns {
+        if e.at >= from && e.at < to && (e.mood == Mood.Done || e.mood == Mood.Failed) { found = e.mood }
+    }
+    found
+}
+
+/// `90 s` as `1m`, for a line with little room.
+pub fn how_long(ns: u64) -> str {
+    let s: u64 = ns / 1_000_000_000u64
+    if s < 60u64 { return "${s}s" }
+    if s < 3600u64 { return "${s / 60u64}m" }
+    if s < 86_400u64 { return "${s / 3600u64}h" }
+    "${s / 86_400u64}d"
+}

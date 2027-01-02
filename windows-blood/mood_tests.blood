@@ -1,0 +1,132 @@
+namespace scry
+
+priv fn after_titles(titles: Vec<str>) -> Mood {
+    let t: Turn = Turn {}
+    for title in titles { t.titled(title) }
+    t.mood
+}
+
+test "a title tells an agent's turn" {
+    assert after_titles(["◐ fix the build"]) == Mood.Working
+    assert after_titles(["◐ fix the build", "◑ fix the build", "✳ fix the build"]) == Mood.Done
+    assert after_titles(["⠋ project"]) == Mood.Working
+    assert after_titles(["⠋ project", "project"]) == Mood.Done
+    assert after_titles(["[ ! ] Action Required"]) == Mood.Waiting
+    assert after_titles(["Windows PowerShell"]) == Mood.Idle
+    assert after_titles(["\u{2800} blank braille"]) == Mood.Idle
+    assert after_titles([""]) == Mood.Idle
+}
+
+test "a notice means waiting only in the middle of a turn" {
+    let t: Turn = Turn {}
+    t.noticed()
+    assert t.mood == Mood.Idle
+    t.titled("◐ task")
+    t.noticed()
+    assert t.mood == Mood.Waiting
+    t.titled("✳ task")
+    assert t.mood == Mood.Waiting
+    t.titled("◐ task")
+    assert t.mood == Mood.Working
+    t.noticed()
+    t.typed()
+    assert t.mood == Mood.Idle
+}
+
+test "a report outranks a title, and a subagent's is not its parent's" {
+    let t: Turn = Turn {}
+    t.report(.Working, false)
+    t.titled("✳ task")
+    assert t.mood == Mood.Working
+    t.report(.Failed, true)
+    assert t.mood == Mood.Working
+    t.report(.Waiting, false)
+    t.typed()
+    assert t.mood == Mood.Waiting
+    t.report(.Failed, false)
+    assert t.mood == Mood.Failed
+    t.report(.Clear, false)
+    assert t.mood == Mood.Idle && !t.reported
+    t.titled("◐ task")
+    assert t.mood == Mood.Working
+}
+
+test "each mood has its own mark and urgency" {
+    let moods: Vec<Mood> = [Mood.Idle, Mood.Done, Mood.Working, Mood.Failed, Mood.Waiting]
+    for a in 0..moods.len() {
+        for b in 0..a {
+            assert moods[a].urgency() > moods[b].urgency()
+            assert moods[a].mark(0u64) != moods[b].mark(0u64)
+        }
+    }
+}
+
+priv fn scan(text: str) -> bool {
+    let s: NoticeScan = NoticeScan.new()
+    s.feed(std.bytes.of_str(text))
+}
+
+test "a notification is found and its neighbours are not" {
+    assert scan("\x1b]9;Claude needs your permission\x07")
+    assert scan("\x1b]9;許可\x1b\\")
+    assert scan("\x1b]9;3 files need you\x07")
+    assert scan("\x1b]777;notify;Claude;Ready\x07")
+    assert !scan("\x1b]9;4;1;50\x07")
+    assert !scan("\x1b]9;9;C:\\Users\x07")
+    assert !scan("\x1b]0;9;title\x07")
+    assert !scan("9;plain text\x07")
+    assert !scan("\x1b]9;never finished")
+}
+
+test "a notification split over reads is still found" {
+    let bytes: Vec<u8> = std.bytes.of_str("a\x1b]9;permission\x1b\\b")
+    let s: NoticeScan = NoticeScan.new()
+    let hits: u64 = 0u64
+    for b in bytes {
+        let one: Vec<u8> = [b]
+        if s.feed(one) { hits += 1u64 }
+    }
+    assert hits == 1u64
+}
+
+test "a prompt's mark is heard, and is no notification" {
+    let s: NoticeScan = NoticeScan.new()
+    assert !s.feed(std.bytes.of_str("\x1b]777;scry;pro")) && !s.prompted
+    assert !s.feed(std.bytes.of_str("mpt\x1b\\PS> ")) && s.prompted
+    assert !s.feed(std.bytes.of_str("dir")) && !s.prompted
+    // Another program's folder notice is not our prompt.
+    assert !s.feed(std.bytes.of_str("\x1b]9;9;C:\\\x07")) && !s.prompted
+}
+
+test "program text is made safe to show" {
+    assert untrusted_text("a\x1b[31mb\u{202e}c\nd", 99u64) == "a[31mbcd"
+    assert untrusted_text("日本語テスト", 3u64) == "日本語"
+    assert untrusted_text("", 5u64) == ""
+}
+
+test "shortcuts leave a program's own keys alone" {
+    assert shortcut(116i32, true, true, false) == .Some(Action.NewTab)
+    assert shortcut(116i32, true, false, false) == .None
+    assert shortcut(99i32, true, false, false) == .None
+    assert shortcut(99i32, true, true, false) == .None
+    assert shortcut(ui.engine.HOST_KEY_TAB, true, true, false) == .Some(Action.PrevTab)
+    assert shortcut(ui.engine.HOST_KEY_TAB, false, false, false) == .None
+    assert shortcut(49i32, true, false, false) == .Some(Action.GoToTab(0u64))
+    assert shortcut(57i32, true, false, true) == .None
+}
+
+test "a palette tells its moods apart" {
+    let p: Palette = Palette.plain()
+    assert p.mood(.Waiting) != p.mood(.Done)
+    assert p.mood(.Working) != p.mood(.Waiting)
+    assert p.page != p.text
+}
+
+test "a prompt says how the last command ended" {
+    let n: NoticeScan = NoticeScan.new()
+    assert !n.feed(std.bytes.of_str("x\x1b]777;scry;prompt;-1073741510\x1b\\")) && n.prompted && n.code == .Some(-1073741510i64)
+    let _ = n.feed(std.bytes.of_str("\x1b]777;scry;prompt\x07"))
+    assert n.prompted && n.code == .None
+    let _ = n.feed(std.bytes.of_str("hello"))
+    assert !n.prompted
+}

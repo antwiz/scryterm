@@ -1,0 +1,325 @@
+/// Doing what is chosen in the settings window and the first screens, and
+/// looking for a newer Scry.
+namespace scry
+
+/// Fonts worth offering, for those this PC has: each has letters of one width.
+pub const FONTS: [str; 14] = ["Cascadia Mono", "Cascadia Code", "Consolas", "Courier New", "Lucida Console", "JetBrains Mono", "Fira Code", "Hack", "IBM Plex Mono", "Source Code Pro", "Iosevka", "Roboto Mono", "Ubuntu Mono", "Victor Mono"]
+
+/// Windows gives another font in place of one that it lacks.
+pub fn has_font(family: str) -> bool needs { Gdi } {
+    let dc: u64 = Gdi.create_dc(0u64)
+    if dc == 0u64 { return false }
+    let name: Vec<u16> = std.sys.utf8_to_utf16_nul(family)
+    let font: u64 = Gdi.create_font(-16i32, 0i32, 0i32, 0i32, 400i32, 0u32, 0u32, 0u32, 1u32, 0u32, 0u32, 0u32, 0u32, name)
+    let old: u64 = Gdi.pick(dc, font)
+    let got: Vec<u16> = std.Vec.filled(64u64, 0u16)
+    let n: i32 = Gdi.face(dc, 64i32, mut got.view_of_mut())
+    let _ = Gdi.pick(dc, old)
+    let _ = Gdi.drop(font)
+    let _ = Gdi.delete_dc(dc)
+    if n.to_u64() != name.len() { return false }
+    for i in 0..name.len() {
+        if got[i] != name[i] { return false }
+    }
+    true
+}
+
+pub fn show_sheets(mut app: App) needs { Desk } {
+    let fonts: Vec<str> = []
+    for f in FONTS {
+        if has_font(f) { fonts.push(f.clone()) }
+    }
+    let titles: Vec<str> = []
+    for name in app.places.theme_names() { titles.push(app.places.theme_title(name)) }
+    let s: Sheets = Sheets { themes: app.places.theme_names(), titles, forced: setting_lines(app.places.over), fonts: move fonts, place: app.places.config.clone() }
+    s.lines = setting_lines(read_file(app.places.config))
+    s.problem = app.settings.problem.clone()
+    s.row = s.rows(options(s)).get(0u64) ?? 0u64
+    app.m.chooser = .Some(.Sheets(move s))
+    app.m.dirty = true
+}
+
+/// Puts a changed card up in place of the one there.
+priv fn put_sheets(mut app: App, s: Sheets) {
+    app.m.chooser = .Some(.Sheets(s.clone()))
+    app.m.dirty = true
+}
+
+priv fn sheets_up(app: App) -> Option<Sheets> {
+    match app.m.chooser { .Some(Chooser.Sheets(s)) => .Some(s.clone()), _ => .None }
+}
+
+/// Writes a change into the settings file and puts it into use.
+priv fn write_edit(mut app: App, mut s: Sheets, e: FileEdit, now: u64) needs { Desk } {
+    if e is .Nothing { return }
+    if !app.places.rewrite(e) {
+        s.problem = "Could not write to the settings file"
+        app.m.note = s.problem.clone()
+        return
+    }
+    reread(mut app, now)
+    s.lines = setting_lines(read_file(app.places.config))
+    s.problem = app.settings.problem.clone()
+}
+
+pub fn reread(mut app: App, now: u64) needs { Desk } {
+    app.config_at = written_at(app.places.config)
+    let fresh: Settings = app.places.settings()
+    apply(mut app, fresh, now)
+}
+
+pub fn sheets_page(mut app: App, page: u64) {
+    let .Some(s) = sheets_up(app) else { return }
+    s.page = page
+    s.typing = .None
+    s.row = s.rows(options(s)).get(0u64) ?? 0u64
+    put_sheets(mut app, s)
+}
+
+pub fn sheets_choose(mut app: App, row: u64, what: u64, now: u64) needs { Desk } {
+    let .Some(s) = sheets_up(app) else { return }
+    let all: Vec<Opt> = options(s)
+    if row >= all.len() { return }
+    s.row = row
+    if what == SHOW_BUILT {
+        s.built = !s.built
+        put_sheets(mut app, s)
+        return
+    }
+    if what == TYPE_IN {
+        s.typing = .Some(match all[row].how { .Words(_) => s.said(all[row].key) ?? "", _ => "" })
+        put_sheets(mut app, s)
+        return
+    }
+    s.typing = .None
+    let e: FileEdit = edit_for(s, all[row], what, app.m.number_of(all[row].key))
+    write_edit(mut app, mut s, e, now)
+    put_sheets(mut app, s)
+}
+
+pub fn sheets_file(mut app: App, what: u64, now: u64) needs { Desk } {
+    match what {
+        0u64 => {
+            app.m.chooser = .None
+            app.places.make_config()
+            let path: str = app.places.config.clone()
+            let _ = edit_file(mut app, path, .None, .None, false, now)
+        }
+        1u64 => if !app.headless { app.places.show_config() },
+        _ => {
+            reread(mut app, now)
+            show_sheets(mut app)
+            sheets_page(mut app, FILE_PAGE)
+        }
+    }
+}
+
+/// The keys of a row being typed into. `Key` is one being recorded.
+priv fn sheets_typing(mut app: App, s: Sheets, was: str, ev: ui.engine.HostEvent, now: u64) needs { Desk } {
+    let s: Sheets = s.clone()
+    let all: Vec<Opt> = options(s)
+    let o: view Opt = all[s.row]
+    let key: bool = ev.kind == ui.engine.EV_KEY
+    if o.how is .Keys {
+        if !key { return }
+        let name: str = key_name(ev.a)
+        if name.is_empty() { return }
+        let text: str = "${if (ev.mods & 1u32) != 0u32 { "ctrl+" } else { "" }}${if (ev.mods & 4u32) != 0u32 { "alt+" } else { "" }}${if (ev.mods & 2u32) != 0u32 { "shift+" } else { "" }}${if (ev.mods & 8u32) != 0u32 { "win+" } else { "" }}$name"
+        if name == "backspace" {
+            s.typing = .None
+            write_edit(mut app, mut s, .Unset(o.key.clone()), now)
+        } else if hotkey(text) is .Some(_) {
+            s.typing = .None
+            write_edit(mut app, mut s, .Set(o.key.clone(), text), now)
+        }
+        put_sheets(mut app, s)
+        return
+    }
+    if key && ev.a == ui.engine.HOST_KEY_ENTER {
+        let value: str = was.trim().clone()
+        s.typing = .None
+        let e: FileEdit = if value.is_empty() {
+            if o.how is .Many(_) { FileEdit.Nothing } else { FileEdit.Unset(o.key.clone()) }
+        } else if o.how is .Many(_) { FileEdit.Add(o.key.clone(), value) } else { FileEdit.Set(o.key.clone(), value) }
+        // A rule that says nothing is not put in the file to be complained of.
+        let good: bool = match e { .Add(k, v) | .Set(k, v) => Settings.read("$k = $v").problem.is_empty(), _ => true }
+        if good { write_edit(mut app, mut s, e, now) } else { s.typing = .Some(was.clone()) }
+    } else if key && ev.a == ui.engine.HOST_KEY_BACKSPACE {
+        s.typing = .Some(drop_last(was))
+    } else if ev.kind == ui.engine.EV_TEXT && ev.b >= 32i32 && ev.b != 127i32 {
+        s.typing = .Some("$was${std.text.from_scalar(ev.b.to_u32())}")
+    } else if key && ev.a == 118i32 && (ev.mods & 1u32) != 0u32 {
+        if paste_in(app) is .Some(clip) { s.typing = .Some("$was${untrusted_text(clip, 300u64)}") }
+    } else { return }
+    put_sheets(mut app, s)
+}
+
+/// A key's name as the settings have it, or nothing for one with none.
+priv fn key_name(a: i32) -> str {
+    if (a >= 97i32 && a <= 122i32) || (a >= 48i32 && a <= 57i32) { return std.text.from_scalar(a.to_u32()) }
+    if a >= ui.engine.HOST_KEY_F1 && a <= ui.engine.HOST_KEY_F12 { return "f${a - ui.engine.HOST_KEY_F1 + 1i32}" }
+    if a == 96i32 { return "grave" }
+    if a == ui.engine.HOST_KEY_SPACE { return "space" }
+    if a == ui.engine.HOST_KEY_TAB { return "tab" }
+    if a == ui.engine.HOST_KEY_BACKSPACE { return "backspace" }
+    ""
+}
+
+pub fn sheets_key(mut app: App, ev: ui.engine.HostEvent, now: u64) needs { Desk } {
+    let .Some(s) = sheets_up(app) else { return }
+    if s.typing is .Some(was) {
+        sheets_typing(mut app, s, was, ev, now)
+        return
+    }
+    if ev.kind != ui.engine.EV_KEY { return }
+    let all: Vec<Opt> = options(s)
+    let rows: Vec<u64> = s.rows(all)
+    let at: u64 = rows.find_index(|r| r == s.row) ?? 0u64
+    let last: u64 = PAGES.len() - 1u64
+    let page: u64 = s.page
+    match ev.a {
+        ui.engine.HOST_KEY_TAB => {
+            let back: bool = (ev.mods & 2u32) != 0u32
+            let to: u64 = if back { if page == 0u64 { last } else { page - 1u64 } } else if page == last { 0u64 } else { page + 1u64 }
+            sheets_page(mut app, to)
+        }
+        ui.engine.HOST_KEY_UP | ui.engine.HOST_KEY_DOWN => {
+            if rows.is_empty() { return }
+            s.row = rows[if ev.a == ui.engine.HOST_KEY_UP { at.saturating_sub(1u64) } else { std.num.min(at + 1u64, rows.len() - 1u64) }]
+            put_sheets(mut app, s)
+        }
+        ui.engine.HOST_KEY_LEFT | ui.engine.HOST_KEY_RIGHT | ui.engine.HOST_KEY_SPACE | ui.engine.HOST_KEY_ENTER => {
+            if rows.is_empty() { return }
+            let left: bool = ev.a == ui.engine.HOST_KEY_LEFT
+            let what: u64 = match all[s.row].how {
+                .Switch(_, _) => 0u64,
+                .Number { .. } => if left { STEP_DOWN } else { STEP_UP },
+                .OneOf(w) => {
+                    let is: str = s.said(all[s.row].key) ?? all[s.row].usual.clone()
+                    let c: u64 = w.find_index(|x| x.0 == is) ?? (if left { 1u64 } else { w.len() - 1u64 })
+                    if w.is_empty() { return }
+                    if left { (c + w.len() - 1u64) % w.len() } else { (c + 1u64) % w.len() }
+                }
+                _ => TYPE_IN,
+            }
+            let row: u64 = s.row
+            sheets_choose(mut app, row, what, now)
+        }
+        _ => {}
+    }
+}
+
+/// How long the keys have been let alone.
+pub const ASK_AFTER: u64 = 4_000u64 * MS
+
+/// Asks once whether to look for new versions, the second time Scry is opened:
+/// the first is for other things. An answer in the settings file is an answer.
+/// It waits for a quiet moment: a command already being typed would answer it.
+pub fn ask_about_updates(mut app: App, now: u64) needs { Desk } {
+    ask_when_quiet(mut app, now)
+    if !app.asks_updates || !app.m.focused || app.m.chooser is .Some(_) || since(app.last_active, now) < ASK_AFTER { return }
+    app.asks_updates = false
+    if !app.keeps_session || app.settings.updates_said || app.places.cache.is_empty() || app.m.is_greeting() { return }
+    let asked: str = "${app.places.cache}\\asked-about-updates"
+    if is_file(asked) || !write_file(asked, "") { return }
+    app.m.chooser = .Some(Chooser.Ask {
+        question: "Look for a new version once a day?",
+        detail: "Scry reads a list at scryterm.com. Installing one always waits for you.",
+        yes: "Look once a day", then: .Updates(true), save: false, other: .Some(("Don't look", Then.Updates(false))),
+    })
+    app.m.dirty = true
+}
+
+// ---- a newer version
+
+pub const VERSION: str = "0.1.1"
+priv const FEED: str = "https://scryterm.com/appcast.xml"
+pub const SITE: str = "https://scryterm.com"
+priv const A_DAY: u64 = 86_400u64
+
+/// The newest version a feed tells of.
+pub fn newest(feed: str) -> Option<str> {
+    let best: Option<str> = .None
+    for (open, shut) in [("<sparkle:shortVersionString>", "<"), ("sparkle:shortVersionString=\"", "\"")] {
+        let from: u64 = 0u64
+        while from < feed.len() {
+            let at: u64 = std.text.find_from(feed, open, from) ?? feed.len()
+            if at == feed.len() { break }
+            let start: u64 = at + open.len()
+            let end: u64 = std.text.find_from(feed, shut, start) ?? feed.len()
+            let v: str = feed[start..end].trim().clone()
+            if !version_parts(v).is_empty() {
+                let more: bool = match best { .Some(b) => is_newer(v, b), .None => true }
+                if more { best = .Some(v) }
+            }
+            from = end
+        }
+    }
+    best
+}
+
+priv fn version_parts(v: str) -> Vec<u64> {
+    let out: Vec<u64> = []
+    if v.len() > 20u64 { return out }
+    for w in std.text.split(v, ".") {
+        let n: u64 = std.num.parse_u64(w) ?? std.u64.MAX
+        if n == std.u64.MAX { return [] }
+        out.push(n)
+    }
+    out
+}
+
+pub fn is_newer(a: str, than: str) -> bool {
+    let (x, y): (Vec<u64>, Vec<u64>) = (version_parts(a), version_parts(than))
+    for i in 0..std.num.max(x.len(), y.len()) {
+        let (p, q): (u64, u64) = (x.get(i) ?? 0u64, y.get(i) ?? 0u64)
+        if p != q { return p > q }
+    }
+    false
+}
+
+/// Asks the website for its list of versions, with Windows' own curl. Nothing
+/// goes with it but the asking.
+pub fn look_for_new(mut app: App, asked: bool, now: u64) needs { Desk } {
+    app.asked_new = asked
+    if asked && offer_ready(mut app, now) { return }
+    if channel(app) is .Some(c) {
+        let began: bool = ask_channel(mut app, c, now)
+        if asked { app.m.note = if began { "Looking for a new version…" } else { "Could not look for a new version" } }
+        app.m.dirty = true
+        return
+    }
+    let root: str = std.sys.Env.var_non_empty("SystemRoot") ?? "C:\\Windows"
+    let args: Vec<str> = ["--silent", "--fail", "--location", "--proto", "=https", "--max-time", "12", "--max-filesize", "1000000", FEED]
+    let began: bool = begin(mut app.errands, .Newest, "", "$root\\System32\\curl.exe", args, now)
+    if asked { app.m.note = if began { "Looking for a new version…" } else { "Could not look for a new version" } }
+    app.m.dirty = true
+}
+
+pub fn take_new(mut app: App, a: Answer, now: u64) needs { Desk } {
+    if channel(app) is .Some(c) {
+        if a.ok { take_offer(mut app, a.text, c, now) } else if app.asked_new {
+            app.m.note = "Could not read the list of versions"
+            app.m.dirty = true
+        }
+        return
+    }
+    let found: Option<str> = if a.ok { newest(a.text) } else { .None }
+    app.m.dirty = true
+    let .Some(v) = found else {
+        if app.asked_new { app.m.note = "Could not read the list of versions at scryterm.com" }
+        return
+    }
+    if is_newer(v, VERSION) {
+        app.m.note = "Scry $v is out, and this is $VERSION. scryterm.com has the Mac's; on Windows, build it again from the new source"
+    } else if app.asked_new { app.m.note = "This is the newest Scry, $VERSION" }
+}
+
+/// Once a day, if the user has asked for that.
+pub fn look_daily(mut app: App, now: u64) needs { Desk } {
+    if !app.settings.updates || app.headless || app.places.cache.is_empty() { return }
+    let file: str = "${app.places.cache}\\looked-for-new"
+    let day: u64 = (std.time.wall_ns() / 1_000_000_000i64).to_u64() / A_DAY
+    if (std.num.parse_u64(read_file(file).trim()) ?? 0u64) == day { return }
+    if write_file(file, "$day") { look_for_new(mut app, false, now) }
+}

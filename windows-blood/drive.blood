@@ -1,0 +1,191 @@
+/// Runs Scry from a script with no window, for tests: nothing appears on the
+/// screen, takes the keyboard, or touches the clipboard.
+///
+/// A line is a step: `type`, `key`, `move`, `down`, `up`, `click`, `scroll`,
+/// `size`, `focus`, `blur`, `wait` (milliseconds), `until` (the focused pane
+/// shows some text), `window` (which one the steps after are for, by its number),
+/// and `shot` (saves a picture beside the script).
+namespace scry
+
+priv const UNTIL: u64 = 15_000u64 * MS
+
+/// Whether there is nothing left to drive.
+priv fn House.over(h: House) -> bool { h.quit || h.front >= h.apps.len() }
+
+priv fn event(kind: u32, a: i32, b: i32, mods: u32) -> ui.engine.HostEvent { ui.engine.HostEvent { kind, mods, a, b, t_ns: 0u64 } }
+
+priv fn run_for(mut h: House, ms: u64) needs { Desk } {
+    let begun: u64 = std.sys.Clock.now()
+    loop {
+        let now: u64 = std.sys.Clock.now()
+        for i in 0..h.apps.len() { h.turn(i, now) }
+        h.between(now)
+        if h.over() { return }
+        if since(begun, now) >= ms * MS { return }
+        std.sys.Clock.sleep(std.time.millis(4i64))
+    }
+}
+
+/// `ctrl+shift+p`, `enter`, `f3`: the key as the window would report it, and
+/// its modifiers. Blood's Windows window reports Ctrl where a Mac's has Cmd.
+priv fn read_key(text: str) -> Option<(i32, u32)> {
+    let mods: u32 = 0u32
+    let key: i32 = 0i32
+    for word in std.text.split(text, "+") {
+        match word {
+            "ctrl" => { mods = mods | 1u32 }
+            "shift" => { mods = mods | 2u32 }
+            "alt" => { mods = mods | 4u32 }
+            "enter" => { key = ui.engine.HOST_KEY_ENTER }
+            "esc" => { key = ui.engine.HOST_KEY_ESCAPE }
+            "tab" => { key = ui.engine.HOST_KEY_TAB }
+            "up" => { key = ui.engine.HOST_KEY_UP }
+            "down" => { key = ui.engine.HOST_KEY_DOWN }
+            "left" => { key = ui.engine.HOST_KEY_LEFT }
+            "right" => { key = ui.engine.HOST_KEY_RIGHT }
+            "home" => { key = ui.engine.HOST_KEY_HOME }
+            "end" => { key = ui.engine.HOST_KEY_END }
+            "pageup" => { key = ui.engine.HOST_KEY_PAGE_UP }
+            "pagedown" => { key = ui.engine.HOST_KEY_PAGE_DOWN }
+            "backspace" => { key = ui.engine.HOST_KEY_BACKSPACE }
+            "delete" => { key = ui.engine.HOST_KEY_DELETE }
+            "space" => { key = ui.engine.HOST_KEY_SPACE }
+            "grave" => { key = 96i32 }
+            "f3" => { key = ui.engine.HOST_KEY_F3 }
+            _ => {
+                if word.len() != 1u64 { return .None }
+                key = word.byte(0u64).to_i32()
+            }
+        }
+    }
+    if key == 0i32 { .None } else { .Some((key, mods)) }
+}
+
+priv fn mouse(mut app: App, kind: u32, x: f32, y: f32, mods: u32) needs { Desk } {
+    handle(mut app, event(kind, (x * 16.0).to_i32(), (y * 16.0).to_i32(), mods), "", std.sys.Clock.now())
+}
+
+/// Does one step, and says what was wrong with it, if anything was.
+priv fn step(mut h: House, line: str, dir: str) -> str needs { Desk } {
+    let w: u64 = h.front
+    h.hold(w)
+    let cut: u64 = line.find(" ") ?? line.len()
+    let what: str = line[0u64..cut].clone()
+    let rest: str = if cut < line.len() { line[cut + 1u64..].clone() } else { "" }
+    let nums: Vec<f32> = []
+    for w in std.text.split_whitespace(rest) {
+        let n: f64 = std.num.parse_f64(w) ?? -1.0e9
+        if n > -1.0e8 { nums.push(n.to_f32()) }
+    }
+    match what {
+        "type" => {
+            let i: u64 = 0u64
+            while i < rest.len() {
+                let c: u32 = std.text.scalar_at(rest, i)
+                i += std.num.max(1u64, std.text.scalar_len(rest.byte(i)))
+                // Let go again, as a hand does: the console takes two presses of
+                // a key with no release between them for one that is held.
+                let key: i32 = if c < 128u32 { std.text.ascii_lower(c.to_u8()).to_i32() } else { c.to_i32() }
+                handle(mut h.apps[w], event(ui.engine.EV_TEXT, key, c.to_i32(), 0u32), "", std.sys.Clock.now())
+                handle(mut h.apps[w], event(ui.engine.EV_KEY_UP, key, 0i32, 0u32), "", std.sys.Clock.now())
+            }
+        }
+        "key" => {
+            let .Some((key, mods)) = read_key(rest) else { return "no such key" }
+            handle(mut h.apps[w], event(ui.engine.EV_KEY, key, 0i32, mods), "", std.sys.Clock.now())
+        }
+        "move" | "down" | "up" | "click" | "double" | "ctrlclick" | "rightclick" => {
+            if nums.len() < 2u64 { return "needs a place" }
+            let (x, y): (f32, f32) = (nums[0u64], nums[1u64])
+            let mods: u32 = if what == "ctrlclick" { 1u32 } else if what == "rightclick" { 1u32 << ui.engine.BUTTON_SHIFT } else { 0u32 }
+            if what != "down" && what != "up" {
+                mouse(mut h.apps[w], ui.engine.EV_MOVE, x, y, mods)
+                // What is only there under the pointer is there by the time of a click.
+                frame(mut h.apps[w], std.sys.Clock.now())
+            }
+            for _ in 0..(if what == "double" { 2u64 } else { 1u64 }) {
+                if what != "move" && what != "up" { mouse(mut h.apps[w], ui.engine.EV_DOWN, x, y, mods) }
+                if what != "move" && what != "down" { mouse(mut h.apps[w], ui.engine.EV_UP, x, y, mods) }
+            }
+        }
+        "scroll" => {
+            if nums.is_empty() { return "needs a distance" }
+            handle(mut h.apps[w], event(ui.engine.EV_SCROLL, 0i32, (nums[0u64] * 16.0).to_i32(), 0u32), "", std.sys.Clock.now())
+        }
+        "size" => {
+            if nums.len() < 2u64 { return "needs a size" }
+            handle(mut h.apps[w], event(ui.engine.EV_RESIZE, (nums[0u64] * 16.0).to_i32(), (nums[1u64] * 16.0).to_i32(), 0u32), "", std.sys.Clock.now())
+        }
+        "focus" => handle(mut h.apps[w], event(ui.engine.EV_FOCUS, 0i32, 0i32, 0u32), "", std.sys.Clock.now()),
+        "blur" => handle(mut h.apps[w], event(ui.engine.EV_BLUR, 0i32, 0i32, 0u32), "", std.sys.Clock.now()),
+        "wait" => run_for(mut h, if nums.is_empty() { 100u64 } else { nums[0u64].to_u64() }),
+        "until" => {
+            let begun: u64 = std.sys.Clock.now()
+            loop {
+                if h.over() || w >= h.apps.len() { return "Scry quit while waiting" }
+                let t: u64 = h.apps[w].m.active
+                let f: u64 = h.apps[w].m.tabs[t].focus
+                h.apps[w].m.tabs[t].panes[f].state.flush_snapshot()
+                if h.apps[w].m.tabs[t].panes[f].state.term.format_plain(2000u64).contains(rest) { break }
+                if since(begun, std.sys.Clock.now()) > UNTIL { return "never showed it" }
+                run_for(mut h, 30u64)
+            }
+        }
+        "window" => {
+            let to: u64 = std.num.parse_u64(rest.trim()) ?? 0u64
+            if to == 0u64 || to > h.apps.len() { return "no such window: there are ${h.apps.len()}" }
+            h.come_forward(to - 1u64)
+        }
+        "logoff" => h.take(w, ui.engine.HostEvent { kind: ui.engine.EV_QUIT, mods: ui.QUIT_APP, a: 0i32, b: 0i32, t_ns: 0u64 }, "", std.sys.Clock.now()),
+        "windows" => if (std.num.parse_u64(rest.trim()) ?? 0u64) != h.apps.len() { return "there are ${h.apps.len()}" },
+        // `\n` in it is a line's end. The user's own clipboard is never used.
+        "paste" => {
+            h.apps[w].clip = std.text.join(std.text.split(rest, "\\n"), "\r\n")
+            handle(mut h.apps[w], event(ui.engine.EV_KEY, 118i32, 0i32, 3u32), "", std.sys.Clock.now())
+        }
+        "noticed" => {
+            // What would have been on the screen, for a test to read.
+            let all: str = ""
+            for a in h.apps { for n in a.m.noticed { all.push("$n\n") } }
+            let _ = write_file("${h.places.lock}.noticed", all)
+        }
+        "shot" => {
+            // Twice: what the first lays out, the second knows the places of.
+            for _ in 0..2u64 {
+                h.apps[w].m.dirty = true
+                frame(mut h.apps[w], std.sys.Clock.now())
+            }
+            if !h.apps[w].sh.screenshot("$dir\\$rest.png") { return "could not save the picture" }
+        }
+        _ => return "no such step",
+    }
+    if !h.over() {
+        run_for(mut h, 12u64)
+        // Where things are is known from the last frame.
+        for i in 0..h.apps.len() {
+            h.hold(i)
+            frame(mut h.apps[i], std.sys.Clock.now())
+        }
+    }
+    ""
+}
+
+pub fn drive(mut h: House, path: str) -> bool needs { Desk, std.sys.Stdio } {
+    let number: u64 = 0u64
+    let ok: bool = true
+    for i in 0..h.apps.len() {
+        h.hold(i)
+        frame(mut h.apps[i], std.sys.Clock.now())
+    }
+    for line in std.text.lines(read_file(path)) {
+        number += 1u64
+        if line.trim().is_empty() || line.starts_with("#") { continue }
+        if h.over() { break }
+        let wrong: str = step(mut h, line, folder_of(path))
+        if !wrong.is_empty() {
+            std.sys.Stdio.eprintln("line $number: $wrong: $line")
+            ok = false
+        }
+    }
+    ok
+}

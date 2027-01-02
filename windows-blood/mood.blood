@@ -1,0 +1,219 @@
+/// What a pane's program is doing, read from what it tells the terminal.
+/// The rules are those of `docs/agents.md`.
+namespace scry
+
+/// Least urgent first: a tab shows the most urgent of its panes.
+@derive(Copy, Eq, Show)
+pub enum Mood {
+    Idle,
+    Done,
+    Working,
+    Failed,
+    Waiting,
+}
+
+pub fn Mood.urgency(m: Mood) -> u8 {
+    match m {
+        .Idle => 0u8,
+        .Done => 1u8,
+        .Working => 2u8,
+        .Failed => 3u8,
+        .Waiting => 4u8,
+    }
+}
+
+/// A shape of its own for each mood, so none is told by colour alone.
+/// `beat` turns the working mark.
+pub fn Mood.mark(m: Mood, beat: u64) -> str {
+    match m {
+        .Idle => "·",
+        .Done => "✓",
+        .Failed => "×",
+        .Waiting => "!",
+        .Working => match beat % 4u64 {
+            0u64 => "◐",
+            1u64 => "◓",
+            2u64 => "◑",
+            _ => "◒",
+        },
+    }
+}
+
+/// The same thing in words, for a screen reader.
+pub fn Mood.words(m: Mood) -> str {
+    match m {
+        .Idle => "ready",
+        .Done => "finished",
+        .Failed => "failed",
+        .Waiting => "waiting for you",
+        .Working => "working",
+    }
+}
+
+/// One pane's turn. A program that reports itself (OSC 7501) is believed over
+/// its title from then on: a report is exact and a title is a convention.
+@derive(Copy, Eq, Show)
+pub struct Turn {
+    pub mood: Mood = Mood.Idle,
+    pub reported: bool = false,
+}
+
+/// Codex's spinner is any braille pattern but the blank one, U+2800.
+pub fn is_braille(title: str) -> bool {
+    title.len() >= 3u64 && title.byte(0u64) == 0xE2u8
+        && title.byte(1u64) >= 0xA0u8 && title.byte(1u64) <= 0xA3u8
+        && !(title.byte(1u64) == 0xA0u8 && title.byte(2u64) == 0x80u8)
+}
+
+pub fn Turn.titled(mut t: Turn, title: str) {
+    if t.reported { return }
+    if title.starts_with("[ ! ] Action Required") {
+        t.mood = Mood.Waiting
+    } else if title.starts_with("◐") || title.starts_with("◑") || is_braille(title) {
+        t.mood = Mood.Working
+    } else if t.mood == Mood.Waiting && title.starts_with("✳") {
+        // Claude's resting title is the same for "replied" and "asking for
+        // permission". A notice said which; only a new spinner ends it.
+    } else if t.mood == Mood.Working || title.starts_with("✳") {
+        t.mood = Mood.Done
+    } else {
+        t.mood = Mood.Idle
+    }
+}
+
+/// A report with an id is a subagent's, which must not replace its parent's.
+pub fn Turn.report(mut t: Turn, state: vt.ProgramState, is_child: bool) {
+    if is_child { return }
+    t.reported = state != vt.ProgramState.Clear
+    t.mood = match state {
+        .Working => Mood.Working,
+        .Waiting => Mood.Waiting,
+        .Done => Mood.Done,
+        .Failed => Mood.Failed,
+        .Idle | .Clear => Mood.Idle,
+    }
+}
+
+/// A bell or a notification. It means "come here" only in the middle of a turn;
+/// a shell rings one for a failed completion.
+pub fn Turn.noticed(mut t: Turn) {
+    if !t.reported && t.mood == Mood.Working { t.mood = Mood.Waiting }
+}
+
+/// The user typed in the pane. That answers a wait known only from a notice,
+/// and a finished or failed turn has been seen.
+pub fn Turn.typed(mut t: Turn) {
+    if t.mood == Mood.Done || t.mood == Mood.Failed || (t.mood == Mood.Waiting && !t.reported) {
+        t.mood = Mood.Idle
+    }
+}
+
+priv const NOTICE_MAX: u64 = 32u64
+
+/// The most a mark of Scry's own may say: a whole command line.
+priv const OURS_MAX: u64 = 8192u64
+
+/// What Scry's part of a shell's prompt says.
+pub enum ShellMark {
+    /// A command is about to run: the line as typed, if it is not too long.
+    Ran(Option<str>),
+    /// The shell asks for the next one, and how the last ended.
+    Prompted(Option<i64>),
+}
+
+/// Finds desktop notifications (OSC 9 and 777) in a pane's output, which
+/// `vt` drops. Only that one was sent matters here, never its text, and it
+/// may arrive split over any number of reads. It also hears the mark that
+/// Scry's own part of a PowerShell prompt sends.
+pub struct NoticeScan {
+    /// Whether the last read held a prompt's mark.
+    pub prompted: bool = false,
+    /// How the command before it ended, where the shell can say.
+    pub code: Option<i64> = .None,
+    /// What the shell said in the last read, in order.
+    pub marks: Vec<ShellMark> = [],
+    priv in_osc: bool = false,
+    priv after_esc: bool = false,
+    priv head: std.bytes.Bytes,
+}
+
+priv fn exit_code(text: str) -> Option<i64> {
+    try { .Some(std.num.parse_i64(text)?) } catch { _ => .None }
+}
+
+priv const PROMPT_MARK: str = "777;scry;prompt"
+priv const RUN_MARK: str = "777;scry;run;"
+
+pub fn NoticeScan.new() -> NoticeScan { NoticeScan { head: std.bytes.Bytes.new() } }
+
+/// OSC 9 is a notification unless a number follows: `9;4;…` is progress and
+/// `9;9;…` a directory.
+priv fn is_notice(head: str) -> bool {
+    if head.starts_with("777;notify;") { return true }
+    if !head.starts_with("9;") || head.len() < 3u64 { return false }
+    let i: u64 = 2u64
+    while i < head.len() && head.byte(i) >= '0' && head.byte(i) <= '9' { i += 1u64 }
+    i == 2u64 || (i < head.len() && head.byte(i) != ';')
+}
+
+/// Returns whether `data` completed a notification.
+pub fn NoticeScan.feed(mut s: NoticeScan, data: [u8]) -> bool {
+    let found: bool = false
+    s.prompted = false
+    s.marks.clear()
+    for b in data {
+        if s.in_osc {
+            if b == 0x07u8 || b == 0x1Bu8 {
+                s.in_osc = false
+                s.after_esc = b == 0x1Bu8
+                let head: str = s.head.to_str() ?? ""
+                if is_notice(head) { found = true }
+                if head == PROMPT_MARK || head.starts_with("$PROMPT_MARK;") {
+                    s.prompted = true
+                    s.code = if head.len() > PROMPT_MARK.len() { exit_code(head[PROMPT_MARK.len() + 1u64..].clone()) } else { .None }
+                    s.marks.push(.Prompted(s.code))
+                } else if head.starts_with(RUN_MARK) {
+                    let line: Option<str> = try { .Some(std.bytes.Bytes.from_vec(std.enc.base64_decode_vec(std.bytes.of_str(head[RUN_MARK.len()..]), .Standard)?).to_str()?) } catch { std.Malformed { .. } => .None }
+                    s.marks.push(.Ran(move line))
+                }
+            } else if s.head.len() < NOTICE_MAX || (s.head.len() < OURS_MAX && (s.head.to_str() ?? "").starts_with("777;scry;")) {
+                // Past ASCII the text has begun, and half a character would
+                // not read back; any letter stands for it.
+                s.head.push_byte(if b < 0x80u8 { b } else { 'x' })
+            }
+        } else if s.after_esc {
+            s.after_esc = b == 0x1Bu8
+            if b == ']' {
+                s.in_osc = true
+                s.head.clear()
+            }
+        } else if b == 0x1Bu8 {
+            s.after_esc = true
+        }
+    }
+    found
+}
+
+priv fn is_untrusted(c: u32) -> bool {
+    c < 32u32 || (c >= 127u32 && c <= 159u32) || c == 0x200Eu32 || c == 0x200Fu32
+        || (c >= 0x2028u32 && c <= 0x202Eu32) || (c >= 0x2066u32 && c <= 0x2069u32) || c == 0xFEFFu32
+}
+
+/// Program text for use outside the grid: no control characters, none that
+/// reorder what is around them, and no longer than `max_chars`.
+pub fn untrusted_text(raw: str, max_chars: u64) -> str {
+    let out: str = ""
+    let kept: u64 = 0u64
+    let i: u64 = 0u64
+    while i < raw.len() && kept < max_chars {
+        let d = std.text.decode_char(raw, i)
+        let next: u64 = i + d.len
+        if !is_untrusted(d.c) {
+            let piece: view str = raw[i..next]
+            out.push(piece)
+            kept += 1u64
+        }
+        i = next
+    }
+    out
+}

@@ -1,0 +1,32 @@
+namespace scryctl
+
+test "a command and its options are read" {
+    let s: Said = read_words(["split", "down", "--cwd", "sub", "--", "npm", "test"], "3", "C:\\src")
+    assert s.wrong == "" && s.request.direction == "down" && s.request.pane == "3" && s.request.directory == "C:\\src\\sub"
+    assert s.request.words == ["npm", "test"]
+    let t: Said = read_words(["send", "--pane", "4", "--enter", "git", "status"], "3", "C:\\src")
+    assert t.wrong == "" && t.request.pane == "4" && t.request.text == "git status\r"
+    for bad in ["send x", "wait --pane 3", "split up", "read --lines 0", "nope", "read --pane", "wrote --", "list --what"] {
+        assert read_words(std.text.split(bad, " "), "3", "C:\\").wrong != ""
+    }
+}
+
+test "paths are whole, as Windows writes them" {
+    assert whole_path("/c/src/a.txt", "D:\\x") == "C:\\src\\a.txt"
+    assert whole_path("C:/src/a.txt", "D:\\x") == "C:\\src\\a.txt"
+    assert whole_path("a.txt", "D:\\x") == "D:\\x\\a.txt"
+    assert whole_path("..\\b\\a.txt", "D:\\x\\y") == "D:\\x\\b\\a.txt"
+    assert whole_path(".", "D:\\x") == "D:\\x" && whole_path("..", "D:\\x") == "D:\\"
+}
+
+test "a hook's report is read, with what the agent told it" {
+    let said: HookInput = HookInput.read("{\"session_id\":\"abc\",\"cwd\":\"x\",\"agent_id\":\"a1\",\"agent_type\":\"Explore\",\"tool_input\":{\"file_path\":\"C:\\\\a.rs\",\"new_string\":\"y\"}}")
+    let .Some(a) = read_status_words(["idle", "", "claude-code"], said, "C:\\") else { assert false; return }
+    assert a.state == "idle" && a.app == "claude-code" && a.session == "abc" && a.id == ""
+    let .Some(b) = read_status_words(["subagent", "start", "claude-code"], said, "C:\\") else { assert false; return }
+    assert b.id == "agents/a1" && b.title == "Explore" && b.state == "working"
+    let .Some(c) = read_status_words(["wrote"], said, "C:\\") else { assert false; return }
+    assert c.command == "wrote" && c.paths == ["C:\\a.rs"]
+    assert read_status_words(["nonsense"], said, "C:\\") is .None && read_status_words(["wrote"], HookInput {}, "C:\\") is .None
+    assert !has_input(["done", "", "opencode"]) && has_input(["done", "", "claude-code"])
+}

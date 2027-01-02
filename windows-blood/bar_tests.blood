@@ -1,0 +1,55 @@
+namespace scry
+
+priv fn sheet(text: str) -> Sheet { Sheet.read("", "terminal { background: #101010; color: #e0e0e0; } $text", "", false) }
+
+test "a theme that says nothing of its bar has the Mac app's" {
+    let b: TabBar = TabBar.read(sheet(""))
+    assert !b.alone && b.points == Points.Underline && b.thick == 2.0 && b.radius == 0.0 && b.most == 24u64
+    assert b.lines.len() == 1u64 && b.lines[0u64] == Says.Title
+    assert b.call == 0xff9500u32 && b.call_w == 2.0 && b.focus is .None
+    let .Some(calls) = b.badge(.Attention) else { assert false; return }
+    let .Some(ends) = b.badge(.Finished) else { assert false; return }
+    assert calls.shape == Pip.Dot && calls.colour == .Some(0xff9500u32) && ends.shape == Pip.Ring && !ends.leads
+    assert b.badge(.Calm) is .None
+}
+
+test "a theme shapes its tabs, badges and banners" {
+    let b: TabBar = TabBar.read(sheet("""
+        tabbar { position: hidden; show-single: true; pixel: 2; gap: 6; border-color: #010203; }
+        tab { lines: title directory status wrong title; radius: 7; color: #aaaaaa; }
+        tab:active { indicator: glow; indicator-color: #ff0000; font-weight: bold; }
+        tab:attention { color: #ffffff; }
+        badge { position: leading; } badge:attention { shape: diamond; size: 9; } badge:activity { shape: none; }
+        tab-detail { banner: pill; icon: true; color: #111111; } tab-detail:active { color: #222222; }
+        tab-detail.status { color: #333333; banner: sign; glow: 4; }
+        pane:focused { border-color: #00ff00; } pane:attention { border-width: 0; }
+    """))
+    assert b.hidden && b.alone && b.pixel == 2.0 && b.gap == 6.0 && b.edge == .Some(0x010203u32)
+    assert b.lines.len() == 3u64 && b.lines[2u64] == Says.Status
+    assert b.points == Points.Glow && b.point == .Some(0xff0000u32) && b.on_bold && !b.bold
+    assert b.inks[0u64] == .Some(0xffffffu32) && b.inks[1u64] == .Some(0xaaaaaau32)
+    let .Some(g) = b.badge(.Attention) else { assert false; return }
+    assert g.shape == Pip.Diamond && g.leads && b.badge(.Activity) is .None
+    assert b.detail(.Directory).banner == Banner.Pill && b.detail(.Directory).on_colour == .Some(0x222222u32)
+    assert b.detail(.Status).banner == Banner.Sign && b.detail(.Status).on_colour == .Some(0x333333u32) && b.detail(.Status).icon
+    assert b.focus == .Some(0x00ff00u32) && b.call_w == 0.0
+}
+
+test "a corner steps in whole art pixels" {
+    assert corner(8.0, 9.0, 2.0) == 0.0
+    let was: f32 = 99.0
+    for i in 0..4u64 {
+        let x: f32 = corner(8.0, i.to_f32() * 2.0 + 1.0, 2.0)
+        assert x <= was && x == std.f32.round(x / 2.0) * 2.0
+        was = x
+    }
+}
+
+test "a folder is shown as a prompt would" {
+    assert tilde("C:\\Users\\me\\code", "c:\\users\\ME") == "~\\code" && tilde("C:\\Users\\me", "C:\\Users\\me") == "~"
+    assert tilde("C:\\Users\\mea", "C:\\Users\\me") == "C:\\Users\\mea" && tilde("D:\\x", "") == "D:\\x"
+}
+
+test "a name is cut from the front" {
+    assert short_name("powershell build", 24u64) == "powershell build" && short_name("one two three", 6u64) == "…three"
+}

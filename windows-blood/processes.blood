@@ -1,0 +1,121 @@
+/// The programs running in each pane. Windows keeps only who started whom, so
+/// a pane's programs are found by walking down from its shell.
+namespace scry
+
+pub extern service Processes {
+    fn snapshot(flags: u32, pid: u32) -> u64 = "CreateToolhelp32Snapshot"
+    fn first(snapshot: u64, @ptr mut entry: [u8]) -> i32 = "Process32FirstW"
+    fn next(snapshot: u64, @ptr mut entry: [u8]) -> i32 = "Process32NextW"
+    fn close(handle: u64) -> i32 = "CloseHandle"
+    fn own_id() -> u32 = "GetCurrentProcessId"
+    fn open(rights: u32, inherit: i32, pid: u32) -> u64 = "OpenProcess"
+    fn ask(process: u64, what: i32, @ptr mut into: [u8], room: u32, @ptr mut used: [u32]) -> i32 = "NtQueryInformationProcess"
+}
+
+pub struct Proc {
+    pub pid: u32,
+    pub parent: u32,
+    pub name: str,
+}
+
+/// `PROCESSENTRY32W` on 64-bit Windows, and where its fields are.
+priv const ENTRY: u64 = 568u64
+priv const AT_PID: u64 = 8u64
+priv const AT_PARENT: u64 = 32u64
+priv const AT_NAME: u64 = 44u64
+priv const JUST_PROCESSES: u32 = 2u32
+
+pub fn u32_at(b: [u8], at: u64) -> u32 {
+    b[at].to_u32() | (b[at + 1u64].to_u32() << 8u32) | (b[at + 2u64].to_u32() << 16u32) | (b[at + 3u64].to_u32() << 24u32)
+}
+
+pub fn put_u32(mut b: [u8], at: u64, v: u32) {
+    for i in 0..4u64 { b[at + i] = ((v >> (i.to_u32() * 8u32)) & 255u32).to_u8() }
+}
+
+priv fn entry_name(b: [u8]) -> str {
+    let out: str = ""
+    let i: u64 = AT_NAME
+    while i + 1u64 < ENTRY {
+        let c: u32 = b[i].to_u32() | (b[i + 1u64].to_u32() << 8u32)
+        if c == 0u32 { break }
+        // Program names compared here are ASCII. Another letter is kept as a
+        // mark, which no known name holds.
+        out.push_byte(if c >= 32u32 && c < 127u32 { std.text.ascii_lower(c.to_u8()) } else { '?' })
+        i += 2u64
+    }
+    if out.ends_with(".exe") { out[0u64..out.len() - 4u64].clone() } else { out }
+}
+
+pub fn processes() -> Vec<Proc> needs { Processes } {
+    let out: Vec<Proc> = []
+    let snap: u64 = Processes.snapshot(JUST_PROCESSES, 0u32)
+    if snap == 0u64 || snap == std.u64.MAX { return out }
+    let entry: Vec<u8> = std.Vec.filled(ENTRY, 0u8)
+    put_u32(mut entry.view_of_mut(), 0u64, ENTRY.to_u32())
+    let more: i32 = Processes.first(snap, mut entry.view_of_mut())
+    while more != 0i32 {
+        let b: [u8] = entry.view_of()
+        out.push(Proc { pid: u32_at(b, AT_PID), parent: u32_at(b, AT_PARENT), name: entry_name(b) })
+        more = Processes.next(snap, mut entry.view_of_mut())
+    }
+    let _ = Processes.close(snap)
+    out
+}
+
+/// What a program was started with, or nothing when Windows will not say.
+pub fn command_line(pid: u32) -> str needs { Processes } {
+    // Only leave to ask about it, not to read what it holds.
+    let p: u64 = Processes.open(0x1000u32, 0i32, pid)
+    if p == 0u64 { return "" }
+    let b: Vec<u8> = std.Vec.filled(8_192u64, 0u8)
+    let used: Vec<u32> = [0u32]
+    let bad: i32 = Processes.ask(p, 60i32, mut b.view_of_mut(), 8_192u32, mut used.view_of_mut())
+    let _ = Processes.close(p)
+    if bad != 0i32 { return "" }
+    // A length in bytes, and the text after the sixteen that describe it.
+    let long: u64 = std.num.min(b[0u64].to_u64() | (b[1u64].to_u64() << 8u64), 8_176u64)
+    let out: str = ""
+    let i: u64 = 0u64
+    while i + 1u64 < long {
+        let c: u32 = b[16u64 + i].to_u32() | (b[17u64 + i].to_u32() << 8u32)
+        out.push_byte(if c >= 32u32 && c < 127u32 { c.to_u8() } else { '?' })
+        i += 2u64
+    }
+    out
+}
+
+/// Everything below `root`, nearest first. An id is used again once its
+/// process is gone, so a loop is possible and each is taken once.
+pub fn below(all: Vec<Proc>, root: u32) -> Vec<u64> {
+    let out: Vec<u64> = []
+    if root == 0u32 { return out }
+    let parents: Vec<u32> = [root]
+    let at: u64 = 0u64
+    while at < parents.len() {
+        let parent: u32 = parents[at]
+        for i in 0..all.len() {
+            if all[i].parent == parent && all[i].pid != root && !parents.contains(all[i].pid) {
+                parents.push(all[i].pid)
+                out.push(i)
+            }
+        }
+        at += 1u64
+    }
+    out
+}
+
+/// Agents known by the program they run as.
+pub fn program_agent(name: str) -> str {
+    match name {
+        "claude" => "claude-code",
+        "codex" => "codex",
+        "opencode" => "opencode",
+        "gemini" => "gemini",
+        "aider" => "aider",
+        "goose" => "goose",
+        "amp" => "amp",
+        "copilot" => "copilot",
+        _ => "",
+    }
+}

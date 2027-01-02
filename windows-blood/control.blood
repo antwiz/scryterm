@@ -1,0 +1,312 @@
+/// The named pipe `scry-ctl` and `scry-status` talk to: `docs/explainers/control.md`
+/// on Windows. One request to a connection, a line of JSON each way.
+///
+/// Who may ask is settled by a secret. Each pane's programs are given one in
+/// their environment, new each time, and it also says which pane is asking.
+/// A program started anywhere else has none, and is refused. Walking up from the
+/// asking process, as on the Mac, would fail here: a hook's parents have often
+/// ended by then, and Windows gives their numbers to other programs.
+namespace scry
+
+@repr(C)
+pub struct PipeSecurity {
+    size: u32,
+    pad: u32,
+    descriptor: u64,
+    inherit: u64,
+}
+
+pub extern service Pipes {
+    fn create(@ptr name: [u16], open: u32, mode: u32, most: u32, out_size: u32, in_size: u32, wait: u32, who: PipeSecurity) -> u64 = "CreateNamedPipeW"
+    fn connect(pipe: u64, overlapped: u64) -> i32 = "ConnectNamedPipe"
+    fn disconnect(pipe: u64) -> i32 = "DisconnectNamedPipe"
+    fn read(pipe: u64, @ptr mut into: [u8], room: u32, mut got: u32, overlapped: u64) -> i32 = "ReadFile"
+    fn write(pipe: u64, @ptr bytes: [u8], count: u32, mut sent: u32, overlapped: u64) -> i32 = "WriteFile"
+    fn last_error() -> u32 = "GetLastError"
+    fn describe(@ptr text: [u16], revision: u32, mut out: u64, size: u64) -> i32 = "ConvertStringSecurityDescriptorToSecurityDescriptorW"
+}
+
+@derive(std.Json)
+pub struct Request {
+    pub token: str = "",
+    pub command: str = "",
+    pub pane: str = "",
+    pub direction: str = "",
+    pub words: Vec<str> = [],
+    pub directory: str = "",
+    pub text: str = "",
+    pub lines: u64 = 0u64,
+    pub all: bool = false,
+    pub paths: Vec<str> = [],
+    pub state: str = "",
+    pub kind: str = "",
+    pub app: str = "",
+    pub id: str = "",
+    pub title: str = "",
+    pub session: str = "",
+    pub failed: bool = false,
+}
+
+@derive(std.Json)
+pub struct PaneInfo {
+    pub id: str,
+    pub window: u64,
+    pub tab: u64,
+    pub title: str,
+    pub directory: str,
+    pub program: str,
+    pub focused: bool,
+    pub visible: bool,
+    pub mood: str,
+    pub checkout: str,
+    pub worktree: str,
+    pub branch: str,
+    pub contested: Vec<str>,
+    pub companion: bool,
+}
+
+/// A command the user ran in a companion, as an agent is told of it.
+@derive(std.Json)
+pub struct CompanionRan {
+    pub command: str,
+    pub directory: str,
+    pub started: str,
+    /// Empty while it runs.
+    pub finished: str,
+    pub exitCode: Option<i64>,
+    pub output: Option<str>,
+    pub truncated: bool,
+    /// Why it was held back, or empty.
+    pub withheld: str,
+}
+
+@derive(std.Json)
+pub struct Response {
+    pub ok: bool = true,
+    pub error: str = "",
+    pub pane: str = "",
+    pub text: str = "",
+    pub mood: str = "",
+    pub exit: i64 = -1i64,
+    pub panes: Vec<PaneInfo> = [],
+    pub commands: Vec<CompanionRan> = [],
+}
+
+pub fn refused(why: str) -> Response { Response { ok: false, error: why.clone() } }
+
+priv const DOORS: u64 = 4u64
+priv const ASK_MAX: u64 = 1_048_576u64
+priv const BUFFER: u32 = 65_536u32
+priv const ASK_TIME: u64 = 5_000_000_000u64
+
+@derive(Copy, Eq)
+priv enum Stage { Waiting, Hearing, Answering, Leaving }
+
+/// One of the pipe's instances, for one client at a time.
+priv struct Door {
+    pipe: u64,
+    stage: Stage = .Waiting,
+    heard: std.bytes.Bytes,
+    answer: str = "",
+    sent: u64 = 0u64,
+    since: u64 = 0u64,
+}
+
+pub struct Control {
+    pub name: str = "",
+    priv doors: Vec<Door>,
+}
+
+pub fn Control.closed() -> Control { Control { doors: [] } }
+
+pub fn random_word() -> str needs { std.sys.Random } {
+    let bytes: Vec<u8> = try { std.sys.Random.bytes(16u64)? } catch { _ => return "" }
+    let out: str = ""
+    for b in bytes {
+        for half in [b >> 4u8, b & 15u8] { out.push_byte(if half < 10u8 { '0' + half } else { 'a' + (half - 10u8) }) }
+    }
+    out
+}
+
+/// Opens the pipe, for this user alone and never from another machine.
+pub fn Control.open(pid: u32) -> Control needs { Pipes, std.sys.Random } {
+    let secret: str = random_word()
+    if secret.is_empty() { return Control.closed() }
+    let name: str = "\\\\.\\pipe\\scry-$pid-$secret"
+    let wide: Vec<u16> = std.sys.utf8_to_utf16_nul(name)
+    // Full use for the owner, and nobody else listed is nobody else let in.
+    let rule: Vec<u16> = std.sys.utf8_to_utf16_nul("D:P(A;;GA;;;OW)")
+    let descriptor: u64 = 0u64
+    if Pipes.describe(rule, 1u32, mut descriptor, 0u64) == 0i32 { return Control.closed() }
+    let who: PipeSecurity = PipeSecurity { size: 24u32, pad: 0u32, descriptor, inherit: 0u64 }
+    let doors: Vec<Door> = []
+    for i in 0..DOORS {
+        // Both ways; the first must be the first of its name, so that nobody
+        // can have made one to stand in for it. Never waits; refuses the network.
+        let open: u32 = if i == 0u64 { 0x80003u32 } else { 3u32 }
+        let pipe: u64 = Pipes.create(wide, open, 9u32, DOORS.to_u32(), BUFFER, BUFFER, 0u32, who)
+        if pipe == 0u64 || pipe == std.u64.MAX { break }
+        doors.push(Door { pipe, heard: std.bytes.Bytes.new() })
+    }
+    if doors.is_empty() { return Control.closed() }
+    Control { name, doors: move doors }
+}
+
+/// A request that has come in whole, and the door to answer it at.
+pub struct Asked {
+    pub door: u64,
+    pub request: Request,
+}
+
+priv const LISTENING: u32 = 536u32
+priv const CONNECTED: u32 = 535u32
+priv const NO_DATA: u32 = 232u32
+
+pub fn Control.listen(mut c: Control, now: u64) -> Vec<Asked> needs { Pipes } {
+    let out: Vec<Asked> = []
+    for i in 0..c.doors.len() {
+        let pipe: u64 = c.doors[i].pipe
+        if c.doors[i].stage == .Waiting {
+            if Pipes.connect(pipe, 0u64) != 0i32 { continue }
+            let why: u32 = Pipes.last_error()
+            if why == NO_DATA {
+                let _ = Pipes.disconnect(pipe)
+            } else if why == CONNECTED {
+                c.doors[i].stage = .Hearing
+                c.doors[i].since = now
+            }
+        }
+        if c.doors[i].stage == .Hearing {
+            let gone: bool = false
+            let room: Vec<u8> = std.Vec.filled(BUFFER.to_u64(), 0u8)
+            loop {
+                let got: u32 = 0u32
+                if Pipes.read(pipe, mut room.view_of_mut(), BUFFER, mut got, 0u64) == 0i32 {
+                    gone = Pipes.last_error() != NO_DATA
+                    break
+                }
+                if got == 0u32 { break }
+                c.doors[i].heard.push_bytes(room.view_of()[0u64..got.to_u64()])
+            }
+            let n: u64 = c.doors[i].heard.len()
+            if n > 0u64 && c.doors[i].heard.view_of()[n - 1u64] == '\n' {
+                let text: str = c.doors[i].heard.to_str() ?? ""
+                let request: Option<Request> = try { .Some(std.json.decode<Request>(text)?) } catch { std.json.Bad { .. } => .None }
+                match move request {
+                    .Some(r) => out.push(Asked { door: i, request: move r }),
+                    .None => c.answer(i, refused("not a request"), now),
+                }
+            } else if gone || n > ASK_MAX || now > c.doors[i].since + ASK_TIME {
+                c.leave(i)
+            }
+        }
+        if c.doors[i].stage == .Answering { c.speak(i) }
+        // Closing at once would lose what the client has yet to read.
+        if c.doors[i].stage == .Leaving {
+            let got: u32 = 0u32
+            let one: Vec<u8> = [0u8]
+            let still: bool = Pipes.read(pipe, mut one.view_of_mut(), 1u32, mut got, 0u64) != 0i32 || Pipes.last_error() == NO_DATA
+            if !still || now > c.doors[i].since + ASK_TIME { c.leave(i) }
+        }
+    }
+    out
+}
+
+pub fn Control.answer(mut c: Control, door: u64, r: Response, now: u64) needs { Pipes } {
+    c.doors[door].answer = "${std.json.encode(r)}\n"
+    c.doors[door].sent = 0u64
+    c.doors[door].since = now
+    c.doors[door].stage = .Answering
+    c.speak(door)
+}
+
+priv fn Control.speak(mut c: Control, i: u64) needs { Pipes } {
+    let all: [u8] = std.bytes.of_str(c.doors[i].answer)
+    while c.doors[i].sent < all.len() {
+        let from: u64 = c.doors[i].sent
+        let to: u64 = std.num.min(all.len(), from + 32_768u64)
+        let sent: u32 = 0u32
+        if Pipes.write(c.doors[i].pipe, all[from..to], (to - from).to_u32(), mut sent, 0u64) == 0i32 {
+            c.doors[i].stage = .Leaving
+            return
+        }
+        // Its buffer is full: the rest goes when the client has read some.
+        if sent == 0u32 { return }
+        c.doors[i].sent = from + sent.to_u64()
+    }
+    c.doors[i].stage = .Leaving
+}
+
+priv fn Control.leave(mut c: Control, i: u64) needs { Pipes } {
+    let _ = Pipes.disconnect(c.doors[i].pipe)
+    c.doors[i].stage = .Waiting
+    c.doors[i].heard.clear()
+    c.doors[i].answer = ""
+}
+
+pub fn Control.close(mut c: Control) needs { Pipes, Processes } {
+    for d in c.doors { let _ = Processes.close(d.pipe) }
+    c.doors.clear()
+}
+
+/// What a report calls a state, as the terminal's own reports do.
+pub fn program_state(word: str) -> Option<vt.ProgramState> {
+    match word {
+        "working" => .Some(.Working),
+        "blocked" => .Some(.Waiting),
+        "done" => .Some(.Done),
+        "error" => .Some(.Failed),
+        "idle" => .Some(.Idle),
+        "clear" => .Some(.Clear),
+        _ => .None,
+    }
+}
+
+pub fn Mood.word(m: Mood) -> str {
+    match m {
+        .Idle => "idle",
+        .Done => "done",
+        .Working => "working",
+        .Failed => "failed",
+        .Waiting => "waiting",
+    }
+}
+
+/// An id an agent gives its conversation, fit to be typed into a shell: letters,
+/// digits and `-_` only, and not one that would be read as an option.
+pub fn is_session_id(id: str) -> bool {
+    if id.len() < 8u64 || id.len() > 64u64 || id.starts_with("-") { return false }
+    for i in 0..id.len() {
+        let b: u8 = std.text.ascii_lower(id.byte(i))
+        if !((b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') || b == '-' || b == '_') { return false }
+    }
+    true
+}
+
+/// A command line for a shell. One word is a command line already, and is typed
+/// as given: an agent writes `-- 'npm i; npm run dev'` and means the `;`.
+/// Several are words, each quoted unless it is plain.
+pub fn shell_line(words: Vec<str>, cmd_shell: bool) -> str {
+    if words.is_empty() { return "" }
+    if words.len() == 1u64 { return words[0u64].clone() }
+    let out: str = ""
+    for i in 0..words.len() {
+        let w: str = words[i].clone()
+        let plain: bool = !w.is_empty()
+        for k in 0..w.len() {
+            let b: u8 = std.text.ascii_lower(w.byte(k))
+            if !((b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') || b == '-' || b == '_' || b == '.' || b == '/' || b == '\\' || b == ':' || b == '=' || b == '+') { plain = false }
+        }
+        if !plain && cmd_shell {
+            w = "\"${std.text.replace(w, "\"", "\"\"")}\""
+        } else if !plain {
+            // PowerShell takes a curly quote for a straight one.
+            for q in ["'", "\u{2018}", "\u{2019}", "\u{201A}", "\u{201B}"] { w = std.text.replace(w, q, "$q$q") }
+            w = "'$w'"
+            // A quoted first word is only text to it without this.
+            if i == 0u64 { w = "& $w" }
+        }
+        out = if i == 0u64 { w } else { "$out $w" }
+    }
+    out
+}

@@ -1,0 +1,516 @@
+/// What the programs in each pane serve and are connected to, from Windows'
+/// own table of connections, and what their servers printed about themselves.
+namespace scry
+
+pub extern service Sockets {
+    fn table(@ptr mut into: [u8], @ptr mut size: [u32], order: i32, family: u32, class: u32, zero: u32) -> u32 = "GetExtendedTcpTable"
+    fn addresses(@ptr mut into: [u8], @ptr mut size: [u32], order: i32) -> u32 = "GetIpAddrTable"
+    fn way_to(address: u32, @ptr mut index: [u32]) -> u32 = "GetBestInterface"
+}
+
+pub struct Wire {
+    pub pid: u32,
+    pub listens: bool,
+    /// Its own end: every address of this PC, or only from inside it.
+    pub any: bool,
+    pub inside: bool,
+    pub port: u32,
+    pub far: str = "",
+    pub far_inside: bool = false,
+    pub far_port: u32 = 0u32,
+}
+
+/// Who can reach a server.
+pub enum Reach { Local, Network, Public(str) }
+
+pub struct Served {
+    pub port: u32,
+    pub pane: u64,
+    pub pid: u32,
+    pub label: str,
+    /// Something a web page is developed with, rather than any other program.
+    pub dev: bool = false,
+    pub url: str = "",
+    /// Whether it printed that itself.
+    pub printed: bool = false,
+    pub conns: u64 = 0u64,
+    pub clients: str = "",
+    pub starting: bool = false,
+    pub reach: Reach = .Local,
+    /// When its connections were last seen to change.
+    pub stirred: u64 = 0u64,
+}
+
+/// What else a pane's programs do on the network.
+pub struct Net {
+    pub pane: u64,
+    /// Ports of this PC they use: whose, and how many connections.
+    pub peers: Vec<(u32, u64)> = [],
+    pub hosts: Vec<(str, u64)> = [],
+    /// A port one of them could not have.
+    pub conflict: u32 = 0u32,
+}
+
+pub struct Worker {
+    pub pid: u32,
+    pub parent: u32,
+    pub name: str,
+    pub args: Vec<str>,
+}
+
+// ---- Windows' table
+
+priv fn u16_there(b: [u8], at: u64) -> u32 { (b[at].to_u32() << 8u32) | b[at + 1u64].to_u32() }
+
+priv fn hex_of(n: u32) -> str {
+    let out: str = ""
+    for k in 0..4u32 {
+        let d: u64 = ((n >> ((3u32 - k) * 4u32)) & 15u32).to_u64()
+        if !out.is_empty() || d != 0u64 || k == 3u32 { out = "$out${"0123456789abcdef"[d..d + 1u64].clone()}" }
+    }
+    out
+}
+
+/// An address as it is written: whether it is every one, whether it is inside
+/// this PC, and its text.
+priv fn address_at(b: [u8], at: u64, six: bool) -> (bool, bool, str) {
+    if !six { return (b[at] == 0u8 && b[at + 1u64] == 0u8 && b[at + 2u64] == 0u8 && b[at + 3u64] == 0u8, b[at] == 127u8, "${b[at]}.${b[at + 1u64]}.${b[at + 2u64]}.${b[at + 3u64]}") }
+    let zeros: u64 = 0u64
+    for k in 0..16u64 { if b[at + k] == 0u8 { zeros += 1u64 } else { break } }
+    if zeros == 16u64 { return (true, false, "::") }
+    if zeros == 15u64 && b[at + 15u64] == 1u8 { return (false, true, "::1") }
+    // One of the older kind, inside the newer.
+    if zeros == 10u64 && b[at + 10u64] == 255u8 && b[at + 11u64] == 255u8 { return address_at(b, at + 12u64, false) }
+    let out: str = ""
+    for k in 0..8u64 { out = if k == 0u64 { hex_of(u16_there(b, at)) } else { "$out:${hex_of(u16_there(b, at + k * 2u64))}" } }
+    (false, false, out)
+}
+
+pub fn read_wires(b: [u8], six: bool) -> Vec<Wire> {
+    let out: Vec<Wire> = []
+    if b.len() < 4u64 { return out }
+    let size: u64 = if six { 56u64 } else { 24u64 }
+    for i in 0..u32_at(b, 0u64).to_u64() {
+        let at: u64 = 4u64 + i * size
+        if at + size > b.len() { break }
+        let (state, near, near_port, far, far_port, pid): (u32, u64, u64, u64, u64, u64) = if six { (u32_at(b, at + 48u64), at, at + 20u64, at + 24u64, at + 44u64, at + 52u64) } else { (u32_at(b, at), at + 4u64, at + 8u64, at + 12u64, at + 16u64, at + 20u64) }
+        if state != 2u32 && state != 5u32 { continue }
+        let (any, inside, _): (bool, bool, str) = address_at(b, near, six)
+        let w: Wire = Wire { pid: u32_at(b, pid), listens: state == 2u32, any, inside, port: u16_there(b, near_port) }
+        if state == 5u32 {
+            let (_, far_inside, text): (bool, bool, str) = address_at(b, far, six)
+            w.far = text
+            w.far_inside = far_inside
+            w.far_port = u16_there(b, far_port)
+        }
+        out.push(move w)
+    }
+    out
+}
+
+pub fn wires() -> Vec<Wire> needs { Sockets } {
+    let out: Vec<Wire> = []
+    for (family, six) in [(2u32, false), (23u32, true)] {
+        let size: Vec<u32> = [0u32]
+        let none: Vec<u8> = [0u8]
+        let _ = Sockets.table(mut none.view_of_mut(), mut size.view_of_mut(), 0i32, family, 5u32, 0u32)
+        // Some may open before it is asked again.
+        size[0u64] = std.num.min(size[0u64], 4_000_000u32) + 4_096u32
+        let b: Vec<u8> = std.Vec.filled(size[0u64].to_u64(), 0u8)
+        if Sockets.table(mut b.view_of_mut(), mut size.view_of_mut(), 0i32, family, 5u32, 0u32) != 0u32 { continue }
+        for w in read_wires(b.view_of(), six) { out.push(w.clone()) }
+    }
+    out
+}
+
+/// The address others on the network have for this PC: the one on the way out.
+/// Windows is asked which way that is, and nothing is sent.
+pub fn lan_address() -> str needs { Sockets } {
+    let way: Vec<u32> = [0u32]
+    if Sockets.way_to(0x0808_0808u32, mut way.view_of_mut()) != 0u32 { return "" }
+    let size: Vec<u32> = [16_384u32]
+    let b: Vec<u8> = std.Vec.filled(16_384u64, 0u8)
+    if Sockets.addresses(mut b.view_of_mut(), mut size.view_of_mut(), 0i32) != 0u32 { return "" }
+    for i in 0..std.num.min(u32_at(b.view_of(), 0u64).to_u64(), 600u64) {
+        let at: u64 = 4u64 + i * 24u64
+        if u32_at(b.view_of(), at + 4u64) != way[0u64] { continue }
+        let (any, inside, text): (bool, bool, str) = address_at(b.view_of(), at, false)
+        if !any && !inside && !text.starts_with("169.254.") { return text }
+    }
+    ""
+}
+
+// ---- what a program is
+
+/// A command line in its words.
+pub fn argv_of(line: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let (word, open, some): (str, bool, bool) = ("", false, false)
+    for i in 0..line.len() {
+        let b: u8 = line.byte(i)
+        if b == '"' {
+            open = !open
+            some = true
+        } else if b == ' ' && !open {
+            if some { out.push(word) }
+            word = ""
+            some = false
+        } else {
+            word.push_byte(b)
+            some = true
+        }
+    }
+    if some { out.push(word) }
+    out
+}
+
+priv fn last_part(path: str) -> str {
+    let from: u64 = 0u64
+    for i in 0..path.len() { if (path.byte(i) == '/' || path.byte(i) == '\\') && i + 1u64 < path.len() { from = i + 1u64 } }
+    path[from..].clone()
+}
+
+priv fn cut_end(text: str, ends: [str]) -> str {
+    for e in ends { if text.ends_with(e) { return text[0u64..text.len() - e.len()].clone() } }
+    text.clone()
+}
+
+/// What was run, in the words that say so: what runs it is looked through, as
+/// `npm` is `node C:\…\npm-cli.js`.
+pub fn command_words(args: Vec<str>) -> Vec<str> {
+    if args.is_empty() { return [] }
+    let words: Vec<str> = []
+    for a in args { words.push(last_part(a)) }
+    words[0u64] = cut_end(std.text.ascii_lower_str(words[0u64]), [".exe", ".cmd", ".bat"])
+    let first: str = words[0u64].clone()
+    let script: bool = args.len() > 1u64 && (args[1u64].contains("/") || args[1u64].contains("\\") || args[1u64].ends_with(".js") || args[1u64].ends_with(".ts"))
+    if first == "node" || first.starts_with("python") || first == "py" || first == "ruby" || ((first == "bun" || first == "deno") && script) {
+        if words.len() > 2u64 && words[1u64] == "-m" {
+            let _ = words.try_remove(0u64)
+            let _ = words.try_remove(0u64)
+            return words
+        }
+        if words.len() > 1u64 { let _ = words.try_remove(0u64) }
+    }
+    words[0u64] = cut_end(words[0u64], ["-cli.js", ".js", ".cjs", ".mjs"])
+    words
+}
+
+priv fn is_manager(name: str) -> bool { match name { "npm" | "pnpm" | "yarn" | "bun" | "deno" | "npx" | "pnpx" | "bunx" => true, _ => false } }
+
+priv fn is_maker(name: str) -> bool {
+    match name {
+        "vite" | "next" | "nuxt" | "nuxi" | "astro" | "remix" | "webpack" | "webpack-dev-server" | "parcel" | "ng" | "svelte-kit" | "rails" | "puma" | "uvicorn" | "gunicorn" => true,
+        "flask" | "hugo" | "jekyll" | "eleventy" | "storybook" | "wrangler" | "turbo" | "nodemon" | "tsx" | "ts-node" => true,
+        _ => false,
+    }
+}
+
+priv fn is_web(port: u32) -> bool {
+    for p in [80u32, 1313, 3000, 3001, 3002, 4000, 4173, 4200, 4321, 5000, 5001, 5173, 5174, 6006, 8000, 8001, 8080, 8081, 8787, 8888, 9000] { if p == port { return true } }
+    false
+}
+
+/// Whether it, or what started it in the pane, serves a page being worked on.
+priv fn is_dev(all: Vec<Worker>, pid: u32) -> bool {
+    let at: u32 = pid
+    for _ in 0..32u64 {
+        let .Some(i) = all.find_index(|w| w.pid == at) else { return false }
+        let words: Vec<str> = command_words(all[i].args)
+        if !words.is_empty() {
+            if is_manager(words[0u64]) || is_maker(words[0u64]) || words[0u64] == "http.server" || words.contains("runserver") { return true }
+        }
+        at = all[i].parent
+    }
+    false
+}
+
+priv fn command_of(all: Vec<Worker>, pid: u32) -> str {
+    let .Some(i) = all.find_index(|w| w.pid == pid) else { return "?" }
+    let words: Vec<str> = command_words(all[i].args)
+    untrusted_text(if words.is_empty() || words[0u64].is_empty() { all[i].name } else { words[0u64] }, 40u64)
+}
+
+/// What the user typed to start it: `pnpm dev`.
+priv fn job_of(all: Vec<Worker>) -> str {
+    for w in all {
+        let words: Vec<str> = command_words(w.args)
+        if words.is_empty() || !is_manager(words[0u64]) { continue }
+        let out: str = words[0u64].clone()
+        let n: u64 = 0u64
+        for k in 1u64..words.len() {
+            // Neither a flag nor the port that goes with one.
+            if words[k].starts_with("-") || words[k - 1u64] == "--port" || words[k - 1u64] == "-p" || n == 2u64 { continue }
+            out = "$out ${words[k]}"
+            n += 1u64
+        }
+        return untrusted_text(out, 40u64)
+    }
+    ""
+}
+
+priv fn port_in(text: str) -> u32 {
+    if text.is_empty() || text.len() > 5u64 { return 0u32 }
+    for i in 0..text.len() { if text.byte(i) < '0' || text.byte(i) > '9' { return 0u32 } }
+    let n: u64 = std.num.parse_u64(text) ?? 0u64
+    if n > 65_535u64 { 0u32 } else { n.to_u32() }
+}
+
+/// The port it was told to take.
+pub fn port_asked(args: Vec<str>) -> u32 {
+    for i in 0..args.len() {
+        if (args[i] == "--port" || args[i] == "-p") && i + 1u64 < args.len() { return port_in(args[i + 1u64]) }
+        if args[i].starts_with("--port=") { return port_in(args[i][7u64..].clone()) }
+        if args[i].starts_with("PORT=") { return port_in(args[i][5u64..].clone()) }
+    }
+    0u32
+}
+
+// ---- what was printed
+
+priv fn digits_from(text: str, at: u64) -> u64 {
+    let end: u64 = at
+    while end < text.len() && text.byte(end) >= '0' && text.byte(end) <= '9' { end += 1u64 }
+    end
+}
+
+/// The addresses inside this PC that a pane shows, each with its port.
+pub fn printed_urls(text: str) -> Vec<(u32, str)> {
+    let out: Vec<(u32, str)> = []
+    for i in 0..text.len() {
+        if text.byte(i) != 'h' { continue }
+        for scheme in ["http://", "https://"] {
+            if i + scheme.len() > text.len() || text[i..i + scheme.len()] != scheme { continue }
+            for host in ["localhost", "127.0.0.1", "0.0.0.0", "[::1]"] {
+                let colon: u64 = i + scheme.len() + host.len()
+                if colon >= text.len() || text[i + scheme.len()..colon] != host || text.byte(colon) != ':' { continue }
+                let end: u64 = digits_from(text, colon + 1u64)
+                let port: u32 = port_in(text[colon + 1u64..end].clone())
+                if port == 0u32 { continue }
+                let stop: u64 = end
+                if end < text.len() && text.byte(end) == '/' {
+                    while stop < text.len() && text.byte(stop) > ' ' && text.byte(stop) < 127u8 && !"\"'<>()[]".contains(text[stop..stop + 1u64]) { stop += 1u64 }
+                    while stop > end && ".,;:!?".contains(text[stop - 1u64..stop]) { stop -= 1u64 }
+                }
+                let on: str = if host == "[::1]" { "[::1]" } else { "localhost" }
+                out.push((port, "$scheme$on:$port${if stop > end { text[end..stop].clone() } else { "/" }}"))
+            }
+        }
+    }
+    out
+}
+
+/// The port the last program to say so could not have.
+pub fn port_taken(text: str) -> u32 {
+    let last: u32 = 0u32
+    for line in std.text.lines(text) {
+        let low: str = std.text.ascii_lower_str(line)
+        let at: u64 = low.find("eaddrinuse") ?? low.len()
+        let taken: u64 = low.find("address already in use") ?? low.len()
+        if at < low.len() || taken < low.len() {
+            let found: u32 = 0u32
+            // After what says so, `:::3000` or `port 3000`, and before it in
+            // uvicorn's `('127.0.0.1', 8000): address already in use`.
+            for i in std.num.min(at, taken)..low.len() {
+                if found != 0u32 || low.byte(i) < '0' || low.byte(i) > '9' || i == 0u64 || (low.byte(i - 1u64) != ':' && !low[0u64..i].ends_with("port ")) { continue }
+                let end: u64 = digits_from(low, i)
+                if end == low.len() || low.byte(end) != '.' { found = port_in(low[i..end].clone()) }
+            }
+            if found == 0u32 && taken < low.len() {
+                let end: u64 = taken
+                while end > 0u64 && " :)".contains(low[end - 1u64..end]) { end -= 1u64 }
+                let from: u64 = end
+                while from > 0u64 && low.byte(from - 1u64) >= '0' && low.byte(from - 1u64) <= '9' { from -= 1u64 }
+                found = port_in(low[from..end].clone())
+            }
+            if found > 9u32 { last = found }
+            continue
+        }
+        for i in 0..low.len() {
+            if low.byte(i) != 'p' || !low[i..].starts_with("port ") { continue }
+            let end: u64 = digits_from(low, i + 5u64)
+            let rest: str = low[end..].clone()
+            if end > i + 6u64 && (rest.starts_with(" is in use") || rest.starts_with(" is already in use")) { last = port_in(low[i + 5u64..end].clone()) }
+        }
+    }
+    last
+}
+
+/// A server of this pane's that a program lets the whole world reach, and where.
+priv fn tunnels_in(all: Vec<Worker>, text: str) -> Vec<(u32, str)> {
+    let out: Vec<(u32, str)> = []
+    for w in all {
+        let words: Vec<str> = command_words(w.args)
+        if words.is_empty() { continue }
+        let port: u32 = 0u32
+        match words[0u64] {
+            "ngrok" => for k in 1u64..words.len() {
+                if port != 0u32 || words[k].starts_with("-") || words[k] == "http" || words[k] == "tcp" || words[k] == "tls" { continue }
+                let parts: Vec<str> = std.text.split(words[k], ":")
+                port = port_in(std.text.replace(parts[parts.len() - 1u64], "/", ""))
+            },
+            "cloudflared" => for k in 0..w.args.len() {
+                if w.args[k] == "--url" && k + 1u64 < w.args.len() {
+                    let parts: Vec<str> = std.text.split(w.args[k + 1u64], ":")
+                    port = port_in(std.text.replace(parts[parts.len() - 1u64], "/", ""))
+                }
+            },
+            "lt" | "localtunnel" => { port = port_asked(w.args) }
+            "tailscale" => if words.contains("funnel") { for q in words { if port == 0u32 { port = port_in(q) } } },
+            _ => {}
+        }
+        if port != 0u32 && out.find_index(|t| t.0 == port) is .None { out.push((port, "")) }
+    }
+    if out.len() == 1u64 { out[0u64].1 = public_url(text) }
+    out
+}
+
+/// The last address shown that is on a host tunnels are served from. Any other
+/// could send a click anywhere.
+pub fn public_url(text: str) -> str {
+    let out: str = ""
+    for i in 0..text.len() {
+        if text.byte(i) != 'h' || !text[i..].starts_with("https://") { continue }
+        let end: u64 = i + 8u64
+        while end < text.len() && ((text.byte(end) >= 'a' && text.byte(end) <= 'z') || (text.byte(end) >= 'A' && text.byte(end) <= 'Z') || (text.byte(end) >= '0' && text.byte(end) <= '9') || text.byte(end) == '-' || text.byte(end) == '.') { end += 1u64 }
+        if end < text.len() && (text.byte(end) == '@' || text.byte(end) == ':') { continue }
+        for host in [".ngrok-free.app", ".ngrok.app", ".ngrok.io", ".ngrok-free.dev", ".trycloudflare.com", ".loca.lt", ".ts.net"] { if text[i..end].ends_with(host) { out = text[i..end].clone() } }
+    }
+    out
+}
+
+/// Puts a pane's programs, their connections and what they printed together.
+pub fn read_net(pane: u64, all: Vec<Worker>, every: Vec<Wire>, text: str) -> (Vec<Served>, Net, Vec<(u32, str)>) {
+    let served: Vec<Served> = []
+    let net: Net = Net { pane }
+    let job: str = job_of(all)
+    let urls: Vec<(u32, str)> = printed_urls(text)
+    for w in every {
+        if !w.listens || !(w.any || w.inside) || all.find_index(|p| p.pid == w.pid) is .None { continue }
+        if served.find_index(|s| s.port == w.port) is .Some(k) {
+            if w.any { served[k].reach = .Network }
+            continue
+        }
+        let dev: bool = is_dev(all, w.pid)
+        let s: Served = Served { port: w.port, pane, pid: w.pid, label: if dev && !job.is_empty() { job.clone() } else { command_of(all, w.pid) }, dev, reach: if w.any { .Network } else { .Local } }
+        for u in urls {
+            if u.0 == w.port {
+                s.url = u.1.clone()
+                s.printed = true
+            }
+        }
+        // A guess, and only for what is likely to be a page.
+        if s.url.is_empty() && (dev || is_web(w.port)) { s.url = "http://localhost:${w.port}/" }
+        served.push(move s)
+    }
+    if served.is_empty() && !job.is_empty() {
+        for w in all {
+            let port: u32 = port_asked(w.args)
+            if port == 0u32 || !served.is_empty() { continue }
+            served.push(Served { port, pane, pid: w.pid, label: job.clone(), dev: true, url: "http://localhost:$port/", starting: true })
+        }
+    }
+    served.sort_by(|a, b| if a.dev != b.dev { if a.dev { std.Ordering.Less } else { std.Ordering.Greater } } else if a.port < b.port { std.Ordering.Less } else { std.Ordering.Greater })
+    for w in every {
+        if w.listens || all.find_index(|p| p.pid == w.pid) is .None { continue }
+        if served.find_index(|s| s.port == w.port && !s.starting) is .Some(k) {
+            served[k].conns += 1u64
+            continue
+        }
+        if w.far_inside {
+            if served.find_index(|s| s.port == w.far_port) is .Some(_) { continue }
+            match net.peers.find_index(|p| p.0 == w.far_port) { .Some(k) => { net.peers[k].1 += 1u64 }, .None => net.peers.push((w.far_port, 1u64)) }
+        } else { match net.hosts.find_index(|h| h.0 == w.far) { .Some(k) => { net.hosts[k].1 += 1u64 }, .None => net.hosts.push((w.far.clone(), 1u64)) } }
+    }
+    net.peers.sort_by(|a, b| if a.0 < b.0 { std.Ordering.Less } else { std.Ordering.Greater })
+    net.hosts.sort_by(|a, b| if a.1 > b.1 || (a.1 == b.1 && a.0 < b.0) { std.Ordering.Less } else { std.Ordering.Greater })
+    let taken: u32 = port_taken(text)
+    if taken != 0u32 && served.find_index(|s| s.port == taken && !s.starting) is .None { net.conflict = taken }
+    (served, net, tunnels_in(all, text))
+}
+
+/// Looks at every pane's programs again.
+pub fn look_at_network(mut app: App, now: u64) needs { Desk } {
+    let all: Vec<Proc> = processes()
+    let every: Vec<Wire> = wires()
+    let served: Vec<Served> = []
+    let nets: Vec<Net> = []
+    let tunnels: Vec<(u32, str)> = []
+    let alive: Vec<(u32, str, str)> = []
+    for ti in 0..app.m.tabs.len() {
+        for pi in 0..app.m.tabs[ti].panes.len() {
+            if !app.m.tabs[ti].panes[pi].is_shell() { continue }
+            let pane: u64 = app.m.tabs[ti].panes[pi].id
+            let workers: Vec<Worker> = []
+            for i in below(all, app.m.tabs[ti].panes[pi].pid) {
+                // What a program was started with does not change.
+                let line: str = match app.lines.find_index(|l| l.0 == all[i].pid && l.1 == all[i].name) { .Some(k) => app.lines[k].2.clone(), .None => command_line(all[i].pid) }
+                workers.push(Worker { pid: all[i].pid, parent: all[i].parent, name: all[i].name.clone(), args: argv_of(line) })
+                alive.push((all[i].pid, all[i].name.clone(), line))
+            }
+            // A shell alone serves nothing, and its screen is not read.
+            if workers.is_empty() && app.m.panel.nets.find_index(|n| n.pane == pane && n.conflict != 0u32) is .None && app.m.tabs[ti].panes[pi].printed == app.m.tabs[ti].panes[pi].printed_read { continue }
+            if app.m.tabs[ti].panes[pi].printed != app.m.tabs[ti].panes[pi].printed_read {
+                app.m.tabs[ti].panes[pi].printed_read = app.m.tabs[ti].panes[pi].printed
+                app.m.tabs[ti].panes[pi].state.flush_snapshot()
+                let rows: u64 = app.m.tabs[ti].panes[pi].state.term.size().rows
+                app.m.tabs[ti].panes[pi].shown = app.m.tabs[ti].panes[pi].state.term.format_plain(rows)
+            }
+            let (mine, net, out): (Vec<Served>, Net, Vec<(u32, str)>) = read_net(pane, workers, every, app.m.tabs[ti].panes[pi].shown)
+            for s in mine { served.push(s.clone()) }
+            for t in out { tunnels.push((t.0, t.1.clone())) }
+            if !net.peers.is_empty() || !net.hosts.is_empty() || net.conflict != 0u32 { nets.push(net.clone()) }
+        }
+    }
+    app.lines = alive
+    let wide: bool = false
+    for k in 0..served.len() {
+        // A tunnel often runs in another pane than what it forwards.
+        if tunnels.find_index(|t| t.0 == served[k].port) is .Some(t) { served[k].reach = .Public(tunnels[t].1.clone()) }
+        if served[k].reach is .Network { wide = true }
+        let names: Vec<(str, u64)> = []
+        for w in every {
+            if w.listens || !w.far_inside || w.far_port != served[k].port || w.pid == served[k].pid { continue }
+            let name: str = match all.find_index(|p| p.pid == w.pid) { .Some(i) => all[i].name.clone(), .None => continue }
+            match names.find_index(|n| n.0 == name) { .Some(i) => { names[i].1 += 1u64 }, .None => names.push((name, 1u64)) }
+        }
+        let parts: Vec<str> = []
+        for n in names { parts.push("${untrusted_text(n.0, 30u64)} ×${n.1}") }
+        served[k].clients = if parts.is_empty() { "Connected from another computer" } else { "Connected: ${std.text.join(parts, ", ")}" }
+        if app.m.panel.served.find_index(|o| o.pane == served[k].pane && o.port == served[k].port) is .Some(o) {
+            let old: Served = app.m.panel.served[o].clone()
+            served[k].stirred = if old.conns != served[k].conns { now } else { old.stirred }
+            // What it printed outlives the screen it was printed on.
+            if old.printed && !served[k].printed {
+                served[k].url = old.url.clone()
+                served[k].printed = true
+            }
+        }
+    }
+    if wide && (app.m.panel.lan.is_empty() || since(app.lan_at, now) > 60_000u64 * MS) {
+        app.m.panel.lan = lan_address()
+        app.lan_at = now
+    }
+    if net_words(served, nets) != net_words(app.m.panel.served, app.m.panel.nets) { app.m.dirty = true }
+    app.m.panel.served = served
+    app.m.panel.nets = nets
+    app.m.panel.read[PORTS] = true
+}
+
+/// All that is shown of it, to tell whether it changed.
+priv fn net_words(served: Vec<Served>, nets: Vec<Net>) -> str {
+    let out: str = ""
+    for s in served { out.push("${s.pane}:${s.port} ${s.label} ${s.url} ${s.conns} ${s.starting} ${match s.reach { .Local => "l", .Network => "n", .Public(u) => "p$u" }};") }
+    for n in nets {
+        out.push("${n.pane}!${n.conflict}")
+        for p in n.peers { out.push(" ${p.0}x${p.1}") }
+        for h in n.hosts { out.push(" ${h.0}x${h.1}") }
+    }
+    out
+}
+
+/// A pane's page: what it is being developed with, or else anything it serves.
+pub fn Model.page_of(m: Model, pane: u64) -> Option<u64> {
+    for dev in [true, false] { if m.panel.served.find_index(|s| s.pane == pane && !s.url.is_empty() && (s.dev || !dev)) is .Some(i) { return .Some(i) } }
+    .None
+}

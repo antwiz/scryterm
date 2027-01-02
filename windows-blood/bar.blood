@@ -1,0 +1,499 @@
+/// How a theme shapes the tab bar and the edges of panes: `tabbar`, `tab`,
+/// `tab-detail`, `badge` and `pane:…` (`docs/themes.md`). Scry keeps no shapes
+/// of its own here; what a theme leaves out has the Mac app's defaults.
+namespace scry
+
+@derive(Copy, Eq, Show)
+pub enum Points { None, Underline, Pill, Glow }
+
+@derive(Copy, Eq, Show)
+pub enum Pip { Dot, Ring, Square, Diamond, None }
+
+@derive(Copy, Eq, Show)
+pub enum Banner { None, Plate, Ribbon, Sign, Pill }
+
+@derive(Copy, Eq, Show)
+pub enum Says { Title, Directory, Branch, Command, Status, Panes }
+
+/// What a tab wants of the user, whatever its panes are doing.
+@derive(Copy, Eq, Show)
+pub enum Asks { Calm, Attention, Finished, Activity }
+
+@derive(Copy)
+pub struct Badge {
+    pub shape: Pip = .Dot,
+    pub size: f32 = 7.0,
+    pub colour: Option<u32> = .None,
+    pub edge: f32 = 1.5,
+    pub glow: f32 = 0.0,
+    pub leads: bool = false,
+}
+
+/// A line under a tab's name.
+@derive(Copy)
+pub struct Detail {
+    pub says: Says = .Directory,
+    pub colour: Option<u32> = .None,
+    pub on_colour: Option<u32> = .None,
+    pub size: f32 = 0.0,
+    pub bold: bool = false,
+    pub banner: Banner = .None,
+    pub ground: Option<u32> = .None,
+    pub on_ground: Option<u32> = .None,
+    pub edge: Option<u32> = .None,
+    pub on_edge: Option<u32> = .None,
+    pub glow: f32 = 0.0,
+    pub icon: bool = false,
+}
+
+pub struct TabBar {
+    pub hidden: bool = false,
+    /// Shown with one tab.
+    pub alone: bool = false,
+    pub size: f32 = 28.0,
+    pub tab_size: f32 = 30.0,
+    pub gap: f32 = 1.0,
+    pub margin: f32 = 0.0,
+    pub edge: Option<u32> = .None,
+    pub edge_w: f32 = 1.0,
+    /// Points to an art pixel, or 0 for smooth shapes.
+    pub pixel: f32 = 0.0,
+    pub pixel_text: bool = false,
+    pub pad: f32 = 10.0,
+    pub radius: f32 = 0.0,
+    pub most: u64 = 24u64,
+    pub bold: bool = false,
+    pub on_bold: bool = false,
+    pub points: Points = .Underline,
+    pub point: Option<u32> = .None,
+    pub thick: f32 = 2.0,
+    pub inset: f32 = 3.0,
+    pub halo: f32 = 8.0,
+    pub halo_ink: Option<u32> = .None,
+    pub halo_much: f32 = 0.85,
+    /// A tab behind the others, and one by what it wants: attention, finished,
+    /// activity.
+    pub ground: Option<u32> = .None,
+    pub grounds: [Option<u32>; 3] = [Option<u32>.None, Option<u32>.None, Option<u32>.None],
+    pub inks: [Option<u32>; 3] = [Option<u32>.None, Option<u32>.None, Option<u32>.None],
+    pub badges: [Badge; 3] = [Badge {}, Badge {}, Badge {}],
+    pub lines: Vec<Says> = [],
+    pub between: f32 = 2.0,
+    pub details: Vec<Detail> = [],
+    /// Round the focused pane, and round one that wants the user.
+    pub focus: Option<u32> = .None,
+    pub focus_w: f32 = 1.0,
+    pub call: u32 = 0xff9500u32,
+    pub call_w: f32 = 2.0,
+}
+
+priv fn points_named(w: str) -> Points { match w { "none" => Points.None, "pill" => Points.Pill, "glow" => Points.Glow, _ => Points.Underline } }
+priv fn shape_of(w: str, other: Pip) -> Pip { match w { "dot" => Pip.Dot, "ring" => Pip.Ring, "square" => Pip.Square, "diamond" => Pip.Diamond, "none" => Pip.None, _ => other } }
+priv fn banner_named(w: str) -> Banner { match w { "plate" => Banner.Plate, "ribbon" => Banner.Ribbon, "sign" => Banner.Sign, "pill" => Banner.Pill, _ => Banner.None } }
+
+priv fn says_named(w: str) -> Option<Says> {
+    match w {
+        "title" => .Some(Says.Title), "directory" => .Some(Says.Directory), "branch" => .Some(Says.Branch),
+        "command" => .Some(Says.Command), "status" => .Some(Says.Status), "panes" => .Some(Says.Panes), _ => .None,
+    }
+}
+
+priv fn Says.word(s: Says) -> str { match s { .Title => "title", .Directory => "directory", .Branch => "branch", .Command => "command", .Status => "status", .Panes => "panes" } }
+
+pub fn TabBar.read(s: Sheet) -> TabBar {
+    let (bar, tab, on): (Vec<str>, Vec<str>, Vec<str>) = (["tabbar"], ["tab"], ["tab:active", "tab"])
+    let b: TabBar = TabBar {
+        hidden: s.word(bar, "position", "") == "hidden",
+        alone: s.yes(bar, "show-single"),
+        size: s.number(bar, "size", 28.0, 20.0, 4000.0),
+        tab_size: s.number(bar, "tab-size", 30.0, 12.0, 200.0),
+        gap: s.number(bar, "gap", 1.0, 0.0, 64.0),
+        margin: s.number(bar, "padding", 0.0, 0.0, 64.0),
+        edge: s.ink(bar, "border-color"),
+        edge_w: s.number(bar, "border-width", 1.0, 0.0, 16.0),
+        pixel: s.number(bar, "pixel", 0.0, 0.0, 8.0),
+        pixel_text: s.yes(bar, "pixel-text"),
+        pad: s.number(tab, "padding", 10.0, 0.0, 64.0),
+        radius: s.number(tab, "radius", 0.0, 0.0, 64.0),
+        most: s.number(tab, "max-title-length", 24.0, 1.0, 400.0).to_u64(),
+        bold: s.word(tab, "font-weight", "") == "bold",
+        on_bold: s.word(on, "font-weight", "") == "bold",
+        points: points_named(s.word(on, "indicator", "underline")),
+        point: s.ink(on, "indicator-color"),
+        thick: s.number(on, "indicator-thickness", 2.0, 0.0, 32.0),
+        inset: s.number(on, "indicator-inset", 3.0, 0.0, 32.0),
+        halo_ink: s.ink(on, "indicator-glow-color"),
+        halo_much: s.number(on, "indicator-glow-opacity", 0.85, 0.0, 1.0),
+        ground: s.ink(tab, "background"),
+        between: s.number(tab, "line-spacing", 2.0, 0.0, 32.0),
+        focus: s.ink(["pane:focused", "pane"], "border-color"),
+        focus_w: s.number(["pane:focused", "pane"], "border-width", 1.0, 0.0, 16.0),
+        call: s.ink(["pane:attention", "pane"], "border-color") ?? 0xff9500u32,
+        call_w: s.number(["pane:attention", "pane"], "border-width", 2.0, 0.0, 16.0),
+    }
+    b.halo = s.number(on, "indicator-glow", std.f32.max(4.0, b.thick * 4.0), 0.0, 64.0)
+    let states: [str; 3] = ["attention", "finished", "activity"]
+    for i in 0..3u64 {
+        b.grounds[i] = s.ink(["tab:${states[i]}", "tab"], "background")
+        b.inks[i] = s.ink(["tab:${states[i]}", "tab"], "color")
+        let rules: Vec<str> = ["badge:${states[i]}", "badge"]
+        b.badges[i] = Badge {
+            shape: shape_of(s.word(rules, "shape", ""), if i == 1u64 { Pip.Ring } else { Pip.Dot }),
+            size: s.number(rules, "size", if i == 2u64 { 5.0 } else { 7.0 }, 0.0, 32.0),
+            colour: match s.ink(rules, "color") { .Some(c) => .Some(c), .None => if i == 0u64 { .Some(0xff9500u32) } else { .None } },
+            edge: s.number(rules, "border-width", 1.5, 0.0, 16.0),
+            glow: s.number(rules, "glow", 0.0, 0.0, 16.0),
+            leads: s.word(rules, "position", "trailing") == "leading",
+        }
+    }
+    for w in std.text.split_whitespace(s.word(tab, "lines", "title")) { if says_named(w) is .Some(x) && !b.lines.contains(x) { b.lines.push(x) } }
+    if b.lines.is_empty() { b.lines.push(.Title) }
+    for x in [Says.Directory, Says.Branch, Says.Command, Says.Status, Says.Panes] {
+        let w: str = x.word()
+        let plain: Vec<str> = ["tab-detail.$w", "tab-detail"]
+        // As in CSS, a class and a state weigh the same, and the later rule of
+        // the two wins. A theme gives a class its own colour for both.
+        let lit: Vec<str> = ["tab-detail.$w:active", "tab-detail.$w", "tab-detail:active", "tab-detail"]
+        b.details.push(Detail {
+            says: x,
+            colour: s.ink(plain, "color"),
+            on_colour: s.ink(lit, "color"),
+            size: s.number(plain, "font-size", 0.0, 0.0, 72.0),
+            bold: s.word(plain, "font-weight", "") == "bold",
+            banner: banner_named(s.word(plain, "banner", "")),
+            ground: s.ink(plain, "background"),
+            on_ground: s.ink(lit, "background"),
+            edge: s.ink(plain, "border-color"),
+            on_edge: s.ink(lit, "border-color"),
+            glow: s.number(plain, "glow", 0.0, 0.0, 32.0),
+            icon: s.yes(plain, "icon"),
+        })
+    }
+    b
+}
+
+pub fn TabBar.detail(b: TabBar, s: Says) -> Detail {
+    for d in b.details { if d.says == s { return d } }
+    Detail { says: s }
+}
+
+/// What a theme asks of its badge for a tab, or none.
+pub fn TabBar.badge(b: TabBar, l: Asks) -> Option<Badge> {
+    let i: u64 = match l { .Calm => return .None, .Attention => 0u64, .Finished => 1u64, .Activity => 2u64 }
+    if b.badges[i].shape == Pip.None || b.badges[i].size <= 0.0 { .None } else { .Some(b.badges[i]) }
+}
+
+/// Room before a side tab's name for the widest mark any of them might show, so
+/// that a name keeps its place as its mark comes and goes.
+pub fn TabBar.column(b: TabBar) -> f32 {
+    let w: f32 = SPINNER + 9.0
+    for g in b.badges { if g.leads && g.shape != Pip.None && g.size > 0.0 { w = std.f32.max(w, g.size + g.glow * 4.0 + 7.0) } }
+    w
+}
+
+pub const SPINNER: f32 = 10.0
+
+/// What a banner needs about its words, each side and above.
+pub fn Detail.room(d: Detail) -> (f32, f32) {
+    match d.banner {
+        .None => (0.0, 0.0),
+        .Pill => (7.0 + d.glow, 1.5),
+        .Sign => (5.0 + d.glow, 2.0 + std.f32.min(d.glow, 3.0)),
+        _ => (5.0 + d.glow, 2.0),
+    }
+}
+
+/// How tall a line of letters stands, as AppKit would have it.
+pub fn line_tall(size: f32) -> f32 { std.f32.ceil(size * 1.22) }
+
+// ---- shapes
+
+/// How far in a corner has come `y` from its end, a whole art pixel at a time.
+pub fn corner(radius: f32, y: f32, px: f32) -> f32 {
+    if y >= radius { return 0.0 }
+    let up: f32 = radius - y
+    let x: f32 = radius - std.f32.sqrt(std.f32.max(0.0, radius * radius - up * up))
+    std.f32.round(x / px) * px
+}
+
+/// A filled shape: smooth, or in steps of `px`.
+pub fn slab(mut v: ui.View<Msg>, a: Area, radius: f32, px: f32, c: ui.Color) {
+    let r: f32 = std.f32.min(radius, std.f32.min(a.w, a.h) / 2.0)
+    if px <= 0.0 || r < px {
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(a.x, a.y, a.w, a.h), fill: c, radius: r })
+        return
+    }
+    let n: u64 = std.f32.ceil(r / px).to_u64()
+    let cap: f32 = n.to_f32() * px
+    for i in 0..n {
+        let in_by: f32 = corner(r, (i.to_f32() + 0.5) * px, px)
+        fill(mut v, a.x + in_by, a.y + i.to_f32() * px, a.w - in_by * 2.0, px, c)
+        fill(mut v, a.x + in_by, a.y + a.h - (i + 1u64).to_f32() * px, a.w - in_by * 2.0, px, c)
+    }
+    if a.h > cap * 2.0 { fill(mut v, a.x, a.y + cap, a.w, a.h - cap * 2.0, c) }
+}
+
+/// Light about a shape, in bands that fade outwards: the window has no blur for
+/// what is painted, and a theme's bar in pixels wants bands.
+pub fn halo(mut v: ui.View<Msg>, a: Area, radius: f32, far: f32, px: f32, colour: u32, much: f32, under: u32) {
+    if far <= 0.0 || much <= 0.0 { return }
+    let step: f32 = if px > 0.0 { px } else { 1.5 }
+    let n: u64 = std.num.max(1u64, (far / step).to_u64())
+    for k in 0..n {
+        let i: u64 = n - k
+        let out: f32 = i.to_f32() * step
+        let near: f32 = 1.0 - i.to_f32() / (n + 1u64).to_f32()
+        slab(mut v, Area { x: a.x - out, y: a.y - out, w: a.w + out * 2.0, h: a.h + out * 2.0 }, radius + out, px, ink(mix(under, colour, much * 0.62 * near * near), 1.0))
+    }
+}
+
+priv fn rim(mut v: ui.View<Msg>, a: Area, radius: f32, thick: f32, c: ui.Color) {
+    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(a.x, a.y, a.w, a.h), fill: ui.Color.clear(), radius: std.f32.min(radius, std.f32.min(a.w, a.h) / 2.0), border_w: thick, border_color: c })
+}
+
+/// What lies behind a tab's name: its own colour, and what points at the tab in
+/// front. Says which colour its words are then on.
+pub fn draw_ground(m: Model, w: f32, h: f32, on: bool, level: Asks, lit: bool, mut v: ui.View<Msg>) -> u32 {
+    let b: view TabBar = m.skin.bar
+    let p: view Palette = m.palette
+    let whole: Area = Area { x: 0.0, y: 0.0, w, h }
+    if !on {
+        let own: Option<u32> = match level { .Calm => b.ground, .Attention => b.grounds[0], .Finished => b.grounds[1], .Activity => b.grounds[2] }
+        let under: u32 = own ?? p.bar
+        if lit { under = mix(under, p.bar_text, 0.08) }
+        if own is .Some(_) || lit { slab(mut v, whole, b.radius, b.pixel, ink(under, 1.0)) }
+        return under
+    }
+    let accent: u32 = b.point ?? p.accent
+    match b.points {
+        .None => slab(mut v, whole, b.radius, b.pixel, ink(p.tab, 1.0)),
+        .Underline => {
+            fill(mut v, 0.0, 0.0, w, h, ink(p.tab, 1.0))
+            // On the edge nearest the terminal: the tab reaches into what it owns.
+            match m.look.tabs {
+                .Left => fill(mut v, w - b.thick, 0.0, b.thick, h, ink(accent, 1.0)),
+                .Top => fill(mut v, 0.0, h - b.thick, w, b.thick, ink(accent, 1.0)),
+                .Bottom => fill(mut v, 0.0, 0.0, w, b.thick, ink(accent, 1.0)),
+            }
+        }
+        _ => {
+            let a: Area = Area { x: b.inset, y: b.inset, w: std.f32.max(1.0, w - b.inset * 2.0), h: std.f32.max(1.0, h - b.inset * 2.0) }
+            let r: f32 = if b.radius > 0.0 { b.radius } else if b.pixel > 0.0 { 0.0 } else { a.h / 2.0 }
+            if b.points == Points.Glow { halo(mut v, a, r, std.f32.max(b.halo, b.inset), b.pixel, b.halo_ink ?? accent, b.halo_much, p.bar) }
+            slab(mut v, a, r, b.pixel, ink(p.tab, 1.0))
+        }
+    }
+    p.tab
+}
+
+/// A badge's pixels, where a theme wants its marks drawn so.
+pub fn badge_rows(b: Badge, failed: bool) -> Vec<str> {
+    if failed { return ["x..x", ".xx.", ".xx.", "x..x"] }
+    if b.size <= 4.0 { return ["xx", "xx"] }
+    match b.shape {
+        .Ring => [".xx.", "x..x", "x..x", ".xx."],
+        .Square => ["xxxx", "xxxx", "xxxx", "xxxx"],
+        .Diamond => ["..x..", ".xxx.", "xxxxx", ".xxx.", "..x.."],
+        _ => [".xx.", "xxxx", "xxxx", ".xx."],
+    }
+}
+
+pub fn draw_badge(b: Badge, x: f32, y: f32, colour: u32, under: u32, mut v: ui.View<Msg>) {
+    let s: f32 = b.size
+    let a: Area = Area { x: x - s / 2.0, y: y - s / 2.0, w: s, h: s }
+    let round: f32 = if b.shape == Pip.Square || b.shape == Pip.Diamond { 0.0 } else { s / 2.0 }
+    if b.glow > 0.0 { halo(mut v, a, round, b.glow * 4.0, 0.0, colour, 0.8, under) }
+    match b.shape {
+        .Ring => rim(mut v, a, s / 2.0, std.f32.max(1.0, b.edge), ink(colour, 1.0)),
+        .Diamond => {
+            let n: u64 = std.f32.ceil(s).to_u64()
+            for i in 0..n {
+                let up: f32 = i.to_f32() + 0.5
+                let wide: f32 = s - std.f32.abs(s / 2.0 - up) * 2.0
+                if wide > 0.0 { fill(mut v, x - wide / 2.0, a.y + i.to_f32(), wide, 1.0, ink(colour, 1.0)) }
+            }
+        }
+        _ => slab(mut v, a, round, 0.0, ink(colour, 1.0)),
+    }
+}
+
+/// A ring of dots with a light running round it: the same work, on a bar whose
+/// theme wants nothing in pixels.
+pub fn draw_turning(x: f32, y: f32, step: u64, colour: u32, under: u32, mut v: ui.View<Msg>) {
+    for i in 0..8u64 {
+        let turn: f32 = i.to_f32() * 0.785398
+        let behind: u64 = (step + 8u64 - i) % 8u64
+        slab(mut v, Area { x: x + std.f32.sin(turn) * 4.0 - 1.0, y: y - std.f32.cos(turn) * 4.0 - 1.0, w: 2.0, h: 2.0 }, 1.0, 0.0, ink(mix(under, colour, 1.0 - behind.to_f32() * 0.11), 1.0))
+    }
+}
+
+/// What kind of line it is, in five pixels: only what is drawn for the grid can
+/// be read that small.
+pub fn line_icon(s: Says) -> Vec<str> {
+    match s {
+        .Title => [],
+        .Directory => ["xx....", "xxxxxx", "x....x", "x....x", "xxxxxx"],
+        .Branch => ["x...x", "x...x", "x..x.", "xxx..", "x...."],
+        .Command => ["x....", ".x...", "..x..", ".x...", "x.xxx"],
+        .Status => [".xx.", "xxxx", "xxxx", ".xx."],
+        .Panes => ["xxxxxxx", "x..x..x", "x..x..x", "x..x..x", "xxxxxxx"],
+    }
+}
+
+/// The words of each line a tab shows, those with something to say.
+pub fn Tab.sayings(t: Tab, b: TabBar, home: str) -> Vec<(Says, str)> {
+    let out: Vec<(Says, str)> = []
+    if b.lines.len() == 1u64 || t.focus >= t.panes.len() { return out }
+    let p: view Pane = t.panes[t.focus]
+    for s in b.lines {
+        let text: str = match s {
+            .Title => "",
+            .Directory => tilde(p.dir, home),
+            .Branch => p.branch.clone(),
+            .Command => if !p.busy { "" } else { match p.run { .Some(r) => r.line.clone() ?? p.program.clone(), .None => p.program.clone() } },
+            .Status => t.why(),
+            .Panes => if t.panes.len() > 1u64 { "${t.panes.len()} panes" } else { "" },
+        }
+        if !text.is_empty() { out.push((s, untrusted_text(text, 200u64))) }
+    }
+    out
+}
+
+/// Why a tab wants the user: what its latest caller says, else the focused
+/// pane's own news.
+priv fn Tab.why(t: Tab) -> str {
+    let (best, at): (Option<u64>, u64) = (.None, 0u64)
+    for i in 0..t.panes.len() {
+        if !t.panes[i].is_calling() { continue }
+        let when: u64 = std.num.max(t.panes[i].alarm.at, t.panes[i].since)
+        if best is .None || when > at {
+            best = .Some(i)
+            at = when
+        }
+    }
+    match best { .Some(i) => t.panes[i].reason(), .None => t.panes[t.focus].reason() }
+}
+
+/// A folder as a prompt would show it.
+pub fn tilde(dir: str, home: str) -> str {
+    if home.is_empty() || dir.len() < home.len() { return dir.clone() }
+    let start: str = dir[0u64..home.len()].clone()
+    if std.text.ascii_lower_str(start) != std.text.ascii_lower_str(home) { return dir.clone() }
+    if dir.len() == home.len() { return "~" }
+    if dir.byte(home.len()) != '\\' { return dir.clone() }
+    "~${dir[home.len()..]}"
+}
+
+/// How tall the block of a tab's name and lines is.
+pub fn Look.block(l: Look, b: TabBar, lines: Vec<Says>) -> f32 {
+    let tall: f32 = 0.0
+    for s in lines {
+        if s == Says.Title { tall += line_tall(l.tab_size) } else {
+            let d: Detail = b.detail(s)
+            tall += line_tall(l.line_size(d)) + d.room().1 * 2.0
+        }
+    }
+    tall + b.between * (std.num.max(lines.len(), 1u64) - 1u64).to_f32()
+}
+
+pub fn Look.line_size(l: Look, d: Detail) -> f32 { if l.detail_asked > 0.0 { l.detail_asked } else if d.size > 0.0 { d.size } else { l.tab_size } }
+
+/// One line under a name, on its banner, in the room from `x` to `x + w`, its
+/// middle at `mid`.
+pub fn draw_said(m: Model, s: Says, text: str, on: bool, title: u32, under: u32, x: f32, mid: f32, w: f32, centred: bool, mut v: ui.View<Msg>) {
+    let b: view TabBar = m.skin.bar
+    let d: Detail = b.detail(s)
+    let size: f32 = m.look.line_size(d)
+    let face: u8 = if d.bold { m.look.tab_bold } else { m.look.tab_face }
+    let tall: f32 = line_tall(size)
+    let (side, _): (f32, f32) = d.room()
+    let notch: f32 = if d.banner == Banner.Ribbon { std.f32.round(tall / 2.0) } else { 0.0 }
+    let glyph: Vec<str> = if d.icon { line_icon(s) } else { [] }
+    let cell: f32 = if b.pixel > 0.0 { b.pixel } else { std.f32.max(1.0, std.f32.round(tall * 0.62 / 5.0)) }
+    let wide_icon: f32 = if glyph.is_empty() { 0.0 } else { glyph[0].len().to_f32() * cell }
+    let icon: f32 = if wide_icon > 0.0 { wide_icon + 4.0 } else { 0.0 }
+    let room: f32 = w - (side + notch) * 2.0 - icon
+    if room <= 12.0 { return }
+    let font: ui.Font = ui.Font.sized(size, face)
+    let words: f32 = std.f32.min(room, std.f32.ceil(v.measure_text(text, font)))
+    let left: f32 = if centred { std.f32.round(x + (w - icon - words) / 2.0) } else { x + side + notch }
+    let colour: u32 = (if on { d.on_colour } else { d.colour }) ?? mix(under, title, 0.65)
+    let fill_in: Option<u32> = if on { d.on_ground } else { d.ground }
+    let edge: Option<u32> = if on { d.on_edge } else { d.edge }
+    let beneath: u32 = under
+    if d.banner != Banner.None {
+        let a: Area = Area { x: left - (side - d.glow) - notch, y: mid - tall / 2.0 - 1.0, w: icon + words + (side - d.glow + notch) * 2.0, h: tall + 2.0 }
+        let line: f32 = std.f32.max(1.0, b.pixel)
+        let own: u32 = fill_in ?? mix(under, colour, match d.banner { .Plate => 0.15, .Ribbon => 0.2, .Pill => 0.12, _ => 0.0 })
+        match d.banner {
+            .Sign => {
+                let tube: u32 = edge ?? colour
+                halo(mut v, a, 2.0 * line, d.glow, b.pixel, tube, 0.7, under)
+                slab(mut v, a, 2.0 * line, 0.0, ink(own, 1.0))
+                rim(mut v, a, 2.0 * line, line, ink(tube, 1.0))
+            }
+            .Ribbon => {
+                // A notch in each end: the band a row at a time.
+                let rows: u64 = a.h.to_u64()
+                for i in 0..rows {
+                    let far: f32 = 1.0 - std.f32.abs(i.to_f32() + 0.5 - a.h / 2.0) / (a.h / 2.0)
+                    let cut: f32 = std.f32.round(notch * far)
+                    fill(mut v, a.x + cut, a.y + i.to_f32(), a.w - cut * 2.0, 1.0, ink(own, 1.0))
+                }
+                if edge is .Some(e) {
+                    fill(mut v, a.x, a.y, a.w, line, ink(e, 1.0))
+                    fill(mut v, a.x, a.y + a.h - line, a.w, line, ink(e, 1.0))
+                }
+            }
+            _ => {
+                let r: f32 = if d.banner == Banner.Pill { a.h / 2.0 } else { line }
+                if d.glow > 0.0 { halo(mut v, a, r, d.glow, b.pixel, own, 1.0, under) }
+                if edge is .Some(e) {
+                    slab(mut v, a, r, b.pixel, ink(e, 1.0))
+                    slab(mut v, Area { x: a.x + line, y: a.y + line, w: a.w - line * 2.0, h: a.h - line * 2.0 }, std.f32.max(0.0, r - line), b.pixel, ink(own, 1.0))
+                } else { slab(mut v, a, r, b.pixel, ink(own, 1.0)) }
+            }
+        }
+        beneath = own
+    }
+    let shown: u32 = stand(colour, beneath, 3.0)
+    if !glyph.is_empty() { paint_rows(glyph, left + wide_icon / 2.0, mid, cell, mix(beneath, shown, 0.85), beneath, mut v) }
+    let _ = put_cut(mut v, text, left + icon, mid, words + 1.0, ink(shown, 1.0), size, face, if s == Says.Directory { .Middle } else { .Right })
+}
+
+/// The edge where the bar meets the panes.
+pub fn draw_bar_edge(m: Model, a: Area, mut v: ui.View<Msg>) {
+    let b: view TabBar = m.skin.bar
+    let .Some(c) = b.edge else { return }
+    if b.edge_w <= 0.0 { return }
+    match m.look.tabs {
+        .Left => fill(mut v, a.w - b.edge_w, 0.0, b.edge_w, a.h, ink(c, 1.0)),
+        .Top => fill(mut v, 0.0, a.h - b.edge_w, a.w, b.edge_w, ink(c, 1.0)),
+        .Bottom => fill(mut v, 0.0, 0.0, a.w, b.edge_w, ink(c, 1.0)),
+    }
+}
+
+/// Rings round the focused pane, where there are more than one, and round each
+/// that wants the user and is not the one in use.
+pub fn draw_rings(m: Model, mut v: ui.View<Msg>) {
+    if m.active >= m.tabs.len() { return }
+    let b: view TabBar = m.skin.bar
+    let t: view Tab = m.tabs[m.active]
+    let all: Vec<Placed> = m.shown(m.active)
+    for s in all {
+        let .Some(i) = t.panes.find_index(|q| q.id == s.pane) else { continue }
+        let (c, w): (u32, f32) = if i == t.focus {
+            if all.len() < 2u64 { continue }
+            let .Some(c) = b.focus else { continue }
+            (c, b.focus_w)
+        } else if t.panes[i].is_calling() { (b.call, b.call_w) } else { continue }
+        if w <= 0.0 { continue }
+        let a: Area = s.area
+        v.row_at("ring", s.pane, ui.Box { w: .Fill, h: .Fill, pad: at(a) }) { mut v =>
+            fill(mut v, a.x, a.y, a.w, w, ink(c, 1.0))
+            fill(mut v, a.x, a.y + a.h - w, a.w, w, ink(c, 1.0))
+            fill(mut v, a.x, a.y + w, w, a.h - w * 2.0, ink(c, 1.0))
+            fill(mut v, a.x + a.w - w, a.y + w, w, a.h - w * 2.0, ink(c, 1.0))
+        }
+    }
+}

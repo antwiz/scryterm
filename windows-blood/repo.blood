@@ -1,0 +1,613 @@
+/// What git says about the repository a pane is in. Everything here is reading
+/// git's answers; `errands.blood` runs it.
+namespace scry
+
+@derive(Copy, Eq, Show)
+pub enum Change { Edited, New, Deleted, Renamed, Clashing }
+
+pub struct Changed {
+    /// From the top of the repository, with `/` between its parts.
+    pub path: str,
+    pub kind: Change,
+    pub added: u64 = 0u64,
+    pub removed: u64 = 0u64,
+    /// When it was last seen to change, or 0 when it had changed before Scry
+    /// looked: opening the panel on a busy branch is not twenty files changing.
+    pub at: u64 = 0u64,
+    /// The agent that wrote it, by its mark, when one said so.
+    pub by: Option<u64> = .None,
+    /// When the file itself says it was written: an edit that swaps one line
+    /// for another leaves the counts as they were.
+    pub stamp: i64 = 0i64,
+    pub binary: bool = false,
+    /// How many lines it has now, and where in them it changed.
+    pub lines: u64 = 0u64,
+    pub hunks: Vec<Hunk> = [],
+    /// How often it was seen to change, and how much of it had before the last
+    /// time.
+    pub edits: u64 = 0u64,
+    pub was: f32 = 0.0,
+}
+
+/// Lines put in at `from`, counted from one, for `gone` that were there.
+@derive(Copy, Eq, Show)
+pub struct Hunk {
+    pub from: u64,
+    pub count: u64,
+    pub gone: u64,
+}
+
+/// How much of a file is changed, from 0 to 1. One that is new, gone or not
+/// text is all change.
+pub fn Changed.share(f: Changed) -> f32 {
+    if f.kind == Change.New || f.kind == Change.Deleted || f.binary { return 1.0 }
+    let (touched, gone): (u64, u64) = (0u64, 0u64)
+    for h in f.hunks {
+        touched += h.count
+        if h.count == 0u64 { gone += h.gone }
+    }
+    let all: u64 = f.lines + gone
+    if all == 0u64 { return if touched + gone > 0u64 { 1.0 } else { 0.0 } }
+    std.f32.min(1.0, (touched + gone).to_f32() / all.to_f32())
+}
+
+@derive(Copy, Eq, Show)
+pub enum RefKind { Head, Branch, Remote, Tag }
+
+pub struct Commit {
+    pub hash: str,
+    pub parents: Vec<str> = [],
+    pub subject: str,
+    pub author: str,
+    pub when: u64,
+    pub refs: Vec<(RefKind, str)> = [],
+    /// The agent its message says helped to write it.
+    pub agent: str = "",
+    pub files: u64 = 0u64,
+    pub added: u64 = 0u64,
+    pub removed: u64 = 0u64,
+}
+
+pub fn Commit.is_merge(c: Commit) -> bool { c.parents.len() > 1u64 }
+
+/// Where a commit's row is in the lines of descent: its own lane, those that
+/// pass it by, those that end in it and those that leave it.
+pub struct Lanes {
+    pub lane: u64,
+    pub through: Vec<u64>,
+    pub arriving: Vec<u64>,
+    pub leaving: Vec<u64>,
+}
+
+pub struct Tree {
+    pub path: str,
+    pub branch: str,
+}
+
+pub const CHANGED_MAX: u64 = 2000u64
+
+/// The arguments every git Scry runs begins with. The repository is whatever
+/// folder a pane is in, maybe one just cloned, and its settings can name
+/// programs for git to run. These come later than its own, so they win.
+pub fn git_args(root: str, rest: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = ["-C", root.clone(), "--no-optional-locks"]
+    for o in [
+        "core.fsmonitor=false", "diff.external=", "core.hooksPath=NUL", "log.showSignature=false",
+        "core.quotepath=off", "diff.noprefix=false", "diff.mnemonicPrefix=false", "diff.relative=false",
+        "color.ui=never",
+    ] {
+        out.push("-c")
+        out.push(o.clone())
+    }
+    out.append_cloned(rest)
+    out
+}
+
+/// Reading never reaches the network: a partial clone would fetch what it left
+/// behind, by a command the repository names.
+pub fn git_env(theirs: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    for e in theirs {
+        let name: str = std.text.ascii_upper_str(e)
+        if name.starts_with("GIT_DIR=") || name.starts_with("GIT_WORK_TREE=") || name.starts_with("GIT_INDEX_FILE=")
+            || name.starts_with("GIT_TERMINAL_PROMPT=") || name.starts_with("GIT_OPTIONAL_LOCKS=")
+            || name.starts_with("GIT_NO_LAZY_FETCH=") || name.starts_with("GIT_ALLOW_PROTOCOL=") { continue }
+        out.push(e.clone())
+    }
+    for e in ["GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0", "GIT_NO_LAZY_FETCH=1", "GIT_ALLOW_PROTOCOL=none"] { out.push(e.clone()) }
+    out
+}
+
+/// `git status --porcelain=v2 -z --untracked-files=all`
+pub fn read_status(text: str) -> Vec<Changed> {
+    let out: Vec<Changed> = []
+    let parts: Vec<str> = std.text.split(text, "\0")
+    let i: u64 = 0u64
+    while i < parts.len() && out.len() < CHANGED_MAX {
+        let line: str = parts[i].clone()
+        i += 1u64
+        if line.len() < 3u64 { continue }
+        match line.byte(0u64) {
+            '?' => out.push(Changed { path: line[2u64..].clone(), kind: .New }),
+            '1' => {
+                let f: Vec<str> = std.text.splitn(line, " ", 9u64)
+                if f.len() < 9u64 { continue }
+                let kind: Change = if f[1u64].contains("D") { Change.Deleted } else if f[1u64].contains("A") { Change.New } else { Change.Edited }
+                out.push(Changed { path: f[8u64].clone(), kind })
+            }
+            '2' => {
+                let f: Vec<str> = std.text.splitn(line, " ", 10u64)
+                // The name it had before is a part of its own.
+                i += 1u64
+                if f.len() < 10u64 { continue }
+                out.push(Changed { path: f[9u64].clone(), kind: .Renamed })
+            }
+            'u' => {
+                let f: Vec<str> = std.text.splitn(line, " ", 11u64)
+                if f.len() < 11u64 { continue }
+                out.push(Changed { path: f[10u64].clone(), kind: .Clashing })
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// `git diff --numstat -z --no-renames HEAD`, put with the files it counts.
+pub fn add_counts(mut files: Vec<Changed>, text: str) {
+    for line in std.text.split(text, "\0") {
+        let f: Vec<str> = std.text.splitn(line, "\t", 3u64)
+        if f.len() < 3u64 { continue }
+        for i in 0..files.len() {
+            if files[i].path == f[2u64] {
+                files[i].binary = f[0u64] == "-"
+                files[i].added = std.num.parse_u64(f[0u64]) ?? 0u64
+                files[i].removed = std.num.parse_u64(f[1u64]) ?? 0u64
+                break
+            }
+        }
+    }
+}
+
+/// Marks what is not as it was at the last look. The first look is where
+/// counting begins.
+pub fn note_changes(before: Vec<Changed>, first: bool, mut after: Vec<Changed>, now: u64) {
+    for i in 0..after.len() {
+        let was: Option<u64> = before.find_index(|b| b.path == after[i].path)
+        match was {
+            .Some(b) => {
+                after[i].edits = before[b].edits
+                after[i].was = before[b].was
+                // Until Git has said where it changes now.
+                if after[i].hunks.is_empty() { after[i].hunks = before[b].hunks.clone() }
+                let same: bool = before[b].added == after[i].added && before[b].removed == after[i].removed && before[b].kind == after[i].kind && before[b].stamp == after[i].stamp
+                after[i].at = if same { before[b].at } else { now }
+                after[i].by = before[b].by
+                if !same {
+                    after[i].edits += 1u64
+                    after[i].was = before[b].share()
+                }
+            }
+            .None => if !first {
+                after[i].at = now
+                after[i].edits = 1u64
+            }
+        }
+    }
+}
+
+/// How many lines moved in what was just seen to change. Swapping one line for
+/// another moves no count, and still happened.
+pub fn churn(before: Vec<Changed>, after: Vec<Changed>, now: u64) -> u64 {
+    let out: u64 = 0u64
+    for f in after {
+        if f.at != now || now == 0u64 { continue }
+        let (added, removed): (u64, u64) = match before.find_index(|b| b.path == f.path) { .Some(b) => (before[b].added, before[b].removed), .None => (0u64, 0u64) }
+        out += std.num.max(1u64, apart(f.added, added) + apart(f.removed, removed))
+    }
+    out
+}
+
+priv fn apart(a: u64, b: u64) -> u64 { if a > b { a - b } else { b - a } }
+
+/// Reads `git diff -U0` into files with their counts and hunks. The lines of a
+/// hunk are counted off, since one of them may look like a header.
+pub fn read_patch(text: str) -> Vec<Changed> {
+    let out: Vec<Changed> = []
+    let skip: u64 = 0u64
+    for line in std.text.lines(text) {
+        if skip > 0u64 && (line.starts_with("+") || line.starts_with("-")) {
+            skip -= 1u64
+            continue
+        }
+        if line.starts_with("diff --git ") {
+            if out.len() >= CHANGED_MAX { break }
+            skip = 0u64
+            out.push(Changed { path: twin_path(line[11u64..].clone()), kind: .Edited })
+            continue
+        }
+        if out.is_empty() { continue }
+        let i: u64 = out.len() - 1u64
+        if line.starts_with("new file mode") { out[i].kind = .New } else if line.starts_with("deleted file mode") { out[i].kind = .Deleted } else if line.starts_with("Binary files ") { out[i].binary = true } else if line.starts_with("--- a/") || line.starts_with("+++ b/") {
+            out[i].path = line[6u64..].trim_end().clone()
+        } else if line.starts_with("@@ -") {
+            let f: Vec<str> = std.text.splitn(line, " ", 4u64)
+            if f.len() < 4u64 { continue }
+            let (_, gone): (u64, u64) = span_of(f[1u64][1u64..].clone())
+            let (from, count): (u64, u64) = span_of(f[2u64][1u64..].clone())
+            out[i].hunks.push(Hunk { from, count, gone })
+            out[i].added += count
+            out[i].removed += gone
+            skip = count + gone
+        }
+    }
+    out
+}
+
+/// `12,3` or `12`, which is one line.
+priv fn span_of(text: str) -> (u64, u64) {
+    let cut: u64 = text.find(",") ?? text.len()
+    let from: u64 = std.num.parse_u64(text[0u64..cut].clone()) ?? 0u64
+    if cut == text.len() { return (from, 1u64) }
+    (from, std.num.parse_u64(text[cut + 1u64..].clone()) ?? 0u64)
+}
+
+/// `a/x b/x`, the same name twice: all there is of a file with no lines.
+priv fn twin_path(text: str) -> str {
+    if text.len() < 5u64 { return "" }
+    let half: u64 = (text.len() - 1u64) / 2u64
+    if half > 2u64 && text.starts_with("a/") { text[2u64..half].clone() } else { "" }
+}
+
+/// Puts what the patch says of each file with the files.
+pub fn add_hunks(mut files: Vec<Changed>, text: str) {
+    for p in read_patch(text) {
+        if files.find_index(|f| f.path == p.path) is .Some(i) { files[i].hunks = p.hunks.clone() }
+    }
+}
+
+/// Git takes the control characters that part these out of names and subjects.
+pub const LOG_FORMAT: str = "--format=%x1e%H%x1f%P%x1f%an%x1f%at%x1f%s%x1f%D%x1f%(trailers:key=Co-authored-by,valueonly=true,separator=%x1d)"
+
+pub fn read_log(text: str) -> Vec<Commit> {
+    let out: Vec<Commit> = []
+    for record in std.text.split(text, "\x1e") {
+        // How much it changed follows its own line, after an empty one.
+        let lines: Vec<str> = std.text.lines(record)
+        if lines.is_empty() { continue }
+        let f: Vec<str> = std.text.split(lines[0u64], "\x1f")
+        if f.len() < 6u64 || !is_hash(f[0u64]) { continue }
+        let c: Commit = Commit {
+            hash: f[0u64].clone(),
+            subject: untrusted_text(f[4u64], 300u64),
+            author: untrusted_text(f[2u64], 80u64),
+            when: std.num.parse_u64(f[3u64]) ?? 0u64,
+            refs: read_refs(f[5u64]),
+            agent: if f.len() > 6u64 { helper_in(f[6u64]) } else { "" },
+        }
+        for p in std.text.split_whitespace(f[1u64]) { if is_hash(p) { c.parents.push(p.clone()) } }
+        for k in 1u64..lines.len() {
+            if !lines[k].contains("changed") { continue }
+            for part in std.text.split(lines[k], ",") {
+                let w: Vec<str> = std.text.split_whitespace(part)
+                if w.is_empty() { continue }
+                let n: u64 = std.num.parse_u64(w[0u64]) ?? 0u64
+                if part.contains("file") { c.files = n } else if part.contains("insertion") { c.added = n } else if part.contains("deletion") { c.removed = n }
+            }
+        }
+        out.push(move c)
+    }
+    out
+}
+
+/// `HEAD -> main, tag: v1, origin/main`
+priv fn read_refs(text: str) -> Vec<(RefKind, str)> {
+    let out: Vec<(RefKind, str)> = []
+    for part in std.text.split(text, ",") {
+        let name: str = untrusted_text(part.trim(), 120u64)
+        if name.is_empty() || name.ends_with("/HEAD") { continue }
+        if name == "HEAD" { out.push((.Head, "HEAD")) } else if name.starts_with("HEAD -> ") { out.push((.Head, name[8u64..].clone())) } else if name.starts_with("tag: ") { out.push((.Tag, name[5u64..].clone())) } else if name.starts_with("origin/") || name.starts_with("upstream/") || name.starts_with("fork/") { out.push((.Remote, name)) } else { out.push((.Branch, name)) }
+    }
+    out
+}
+
+/// The agent a `Co-authored-by` line names. The name counts, not the address.
+priv fn helper_in(text: str) -> str {
+    for line in std.text.split(text, "\x1d") {
+        let name: str = std.text.ascii_lower_str(line[0u64..line.find("<") ?? line.len()].clone())
+        let words: Vec<str> = []
+        let from: u64 = 0u64
+        for i in 0..name.len() + 1u64 {
+            if i < name.len() && name.byte(i) >= 'a' && name.byte(i) <= 'z' { continue }
+            if i > from { words.push(name[from..i].clone()) }
+            from = i + 1u64
+        }
+        for (word, known) in [("claude", "Claude"), ("codex", "Codex"), ("gemini", "Gemini"), ("copilot", "Copilot"), ("cursor", "Cursor"), ("aider", "Aider"), ("devin", "Devin"), ("amp", "Amp"), ("opencode", "OpenCode")] {
+            if words.find_index(|w| w == word) is .Some(_) { return known.clone() }
+        }
+    }
+    ""
+}
+
+/// Puts each commit in a lane. The first parent stays in its commit's lane even
+/// when another line heads for it too: the two meet at the parent, which is
+/// where the history joins.
+pub fn lanes_of(all: Vec<Commit>) -> Vec<Lanes> {
+    // What each lane is on its way to, or nothing.
+    let heading: Vec<str> = []
+    let out: Vec<Lanes> = []
+    for c in all {
+        let arriving: Vec<u64> = []
+        for i in 0..heading.len() { if heading[i] == c.hash { arriving.push(i) } }
+        let lane: u64 = if !arriving.is_empty() { arriving[0u64] } else { free_lane(mut heading) }
+        for i in arriving { heading[i] = "" }
+        let through: Vec<u64> = []
+        for i in 0..heading.len() { if !heading[i].is_empty() { through.push(i) } }
+        let leaving: Vec<u64> = []
+        for k in 0..c.parents.len() {
+            let to: u64 = if k == 0u64 { lane } else { heading.find_index(|h| h == c.parents[k]) ?? free_lane(mut heading) }
+            heading[to] = c.parents[k].clone()
+            leaving.push(to)
+        }
+        while !heading.is_empty() && heading[heading.len() - 1u64].is_empty() { let _ = heading.try_pop() }
+        out.push(Lanes { lane, through, arriving, leaving })
+    }
+    out
+}
+
+priv fn free_lane(mut heading: Vec<str>) -> u64 {
+    if heading.find_index(|h| h.is_empty()) is .Some(i) { return i }
+    heading.push("")
+    heading.len() - 1u64
+}
+
+/// How many lanes the widest row takes.
+pub fn lanes_wide(all: Vec<Lanes>) -> u64 {
+    let most: u64 = 0u64
+    for r in all {
+        most = std.num.max(most, r.lane)
+        for i in r.through { most = std.num.max(most, i) }
+        for i in r.arriving { most = std.num.max(most, i) }
+        for i in r.leaving { most = std.num.max(most, i) }
+    }
+    most + 1u64
+}
+
+/// `git blame --incremental`: the lines, counted from one, that `hash` wrote.
+pub fn read_blame(text: str, hash: str) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for line in std.text.lines(text) {
+        if !line.starts_with(hash) { continue }
+        let w: Vec<str> = std.text.split(line, " ")
+        if w.len() != 4u64 || w[0u64] != hash { continue }
+        let from: u64 = std.num.parse_u64(w[2u64]) ?? 0u64
+        let n: u64 = std.num.parse_u64(w[3u64]) ?? 0u64
+        if from == 0u64 || n > 1_000_000u64 { continue }
+        for k in from..from + n { out.push(k) }
+    }
+    out.sort_by_key(|n| n)
+    out
+}
+
+/// `git worktree list --porcelain`
+pub fn read_worktrees(text: str) -> Vec<Tree> {
+    let out: Vec<Tree> = []
+    for line in std.text.lines(text) {
+        if line.starts_with("worktree ") {
+            out.push(Tree { path: std.text.replace(line[9u64..].clone(), "/", "\\"), branch: "" })
+        } else if line.starts_with("branch refs/heads/") && !out.is_empty() {
+            let n: u64 = out.len() - 1u64
+            out[n].branch = untrusted_text(line[18u64..].clone(), 120u64)
+        }
+    }
+    out
+}
+
+/// The branch a `HEAD` file names, or the start of the commit it is on.
+pub fn head_branch(text: str) -> str {
+    let line: str = text.trim()
+    if line.starts_with("ref: refs/heads/") { return untrusted_text(line[16u64..].clone(), 120u64) }
+    if line.len() >= 8u64 { return untrusted_text(line[0u64..8u64].clone(), 8u64) }
+    ""
+}
+
+/// The folder a `.git` file points at, for a linked worktree.
+pub fn git_file_target(text: str, beside: str) -> Option<str> {
+    let line: str = text.trim()
+    if !line.starts_with("gitdir: ") { return .None }
+    let raw: str = line[8u64..].trim()
+    match local_dir(raw) {
+        .Some(whole) => .Some(whole),
+        .None => if raw.contains(":") || raw.starts_with("/") || raw.starts_with("\\") { .None } else { local_dir("$beside\\$raw") },
+    }
+}
+
+pub fn totals(files: Vec<Changed>) -> (u64, u64) {
+    let added: u64 = 0u64
+    let removed: u64 = 0u64
+    for f in files {
+        added += f.added
+        removed += f.removed
+    }
+    (added, removed)
+}
+
+// ---- the map
+
+@derive(Copy)
+pub struct Tile {
+    pub file: u64,
+    pub area: Area,
+}
+
+/// A folder's room on the map.
+pub struct Plot {
+    pub name: str,
+    pub area: Area,
+}
+
+priv fn heft(f: Changed) -> f32 { std.f32.sqrt(std.f32.max(1.0, (f.added + f.removed).to_f32())) }
+
+priv fn by_heft(files: Vec<Changed>, most: u64) -> Vec<u64> {
+    let order: Vec<u64> = []
+    for i in 0..files.len() { order.push(i) }
+    order.sort_by(|a, b| if heft(files[a]) > heft(files[b]) { std.Ordering.Less } else if heft(files[a]) < heft(files[b]) { std.Ordering.Greater } else { std.Ordering.Equal })
+    order.truncate(most)
+    order
+}
+
+/// Every file a tile, the biggest `most` of them. Room goes by the square root
+/// of the lines changed: by the lines themselves, one big new file would leave a
+/// three-line fix a hairline.
+pub fn treemap(files: Vec<Changed>, whole: Area, most: u64) -> Vec<Tile> {
+    let out: Vec<Tile> = []
+    let order: Vec<u64> = by_heft(files, most)
+    let weights: Vec<f32> = []
+    for i in order { weights.push(heft(files[i])) }
+    let areas: Vec<Area> = squarify(weights, whole)
+    for k in 0..areas.len() { out.push(Tile { file: order[k], area: areas[k] }) }
+    out
+}
+
+/// The same with the files of a folder together, each folder `inset` from its
+/// neighbours and with room for its name when it can spare that.
+pub fn folder_map(files: Vec<Changed>, whole: Area, most: u64, inset: f32, label: f32) -> (Vec<Plot>, Vec<Tile>) {
+    let names: Vec<str> = []
+    let members: Vec<Vec<u64>> = []
+    for i in by_heft(files, most) {
+        let dir: str = path_folder(files[i].path)
+        match names.find_index(|n| n == dir) {
+            .Some(k) => members[k].push(i),
+            .None => {
+                names.push(dir)
+                members.push([i])
+            }
+        }
+    }
+    let weights: Vec<f32> = []
+    for m in members {
+        let sum: f32 = 0.0
+        for i in m { sum += heft(files[i]) }
+        weights.push(sum)
+    }
+    let plots: Vec<Plot> = []
+    let tiles: Vec<Tile> = []
+    let rooms: Vec<Area> = squarify(weights, whole)
+    for k in 0..rooms.len() {
+        let a: Area = rooms[k]
+        let (dx, dy): (f32, f32) = (std.f32.min(inset, a.w / 4.0), std.f32.min(inset, a.h / 4.0))
+        let inner: Area = Area { x: a.x + dx, y: a.y + dy, w: a.w - dx * 2.0, h: a.h - dy * 2.0 }
+        let named: bool = label > 0.0 && inner.h > label * 2.5 && inner.w > 48.0
+        if named { inner = Area { y: inner.y + label, h: inner.h - label, ..inner } }
+        plots.push(Plot { name: if named { names[k].clone() } else { "" }, area: a })
+        let sizes: Vec<f32> = []
+        for i in members[k] { sizes.push(heft(files[i])) }
+        let spots: Vec<Area> = squarify(sizes, inner)
+        for n in 0..spots.len() { tiles.push(Tile { file: members[k][n], area: spots[n] }) }
+    }
+    (plots, tiles)
+}
+
+/// The folder a file of the repository is in, or nothing at its top.
+pub fn path_folder(path: str) -> str {
+    let end: u64 = 0u64
+    for i in 0..path.len() { if path.byte(i) == '/' { end = i } }
+    path[0u64..end].clone()
+}
+
+pub fn path_name(path: str) -> str {
+    let from: u64 = 0u64
+    for i in 0..path.len() { if path.byte(i) == '/' { from = i + 1u64 } }
+    path[from..].clone()
+}
+
+/// Squarified (Bruls, Huizing, van Wijk), so tiles stay near square and compare
+/// by eye. An area for each weight, in their order.
+pub fn squarify(weights: Vec<f32>, whole: Area) -> Vec<Area> {
+    let out: Vec<Area> = []
+    let sized: Vec<(u64, f32)> = []
+    let total: f32 = 0.0
+    for i in 0..weights.len() {
+        sized.push((i, std.f32.max(0.001, weights[i])))
+        total += std.f32.max(0.001, weights[i])
+        out.push(Area { x: whole.x, y: whole.y, w: 0.0, h: 0.0 })
+    }
+    if whole.w < 1.0 || whole.h < 1.0 || sized.is_empty() { return out }
+    sized.sort_by(|a, b| if a.1 > b.1 { std.Ordering.Less } else if a.1 < b.1 { std.Ordering.Greater } else { std.Ordering.Equal })
+    let scale: f32 = whole.w * whole.h / total
+    let room: Area = whole
+    let i: u64 = 0u64
+    while i < sized.len() {
+        let side: f32 = std.f32.max(0.5, std.f32.min(room.w, room.h))
+        // Take tiles into the row while that makes the worst of them squarer.
+        let sum: f32 = sized[i].1 * scale
+        let n: u64 = 1u64
+        let worst: f32 = squareness(sized[i].1 * scale, sized[i].1 * scale, sum, side)
+        while i + n < sized.len() {
+            let more: f32 = sum + sized[i + n].1 * scale
+            let next: f32 = squareness(sized[i].1 * scale, sized[i + n].1 * scale, more, side)
+            if next > worst { break }
+            sum = more
+            worst = next
+            n += 1u64
+        }
+        let thick: f32 = sum / side
+        let along: f32 = 0.0
+        for k in i..i + n {
+            let long: f32 = sized[k].1 * scale / std.f32.max(0.01, thick)
+            out[sized[k].0] = if room.w >= room.h {
+                Area { x: room.x, y: room.y + along, w: thick, h: long }
+            } else {
+                Area { x: room.x + along, y: room.y, w: long, h: thick }
+            }
+            along += long
+        }
+        room = if room.w >= room.h {
+            Area { x: room.x + thick, y: room.y, w: std.f32.max(0.0, room.w - thick), h: room.h }
+        } else {
+            Area { x: room.x, y: room.y + thick, w: room.w, h: std.f32.max(0.0, room.h - thick) }
+        }
+        i += n
+    }
+    out
+}
+
+priv fn squareness(most: f32, least: f32, sum: f32, side: f32) -> f32 {
+    std.f32.max(side * side * most / (sum * sum), sum * sum / (side * side * std.f32.max(0.001, least)))
+}
+
+/// Letters of any language, digits and what is common in names. A file's name comes from the
+/// repository and is about to be part of a command.
+pub fn is_plain_path(path: str) -> bool {
+    if path.is_empty() || path.len() > 400u64 || path.starts_with("-") { return false }
+    for i in 0..path.len() {
+        let b: u8 = path.byte(i)
+        let l: u8 = std.text.ascii_lower(b)
+        if (l >= 'a' && l <= 'z') || (b >= '0' && b <= '9') { continue }
+        if b >= 0x80u8 {
+            // PowerShell ends a quoted word at a curly quote as at a straight
+            // one. Those are in U+2000 to U+203F, with nothing a name needs.
+            if b == 0xE2u8 && i + 1u64 < path.len() && path.byte(i + 1u64) == 0x80u8 { return false }
+            continue
+        }
+        if !" ./\\:_-+@()[],=~#".contains(path[i..i + 1u64].clone()) { return false }
+    }
+    true
+}
+
+/// A git command for a PowerShell pane, or nothing when a name in it could be
+/// read as more than a name.
+pub fn git_line(root: str, rest: Vec<str>) -> str {
+    let out: str = "& git"
+    // Git has `less` leave at once when all of it fits, and the pane would close
+    // on what it was opened to show.
+    let all: Vec<str> = git_args(root, ["-c", "core.pager=less -R -+F -+X", "-c", "pager.diff=true", "-c", "pager.show=true"])
+    all.append_cloned(rest)
+    for word in all {
+        let bare: str = word.clone()
+        while bare.starts_with("-") { bare = bare[1u64..].clone() }
+        if !bare.is_empty() && !is_plain_path(bare) { return "" }
+        out = "$out '$word'"
+    }
+    "$out; exit"
+}

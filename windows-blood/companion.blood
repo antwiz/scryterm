@@ -1,0 +1,357 @@
+/// A tab's companion: the user's own terminal beside an agent. The agents in the
+/// same tab may read what was run there, how it ended and what it printed, with
+/// what `private.blood` keeps back taken out, and may not type into it, close it
+/// or read its screen. At most one pane of a tab is one.
+///
+/// It shares commands, not a screen, and only those begun since it became one.
+/// What a command printed is taken from between the marks its shell sets as it
+/// ends, since the rows may be gone by the time an agent asks.
+namespace scry
+
+/// How long the mark is lit once an agent has read the pane.
+pub const READ_TIME: u64 = 900_000_000u64
+priv const OUTPUT_ROWS: u64 = 400u64
+priv const OUTPUT_MAX: u64 = 60_000u64
+priv const SHARED_MAX: u64 = 100u64
+
+/// Coding agents by the name their program has, which is known before one says
+/// a word.
+priv const AGENT_PROGRAMS: str = " claude codex gemini opencode pi aider goose amp copilot cursor-agent crush qwen droid "
+
+/// The agent running in a pane, if one is. It pauses a companion, which is for
+/// the user's own commands.
+pub fn Pane.agent_within(p: Pane) -> str {
+    if p.agent is .Some(a) { return agent_label(a.name) }
+    if !p.program.is_empty() && AGENT_PROGRAMS.contains(" ${std.text.ascii_lower_str(p.program)} ") { p.program.clone() } else { "" }
+}
+
+pub fn Tab.companion(t: Tab) -> Option<u64> { t.panes.find_index(|p| p.companion) }
+
+/// An ordinary pane again. What it shared goes with the role, and so do the
+/// secrets it had learned.
+pub fn Pane.retire(mut p: Pane) {
+    if !p.companion { return }
+    p.companion = false
+    p.read_at = 0u64
+    p.known = []
+    for i in 0..p.story.ran.len() {
+        p.story.ran[i].kept = false
+        p.story.ran[i].output = .None
+    }
+    let run: Option<Ran> = std.mem.replace(mut p.run, .None)
+    if run is .Some(r) {
+        let plain: Ran = r.clone()
+        plain.kept = false
+        p.run = .Some(plain)
+    }
+}
+
+/// Makes a pane its tab's companion, and whichever was before an ordinary one.
+/// Says why not, when it cannot be.
+pub fn appoint(mut m: Model, id: u64) -> str {
+    let .Some((ti, pi)) = m.find(id) else { return "" }
+    if !m.tabs[ti].panes[pi].is_shell() { return "only a terminal can be a companion" }
+    let agent: str = m.tabs[ti].panes[pi].agent_within()
+    if !agent.is_empty() { return "$agent is running there, and a companion is for your own commands" }
+    for i in 0..m.tabs[ti].panes.len() {
+        if i != pi { m.tabs[ti].panes[i].retire() }
+    }
+    m.tabs[ti].panes[pi].companion = true
+    m.dirty = true
+    ""
+}
+
+/// Splits one off the focused pane, with the keyboard in it: it is opened to be
+/// typed in.
+pub fn new_companion(mut app: App, now: u64) needs { Desk } {
+    let t: view Tab = app.m.tabs[app.m.active]
+    let by: u64 = t.panes[t.focus].id
+    let cmd_shell: bool = app.settings.cmd_shell
+    let .Some(id) = open_at(mut app, Start { cmd_shell, split: true }, .Some(by), false, now) else {
+        app.m.note = "no room for another pane"
+        return
+    }
+    let _ = appoint(mut app.m, id)
+}
+
+/// The focused pane into a companion, or back.
+pub fn toggle_companion(mut app: App, ti: u64, pi: u64) {
+    app.m.dirty = true
+    if app.m.tabs[ti].panes[pi].companion {
+        app.m.tabs[ti].panes[pi].retire()
+        return
+    }
+    let id: u64 = app.m.tabs[ti].panes[pi].id
+    let why: str = appoint(mut app.m, id)
+    if !why.is_empty() { app.m.note = why }
+}
+
+/// Sends the agent in a companion to a tab of its own, with a fresh companion
+/// where it was.
+pub fn agent_out(mut app: App, id: u64, now: u64) needs { Desk } {
+    let .Some((ti, pi)) = app.m.find(id) else { return }
+    go(mut app, ti, pi, now)
+    new_companion(mut app, now)
+    if app.m.find(id) is .Some((t, p)) && !app.m.tabs[t].panes[p].companion { pane_alone(mut app, id, now) }
+}
+
+/// What a click on the mark says, with the ways out.
+pub fn explain(mut app: App, id: u64, now: u64) needs { Desk } {
+    let .Some((ti, pi)) = app.m.find(id) else { return }
+    if !app.m.tabs[ti].panes[pi].companion { return }
+    let agent: str = app.m.tabs[ti].panes[pi].agent_within()
+    app.m.chooser = .Some(if agent.is_empty() {
+        Chooser.Ask {
+            question: "This is the tab's companion",
+            detail: "Agents in this tab can read the commands you run here and what they print, with secrets blanked. They cannot type into it. A command typed with a leading space is never shared. The mark lights when an agent reads it.",
+            yes: "Make it ordinary", then: .PlainPane(id), save: false,
+        }
+    } else {
+        Chooser.Ask {
+            question: "$agent is running in this tab's companion",
+            detail: "A companion is for your own commands, which the agents in this tab can read. While an agent runs in it, it shares nothing. The agent can go on in a tab of its own, with a new companion here.",
+            yes: "Move it out", then: .AgentOut(id), save: false, other: .Some(("Make it ordinary", Then.PlainPane(id))),
+        }
+    })
+    arrange(mut app, now)
+}
+
+// ---- what a command printed
+
+/// The screen and what has scrolled off it, as one list of rows.
+priv fn row_at(t: vt.Terminal, abs: u64) -> str {
+    let sb: u64 = t.scrollback_len()
+    if abs < sb { return t.scrollback_row_text(abs) }
+    t.row_text(abs - sb)
+}
+
+priv fn first_chars(text: str, n: u64) -> str {
+    let out: u64 = 0u64
+    let seen: u64 = 0u64
+    while out < text.len() && seen < n {
+        out += 1u64
+        while out < text.len() && !std.text.is_char_boundary(text, out) { out += 1u64 }
+        seen += 1u64
+    }
+    text[0u64..out].clone()
+}
+
+/// Gives a command what it printed: since its shell said it began, or, in Command
+/// Prompt, from the line after the one it was typed on.
+pub fn Pane.hear_out(mut p: Pane, mut ran: Ran) {
+    // Two widths may have moved Command Prompt's line, and nothing says what
+    // that was; PowerShell did say, so what stands there can be checked.
+    if ran.dos && p.reflowed { return }
+    p.state.flush_snapshot()
+    if p.state.term.is_alt_screen() { return }
+    let back: u64 = p.state.term.viewport_offset()
+    if back > 0u64 { p.state.term.scroll(vt.ScrollTarget.Bottom) }
+    if ran.dos {
+        if typed_since(p.state.term, p.told) is .Some((line, out, cut)) {
+            ran.line = .Some(line)
+            ran.output = .Some(out)
+            ran.cut = cut
+        }
+    } else {
+        let typed: str = match ran.line { .Some(l) => l.clone(), .None => "" }
+        let said: Option<str> = if p.reflowed { .Some(typed) } else { .None }
+        let (out, cut, used): (Option<str>, bool, u64) = printed_since(p.state.term, p.told, said)
+        ran.output = out
+        ran.cut = cut
+        p.told = used
+    }
+    if back > 0u64 { p.state.term.scroll(vt.ScrollTarget.Delta(back.to_i64())) }
+}
+
+/// The marks set after `after`, by when they were: one that is redrawn can be
+/// above an older one.
+priv fn marks_since(t: vt.Terminal, after: u64) -> Vec<(u64, vt.PromptMark)> {
+    let marks: Vec<(u64, vt.PromptMark)> = []
+    for i in 0..t.prompt_marks_len() {
+        if t.prompt_marks().sequence_at(i) is .Some(s) && s > after && t.prompt_mark_at(i) is .Some(m) { marks.push((s, m)) }
+    }
+    marks.sort_by_key(|m| m.0)
+    marks
+}
+
+/// Just before the last place where typing began, for `typed_since`.
+pub fn last_input(t: vt.Terminal) -> u64 {
+    let out: u64 = 0u64
+    for (s, m) in marks_since(t, 0u64) {
+        if m.phase == vt.PromptPhase.Input { out = s - 1u64 }
+    }
+    out
+}
+
+/// The rows from one to a place in another, as text, and whether that is only
+/// the end of it.
+priv fn text_between(t: vt.Terminal, top: u64, end: u64, end_col: u64) -> (str, bool) {
+    let start: u64 = std.num.max(top, end.saturating_sub(OUTPUT_ROWS))
+    let out: str = ""
+    for r in start..end {
+        out.push(row_at(t, r))
+        if !t.primary.row_meta(r).is_wrapped() { out.push("\n") }
+    }
+    if end_col > 0u64 { out.push(first_chars(row_at(t, end), end_col)) }
+    let clean: str = ""
+    for line in std.text.split(out, "\n") { clean.push("${line.trim_end()}\n") }
+    let cut: bool = start > top
+    let text: str = clean.trim_end().clone()
+    if text.len() > OUTPUT_MAX {
+        let at: u64 = std.text.floor_char_boundary(text, text.len() - OUTPUT_MAX)
+        text = text[at..].clone()
+        cut = true
+    }
+    (text, cut)
+}
+
+/// What was typed at Command Prompt's last prompt but one, or at its last, and
+/// what came after it. Nothing, unless the line can be read whole.
+fn typed_since(t: vt.Terminal, after: u64) -> Option<(str, str, bool)> {
+    let from: Option<vt.PromptMark> = .None
+    let c: vt.Cursor = t.cursor()
+    let (end, end_col): (u64, u64) = (t.scrollback_len() + c.row, c.col)
+    for (_, mark) in marks_since(t, after) {
+        if from is .None {
+            // The mark the prompt itself set, and nothing before it.
+            if mark.phase == vt.PromptPhase.Input { from = .Some(mark) }
+        } else if mark.phase == vt.PromptPhase.Prompt {
+            end = mark.abs_row
+            end_col = mark.col
+            break
+        }
+    }
+    let .Some(mark) = from else { return .None }
+    let cols: u64 = t.size().cols
+    let line: str = ""
+    let r: u64 = mark.abs_row
+    loop {
+        if r > end { return .None }
+        let text: str = row_at(t, r)
+        line.push(if r == mark.abs_row { text[first_chars(text, mark.col).len()..] } else { text })
+        if !t.primary.row_meta(r).is_wrapped() {
+            // A row filled to its edge may go on in the next without saying so.
+            if col_of(text.trim_end(), text.trim_end().len()) >= cols { return .None }
+            break
+        }
+        r += 1u64
+    }
+    line = line.trim_end().clone()
+    if line.trim().is_empty() { return .None }
+    let (out, cut): (str, bool) = if r + 1u64 > end { ("", false) } else { text_between(t, r + 1u64, end, end_col) }
+    .Some((line, out, cut))
+}
+
+/// What the command now running has printed since its shell said it began, and
+/// whether that is only the end of it. `after` is the last mark already used.
+/// With `said`, only when the line above is what the shell said it ran: a pane
+/// that changed its width may have moved one and not the other.
+fn printed_since(t: vt.Terminal, after: u64, said: Option<str>) -> (Option<str>, bool, u64) {
+    let from: Option<vt.PromptMark> = .None
+    let used: u64 = after
+    let c: vt.Cursor = t.cursor()
+    let (end, end_col): (u64, u64) = (t.scrollback_len() + c.row, c.col)
+    for (s, mark) in marks_since(t, after) {
+        match mark.phase {
+            .Output { .. } => {
+                from = .Some(mark)
+                used = s
+            }
+            _ => if from is .Some(_) {
+                end = mark.abs_row
+                end_col = mark.col
+                break
+            }
+        }
+    }
+    // Nothing says where it began: cleared away, or scrolled out of reach.
+    let .Some(mark) = from else { return (.None, false, used) }
+    if end < mark.abs_row { return (.None, false, used) }
+    if said is .Some(line) && !stands_above(t, mark.abs_row, line) { return (.None, false, used) }
+    let (text, cut): (str, bool) = text_between(t, mark.abs_row, end, end_col)
+    (.Some(text), cut, used)
+}
+
+/// Whether the line above a row ends with what was typed.
+priv fn stands_above(t: vt.Terminal, row: u64, typed: str) -> bool {
+    let last: str = ""
+    for l in std.text.lines(typed) { last = l.trim().clone() }
+    if last.is_empty() || row == 0u64 { return false }
+    let r: u64 = row - 1u64
+    let above: str = row_at(t, r)
+    while r > 0u64 && t.primary.row_meta(r - 1u64).is_wrapped() {
+        r -= 1u64
+        above = "${row_at(t, r)}$above"
+    }
+    above.trim_end().ends_with(last)
+}
+
+// ---- reading it
+
+/// Answers an agent that asks what the user ran: the last `count` commands of
+/// its own tab's companion, or those that failed.
+pub fn read_companion(mut app: App, ti: u64, count: u64, failed: bool, home: str, wall: i64, now: u64) -> Response {
+    let .Some(pi) = app.m.tabs[ti].companion() else { return refused("this tab has no companion pane; the user makes one with the command New companion pane") }
+    let agent: str = app.m.tabs[ti].panes[pi].agent_within()
+    if !agent.is_empty() { return refused("the companion is paused: $agent is running in it, and a companion shares only the user's own commands") }
+    if !app.settings.integration { return refused("the companion's shell has no shell-integration, so it cannot tell one command from the next and shares nothing") }
+    let all: Vec<Ran> = []
+    for r in app.m.tabs[ti].panes[pi].story.ran {
+        if r.kept { all.push(r.clone()) }
+    }
+    if app.m.tabs[ti].panes[pi].run is .Some(r) && r.kept {
+        let sofar: Ran = r.clone()
+        let told: u64 = app.m.tabs[ti].panes[pi].told
+        app.m.tabs[ti].panes[pi].hear_out(mut sofar)
+        app.m.tabs[ti].panes[pi].told = told
+        if !sofar.dos || sofar.line is .Some(_) { all.push(sofar) }
+    }
+    let keeper: Keeper = Keeper.new(app.settings.withhold, app.settings.secret_files, home)
+    keeper.known = app.m.tabs[ti].panes[pi].known.clone()
+    let shared: Vec<Shared> = keeper.share(all)
+    app.m.tabs[ti].panes[pi].known = keeper.known.clone()
+    app.m.tabs[ti].panes[pi].read_at = now
+    app.m.dirty = true
+    let told: Vec<CompanionRan> = []
+    for s in shared {
+        if failed && !(s.ran.ended is .Some(_) && s.ran.code is .Some(c) && c != 0i64) { continue }
+        let line: str = match s.ran.line { .Some(l) => l.clone(), .None => "" }
+        told.push(CompanionRan {
+            command: line, directory: s.ran.dir.clone(), started: moment_of(wall, now, s.ran.began),
+            finished: match s.ran.ended { .Some(t) => moment_of(wall, now, t), .None => "" },
+            exitCode: s.ran.code, output: s.ran.output.clone(), truncated: s.ran.cut, withheld: s.why.clone(),
+        })
+    }
+    let want: u64 = std.num.min(std.num.max(count, 1u64), SHARED_MAX)
+    let last: Vec<CompanionRan> = []
+    for i in told.len().saturating_sub(want)..told.len() { last.push(told[i].clone()) }
+    Response { pane: "${app.m.tabs[ti].panes[pi].id}", commands: last }
+}
+
+/// A moment of Scry's own clock as the world writes it.
+priv fn moment_of(wall: i64, now: u64, at: u64) -> str {
+    let t: i64 = wall - (now.saturating_sub(at) / 1_000_000_000u64).to_i64()
+    let c: Clock = Clock.at(t)
+    "${c.year}-${two(c.month)}-${two(c.day)}T${two(c.hour)}:${two(c.minute)}:${two(t % 60i64)}Z"
+}
+
+// ---- its mark
+
+/// The colour of the agent it serves, so that the two read as a pair, or the
+/// theme's accent when there is none; and while it is paused, the colour of
+/// something that waits.
+priv fn Tab.companion_ink(t: Tab, c: Palette, paused: bool) -> u32 {
+    if paused { return c.warn }
+    for p in t.panes {
+        if !p.companion && p.agent is .Some(a) { return c.agent(a.mark) }
+    }
+    c.accent
+}
+
+/// A hollow square, filled for a moment when an agent has read the pane.
+pub fn draw_companion(m: Model, t: Tab, x: f32, middle: f32, on: u32, mut v: ui.View<Msg>) {
+    let .Some(pi) = t.companion() else { return }
+    let ink_of: ui.Color = ink(stand(t.companion_ink(m.palette, !t.panes[pi].agent_within().is_empty()), on, 3.0), 1.0)
+    let lit: bool = t.panes[pi].read_at != 0u64
+    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x, middle - 4.0, 8.0, 8.0), fill: if lit { ink_of } else { ui.Color.clear() }, radius: 1.5, border_w: 1.5, border_color: ink_of })
+}

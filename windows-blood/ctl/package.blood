@@ -1,0 +1,12 @@
+/// `scry-ctl` and `scry-status`: one program, which goes by the name it is
+/// started with. It is apart from Scry itself because it writes to a console
+/// and Scry has none.
+Package {
+    name: "scryctl"
+    entry: "scryctl.main"
+    toolchain: "0.0.26"
+    deps: []
+    ffi: Ffi {
+        symbols: ["CreateFileW", "WaitNamedPipeW", "ReadFile", "WriteFile", "CloseHandle", "GetLastError"]
+    }
+}

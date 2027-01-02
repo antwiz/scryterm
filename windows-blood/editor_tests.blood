@@ -1,0 +1,72 @@
+namespace scry
+
+priv fn page(name: str, text: str) -> TextPage {
+    TextPage.new("C:\\x\\$name", name, TextFile { lines: cut_lines(text) }, [], 0i64)
+}
+
+test "Enter keeps the indent, and goes on with a Markdown list until an item is empty" {
+    let t: TextPage = page("a.py", "if x:\n    y")
+    t.put_caret(Spot { line: 1u64, at: 5u64 }, false)
+    let _ = t.press(ui.engine.HOST_KEY_ENTER, false, false, false, 10u64)
+    assert t.buf.text() == "if x:\n    y\n    "
+    let m: TextPage = page("a.md", "1. one")
+    m.formatted = false
+    m.put_caret(Spot { line: 0u64, at: 6u64 }, false)
+    let _ = m.press(ui.engine.HOST_KEY_ENTER, false, false, false, 10u64)
+    assert m.buf.text() == "1. one\n2. "
+    let _ = m.press(ui.engine.HOST_KEY_ENTER, false, false, false, 10u64)
+    assert m.buf.text() == "1. one\n"
+}
+
+test "Tab and Shift+Tab move every selected line" {
+    let t: TextPage = page("a.c", "a\n\nb\n")
+    t.put_caret(Spot { line: 2u64, at: 1u64 }, true)
+    let _ = t.press(ui.engine.HOST_KEY_TAB, false, false, false, 10u64)
+    assert t.buf.text() == "    a\n\n    b\n"
+    let _ = t.press(ui.engine.HOST_KEY_TAB, false, true, false, 10u64)
+    assert t.buf.text() == "a\n\nb\n"
+}
+
+test "typing takes the place of what is selected, and keys are told apart" {
+    let t: TextPage = page("a.txt", "hello there")
+    t.put_caret(Spot { line: 0u64, at: 5u64 }, true)
+    t.insert("bye")
+    assert t.buf.text() == "bye there" && !t.buf.is_saved()
+    assert t.press(122i32, true, false, false, 10u64) == Ask.Nothing && t.buf.text() == "hello there" && t.buf.is_saved()
+    assert t.press(115i32, true, false, false, 10u64) == Ask.Save
+    assert t.press(113i32, true, false, false, 10u64) == Ask.Unknown
+}
+
+priv fn shape(text: str) -> str {
+    let lines: Vec<TextLine> = cut_lines(text)
+    let out: str = ""
+    for p in read_passages(lines) {
+        out.push("${std.text.show(p.kind)["RowKind.".len()..]}(${p.label}")
+        for b in p.bits { out.push("|${lines[b.line].text[b.from..b.to]}") }
+        out.push(") ")
+    }
+    out.trim()
+}
+
+test "Markdown reads without its marks, and every piece is a piece of the source" {
+    assert shape("# Hi *you*") == "Heading(|Hi |you)"
+    assert shape("one **two**\nthree\n\n- [x] done \\*") == "Words(|one |two|three) Words(|) Words(☑|done |*)"
+    assert shape("```sh\nls # x\n```\n---") == "Code(|ls |# x) Rule()"
+    assert shape("> said\n3. see [this](x.md)") == "Quote(|said) Words(3.|see |this)"
+    assert shape("---\na: 1\n---\ntext") == "Code(|a|: |1) Words(|text)"
+    // A picture is named. HTML is as written, to the next blank line.
+    assert shape("a ![cat](c.png) b") == "Words(|a |[cat]| b)"
+    assert shape("<p>\n**x**\n\n<https://a.b>") == "Words(|<p>) Words(|**x**) Words(|) Words(|https://a.b)"
+}
+
+test "a link in Markdown is followed from anywhere in it" {
+    let t: TextPage = page("a.md", "see [this](docs/x.md \"t\") and <https://a.b>")
+    assert t.link_at(Spot { line: 0u64, at: 6u64 }) == .Some("docs/x.md")
+    assert t.link_at(Spot { line: 0u64, at: 35u64 }) == .Some("https://a.b")
+    assert t.link_at(Spot { line: 0u64, at: 1u64 }) is .None
+}
+
+test "files are found by name before folder" {
+    let all: Vec<str> = ["main/other.txt", "src/main.rs", "docs/a.md"]
+    assert found_files(all, "main")[0u64] == 1u64 && found_files(all, "zz").is_empty() && found_files(all, "").len() == 3u64
+}

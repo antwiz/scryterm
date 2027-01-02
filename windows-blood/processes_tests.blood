@@ -1,0 +1,22 @@
+namespace scry
+
+test "a pane's programs are those under its shell, each once" {
+    let all: Vec<Proc> = [
+        Proc { pid: 10u32, parent: 1u32, name: "powershell" },
+        Proc { pid: 11u32, parent: 10u32, name: "node" },
+        Proc { pid: 12u32, parent: 11u32, name: "esbuild" },
+        Proc { pid: 13u32, parent: 2u32, name: "other" },
+        Proc { pid: 10u32, parent: 12u32, name: "loop" },
+    ]
+    let found: Vec<u64> = below(all, 10u32)
+    assert found.len() == 2u64 && all[found[0u64]].name == "node" && all[found[1u64]].name == "esbuild"
+    assert below(all, 0u32).is_empty()
+}
+
+test "a hotkey needs a modifier and one key" {
+    let .Some((key, with)) = hotkey("Ctrl+grave") else { assert false; return }
+    assert key == 0xC0u32 && with[0] && !with[1]
+    let .Some((f, _)) = hotkey("alt+f12") else { assert false; return }
+    assert f == 123u32
+    for bad in ["a", "shift+a", "ctrl", "ctrl+a+b", "ctrl+f99", "ctrl+nope", ""] { assert hotkey(bad) is .None }
+}

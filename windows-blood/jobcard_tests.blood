@@ -1,0 +1,38 @@
+namespace scry
+
+test "a card writes the job it was made from" {
+    for line in ["schedule: 0 * * * *", "schedule: 30 16 * * 1-5", "schedule: 5 7 * * 0", "schedule: 0 9 1 * *", "once: 2031-12-05 09:00"] {
+        let .Ok(j) = Job.read("a-job", "---\nagent: codex\nmodel: gpt\n$line\nfolder: C:\\src\neach-run: worktree\nmay: run\ncatch-up: false\n---\nLine one\nLine two") else { assert false; return }
+        let .Ok(back) = JobCard.of(j).job() else { assert false; return }
+        assert back.file() == j.file()
+    }
+}
+
+test "a card says what is wrong before it is saved" {
+    let c: JobCard = JobCard { prompt: "Fix it", folder: "C:\\" }
+    let .Ok(j) = c.job() else { assert false; return }
+    assert j.name == "fix-it" && j.cadence() == "Every day at 9:00"
+    c.at = "25:00"
+    assert c.job() is .Err(_)
+    c.kind = 5u64
+    c.cron = "nonsense"
+    assert c.job() is .Err(_)
+    c.kind = 1u64
+    c.prompt = "  "
+    assert c.job() is .Err(why) && why.contains("prompt")
+}
+
+test "a long prompt is shown in rows that lose nothing" {
+    let text: str = "one two three\nfour  日本語日本語 x"
+    let rows: Vec<(u64, u64)> = wrapped(text, 8u64)
+    assert rows[0u64] == (0u64, 8u64) && rows[1u64] == (8u64, 13u64)
+    let all: str = ""
+    for r in rows { all.push(text[r.0..r.1]) }
+    assert all == std.text.replace(text, "\n", "")
+    assert wrapped("", 8u64) == [(0u64, 0u64)]
+}
+
+test "times as they are said" {
+    let now: i64 = read_moment("2026-12-31 20:00") ?? 0i64
+    for (t, want) in [("2026-12-31 21:05", "today at 21:05"), ("2027-01-01 09:00", "tomorrow at 9:00"), ("2027-01-04 09:00", "Mon 4 Jan 2027 at 9:00")] { assert said_when(read_moment(t) ?? 0i64, now) == want }
+}

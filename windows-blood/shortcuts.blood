@@ -1,0 +1,225 @@
+/// Scry's own keys, and every command by name for the palette. Where the C++
+/// preview in `windows/` has a key for the same thing, it is that one.
+namespace scry
+
+@derive(Copy, Eq, Show)
+pub enum Action {
+    NewTab,
+    NewCmdTab,
+    NewWindow,
+    SplitRight,
+    SplitDown,
+    ClosePane,
+    CloseTab,
+    NextTab,
+    PrevTab,
+    GoToTab(u64),
+    MoveTab(bool),
+    TabOut,
+    TabNext,
+    OtherPane,
+    FocusWay(Way),
+    SwapWay(Way),
+    Zoom,
+    NextPalette,
+    NextAppearance,
+    Bigger,
+    Smaller,
+    NormalSize,
+    Jump,
+    Unfold,
+    Activity,
+    UnfoldAll,
+    TabSide,
+    PrevPrompt,
+    NextPrompt,
+    Panel,
+    Section(u64),
+    SectionPane(u64),
+    Board,
+    NewJob,
+    PaneAlone,
+    NewCompanion,
+    Companion,
+    Commands,
+    Settings,
+    SettingsFile,
+    Welcome,
+    LookForNew,
+    ClearHistory,
+    Find,
+    OpenFile,
+    Save,
+    Reading,
+    FileDiff,
+    Quit,
+    CloseWindow,
+    WhatsNew,
+    QuickTerminal,
+    /// One of the themes the palette was opened with.
+    Theme(u64),
+    Reload,
+    DevServer,
+    /// Every section into panes, or all of them back.
+    AllSections(bool),
+    Issues,
+    About,
+    /// The next one found, or the one before.
+    FindStep(bool),
+    /// An editor pane's own key, by name.
+    PageKey(i32),
+}
+
+/// `key` is the host's code: a lowercase letter, a digit, or a named key.
+/// Copy, paste and find are the pane's, and plain Ctrl keys the program's.
+pub fn shortcut(key: i32, ctrl: bool, shift: bool, alt: bool) -> Option<Action> {
+    if !ctrl { return .None }
+    let way: Option<Way> = match key {
+        ui.engine.HOST_KEY_LEFT => .Some(Way.Left),
+        ui.engine.HOST_KEY_RIGHT => .Some(Way.Right),
+        ui.engine.HOST_KEY_UP => .Some(Way.Up),
+        ui.engine.HOST_KEY_DOWN => .Some(Way.Down),
+        _ => .None,
+    }
+    if way is .Some(w) {
+        if alt { return .Some(if shift { Action.SwapWay(w) } else { Action.FocusWay(w) }) }
+        // Ctrl+Shift+Left and Right select words in a shell's own line editor.
+        if shift && w == .Up { return .Some(.PrevPrompt) }
+        if shift && w == .Down { return .Some(.NextPrompt) }
+        return .None
+    }
+    if alt && shift && key == 98i32 { return .Some(.Board) }
+    if alt && shift && key == 112i32 { return .Some(.Reading) }
+    if alt && shift && key == 105i32 { return .Some(.Unfold) }
+    // AltGr is Ctrl and Alt together, and types letters on many keyboards.
+    if alt { return .None }
+    if key == ui.engine.HOST_KEY_TAB {
+        return .Some(if shift { Action.PrevTab } else { Action.NextTab })
+    }
+    if key >= 49i32 && key <= 57i32 && !shift { return .Some(Action.GoToTab((key - 49i32).to_u64())) }
+    match key {
+        61i32 | 43i32 => return .Some(Action.Bigger),
+        45i32 => return .Some(Action.Smaller),
+        48i32 => return .Some(Action.NormalSize),
+        44i32 => return .Some(Action.Settings),
+        _ => {}
+    }
+    if !shift { return .None }
+    match key {
+        116i32 => .Some(Action.NewTab),      // T
+        110i32 => .Some(Action.NewCmdTab),   // N
+        100i32 => .Some(Action.SplitRight),  // D
+        115i32 => .Some(Action.SplitDown),   // S
+        119i32 => .Some(Action.ClosePane),   // W
+        101i32 => .Some(Action.OtherPane),   // E
+        107i32 => .Some(Action.NextPalette), // K
+        117i32 => .Some(Action.Jump),        // U
+        112i32 => .Some(Action.Commands),    // P
+        98i32 => .Some(Action.Panel),        // B
+        103i32 => .Some(Action.Section(CHANGES)), // G
+        105i32 => .Some(Action.Activity),    // I
+        122i32 => .Some(Action.Zoom),        // Z
+        111i32 => .Some(Action.OpenFile),    // O
+        102i32 => .Some(Action.Find),        // F
+        _ => .None,
+    }
+}
+
+/// What the palette lists, commonest first.
+pub fn commands() -> Vec<Command> {
+    let out: Vec<Command> = []
+    for (name, keys, action) in [
+        ("New tab", "Ctrl+Shift+T", Action.NewTab),
+        ("New Command Prompt tab", "Ctrl+Shift+N", Action.NewCmdTab),
+        ("New window", "", Action.NewWindow),
+        ("Quick terminal", "", Action.QuickTerminal),
+        ("Close window", "Alt+F4", Action.CloseWindow),
+        ("What's new", "", Action.WhatsNew),
+        ("Open file", "Ctrl+Shift+O", Action.OpenFile),
+        ("Save file", "Ctrl+S", Action.Save),
+        ("Show Markdown as it reads, or its source", "Ctrl+Alt+Shift+P", Action.Reading),
+        ("Show this file's diff", "", Action.FileDiff),
+        ("Split right", "Ctrl+Shift+D", Action.SplitRight),
+        ("Split down", "Ctrl+Shift+S", Action.SplitDown),
+        ("Close pane", "Ctrl+Shift+W", Action.ClosePane),
+        ("Close tab", "", Action.CloseTab),
+        ("Jump to an agent that needs you", "Ctrl+Shift+U", Action.Jump),
+        ("Show or hide the side panel", "Ctrl+Shift+B", Action.Panel),
+        ("Show changes", "Ctrl+Shift+G", Action.Section(CHANGES)),
+        ("Show files", "", Action.Section(FILES)),
+        ("Show worktrees", "", Action.Section(WORKTREES)),
+        ("Show CI", "", Action.Section(CI)),
+        ("Show running servers", "", Action.Section(PORTS)),
+        ("Show containers", "", Action.Section(CONTAINERS)),
+        ("Show history", "", Action.Section(HISTORY)),
+        ("Show scheduled jobs", "", Action.Section(JOBS)),
+        ("New scheduled job", "", Action.NewJob),
+        ("Dashboard", "Ctrl+Alt+Shift+B", Action.Board),
+        ("Put changes in a pane", "", Action.SectionPane(CHANGES)),
+        ("Put files in a pane", "", Action.SectionPane(FILES)),
+        ("Put worktrees in a pane", "", Action.SectionPane(WORKTREES)),
+        ("Put CI in a pane", "", Action.SectionPane(CI)),
+        ("Put running servers in a pane", "", Action.SectionPane(PORTS)),
+        ("Put containers in a pane", "", Action.SectionPane(CONTAINERS)),
+        ("Put history in a pane", "", Action.SectionPane(HISTORY)),
+        ("Put scheduled jobs in a pane", "", Action.SectionPane(JOBS)),
+        ("Put every open section in a pane", "", Action.AllSections(true)),
+        ("Put the sections back in the side panel", "", Action.AllSections(false)),
+        ("Open this tab's dev server", "", Action.DevServer),
+        ("New companion pane", "", Action.NewCompanion),
+        ("Make this pane the companion, or ordinary again", "", Action.Companion),
+        ("Move pane to a new tab", "", Action.PaneAlone),
+        ("Show what this tab is doing", "Ctrl+Shift+I", Action.Activity),
+        ("Expand or fold this tab", "Ctrl+Alt+Shift+I", Action.Unfold),
+        ("Expand or fold every tab", "", Action.UnfoldAll),
+        ("Next tab", "Ctrl+Tab", Action.NextTab),
+        ("Previous tab", "Ctrl+Shift+Tab", Action.PrevTab),
+        ("Move tab up", "", Action.MoveTab(false)),
+        ("Move tab down", "", Action.MoveTab(true)),
+        ("Move tab to a new window", "", Action.TabOut),
+        ("Move tab to the next window", "", Action.TabNext),
+        ("Next pane", "Ctrl+Shift+E", Action.OtherPane),
+        ("Focus the pane to the left", "Ctrl+Alt+Left", Action.FocusWay(Way.Left)),
+        ("Focus the pane to the right", "Ctrl+Alt+Right", Action.FocusWay(Way.Right)),
+        ("Focus the pane above", "Ctrl+Alt+Up", Action.FocusWay(Way.Up)),
+        ("Focus the pane below", "Ctrl+Alt+Down", Action.FocusWay(Way.Down)),
+        ("Move pane left", "Ctrl+Alt+Shift+Left", Action.SwapWay(Way.Left)),
+        ("Move pane right", "Ctrl+Alt+Shift+Right", Action.SwapWay(Way.Right)),
+        ("Move pane up", "Ctrl+Alt+Shift+Up", Action.SwapWay(Way.Up)),
+        ("Move pane down", "Ctrl+Alt+Shift+Down", Action.SwapWay(Way.Down)),
+        ("Give this pane the whole window", "Ctrl+Shift+Z", Action.Zoom),
+        ("Previous prompt", "Ctrl+Shift+Up", Action.PrevPrompt),
+        ("Next prompt", "Ctrl+Shift+Down", Action.NextPrompt),
+        ("Find", "Ctrl+Shift+F", Action.Find),
+        ("Find next", "", Action.FindStep(false)),
+        ("Find previous", "", Action.FindStep(true)),
+        ("Undo in the editor", "Ctrl+Z", Action.PageKey(122i32)),
+        ("Redo in the editor", "Ctrl+Y", Action.PageKey(121i32)),
+        ("Select all in the editor", "Ctrl+A", Action.PageKey(97i32)),
+        ("Clear history", "", Action.ClearHistory),
+        ("Next theme", "Ctrl+Shift+K", Action.NextPalette),
+        ("Switch between dark and light", "", Action.NextAppearance),
+        ("Move the tabs: left, top, bottom", "", Action.TabSide),
+        ("Bigger text", "Ctrl+=", Action.Bigger),
+        ("Smaller text", "Ctrl+-", Action.Smaller),
+        ("Normal text size", "Ctrl+0", Action.NormalSize),
+        ("Settings", "Ctrl+,", Action.Settings),
+        ("Open the settings file", "", Action.SettingsFile),
+        ("Read the settings file again", "", Action.Reload),
+        ("Welcome to Scry", "", Action.Welcome),
+        ("Look for a new version", "", Action.LookForNew),
+        ("Report an issue on GitHub", "", Action.Issues),
+        ("About Scry", "", Action.About),
+        ("Quit Scry", "", Action.Quit),
+    ] {
+        out.push(Command { name: name.clone(), keys: keys.clone(), action })
+    }
+    out
+}
+
+/// Those, and every theme by what it calls itself.
+pub fn palette_commands(m: Model) -> Vec<Command> {
+    let out: Vec<Command> = commands()
+    for i in 0..m.themes.len() { out.push(Command { name: "Theme: ${m.themes[i].1}", keys: m.themes[i].0.clone(), action: Action.Theme(i) }) }
+    out
+}

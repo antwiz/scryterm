@@ -1,0 +1,91 @@
+namespace scry
+
+test "a remote's address says where it is hosted" {
+    assert read_remote("git@github.com:o/r.git") == .Some(("github.com", "o/r"))
+    assert read_remote("https://user:pw@GitLab.example.com:8443/g/sub/r.git/") == .Some(("gitlab.example.com", "g/sub/r"))
+    assert read_remote("ssh://git@host.net:22/o/r") == .Some(("host.net", "o/r"))
+    assert read_remote("C:\\src\\r") is .None
+    assert read_remote("\\\\server\\share\\r") is .None
+    assert read_remote("../r") is .None
+    assert read_remote("https://-oops/o/r") is .None
+    assert read_remote("https://host/../r") is .None
+    assert read_remote("https://host/o") is .None
+}
+
+test "a Git config is read by section, name and key" {
+    let text: str = "[core]\n\tbare = false\n[remote \"origin\"]\n\turl = git@github.com:o/r.git\n[branch \"a b\"]\n\tRemote = fork\n"
+    assert git_value(text, "remote", "origin", "url") == .Some("git@github.com:o/r.git")
+    assert git_value(text, "branch", "a b", "remote") == .Some("fork")
+    assert git_value(text, "branch", "main", "remote") is .None
+}
+
+test "the service is told by its host, and then by its file" {
+    assert is_lab("github.com", ["CircleCI"]) == .Some(false)
+    assert is_lab("gitlab.com", ["GitLab CI"]) == .Some(true)
+    assert is_lab("code.example.com", ["GitLab CI"]) == .Some(true)
+    assert is_lab("code.example.com", ["Jenkins"]) is .None
+    assert is_lab("github.com", []) is .None
+}
+
+test "only the newest run of a workflow counts" {
+    let all: Vec<Pipeline> = read_runs(r#"{"total_count":3,"workflow_runs":[{"id":1,"workflow_id":7,"name":"CI","status":"completed","conclusion":"failure","created_at":"2026-12-05T09:00:00Z","html_url":"https://github.com/o/r/actions/runs/1"},{"id":2,"workflow_id":7,"name":"CI","status":"in_progress","conclusion":null,"created_at":"2026-12-05T10:00:00Z","html_url":"https://evil.example/x"},{"id":3,"workflow_id":8,"name":"Deploy","status":"waiting","created_at":"2026-12-05T09:30:00Z"}]}"#, "github.com") ?? []
+    assert all.len() == 2u64
+    assert all[0u64].run == "2" && all[0u64].state == CiState.Running && all[0u64].url.is_empty()
+    assert all[1u64].state == CiState.Waiting
+    assert read_runs("<html>", "github.com") is .None
+}
+
+test "a job's steps are read with when they ran" {
+    let jobs: Vec<CiJob> = read_run_jobs(r#"{"jobs":[{"id":11,"name":"test","status":"in_progress","conclusion":null,"started_at":"2026-12-05T10:00:05Z","completed_at":null,"html_url":"https://github.com/o/r/job/11","steps":[{"name":"Set up","status":"completed","conclusion":"success","number":1,"started_at":"2026-12-05T10:00:05Z","completed_at":"2026-12-05T10:00:09.123Z"},{"name":"Test","status":"in_progress","conclusion":null,"number":2}]}]}"#, "github.com") ?? []
+    assert jobs.len() == 1u64 && jobs[0u64].steps.len() == 2u64 && jobs[0u64].id == "11"
+    assert jobs[0u64].steps[0u64].to - jobs[0u64].steps[0u64].from == 4u64
+    assert jobs[0u64].steps[1u64].state == CiState.Running && jobs[0u64].steps[1u64].from == 0u64
+}
+
+test "other services' checks are one pipeline, and GitHub's own are left out" {
+    let all: Vec<Pipeline> = read_checks(r#"{"check_runs":[{"id":1,"name":"build","status":"completed","conclusion":"success","app":{"slug":"github-actions","name":"GitHub Actions"}},{"id":2,"name":"ci/a","status":"completed","conclusion":"failure","app":{"slug":"circleci","name":"CircleCI"}},{"id":3,"name":"ci/b","status":"queued","app":{"slug":"circleci","name":"CircleCI"}}]}"#, "github.com") ?? []
+    assert all.len() == 1u64 && all[0u64].name == "CircleCI" && all[0u64].jobs.len() == 2u64 && all[0u64].state == CiState.Failed
+    let s: Vec<Pipeline> = read_statuses(r#"{"statuses":[{"context":"jenkins","state":"success"},{"context":"jenkins","state":"pending"},{"context":"lint","state":"error"}]}"#, "github.com") ?? []
+    assert s.len() == 1u64 && s[0u64].jobs.len() == 2u64 && s[0u64].jobs[0u64].state == CiState.Passed && s[0u64].jobs[1u64].state == CiState.Failed
+}
+
+test "GitLab's answers are read, its jobs from the first stage" {
+    let p: Vec<Pipeline> = read_lab_pipe(r#"[{"id":9,"status":"manual","web_url":"https://gitlab.com/o/r/-/pipelines/9"},{"id":8,"status":"failed"}]"#, "gitlab.com") ?? []
+    assert p.len() == 1u64 && p[0u64].state == CiState.Waiting && p[0u64].run == "9"
+    let j: Vec<CiJob> = read_lab_jobs(r#"[{"id":3,"name":"deploy","status":"created"},{"id":2,"name":"build","status":"success","started_at":"2026-12-05T10:00:00+01:00","finished_at":"2026-12-05T10:01:00+01:00"}]"#, "gitlab.com") ?? []
+    assert j.len() == 2u64 && j[0u64].name == "build" && j[0u64].to - j[0u64].from == 60u64 && j[1u64].state == CiState.Queued
+    assert read_stamp(.Some("2026-12-05T10:00:00+01:00")) == read_stamp(.Some("2026-12-05T09:00:00Z"))
+}
+
+test "a request is read from either, with a page of its own host" {
+    let r: Option<Review> = read_review(r#"[{"number":12,"title":"Fix it","draft":true,"html_url":"https://github.com/o/r/pull/12"}]"#, "github.com")
+    assert r is .Some(a) && a.number == 12u64 && a.draft && a.url == "https://github.com/o/r/pull/12"
+    assert read_review(r#"[{"iid":4,"title":"x","web_url":"javascript:alert(1)"}]"#, "gitlab.com") is .Some(b) && b.number == 4u64 && b.url.is_empty()
+    assert read_review("[]", "github.com") is .None
+}
+
+test "what is asked is kept to the repository" {
+    let g: Ground = Ground { root: "C:\\r", host: "github.com", path: "o/r x", lab: false, systems: [], branch: "a/b&state=all", head: "abc", pushed: "" }
+    assert ci_path(g, .Pulls, "") == "repos/o/r%20x/pulls?head=o:a%2Fb%26state%3Dall&state=open&per_page=1"
+    let l: Ground = Ground { root: "C:\\r", host: "gitlab.com", path: "g/s/r", lab: true, systems: [], branch: "", head: "abc", pushed: "" }
+    assert ci_path(l, .Jobs, "9") == "projects/g%2Fs%2Fr/pipelines/9/jobs?per_page=100"
+}
+
+test "a refusal is told from an answer" {
+    assert refusal_in(r#"{"message":"Not Found","status":"404"}"#) == 404u64
+    assert refusal_in(r#"{"message":"API rate limit exceeded for 1.2.3.4.","documentation_url":""}"#) == 429u64
+    assert refusal_in(r#"{"message":"Bad credentials"}"#) == 401u64
+    assert refusal_in(r#"{"workflow_runs":[]}"#) == 0u64 && refusal_in("[]") == 0u64
+}
+
+test "only numbers reach a command line, and the clock shows what matters" {
+    let b: Builds = Builds { ground: .Some(Ground { root: "", host: "github.com", path: "o/r", lab: false, systems: [], branch: "", head: "abc", pushed: "" }) }
+    b.pipes.push(Pipeline { id: "a", name: "CI", state: .Failed, run: "12", jobs: [CiJob { id: "1", name: "a", state: .Passed }, CiJob { id: "2", name: "b", state: .Failed }] })
+    b.pipes.push(Pipeline { id: "b", name: "X", state: .Failed, run: "1; calc", jobs: [CiJob { id: "3", name: "c", state: .Failed }] })
+    assert b.on_clock() == .Some((0u64, 1u64)) && b.ticks().len() == 2u64
+    assert log_line(b, 0u64, 1u64) == "gh run view 12 --log-failed" && rerun_line(b, 0u64) == "gh run rerun 12 --failed"
+    assert log_line(b, 1u64, 0u64).is_empty() && rerun_line(b, 1u64).is_empty()
+    b.picked = "3"
+    assert b.on_clock() == .Some((1u64, 0u64))
+    assert b.mood() == Mood.Failed && ci_combined([]) is .None
+}

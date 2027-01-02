@@ -1,0 +1,83 @@
+/// Keeps a pane's screen in step with the console's when its size changes.
+///
+/// Windows runs every shell behind a console of its own, which keeps only the
+/// screen. Given more room, Blood's terminal brings back rows from its history
+/// to fill it. The console has none to bring: it leaves its rows at the top, and
+/// then writes the whole screen out again, over the rows that came back. That
+/// lost those rows for good, and left every prompt's mark that many rows away
+/// from its prompt. So what came back is put away again first.
+namespace scry
+
+/// Where the top of the screen was: so many whole lines above the one with the
+/// cursor, and so many columns into its own.
+pub struct Topmost {
+    priv lines: u64,
+    priv into: u64,
+}
+
+/// No line anyone reads is this many rows.
+priv const FAR: u64 = 4_000u64
+
+/// The first row of the line that a row is part of.
+priv fn first_row(t: vt.Terminal, row: u64) -> u64 {
+    let r: u64 = row
+    while r > 0u64 && row - r < FAR && t.primary.row_meta(r - 1u64).is_wrapped() { r -= 1u64 }
+    r
+}
+
+priv fn t_wraps(t: vt.Terminal, row: u64) -> bool { t.primary.row_meta(row).is_wrapped() }
+
+pub fn topmost(t: vt.Terminal) -> Option<Topmost> {
+    if t.is_alt_screen() { return .None }
+    let top: u64 = t.scrollback_len()
+    let cursor: u64 = top + t.cursor().row
+    let lines: u64 = 0u64
+    for r in top..cursor {
+        if !t.primary.row_meta(r).is_wrapped() { lines += 1u64 }
+    }
+    .Some(Topmost { lines, into: (top - first_row(t, top)) * t.size().cols })
+}
+
+/// Puts away what a new size brought back from history. When the screen began
+/// within a line that now breaks elsewhere, the console still begins with the
+/// same letter, on a row of its own: the row with that letter goes to history, and
+/// one is made for the end of the line if what is left of it has none.
+pub fn reseat(mut s: ui.terminal.PaneState, was: Topmost, now: u64) {
+    // A program that scrolls a part of the screen draws it again itself.
+    if s.term.is_alt_screen() || s.term.parser.state != vt.ParserState.Ground || s.term.parser.utf8_need != 0u8 || s.term.primary.scroll_top != 0u64 || s.term.primary.scroll_bottom + 1u64 != s.term.size().rows { return }
+    let size: vt.GridSize = s.term.size()
+    let at: vt.Cursor = s.term.cursor()
+    let top: u64 = s.term.scrollback_len()
+    let row: u64 = first_row(s.term, top + at.row)
+    for _ in 0..was.lines {
+        if row == 0u64 { return }
+        row = first_row(s.term, row - 1u64)
+    }
+    let split: bool = was.into % size.cols != 0u64
+    let want: u64 = row + was.into / size.cols + (if split { 1u64 } else { 0u64 })
+    let last: u64 = row
+    while last < top + at.row && t_wraps(s.term, last) { last += 1u64 }
+    let tail: str = (if last < top { s.term.scrollback_row_text(last) } else { s.term.row_text(last - top) }).trim_end()
+    let long: u64 = (last - row) * size.cols + col_of(tail, tail.len())
+    // The rows the console has for the rest of the line, and those there are.
+    let needs_rows: u64 = std.num.max(1u64, (long.saturating_sub(was.into) + size.cols - 1u64) / size.cols)
+    let apart: bool = split && needs_rows > (last + 1u64).saturating_sub(want)
+    if want <= top || want - top > at.row + (if apart { 1u64 } else { 0u64 }) { return }
+    let n: u64 = want - top
+    let text: str = "\x1b[${size.rows};1H"
+    for _ in 0..n { text.push("\n") }
+    if apart { text.push("\x1b[H\x1b[L") }
+    text.push("\x1b[${at.row - n + (if apart { 2u64 } else { 1u64 })};${at.col + 1u64}H")
+    let ignored: Vec<ui.terminal.PaneAction> = []
+    s.feed(std.bytes.of_str(text), now, mut ignored)
+    if !apart { return }
+    // The row that was made moved the text down, and not the marks.
+    let to: Vec<Option<vt.MarkTarget>> = []
+    let above: u64 = s.term.scrollback_len()
+    for i in 0..s.term.prompt_marks_len() {
+        let .Some(mark) = s.term.prompt_mark_at(i) else { continue }
+        let abs: u64 = if mark.abs_row >= above { std.num.min(mark.abs_row + 1u64, above + size.rows - 1u64) } else { mark.abs_row }
+        to.push(.Some(vt.MarkTarget { abs_row: abs, col: mark.col, row_id: s.term.primary.row_meta(abs).row_id() }))
+    }
+    s.term.primary.marks.remap(to)
+}

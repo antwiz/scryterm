@@ -1,0 +1,217 @@
+namespace scryctl
+
+extern service Pipe {
+    fn open(@ptr name: [u16], access: u32, share: u32, who: u64, how: u32, flags: u32, like: u64) -> u64 = "CreateFileW"
+    fn wait(@ptr name: [u16], ms: u32) -> i32 = "WaitNamedPipeW"
+    fn read(pipe: u64, @ptr mut into: [u8], room: u32, mut got: u32, overlapped: u64) -> i32 = "ReadFile"
+    fn write(pipe: u64, @ptr bytes: [u8], count: u32, mut sent: u32, overlapped: u64) -> i32 = "WriteFile"
+    fn close(pipe: u64) -> i32 = "CloseHandle"
+    fn last_error() -> u32 = "GetLastError"
+}
+
+const BUSY: u32 = 231u32
+const ROOM: u64 = 65_536u64
+
+/// Says `r` and hears the answer, or nothing if Scry is not there.
+fn ask(name: str, r: Request) -> Option<Response> needs { Pipe } {
+    // Only ever a pipe on this PC, whatever the environment has been made to say.
+    if !name.starts_with("\\\\.\\pipe\\scry-") { return .None }
+    let wide: Vec<u16> = std.sys.utf8_to_utf16_nul(name)
+    let pipe: u64 = std.u64.MAX
+    for _ in 0..20u64 {
+        // Read and write, one that is there already, and letting its owner know
+        // who this is but not act as them.
+        pipe = Pipe.open(wide, 0xC000_0000u32, 0u32, 0u64, 3u32, 0x0011_0000u32, 0u64)
+        if pipe != std.u64.MAX || Pipe.last_error() != BUSY { break }
+        let _ = Pipe.wait(wide, 250u32)
+    }
+    if pipe == std.u64.MAX { return .None }
+    let line: str = "${std.json.encode(r)}\n"
+    let all: [u8] = std.bytes.of_str(line)
+    let at: u64 = 0u64
+    let heard: std.bytes.Bytes = std.bytes.Bytes.new()
+    while at < all.len() {
+        let to: u64 = std.num.min(all.len(), at + 32_768u64)
+        let sent: u32 = 0u32
+        if Pipe.write(pipe, all[at..to], (to - at).to_u32(), mut sent, 0u64) == 0i32 || sent == 0u32 { break }
+        at += sent.to_u64()
+    }
+    let room: Vec<u8> = std.Vec.filled(ROOM, 0u8)
+    while at == all.len() {
+        let got: u32 = 0u32
+        if Pipe.read(pipe, mut room.view_of_mut(), ROOM.to_u32(), mut got, 0u64) == 0i32 || got == 0u32 { break }
+        heard.push_bytes(room.view_of()[0u64..got.to_u64()])
+        if room.view_of()[got.to_u64() - 1u64] == '\n' { break }
+    }
+    let _ = Pipe.close(pipe)
+    let text: str = heard.to_str() ?? ""
+    try { .Some(std.json.decode<Response>(text)?) } catch { std.json.Bad { .. } => .None }
+}
+
+fn say(text: str) needs { std.sys.Stdio } {
+    // Whoever was reading may have stopped, as `| head` does.
+    let _ = try { std.sys.Stdio.write_out(std.bytes.of_str(text))?; true } catch { std.sys.IoError { .. } => false }
+}
+
+fn say_line(text: str) needs { std.sys.Stdio } { say("$text\n") }
+
+fn or_dash(s: str) -> str { if s.is_empty() { "-" } else { s.clone() } }
+
+fn here() -> str needs { std.sys.FsSys } {
+    let dir: str = try { std.sys.cwd()? } catch { std.sys.IoError { .. } => "" }
+    std.text.replace(dir, "/", "\\")
+}
+
+fn status(args: Vec<str>, name: str, token: str) needs { Pipe, std.sys.Stdio, std.sys.FsSys } {
+    if name.is_empty() || token.is_empty() { return }
+    let said: HookInput = HookInput {}
+    // Someone trying it by hand at a prompt is not made to end the input.
+    let typed: bool = std.sys.Stdio.is_tty(0i32)
+    if has_input(args) && !typed {
+        let text: str = try { std.sys.Stdio.read_all_bytes(16_777_216u64)?.to_str() ?? "" } catch { std.sys.IoError { .. } => "" }
+        said = HookInput.read(text)
+    }
+    if read_status_words(args, said, here()) is .Some(r) {
+        r.token = token.clone()
+        let _ = ask(name, r)
+    }
+}
+
+fn control(args: Vec<str>, name: str, token: str, own: str) -> u8
+    needs { Pipe, std.sys.Stdio, std.sys.FsSys, std.sys.Clock }
+{
+    if !args.is_empty() && (args[0u64] == "help" || args[0u64] == "--help" || args[0u64] == "-h") {
+        say(USAGE)
+        return 0u8
+    }
+    if !args.is_empty() && args[0u64] == "id" {
+        if own.is_empty() {
+            std.sys.Stdio.eprintln("scry-ctl: not running in a Scry pane")
+            return 1u8
+        }
+        say_line(own)
+        return 0u8
+    }
+    let s: Said = read_words(args, own, here())
+    if !s.wrong.is_empty() {
+        std.sys.Stdio.eprintln("scry-ctl: ${s.wrong}")
+        return 2u8
+    }
+    let word: str = s.request.command.clone()
+    // `wait` exits 1 for a command that failed, which a pane that is gone is not.
+    let failed: u8 = if word == "wait" { 2u8 } else { 1u8 }
+    if name.is_empty() || token.is_empty() {
+        std.sys.Stdio.eprintln("scry-ctl: not running in a Scry pane, and `control` is not `all` in its settings")
+        return failed
+    }
+    s.request.token = token.clone()
+    if word == "wait" { s.request.command = "state" }
+    let begun: u64 = std.sys.Clock.now()
+    loop {
+        let .Some(r) = ask(name, s.request) else {
+            std.sys.Stdio.eprintln("scry-ctl: Scry did not answer")
+            return failed
+        }
+        if !r.ok {
+            std.sys.Stdio.eprintln("scry-ctl: ${r.error}")
+            return failed
+        }
+        let waited: f64 = (std.sys.Clock.now() - begun).to_f64() / 1.0e9
+        let late: bool = match s.timeout { .Some(t) => waited >= t, .None => false }
+        // Looking something up takes Scry a moment, and it does not hold the line.
+        if r.mood == "working" && !late && (word == "wait" || waited < 30.0) {
+            std.sys.Clock.sleep(std.time.millis(200i64))
+            continue
+        }
+        return tell(word, s.json, r)
+    }
+}
+
+fn tell(word: str, json: bool, r: Response) -> u8 needs { std.sys.Stdio } {
+    match word {
+        "list" => {
+            if json {
+                say_line(std.json.encode(r.panes))
+                return 0u8
+            }
+            say_line("ID\tWINDOW\tTAB\tMOOD\tPROGRAM\tWORKTREE\tDIRECTORY")
+            for p in r.panes {
+                let star: str = if p.focused && p.visible { "*" } else { "" }
+                say_line("${p.id}$star\t${p.window}\t${p.tab}\t${p.mood}\t${or_dash(p.program)}\t${or_dash(p.worktree)}\t${or_dash(p.directory)}")
+            }
+        }
+        "split" | "tab" => say_line(r.pane),
+        "read" | "ci" | "ports" | "containers" => {
+            if r.mood == "working" {
+                std.sys.Stdio.eprintln("scry-ctl: no answer in time")
+                return 1u8
+            }
+            say(if r.text.ends_with("\n") { r.text.clone() } else { "${r.text}\n" })
+        }
+        "companion" => {
+            if json {
+                say_line(std.json.encode(r.commands))
+                return 0u8
+            }
+            if r.commands.is_empty() { say_line("no commands yet") }
+            for i in 0..r.commands.len() {
+                let c: CompanionRan = r.commands[i].clone()
+                if i > 0u64 { say_line("") }
+                let facts: Vec<str> = []
+                if c.finished.is_empty() { facts.push("running") } else if c.exitCode is .Some(code) { facts.push("exit $code") }
+                if !c.directory.is_empty() { facts.push(c.directory.clone()) }
+                say_line("$$ ${if c.command.is_empty() { "(private)" } else { c.command.clone() }}${if facts.is_empty() { "" } else { "    [${std.text.join(facts, ", ")}]" }}")
+                if !c.withheld.is_empty() {
+                    say_line("  withheld: ${c.withheld}")
+                    continue
+                }
+                let .Some(output) = c.output else {
+                    say_line("  (output no longer on screen)")
+                    continue
+                }
+                if c.truncated { say_line("  …") }
+                if !output.is_empty() { say_line(output) }
+            }
+        }
+        "wait" => {
+            let code: str = if r.exit < 0i64 && r.mood != "failed" { "" } else if r.exit == -1i64 { "" } else { " ${r.exit}" }
+            if json { say_line("{\"mood\":\"${r.mood}\",\"exitCode\":${if code.is_empty() { "null" } else { "${r.exit}" }}}") } else { say_line("${r.mood}$code") }
+            return match r.mood { "failed" => 1u8, "waiting" => 3u8, "working" => 4u8, _ => 0u8 }
+        }
+        _ => {}
+    }
+    0u8
+}
+
+/// With `control = all`, Scry leaves its pipe's name and a word to give it in
+/// the user's own folder, for a program that is in no pane.
+fn outside() -> (str, str) needs { std.sys.Env, std.sys.Fs } {
+    let path: str = match std.sys.Env.var_non_empty("SCRY_HOME") {
+        .Some(home) => "$home\\control",
+        .None => "${std.sys.Env.var_non_empty("LOCALAPPDATA") ?? ""}\\Scry\\control",
+    }
+    let text: str = try { std.sys.Fs.read_regular_bounded(path, 1_024u64)?.to_str() ?? "" } catch { std.sys.IoError { .. } => "" }
+    let lines: Vec<str> = []
+    for l in std.text.lines(text) { lines.push(l.trim().clone()) }
+    if lines.len() < 2u64 { ("", "") } else { (lines[0u64].clone(), lines[1u64].clone()) }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.SystemEnv, std.sys.SystemStdio, std.sys.FsSys, std.sys.SystemFs, std.sys.Clock.Live, Pipe } {
+        let args: Vec<str> = std.os.args()
+        let name: str = std.sys.Env.var_non_empty("SCRY_SOCKET") ?? ""
+        let token: str = std.sys.Env.var_non_empty("SCRY_PANE_TOKEN") ?? ""
+        let own: str = std.sys.Env.var_non_empty("SCRY_PANE_ID") ?? ""
+        let called: str = match std.sys.Env.arg0_bytes() { .Some(b) => std.text.ascii_lower_str(b.to_str() ?? ""), .None => "" }
+        if called.ends_with("scry-status") || called.ends_with("scry-status.exe") {
+            status(args, name, token)
+            return 0u8
+        }
+        if name.is_empty() || token.is_empty() {
+            let (door, word): (str, str) = outside()
+            name = door
+            token = word
+        }
+        control(args, name, token, own)
+    }
+}

@@ -1,0 +1,1075 @@
+/// The window's state and how it is drawn. Drawing reads the state and
+/// changes nothing.
+namespace scry
+
+pub const BAR_H: f32 = 38.0
+pub const HEAD_H: f32 = 24.0
+pub const PANES_MAX: u64 = 16u64
+pub const PANEL_W: f32 = 300.0
+priv const TAB_H: f32 = 32.0
+priv const LINE_H: f32 = 18.0
+priv const TRAIL_H: f32 = 16.0
+priv const SUBS_SHOWN: u64 = 4u64
+priv const PIXEL: f32 = 1.5
+
+@derive(Copy)
+pub enum Msg {
+    Select(u64),
+    Close(u64),
+    Unfold(u64),
+    Open,
+    Focus(u64),
+    SplitRight(u64),
+    SplitDown(u64),
+    ShutPane(u64),
+    Panel,
+    Section(u64),
+    SectionOut(u64),
+    ChangedRow(u64),
+    FileRow(u64),
+    TreeRow(u64),
+    TreeFold,
+    CommitRow(u64),
+    /// The same by its bar in the skyline, and what is in the one that is open.
+    CommitColumn(u64),
+    CommitFile(u64),
+    CommitAll,
+    CommitWhole,
+    CommitHash,
+    Uncommitted,
+    CiRow(u64),
+    /// A job's square, and a step or job on the clock.
+    CiJobDot(u64, u64),
+    CiTick(u64),
+    CiReview,
+    PortRow(u64),
+    /// A line of a tab's card.
+    CardPane(u64),
+    PortFar(u64),
+    HostsFold,
+    ImagesRow,
+    ContainerRow(u64),
+    Commands,
+    Choose(u64),
+    Yes,
+    No,
+    /// Saves, and then does what was asked.
+    SaveThen,
+    /// A Markdown page, as it reads or as it is written.
+    Reading(u64),
+    PageTheirs(u64),
+    PageMine(u64),
+    PageFindOff(u64),
+    /// No longer shows which lines a commit wrote.
+    WroteOff(u64),
+    OpenFile,
+    /// A row of the settings, and which part of it.
+    Opt(u64, u64),
+    OptPage(u64),
+    OptFile(u64),
+    DropRecap(u64),
+    /// A job by its place in the list, and what to do; or which run of it.
+    JobDo(u64, u64),
+    JobRun(u64, u64),
+    /// A part of the card a job is written in.
+    JobCard(u64, u64),
+    NewJob,
+    /// What the mark of a companion means.
+    Companion(u64),
+    /// The other answer to a question with two.
+    Other,
+    DropNote,
+    /// A part of a pane's path; its server; its branch's build; whoever shares
+    /// its checkout.
+    Crumb(u64, u64),
+    PaneLink(u64),
+    PaneBuild(u64),
+    Overlap(u64),
+    /// A job under the tabs, or all of them.
+    JobSpot(u64),
+    News,
+    Help,
+    Gear,
+    /// In the welcome: what was pressed, and which.
+    Greet(u64, u64),
+    Nothing,
+}
+
+pub struct Pane {
+    pub id: u64,
+    pub state: ui.terminal.PaneState,
+    pub turn: Turn = Turn {},
+    pub notices: NoticeScan,
+    pub editor: LineEditor = LineEditor {},
+    pub title: str,
+    pub cmd_shell: bool = false,
+    /// Where its shell last said it was, or where it was started.
+    pub dir: str = "",
+    /// How often it has printed, how often that was when its screen was last read
+    /// for what its servers say, and what it showed.
+    pub printed: u64 = 0u64,
+    pub printed_read: u64 = 0u64,
+    pub shown: str = "",
+    pub exited: bool = false,
+    pub alarm: Alarm = Alarm {},
+    pub strip: Strip = Strip {},
+    /// How far its program is: by OSC 9;4, and by its own report.
+    pub gauge: Option<Gauge> = .None,
+    pub percent: Option<u8> = .None,
+    pub agent: Option<Agent> = .None,
+    pub subs: Vec<Sub>,
+    pub trail: Trail,
+    /// What the agent wants of the user, in its own words.
+    pub wants: str = "",
+    pub need: str = "",
+    /// Its mood as last drawn, and since when.
+    pub felt: Mood = .Idle,
+    pub since: u64 = 0u64,
+    /// The shell's process, and the secret its programs prove themselves with.
+    pub pid: u32 = 0u32,
+    pub token: str = "",
+    /// The program in it, when that is not the shell.
+    pub program: str = "",
+    pub busy: bool = false,
+    pub began: u64 = 0u64,
+    /// How the last command ended, when the shell says.
+    pub code: Option<i64> = .None,
+    /// The repository it is in: its top, branch, and the worktree's name.
+    pub root: str = "",
+    pub branch: str = "",
+    pub worktree: str = "",
+    /// A program in another pane opened it, not the user.
+    pub opened: bool = false,
+    /// To type once its shell is ready.
+    pub first: str = "",
+    /// Whether its shell has yet asked for a command, and when it was started.
+    pub ready: bool = false,
+    pub born: u64 = 0u64,
+    /// The user has written in it.
+    pub touched: bool = false,
+    pub page: Page = .Shell,
+    /// The command before this one, by its program.
+    pub last: str = "",
+    /// The command running now, when the shell says what it runs, and whether
+    /// the pane has changed width since it began.
+    pub run: Option<Ran> = .None,
+    pub reflowed: bool = false,
+    /// What prompts said, noted as its size changed; and the parts of text as
+    /// a theme of its own has them.
+    pub spoken: Vec<Spoken> = [],
+    pub own_parts: [Role; 4] = [Role {}, Role {}, Role {}, Role {}],
+    pub story: Journal = Journal {},
+    /// What the user missed here, and until when it is shown.
+    pub recap: Vec<str> = [],
+    pub recap_until: u64 = 0u64,
+    /// When to next look at what its agent has written.
+    pub look_wrote: u64 = 0u64,
+    /// What is typed at this prompt has been marked as such.
+    pub inked: bool = false,
+    /// The user's own terminal, whose commands the agents in the tab may read;
+    /// when one last did, the secrets it has learned to blank, and the last mark
+    /// whose output is taken.
+    pub companion: bool = false,
+    pub read_at: u64 = 0u64,
+    pub known: Vec<str> = [],
+    pub told: u64 = 0u64,
+    /// When its shell last asked for a command.
+    pub asked_at: u64 = 0u64,
+    /// What its rows last said, while the theme lights what changes.
+    pub seen: Vec<Seen> = [],
+    pub repaints_until: u64 = 0u64,
+    /// Its terminal is about to be given another size.
+    pub resizing: bool = false,
+    /// The colours a theme rule gives it.
+    pub own: Option<Palette> = .None,
+    pub rule: str = "",
+    /// The machine its `ssh` is on.
+    pub host: str = "",
+    /// The file in it, if that is what it holds: one or none.
+    pub text: Vec<TextPage> = [],
+    /// The emoji on its screen, which are drawn apart from its letters.
+    pub emoji: Vec<EmojiRow> = [],
+}
+
+pub struct Tab {
+    pub id: u64,
+    pub panes: Vec<Pane>,
+    pub focus: u64 = 0u64,
+    pub slots: Vec<Slot>,
+    /// Shows what is in it, below its name.
+    pub open: bool = false,
+    /// The tab of the agent that opened it.
+    pub opener: Option<u64> = .None,
+    /// The focused pane has the whole room for now.
+    pub zoom: bool = false,
+}
+
+pub struct Abroad { pub pane: u64, pub mark: u64, pub root: str, pub who: str }
+
+pub struct Model {
+    pub tabs: Vec<Tab>,
+    pub active: u64 = 0u64,
+    pub palette: Palette,
+    pub look: Look = Look {},
+    pub skin: Skin = Skin {},
+    pub stage: Scenery = Scenery {},
+    /// Counts the steps of marks drawn in pixels.
+    pub step: u64 = 0u64,
+    pub panel: Panel,
+    pub jobs: JobsUp = JobsUp {},
+    pub chooser: Option<Chooser> = .None,
+    /// What is being dragged.
+    pub carry: Option<Carry> = .None,
+    /// The tab whose card is up, for the pointer resting on it.
+    pub card: Option<u64> = .None,
+    /// Where that tab is, and whether the card stays for the tab in front.
+    pub card_by: Area = Area { x: 0.0, y: 0.0, w: 0.0, h: 0.0 },
+    pub pinned: bool = false,
+    pub w: f32,
+    pub h: f32,
+    pub focused: bool = true,
+    /// Whether the user has Windows keep still.
+    pub calm: bool = false,
+    pub tip: Tip = Tip {},
+    /// Notifications that a window nobody sees would have shown.
+    pub noticed: Vec<str> = [],
+    /// How many panes in the other windows want the user.
+    pub calling_elsewhere: u64 = 0u64,
+    /// The agents in the other windows, and the checkout each is in.
+    pub abroad: Vec<Abroad> = [],
+    pub beat: u64 = 0u64,
+    pub now: u64 = 0u64,
+    /// Seconds since 1970, for how long ago a commit was.
+    pub wall: u64 = 0u64,
+    pub dirty: bool = true,
+    pub clicks: Vec<Msg>,
+    pub written: Vec<Written> = [],
+    /// How many windows there are, and the marks that agents in the others have.
+    pub windows: u64 = 1u64,
+    /// The themes there are, by file and by what each calls itself, as the
+    /// palette was opened.
+    pub themes: Vec<(str, str)> = [],
+    pub marks: Vec<u64> = [],
+    /// The user's own folder, and how the build of each branch seen went.
+    pub home: str = "",
+    pub green: Vec<(str, str, Mood)> = [],
+    /// The tab under the pointer.
+    pub over: Option<u64> = .None,
+    /// What is new in this Scry, if it came with a changelog, and whether it is up.
+    pub news: Vec<News> = [],
+    pub news_up: bool = false,
+    /// The welcome, in a window that is one.
+    pub greet: Vec<Greeting> = [],
+    /// How much of a plain page is over the first terminal as it appears.
+    pub veil: f32 = 0.0,
+    /// Pictures of the emoji in titles and prose, and in the columns of a file.
+    pub small_emoji: Vec<(str, ui.ImageId)> = [],
+    pub cell_emoji: Vec<(str, ui.ImageId)> = [],
+    /// Something the user should know.
+    pub note: str = "",
+}
+
+/// The settings that drawing needs.
+@derive(Copy)
+pub struct Look {
+    pub tabs: Side = .Left,
+    pub tab_width: f32 = 220.0,
+    pub light: bool = true,
+    pub trail: TrailIn = .Expanded,
+    pub creatures: bool = true,
+    pub heads: bool = true,
+    pub heads_below: bool = false,
+    /// A letter of the terminal's font, which files are shown in too.
+    pub cell_w: f32 = 7.8,
+    pub cell_h: f32 = 17.0,
+    pub font: f32 = 13.0,
+    pub mono: u8 = ui.FACE_MONO,
+    /// What a theme's ornaments take: the window's edges, left, top, right and
+    /// bottom; between panes; between tabs; and where the tabs meet the panes.
+    pub frame: [f32; 4] = [0.0, 0.0, 0.0, 0.0],
+    pub gap: f32 = 1.0,
+    pub tab_gap: f32 = 3.0,
+    pub seam: f32 = 0.0,
+    pub bar_h: f32 = BAR_H,
+    pub tab_size: f32 = 12.0,
+    pub detail_size: f32 = 11.0,
+    pub tab_face: u8 = ui.FACE_REGULAR,
+    pub tab_bold: u8 = ui.FACE_MEDIUM,
+    pub tab_folder: bool = false,
+    pub folder_in_title: bool = false,
+    /// The user ran the bar across, whatever the theme does.
+    pub grouped: bool = false,
+    pub margin: f32 = 8.0,
+    /// The size asked for the lines under a name, or 0 for the theme's.
+    pub detail_asked: f32 = 0.0,
+    /// The theme keeps the bar out of sight; or shows it with one tab.
+    pub unseen: bool = false,
+    pub alone: bool = true,
+}
+
+// ---- where things are
+
+@derive(Copy)
+pub struct Rooms {
+    pub bar: Area,
+    pub seam: Area,
+    pub panes: Area,
+    pub panel: Area,
+}
+
+pub fn Model.rooms(m: Model) -> Rooms {
+    let panel: f32 = if m.panel.open { std.f32.min(PANEL_W, m.w * 0.45) } else { 0.0 }
+    let f: [f32; 4] = m.look.frame
+    let (x, y, w, h): (f32, f32, f32, f32) = (f[0], f[1], std.f32.max(1.0, m.w - f[0] - f[2]), std.f32.max(1.0, m.h - f[1] - f[3]))
+    let none: bool = m.look.unseen || (m.tabs.len() < 2u64 && !m.look.alone)
+    let seam: f32 = if none { 0.0 } else { m.look.seam }
+    let bar: f32 = if none { 0.0 } else { m.look.bar_h }
+    let under: f32 = std.f32.max(1.0, h - bar - seam)
+    match m.look.tabs {
+        .Left => {
+            // A narrow window keeps most of itself for the panes.
+            let side: f32 = if none { 0.0 } else { std.f32.min(m.look.tab_width, w * 0.4) }
+            Rooms {
+                bar: Area { x, y, w: side, h },
+                seam: Area { x: x + side, y, w: seam, h },
+                panes: Area { x: x + side + seam, y, w: std.f32.max(1.0, w - side - seam - panel), h },
+                panel: Area { x: x + w - panel, y, w: panel, h },
+            }
+        }
+        .Top => Rooms {
+            bar: Area { x, y, w, h: bar },
+            seam: Area { x, y: y + bar, w, h: seam },
+            panes: Area { x, y: y + bar + seam, w: std.f32.max(1.0, w - panel), h: under },
+            panel: Area { x: x + w - panel, y: y + bar + seam, w: panel, h: under },
+        },
+        .Bottom => Rooms {
+            bar: Area { x, y: y + h - bar, w, h: bar },
+            seam: Area { x, y: y + h - bar - seam, w, h: seam },
+            panes: Area { x, y, w: std.f32.max(1.0, w - panel), h: under },
+            panel: Area { x: x + w - panel, y, w: panel, h: under },
+        },
+    }
+}
+
+/// The panes on screen in a tab, headers and all.
+pub fn Model.shown(m: Model, ti: u64) -> Vec<Placed> {
+    let t: view Tab = m.tabs[ti]
+    let room: Area = m.rooms().panes
+    if t.zoom && t.focus < t.panes.len() { return [Placed { pane: t.panes[t.focus].id, area: room }] }
+    placed(t.slots, room, m.look.gap)
+}
+
+pub fn Look.body(l: Look, a: Area) -> Area {
+    if !l.heads { return a }
+    Area { x: a.x, y: if l.heads_below { a.y } else { a.y + HEAD_H }, w: a.w, h: std.f32.max(1.0, a.h - HEAD_H) }
+}
+
+/// Where a pane draws its text. One behind a zoomed pane keeps the size it had,
+/// so its program does not redraw for nothing.
+pub fn Model.text_area(m: Model, ti: u64, pane: u64) -> Area {
+    for p in m.shown(ti) {
+        if p.pane == pane { return m.look.body(p.area) }
+    }
+    for p in placed(m.tabs[ti].slots, m.rooms().panes, m.look.gap) {
+        if p.pane == pane { return m.look.body(p.area) }
+    }
+    m.look.body(m.rooms().panes)
+}
+
+// ---- what a tab says
+
+/// The most pressing of its panes.
+pub fn Tab.mood(t: Tab) -> Mood {
+    let top: Mood = Mood.Idle
+    for p in t.panes { if p.stands().urgency() > top.urgency() { top = p.stands() } }
+    top
+}
+
+/// What its mark says: what is running, and what nobody has seen yet. How a
+/// command ended that the user watched is no news on a tab.
+pub fn Tab.marked(t: Tab) -> Mood {
+    let top: Mood = Mood.Idle
+    for p in t.panes {
+        let now: Mood = p.stands()
+        let one: Mood = if p.agent is .Some(_) || now == Mood.Working || now == Mood.Waiting { now } else if p.is_calling() && p.turn.mood != Mood.Failed { Mood.Waiting } else { p.turn.mood }
+        if one.urgency() > top.urgency() { top = one }
+    }
+    top
+}
+
+/// A title as a tab shows it. The state a program draws in front goes, since
+/// the mark beside it says the same. Windows titles a console with the path of
+/// its shell, and adds the command to that while one runs: only the command,
+/// or the shell's name, is worth the room.
+pub fn tab_name(raw: str) -> str {
+    let title: str = raw.trim().clone()
+    for lead in ["◐ ", "◑ ", "✳ "] {
+        if title.starts_with(lead) { return title[lead.len()..].trim().clone() }
+    }
+    if is_braille(title) && title.len() > 3u64 && title.byte(3u64) == ' ' { return title[4u64..].trim().clone() }
+    for (path_end, shell) in [("\\powershell.exe", "PowerShell"), ("\\cmd.exe", "Command Prompt")] {
+        let at: u64 = std.text.ascii_lower_str(title).find(path_end) ?? title.len()
+        if at < title.len() {
+            let rest: str = title[at + path_end.len()..].clone()
+            return if rest.starts_with(" - ") { rest[3u64..].trim().clone() } else { shell.clone() }
+        }
+    }
+    if title.is_empty() { "Terminal" } else { title }
+}
+
+/// A shell at rest is known by its folder, which tells two of them apart.
+pub fn Pane.name(p: Pane) -> str {
+    let name: str = tab_name(p.title)
+    let folder: str = folder_name(p.dir) ?? ""
+    if name == "PowerShell" || name == "Command Prompt" { return if folder.is_empty() { name } else { folder } }
+    // An agent with no task yet names only itself, and its creature says that.
+    if p.agent is .Some(a) && !folder.is_empty() {
+        let low: str = std.text.ascii_lower_str(name)
+        if low == a.name || low == std.text.ascii_lower_str(agent_label(a.name)) || low == "claude code" { return folder }
+    }
+    name
+}
+
+pub fn Tab.name(t: Tab) -> str { if t.focus < t.panes.len() { t.panes[t.focus].name() } else { "Terminal" } }
+
+/// The last part of a path, or a drive's root as it is written.
+pub fn folder_name(dir: str) -> Option<str> {
+    let end: u64 = if dir.ends_with("\\") { dir.len() - 1u64 } else { dir.len() }
+    let from: u64 = 0u64
+    for i in 0..end {
+        if dir.byte(i) == '\\' { from = i + 1u64 }
+    }
+    if from == end { return .None }
+    .Some(untrusted_text(if from == 0u64 { dir.clone() } else { dir[from..end].clone() }, 64u64))
+}
+
+pub fn Model.any_working(m: Model) -> bool {
+    for t in m.tabs { for p in t.panes { if p.stands() == Mood.Working || p.is_blocked() { return true } } }
+    false
+}
+
+pub fn Model.find(m: Model, id: u64) -> Option<(u64, u64)> {
+    for ti in 0..m.tabs.len() {
+        for pi in 0..m.tabs[ti].panes.len() {
+            if m.tabs[ti].panes[pi].id == id { return .Some((ti, pi)) }
+        }
+    }
+    .None
+}
+
+/// The lowest creature no agent has.
+pub fn Model.free_mark(m: Model) -> u64 {
+    let mark: u64 = 0u64
+    loop {
+        let taken: bool = m.marks.contains(mark)
+        for t in m.tabs {
+            for p in t.panes {
+                if p.agent is .Some(a) && a.mark == mark { taken = true }
+            }
+        }
+        if !taken { return mark }
+        mark += 1u64
+    }
+}
+
+/// A line under a tab's name.
+pub struct Line {
+    pub text: str,
+    /// At the end, dimmed: how it stands and for how long.
+    pub note: str = "",
+    pub mood: Option<Mood> = .None,
+    pub deep: u64 = 0u64,
+    pub pane: Option<u64> = .None,
+}
+
+/// What a tab lists: its subagents while they run, and when it is open its
+/// folder, its panes and what each wants.
+pub fn Tab.lines(t: Tab, now: u64, open: bool) -> Vec<Line> {
+    let out: Vec<Line> = []
+    if open && t.focus < t.panes.len() {
+        let p: view Pane = t.panes[t.focus]
+        let place: str = short_dir(p.dir, 34u64)
+        if !place.is_empty() || !p.branch.is_empty() {
+            out.push(Line { text: if p.branch.is_empty() { place } else if place.is_empty() { p.branch.clone() } else { "$place · ${p.branch}" } })
+        }
+    }
+    let hidden: u64 = 0u64
+    let shown: u64 = 0u64
+    for p in t.panes {
+        if !p.page.is_main() { continue }
+        if open {
+            out.push(Line { text: p.who(), note: p.standing(now), mood: .Some(p.turn.mood), pane: .Some(p.id) })
+            if !p.wants.is_empty() { out.push(Line { text: p.wants.clone(), deep: 1u64, pane: .Some(p.id) }) }
+        }
+        for s in p.subs {
+            if !open && shown >= SUBS_SHOWN - 1u64 {
+                hidden += 1u64
+                continue
+            }
+            shown += 1u64
+            let age: str = how_long(now.saturating_sub(s.since))
+            out.push(Line { text: s.name.clone(), note: age, mood: .Some(s.mood), deep: 1u64, pane: .Some(p.id) })
+        }
+        if !open && p.opened && t.panes.len() > 1u64 {
+            if shown >= SUBS_SHOWN - 1u64 { hidden += 1u64 } else {
+                shown += 1u64
+                out.push(Line { text: p.who(), mood: .Some(p.turn.mood), deep: 1u64, pane: .Some(p.id) })
+            }
+        }
+    }
+    if hidden > 0u64 { out.push(Line { text: "$hidden more", deep: 1u64 }) }
+    out
+}
+
+/// Who is in a pane: an agent, the command, or the shell.
+pub fn Pane.who(p: Pane) -> str {
+    if p.agent is .Some(a) { return agent_label(a.name) }
+    if !p.program.is_empty() { return p.program.clone() }
+    tab_name(p.title)
+}
+
+pub fn Pane.standing(p: Pane, now: u64) -> str {
+    let age: str = how_long(now.saturating_sub(p.since))
+    match p.turn.mood {
+        .Working => "working $age",
+        .Waiting => "waiting $age",
+        .Done => "replied $age",
+        .Failed => if p.code is .Some(c) { "failed ($c)" } else { "failed" },
+        .Idle => if p.busy { "running ${how_long(now.saturating_sub(p.began))}" } else if p.code is .Some(c) && c != 0i64 { "ended ($c)" } else { "ready" },
+    }
+}
+
+/// The end of a path that fits, since the end is what tells folders apart.
+pub fn short_dir(dir: str, room: u64) -> str {
+    let clean: str = untrusted_text(dir, 1024u64)
+    if clean.char_count() <= room { return clean }
+    let from: u64 = 0u64
+    for i in 0..clean.len() {
+        if clean.byte(i) == '\\' && clean[i..].char_count() + 1u64 <= room {
+            from = i
+            break
+        }
+    }
+    if from == 0u64 { return ui.tokens.fit(clean, room, .Left) }
+    "…${clean[from..]}"
+}
+
+// ---- drawing
+
+pub fn words(mut v: ui.View<Msg>, colour: u32, size: f32, face: u8) -> ui.StyleId {
+    v.style(ui.Style { color: .Some(ink(colour, 1.0)), font: ui.Font.sized(size, face), text_trim: .Cap })
+}
+
+pub fn fill(mut v: ui.View<Msg>, x: f32, y: f32, w: f32, h: f32, colour: ui.Color) {
+    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x, y, w, h), fill: colour })
+}
+
+/// How many letters of `size` points fit in `room`.
+pub fn letters(room: f32, size: f32) -> u64 { std.f32.max(1.0, room / (size * 0.56)).to_u64() }
+
+/// A creature of any size in one colour.
+pub fn draw_creature_in(which: u64, x: f32, middle: f32, px: f32, colour: u32, mut v: ui.View<Msg>) {
+    let art: str = creature(which)
+    let top: f32 = middle - CREATURE_H.to_f32() * px / 2.0
+    for row in 0..CREATURE_H {
+        for col in 0..CREATURE_W { if art.byte(row * CREATURE_W + col) == 'x' { fill(mut v, x + col.to_f32() * px, top + row.to_f32() * px, px, px, ink(colour, 1.0)) } }
+    }
+}
+
+pub fn draw_mark(m: Model, which: u64, x: f32, middle: f32, on: u32, mut v: ui.View<Msg>) { draw_being(m, which, x, middle, on, 1.0, mut v) }
+
+/// An agent's creature, faded while it has nothing to do.
+priv fn draw_creature(m: Model, a: Agent, x: f32, middle: f32, on: u32, busy: bool, mut v: ui.View<Msg>) { draw_being(m, a.mark, x, middle, on, if busy { 1.0 } else { 0.6 }, mut v) }
+
+priv fn draw_being(m: Model, which: u64, x: f32, middle: f32, on: u32, much: f32, mut v: ui.View<Msg>) {
+    let colour: ui.Color = ink(mix(on, stand(m.palette.agent(which), on, 3.0), much), 1.0)
+    if !m.look.creatures {
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x + 1.0, middle - 4.0, 8.0, 8.0), fill: colour, radius: 2.0 })
+        return
+    }
+    let art: str = creature(which)
+    let top: f32 = middle - CREATURE_H.to_f32() * PIXEL / 2.0
+    for row in 0..CREATURE_H {
+        let col: u64 = 0u64
+        while col < CREATURE_W {
+            let from: u64 = col
+            while col < CREATURE_W && art.byte(row * CREATURE_W + col) == 'x' { col += 1u64 }
+            if col > from { fill(mut v, x + from.to_f32() * PIXEL, top + row.to_f32() * PIXEL, (col - from).to_f32() * PIXEL, PIXEL, colour) }
+            col += 1u64
+        }
+    }
+}
+
+/// Lights a tab by how its agent stands: working part way across with a moving
+/// edge, waiting, finished or failed whole, and at rest short and faint. The
+/// states differ in shape too, so none is told by colour alone.
+priv fn draw_light(m: Model, t: Tab, w: f32, h: f32, tall: f32, words_at: f32, under: u32, mut v: ui.View<Msg>) {
+    if !m.look.light { return }
+    let top: Option<u64> = .None
+    for i in 0..t.panes.len() {
+        if t.panes[i].agent is .None { continue }
+        match top {
+            .Some(b) => if t.panes[i].turn.mood.urgency() > t.panes[b].turn.mood.urgency() { top = .Some(i) }
+            .None => { top = .Some(i) }
+        }
+    }
+    let .Some(i) = top else { return }
+    let .Some(a) = t.panes[i].agent else { return }
+    let mood: Mood = t.panes[i].stands()
+    let c: u32 = match mood { .Waiting => m.palette.warn, .Done => m.palette.good, .Failed => m.palette.bad, _ => m.palette.agent(a.mark) }
+    let t_s: f32 = ((m.now / MS) % 3_600_000u64).to_f32() / 1000.0
+    let (long, much): (f32, f32) = match mood {
+        .Working => (if t.gauge() is .Some(g) && g.done is .Some(d) { std.f32.min(1.0, std.f32.max(0.12, d)) } else { 0.72 }, 1.0),
+        .Idle => (std.f32.min(0.6, std.f32.max(0.0, words_at - 6.0) / w), 0.55),
+        .Waiting => (1.0, if m.calm { 1.0 } else { 0.8 + 0.2 * std.f32.sin(t_s * 2.618) }),
+        .Done => (1.0, 0.75),
+        .Failed => (1.0, 1.0),
+    }
+    c = stand(c, under, 3.0)
+    let whole: bool = long >= 1.0
+    let end: f32 = if whole { w } else { std.f32.max(6.0, std.f32.round((w * long - 10.0) / 2.0) * 2.0) }
+    // In steps, since a fill is one colour: strong at the edge and fainter
+    // towards where it ends.
+    let round: f32 = if t.id == m.tabs[m.active].id && m.skin.bar.points == Points.Underline { 0.0 } else { m.skin.bar.radius }
+    let x: f32 = 0.0
+    while x < end {
+        let step: f32 = std.f32.min(if x < round || end - x <= round { 2.0 } else { 6.0 }, end - x)
+        let along: f32 = x / std.f32.max(1.0, end)
+        // Within the tab's corners, those at its foot only where it ends there.
+        let from: f32 = if x < round { x + step / 2.0 } else if x + step > w - round { w - x - step / 2.0 } else { round }
+        let cut: f32 = corner(round, from, if m.skin.bar.pixel > 0.0 { m.skin.bar.pixel } else { 0.5 })
+        fill(mut v, x, cut, step, h - cut - (if h + 1.0 > tall { cut } else { 0.0 }), ink(mix(under, c, (if whole { 0.34 - 0.12 * along } else { 0.46 - 0.22 * along }) * much), 1.0))
+        x += step
+    }
+    if whole { return }
+    let foam: u32 = mix(c, m.palette.tab_text, 0.3)
+    let time: f32 = if mood == Mood.Working && !m.calm { t_s } else { 0.0 }
+    for r in 0..(h / 2.0).to_u64() {
+        let (y, n): (f32, f32) = (r.to_f32() * 2.0, wave_at(r, time).to_f32())
+        fill(mut v, end, y, (n - 1.0) * 2.0, 2.0, ink(mix(under, c, 0.24 * much), 1.0))
+        fill(mut v, end + (n - 1.0) * 2.0, y, 2.0, 2.0, ink(mix(under, foam, 0.7 * much), 1.0))
+    }
+}
+
+/// Twenty bars, a minute each: working in the agent's colour, waiting in amber,
+/// and a cap where a turn ended.
+priv fn draw_trail(m: Model, p: Pane, a: Agent, mut v: ui.View<Msg>) {
+    let bars: Vec<Bar> = p.trail.bars(m.now)
+    for i in 0..bars.len() {
+        let b: Bar = bars[i]
+        let x: f32 = 30.0 + i.to_f32() * 7.0
+        let foot: f32 = 13.0
+        fill(mut v, x, foot, 5.0, 1.0, ink(m.palette.bar_text, 0.35))
+        let worked: f32 = b.worked.to_f32() * 1.5
+        let waited: f32 = b.waited.to_f32() * 1.5
+        if worked > 0.0 { fill(mut v, x, foot - worked, 5.0, worked, ink(m.palette.agent(a.mark), 0.9)) }
+        if waited > 0.0 { fill(mut v, x, foot - worked - waited, 5.0, waited, ink(m.palette.warn, 0.9)) }
+        if b.ended != Mood.Idle { fill(mut v, x, foot - worked - waited - 2.0, 5.0, 2.0, ink(m.palette.mood(b.ended), 1.0)) }
+    }
+}
+
+priv fn trailed(m: Model, t: Tab) -> Option<u64> {
+    if m.look.tabs != Side.Left || m.look.trail == TrailIn.Off || (m.look.trail == TrailIn.Expanded && !t.open) { return .None }
+    t.panes.find_index(|p| p.agent is .Some(_) && !p.trail.is_empty())
+}
+
+/// What a tab wants of the user, whoever is looking at it.
+pub fn Tab.level(t: Tab, on: bool) -> Asks {
+    match t.marked() {
+        .Waiting | .Failed => Asks.Attention,
+        .Done => Asks.Finished,
+        .Working => Asks.Calm,
+        .Idle => if !on && t.panes.find_index(|q| q.alarm.fresh) is .Some(_) { Asks.Activity } else { Asks.Calm },
+    }
+}
+
+priv fn creatures_of(t: Tab) -> f32 {
+    let agents: u64 = 0u64
+    for q in t.panes { if q.agent is .Some(_) && agents < 3u64 { agents += 1u64 } }
+    let all: f32 = agents.to_f32() * 13.5 + (if t.companion() is .Some(_) { 13.0 } else { 0.0 })
+    // And some air before the name.
+    if all > 0.0 { all + 4.0 } else { 0.0 }
+}
+
+/// A name cut from the front, since its end tells two of them apart.
+pub fn short_name(name: str, most: u64) -> str {
+    if most < 2u64 || name.char_count() <= most { return name.clone() }
+    ui.tokens.fit(name, most, .Left)
+}
+
+priv fn draw_tab(m: Model, i: u64, room: f32, mut v: ui.View<Msg>) {
+    let p: view Palette = m.palette
+    let b: view TabBar = m.skin.bar
+    let t: view Tab = m.tabs[i]
+    let on: bool = i == m.active
+    let side: bool = m.look.tabs == Side.Left
+    let hovered: bool = m.over == .Some(t.id)
+    let mood: Mood = t.marked()
+    let level: Asks = t.level(on)
+    let badge: Option<Badge> = b.badge(level)
+    let name: str = t.name()
+    let said: Vec<(Says, str)> = if m.look.grouped { [] } else { t.sayings(b, m.home) }
+    let shown: Vec<Says> = [Says.Title]
+    for (x, _) in said { shown.push(x) }
+    let block: f32 = m.look.block(b, shown)
+    let lines: Vec<Line> = if side { t.lines(m.now, t.open) } else { [] }
+    let trail: Option<u64> = trailed(m, t)
+    let head: f32 = if side { std.f32.max(b.tab_size, block + 12.0) } else { std.f32.max(1.0, m.rooms().bar.h - m.look.margin * 2.0) }
+    let tall: f32 = head + lines.len().to_f32() * LINE_H + (if trail is .Some(_) { TRAIL_H } else { 0.0 }) + (if lines.is_empty() && trail is .None { 0.0 } else { 5.0 })
+
+    // Its marks, then who is in it, then its name. Down a side every name
+    // starts where the one above it does, whatever its tab has to show.
+    let indent: f32 = if side && t.opener is .Some(_) { 14.0 } else { 0.0 }
+    let working: bool = mood == Mood.Working
+    let own: f32 = if working { SPINNER + 9.0 } else if badge is .Some(g) && g.leads { g.size + g.glow * 4.0 + 7.0 } else { 0.0 }
+    let marks: f32 = if side { std.f32.max(b.column(), own) } else { own }
+    let who: f32 = creatures_of(t)
+    if side { for o in m.tabs { who = std.f32.max(who, creatures_of(o)) } }
+    let air: f32 = if m.look.grouped && marks > 0.0 && who == 0.0 { 4.0 } else { 0.0 }
+    let lead: f32 = std.f32.max(0.0, marks + air + who - b.pad / 2.0)
+    let buttons: f32 = if !hovered { 0.0 } else if side { 2.0 } else { 1.0 }
+    let trailing: f32 = if !working && badge is .Some(g) && !g.leads { g.size + g.glow * 4.0 + 7.0 } else { 0.0 }
+    if buttons > 0.0 { trailing = std.f32.max(trailing, buttons * 18.0 + 8.0) }
+    let after: f32 = std.f32.max(0.0, trailing - b.pad / 2.0)
+    let space: f32 = std.f32.max(8.0, room - indent - b.pad * 2.0 - lead - after)
+    let face: u8 = if (if on { b.on_bold } else { b.bold }) { m.look.tab_bold } else { m.look.tab_face }
+    let font: ui.Font = ui.Font.sized(m.look.tab_size, face)
+    let title: str = short_name(name, b.most)
+    let wide: f32 = std.f32.ceil(v.measure_text(title, font)) + 1.0
+    // Short and dim at the end of the name's line, and the first to give way.
+    let folder: str = if side && m.look.tab_folder && t.focus < t.panes.len() { folder_name(t.panes[t.focus].dir) ?? "" } else { "" }
+    if folder == name { folder = "" }
+    let detail: Detail = b.detail(.Directory)
+    let small_size: f32 = m.look.line_size(detail)
+    let folder_w: f32 = if folder.is_empty() { 0.0 } else { std.f32.min(std.f32.ceil(v.measure_text(folder, ui.Font.sized(small_size, m.look.tab_face))) + 1.0, std.f32.round(space * 0.4)) }
+    let name_w: f32 = std.f32.min(wide, if folder_w > 0.0 { space - folder_w - 8.0 } else { space })
+    // Across, a tab of one line is centred with its marks as one group.
+    let free: f32 = room - b.pad * 2.0 - lead - wide
+    let shift: f32 = if m.look.grouped { std.f32.floor(std.f32.max(0.0, std.f32.min(free / 2.0, free - after))) } else { indent }
+    let words_x: f32 = b.pad + lead + shift
+    let name_x: f32 = if side || m.look.grouped { words_x } else { std.f32.round(words_x + (space - name_w) / 2.0) }
+    let inset: f32 = std.f32.max(6.0, b.pad / 2.0) + shift
+    let top: f32 = std.f32.round(head / 2.0 - block / 2.0)
+    let name_mid: f32 = top + line_tall(m.look.tab_size) / 2.0
+    let mark_mid: f32 = if side { name_mid } else { head / 2.0 }
+
+    let box: ui.StyleId = v.style(ui.Style { radius: if b.points == Points.Underline { 0.0 } else { b.radius } })
+    let press: ui.StyleId = v.style(ui.Style { hover_bg: .Some(ink(p.line, 1.0)), radius: 4.0 })
+    v.col_ix(t.id, ui.Box { style: box, w: .Fixed { pt: room }, h: .Fixed { pt: tall } }) { mut v =>
+        let under: u32 = draw_ground(m, room, tall, on, level, hovered, mut v)
+        let plain: u32 = if on { p.tab_text } else {
+            (match level { .Calm => Option<u32>.None, .Attention => b.inks[0], .Finished => b.inks[1], .Activity => b.inks[2] }) ?? p.bar_text
+        }
+        let text: u32 = stand(plain, under, 4.5)
+        let quiet: ui.StyleId = words(mut v, text, 12.0, ui.FACE_REGULAR)
+        let label: ui.StyleId = words(mut v, text, m.look.tab_size, face)
+        let faint: u32 = stand((if on { detail.on_colour } else { detail.colour }) ?? mix(under, text, 0.65), under, 3.0)
+        let small: ui.StyleId = words(mut v, faint, small_size, m.look.tab_face)
+        draw_light(m, t, room, head, tall, if side { inset + marks + who } else { inset }, under, mut v)
+        draw_gauge(m, t, room, tall, under, mut v)
+        v.on_click(Msg.Select(t.id))
+        v.describe(0u8, "$name, ${mood.words()}")
+        if indent > 0.0 { draw_branch(head, mix(p.bar, p.bar_text, 0.35), mut v) }
+
+        // What is painted comes before what is laid out, or is not seen.
+        let colour: u32 = if mood == Mood.Failed { stand(p.bad, under, 3.0) } else if working { stand(b.point ?? text, under, 3.0) } else if badge is .Some(g) && g.colour is .Some(c) { stand(c, under, 2.0) } else { mix(under, text, 0.6) }
+        let trails: bool = !working && badge is .Some(g) && !g.leads
+        let mark_x: f32 = if trails && badge is .Some(g) { room - std.f32.max(6.0, b.pad / 2.0) - g.glow * 2.0 - g.size / 2.0 } else { inset + SPINNER / 2.0 }
+        if !(trails && hovered) {
+            let rows: Vec<str> = m.skin.tab_mark(mood, badge, m.step)
+            if !rows.is_empty() { paint_rows(rows, mark_x, mark_mid, 2.0, colour, under, mut v) } else if working { draw_turning(mark_x, mark_mid, m.beat, colour, under, mut v) } else if badge is .Some(g) {
+                if mood == Mood.Failed { paint_rows(badge_rows(g, true), mark_x, mark_mid, 1.5, colour, under, mut v) } else { draw_badge(g, if g.leads { inset + g.glow * 2.0 + g.size / 2.0 } else { mark_x }, mark_mid, colour, under, mut v) }
+            }
+        }
+        let x: f32 = inset + marks + air
+        let agents: u64 = 0u64
+        for q in t.panes {
+            if q.agent is .Some(a) && agents < 3u64 {
+                // Two quick hops and a rest: a hand going up.
+                let beat: u64 = (m.now / MS) % 2_400u64
+                let hop: f32 = if q.is_blocked() && !m.calm && (beat < 250u64 || (beat >= 500u64 && beat < 750u64)) { 3.0 } else { 0.0 }
+                draw_creature(m, a, x, mark_mid - hop, under, q.stands() != Mood.Idle, mut v)
+                x += 13.5
+                agents += 1u64
+            }
+        }
+        if t.companion() is .Some(_) { draw_companion(m, t, x + 1.0, mark_mid, under, mut v) }
+        if folder_w > 0.0 { let _ = put_cut(mut v, folder, words_x + space - folder_w, name_mid, folder_w + 1.0, ink(faint, 1.0), small_size, m.look.tab_face, .Middle) }
+        let y: f32 = top + line_tall(m.look.tab_size) + b.between
+        for (s, words) in said {
+            let d: Detail = b.detail(s)
+            let h: f32 = line_tall(m.look.line_size(d)) + d.room().1 * 2.0
+            draw_said(m, s, words, on, text, under, words_x, y + h / 2.0, space, !side, mut v)
+            y += h + b.between
+        }
+
+        // Pushed to where its name's line is, which the row's middle then is.
+        v.row("head", ui.Box {
+            w: .Fill, h: .Fixed { pt: head }, align: .Center,
+            pad: ui.Insets { left: name_x, right: 4.0, top: std.f32.max(0.0, name_mid * 2.0 - head), bottom: std.f32.max(0.0, head - name_mid * 2.0) },
+        }) { mut v =>
+            v.row("n", ui.Box { w: .Fixed { pt: name_w }, h: .Hug, align: .Center }) { mut v =>
+                title_box(m, mut v, "name", if wide > name_w { ui.tokens.fit(title, std.num.max(1u64, (title.char_count().to_f32() * name_w / wide).to_u64()), .Right) } else { title }, true, 12.0, label)
+            }
+            v.spacer("rest", .Fill, .Fixed { pt: 1.0 })
+            if side && hovered {
+                v.row("unfold", ui.Box { style: press, w: .Fixed { pt: 18.0 }, h: .Fixed { pt: 20.0 }, align: .Center, justify: .Center }) { mut v =>
+                    v.on_click(Msg.Unfold(t.id))
+                    v.describe(0u8, if t.open { "Hide what $name is doing" } else { "Show what $name is doing" })
+                    v.text("v", if t.open { "▾" } else { "▸" }, quiet)
+                }
+            }
+            if hovered { v.row("close", ui.Box { style: press, w: .Fixed { pt: 18.0 }, h: .Fixed { pt: 20.0 }, align: .Center, justify: .Center }) { mut v =>
+                v.on_click(Msg.Close(t.id))
+                v.describe(0u8, "Close $name")
+                v.text("x", "×", quiet)
+            } }
+        }
+        for k in 0..lines.len() {
+            let l: view Line = lines[k]
+            let deep: f32 = inset + marks + l.deep.to_f32() * 10.0
+            let noted: f32 = if l.note.is_empty() { 0.0 } else { l.note.len().to_f32() * 6.2 + 6.0 }
+            let dot: ui.StyleId = words(mut v, stand(p.mood(l.mood ?? .Idle), under, 3.0), 10.0, ui.FACE_SEMIBOLD)
+            v.row_at("line", k, ui.Box { w: .Fill, h: .Fixed { pt: LINE_H }, gap: 5.0, align: .Center, pad: ui.Insets { left: deep, right: 8.0 } }) { mut v =>
+                if l.pane is .Some(id) { v.on_click(Msg.Focus(id)) }
+                if l.mood is .Some(mm) {
+                    let drawn: Vec<str> = m.skin.mark(mm, true, m.step)
+                    if drawn.is_empty() { v.text_box("m", mm.mark(m.beat), .Fixed { pt: 10.0 }, .Hug, dot) } else {
+                        paint_rows(drawn, deep + 5.0, LINE_H / 2.0, 2.0, stand(p.mood(mm), under, 3.0), under, mut v)
+                        v.spacer("m", .Fixed { pt: 10.0 }, .Fixed { pt: 1.0 })
+                    }
+                }
+                v.text_box("t", ui.tokens.fit(l.text, letters(room - deep - 24.0 - noted, small_size), .Right), .Fill, .Hug, small)
+                if !l.note.is_empty() { v.text("n", l.note, small) }
+            }
+        }
+        if trail is .Some(pi) && t.panes[pi].agent is .Some(a) {
+            v.row("trail", ui.Box { w: .Fill, h: .Fixed { pt: TRAIL_H } }) { mut v =>
+                draw_trail(m, t.panes[pi], a, mut v)
+                v.describe(0u8, "The last twenty minutes")
+            }
+        }
+    }
+}
+
+/// From the tab above to one its agent opened.
+priv fn draw_branch(head: f32, colour: u32, mut v: ui.View<Msg>) {
+    fill(mut v, 7.0, 0.0, 1.0, head / 2.0, ink(colour, 1.0))
+    fill(mut v, 7.0, head / 2.0, 6.0, 1.0, ink(colour, 1.0))
+}
+
+/// What Scry has to say where a theme shows no bar to say it in.
+priv fn draw_loose_note(m: Model, a: Area, mut v: ui.View<Msg>) {
+    let p: view Palette = m.palette
+    let box: ui.StyleId = v.style(ui.Style { bg: .Some(ink(p.raised, 1.0)), border: .Some(ink(p.line, 1.0)), border_w: 1.0, radius: 6.0, clip_children: true })
+    let text: ui.StyleId = words(mut v, stand(p.warn, p.raised, 4.5), 12.0, ui.FACE_REGULAR)
+    let wide: f32 = std.f32.min(a.w - 24.0, v.measure_text(m.note, ui.Font.sized(12.0, ui.FACE_REGULAR)) + 26.0)
+    v.row("note", ui.Box { w: .Fill, h: .Fill, pad: at(Area { x: a.x + (a.w - wide) / 2.0, y: a.y + a.h - 40.0, w: wide, h: 28.0 }) }) { mut v =>
+        v.row("in", ui.Box { style: box, w: .Fixed { pt: wide }, h: .Fixed { pt: 28.0 }, align: .Center, pad: ui.Insets { left: 12.0, right: 12.0 } }) { mut v =>
+            v.on_click(Msg.DropNote)
+            v.describe(0u8, m.note)
+            v.text_box("t", ui.tokens.fit(m.note, letters(wide - 20.0, 12.0) + 4u64, .Right), .Fill, .Hug, text)
+        }
+    }
+}
+
+priv fn draw_bar(m: Model, mut v: ui.View<Msg>) {
+    let p: view Palette = m.palette
+    let n: u64 = m.tabs.len()
+    let a: Area = m.rooms().bar
+    let bar: ui.StyleId = v.style(ui.Style { bg: .Some(ink(p.bar, 1.0)), clip_children: true })
+    let press: ui.StyleId = v.style(ui.Style { hover_bg: .Some(ink(p.tab, 1.0)), radius: 5.0 })
+    let quiet: ui.StyleId = words(mut v, p.bar_text, 12.0, ui.FACE_REGULAR)
+    if m.look.tabs == Side.Left {
+        let edge: f32 = m.look.margin
+        let low: f32 = std.f32.max(6.0, edge)
+        let room: f32 = std.f32.max(40.0, a.w - edge * 2.0)
+        v.col("bar", ui.Box { style: bar, w: .Fixed { pt: a.w }, h: .Fixed { pt: a.h }, pad: ui.Insets { left: 0.0, right: 0.0, top: edge, bottom: low } }) { mut v =>
+            v.scroll("tabs", ui.Box { w: .Fill, h: .Fill, gap: m.look.tab_gap, pad: ui.Insets { left: edge, right: edge } }) { mut v =>
+                for i in 0..n { draw_tab(m, i, room, mut v) }
+                v.row("add", ui.Box { style: press, w: .Fill, h: .Fixed { pt: 28.0 }, gap: 8.0, align: .Center, pad: ui.Insets { left: 10.0 } }) { mut v =>
+                    v.on_click(Msg.Open)
+                    v.describe(0u8, "New tab")
+                    v.text("plus", "+", quiet)
+                    v.text("new", "New tab", quiet)
+                }
+                draw_scheduled(m, room, mut v)
+            }
+            if !m.note.is_empty() {
+                // In rows of its own: a text that wraps is measured as one line, and
+                // would push the buttons out of the window.
+                let warned: ui.StyleId = words(mut v, stand(p.warn, p.bar, 4.5), 11.0, ui.FACE_REGULAR)
+                let rows: Vec<(u64, u64)> = wrapped(m.note, letters(a.w - low * 2.0 - 6.0, 11.0))
+                v.col("note", ui.Box { w: .Fill, h: .Fixed { pt: std.num.min(rows.len(), 5u64).to_f32() * 15.0 + 8.0 }, pad: ui.Insets { left: low + 4.0, right: low, top: 6.0, bottom: 0.0 } }) { mut v =>
+                    v.on_click(Msg.DropNote)
+                    v.describe(0u8, m.note)
+                    for i in 0..std.num.min(rows.len(), 5u64) {
+                        v.row_at("n", i, ui.Box { w: .Fill, h: .Fixed { pt: 15.0 } }) { mut v => v.text("t", m.note[rows[i].0..rows[i].1], warned) }
+                    }
+                }
+            }
+            v.row("foot", ui.Box { w: .Fill, h: .Fixed { pt: 26.0 }, gap: 2.0, align: .Center, pad: ui.Insets { left: low, right: low } }) { mut v =>
+                if a.w - low * 2.0 >= 196.0 { draw_buttons(m, press, quiet, mut v) }
+                v.spacer("gap", .Fill, .Fixed { pt: 1.0 })
+                draw_foot_icons(m, press, mut v)
+            }
+        }
+        return
+    }
+    // The width is shared evenly, so that names hold still as tabs come and go.
+    let edge: f32 = std.f32.max(m.look.margin, 0.0)
+    let others: f32 = 28.0 + 126.0 + (if m.note.is_empty() { 0.0 } else { std.f32.min(360.0, a.w * 0.3) })
+    let room: f32 = std.f32.max(72.0, (a.w - edge * 2.0 - others - m.look.tab_gap * (n + 3u64).to_f32()) / std.f32.max(1.0, n.to_f32()))
+    v.row("bar", ui.Box { style: bar, w: .Fixed { pt: a.w }, h: .Fixed { pt: a.h }, gap: m.look.tab_gap, align: .Center, pad: ui.Insets { left: edge, right: edge } }) { mut v =>
+        for i in 0..n { draw_tab(m, i, room, mut v) }
+        v.row("add", ui.Box { style: press, w: .Fixed { pt: 28.0 }, h: .Fixed { pt: 28.0 }, align: .Center, justify: .Center }) { mut v =>
+            v.on_click(Msg.Open)
+            v.describe(0u8, "New tab")
+            v.text("plus", "+", quiet)
+        }
+        let warned: ui.StyleId = words(mut v, stand(p.warn, p.bar, 4.5), 12.0, ui.FACE_REGULAR)
+        v.text_box("note", m.note, .Fill, .Hug, warned)
+        draw_buttons(m, press, quiet, mut v)
+    }
+}
+
+priv fn draw_buttons(m: Model, press: ui.StyleId, quiet: ui.StyleId, mut v: ui.View<Msg>) {
+    v.row("commands", ui.Box { style: press, w: .Fixed { pt: 74.0 }, h: .Fixed { pt: 22.0 }, align: .Center, justify: .Center }) { mut v =>
+        v.on_click(Msg.Commands)
+        v.text("c", "Commands", quiet)
+    }
+    v.row("panel", ui.Box { style: press, w: .Fixed { pt: 44.0 }, h: .Fixed { pt: 22.0 }, align: .Center, justify: .Center }) { mut v =>
+        v.on_click(Msg.Panel)
+        v.describe(0u8, if m.panel.open { "Hide the side panel" } else { "Show the side panel" })
+        v.text("p", "Panel", quiet)
+    }
+}
+
+/// A small window cut in two, for the buttons that do it.
+pub fn draw_cut_icon(down: bool, colour: ui.Color, mut v: ui.View<Msg>) {
+    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(4.0, 5.0, 12.0, 10.0), fill: ui.Color.clear(), radius: 1.5, border_w: 1.0, border_color: colour })
+    if down { fill(mut v, 4.0, 9.5, 12.0, 1.0, colour) } else { fill(mut v, 9.5, 5.0, 1.0, 10.0, colour) }
+}
+
+/// The header of a pane that is not a shell's.
+priv fn draw_page_head(m: Model, id: u64, name: str, note: str, w: f32, mut v: ui.View<Msg>) {
+    let p: view Palette = m.palette
+    let back: ui.StyleId = v.style(ui.Style { bg: .Some(ink(p.bar, 1.0)), clip_children: true })
+    let press: ui.StyleId = v.style(ui.Style { hover_bg: .Some(ink(p.line, 1.0)), radius: 4.0 })
+    let title: ui.StyleId = words(mut v, stand(p.tab_text, p.bar, 4.5), 11.0, ui.FACE_MEDIUM)
+    let quiet: ui.StyleId = words(mut v, stand(p.bar_text, p.bar, 4.5), 11.0, ui.FACE_REGULAR)
+    v.row("head", ui.Box { style: back, w: .Fill, h: .Fixed { pt: HEAD_H }, gap: 8.0, align: .Center, pad: ui.Insets { left: 10.0, right: 4.0 } }) { mut v =>
+        fill(mut v, 0.0, 0.0, w, 1.0, ink(p.line, 0.6))
+        v.text("t", name, title)
+        v.text_box("n", note, .Fill, .Hug, quiet)
+        v.row("shut", ui.Box { style: press, w: .Fixed { pt: 20.0 }, h: .Fixed { pt: 20.0 }, align: .Center, justify: .Center }) { mut v =>
+            v.on_click(Msg.ShutPane(id))
+            v.describe(0u8, "Put $name back in the side panel")
+            v.text("x", "×", quiet)
+        }
+    }
+}
+
+/// Says in the corner of each pane in view what the user missed there.
+priv fn draw_recaps(m: Model, mut v: ui.View<Msg>) {
+    if m.active >= m.tabs.len() { return }
+    let p: view Palette = m.palette
+    for s in m.shown(m.active) {
+        let .Some(i) = m.tabs[m.active].panes.find_index(|q| q.id == s.pane) else { continue }
+        let said: view Vec<str> = m.tabs[m.active].panes[i].recap
+        if said.is_empty() { continue }
+        let style: ui.StyleId = v.style(ui.Style { bg: .Some(ink(p.raised, 0.97)), border: .Some(ink(p.line, 1.0)), border_w: 1.0, radius: 8.0, clip_children: true })
+        let head: ui.StyleId = words(mut v, stand(p.text, p.raised, 4.5), 12.5, ui.FACE_SEMIBOLD)
+        let small: ui.StyleId = words(mut v, stand(p.dim, p.raised, 4.5), 11.5, ui.FACE_REGULAR)
+        let body: Area = m.look.body(s.area)
+        let wide: f32 = std.f32.min(360.0, std.f32.max(160.0, body.w - 24.0))
+        let tall: f32 = 24.0 + 18.0 + (said.len() - 1u64).to_f32() * 18.0
+        v.row_at("recap", s.pane, ui.Box { w: .Fill, h: .Fill, pad: at(Area { x: body.x + body.w - wide - 10.0, y: body.y + 10.0, w: wide, h: tall }) }) { mut v =>
+            v.col("in", ui.Box { style, w: .Fixed { pt: wide }, h: .Fixed { pt: tall }, pad: ui.Insets { left: 15.0, right: 12.0, top: 12.0, bottom: 12.0 } }) { mut v =>
+                let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, 3.0, tall), fill: ink(p.accent, 1.0) })
+                v.on_click(Msg.DropRecap(s.pane))
+                v.describe(0u8, std.text.join(said, ". "))
+                for k in 0..said.len() {
+                    v.row_at("l", k, ui.Box { w: .Fill, h: .Fixed { pt: 18.0 }, align: .Center }) { mut v => v.text("t", ui.tokens.fit(said[k], letters(wide - 27.0, 11.5) + 4u64, .Right), if k == 0u64 { head } else { small }) }
+                }
+            }
+        }
+    }
+}
+
+/// Puts what it is given at `a`, by padding: a stack lays all its parts over
+/// the same room.
+pub fn at(a: Area) -> ui.Insets { ui.Insets { left: a.x, top: a.y, right: 0.0, bottom: 0.0 } }
+
+priv fn draw_panes(m: Model, mut v: ui.View<Msg>) {
+    if m.active >= m.tabs.len() { return }
+    let p: view Palette = m.palette
+    let t: view Tab = m.tabs[m.active]
+    let clip: ui.StyleId = v.style(ui.Style { bg: .Some(ink(p.page, 1.0)), clip_children: true })
+    for s in m.shown(m.active) {
+        let .Some(i) = t.panes.find_index(|q| q.id == s.pane) else { continue }
+        v.col_ix(s.pane, ui.Box { w: .Fill, h: .Fill, pad: at(s.area) }) { mut v =>
+            v.col("pane", ui.Box { style: clip, w: .Fixed { pt: s.area.w }, h: .Fixed { pt: s.area.h } }) { mut v =>
+                let body: Area = m.look.body(s.area)
+                match t.panes[i].page {
+                    .Shell => {
+                        if m.look.heads && !m.look.heads_below { draw_head(m, t.panes[i], i == t.focus, s.area.w, mut v) }
+                        if m.stage.paper is .Some(sheet) && t.panes[i].own is .None {
+                            v.stack("paper", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                                v.image("sheet", ui.Size { w: body.w, h: body.h }, sheet)
+                                ui.terminal.view_pane(t.panes[i].state, mut v)
+                            }
+                        } else {
+                            ui.terminal.view_pane(t.panes[i].state, mut v)
+                        }
+                        if m.look.heads && m.look.heads_below { draw_head(m, t.panes[i], i == t.focus, s.area.w, mut v) }
+                    }
+                    .Section(k) => {
+                        draw_page_head(m, t.panes[i].id, section_name(k), section_note(m, k), s.area.w, mut v)
+                        draw_section(m, k, Area { h: s.area.h - HEAD_H, ..body }, mut v)
+                    }
+                    .Board => draw_board(m, s.area, mut v),
+                    .Text => if t.panes[i].is_text() { draw_text_page(m, t.panes[i].id, t.panes[i].text[0u64], i == t.focus && m.focused && m.chooser is .None, s.area.w, s.area.h, mut v) },
+                }
+            }
+        }
+    }
+}
+
+pub fn draw(m: Model, mut v: ui.View<Msg>) { if m.is_greeting() { draw_greeting(m, mut v) } else { draw_window(m, mut v) } }
+
+pub fn draw_window(m: Model, mut v: ui.View<Msg>) {
+    let p: view Palette = m.palette
+    let r: Rooms = m.rooms()
+    let root: ui.StyleId = v.style(ui.Style { bg: .Some(ink(if m.skin.divider is .Some(_) { p.page } else { m.skin.parts ?? p.line }, 1.0)), clip_children: true })
+    v.stack("root", ui.Box { style: root, w: .Fill, h: .Fill }) { mut v =>
+        draw_panes(m, mut v)
+        if m.active < m.tabs.len() {
+            draw_emoji(m, mut v)
+            draw_strips(m, mut v)
+        }
+        draw_rings(m, mut v)
+        if r.bar.w > 0.0 && r.bar.h > 0.0 {
+            v.col("tabs", ui.Box { w: .Fill, h: .Fill, pad: at(r.bar) }) { mut v => draw_bar(m, mut v) }
+            v.row("bar-edge", ui.Box { w: .Fill, h: .Fill, pad: at(r.bar) }) { mut v => draw_bar_edge(m, r.bar, mut v) }
+        } else if !m.note.is_empty() { draw_loose_note(m, r.panes, mut v) }
+        if m.panel.open {
+            v.col("side", ui.Box { w: .Fill, h: .Fill, pad: at(r.panel) }) { mut v => draw_panel(m, r.panel, mut v) }
+        }
+        draw_stage(m, mut v)
+        draw_recaps(m, mut v)
+        if m.carry is .Some(c) { draw_carry(m, c, mut v) } else { draw_activity(m, mut v) }
+        draw_news(m, mut v)
+        draw_tip(m, mut v)
+        if m.chooser is .Some(c) { draw_chooser(m, c, mut v) }
+        if m.veil > 0.0 {
+            let plain: ui.StyleId = v.style(ui.Style { bg: .Some(ink(p.page, m.veil)), blocks_input: false })
+            v.row("veil", ui.Box { style: plain, w: .Fill, h: .Fill }) { _ => }
+        }
+    }
+}
+
+pub fn on(mut m: Model, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    m.clicks.push(msg)
+    cmds
+}

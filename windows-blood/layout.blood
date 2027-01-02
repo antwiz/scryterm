@@ -1,0 +1,311 @@
+/// How a tab's panes share its room: cuts inside cuts, down to a pane.
+///
+/// The tree is written in prefix order, a cut before its two halves, so it is
+/// one flat list: walking it needs only a stack, and saving it is writing it out.
+namespace scry
+
+@derive(Copy)
+pub struct Area {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+}
+
+pub fn Area.contains(a: Area, x: f32, y: f32) -> bool {
+    x >= a.x && x < a.x + a.w && y >= a.y && y < a.y + a.h
+}
+
+@derive(Copy)
+pub enum Slot {
+    /// `down` puts the second half below the first, not beside it. `share` is
+    /// the first half's part of the room, from 0 to 1.
+    Cut { down: bool, share: f32 },
+    Leaf(u64),
+}
+
+@derive(Copy)
+pub struct Placed {
+    pub pane: u64,
+    pub area: Area,
+}
+
+/// A line between two halves, for the pointer to drag.
+@derive(Copy)
+pub struct Divider {
+    pub slot: u64,
+    pub down: bool,
+    /// The room being cut, which a dragged share is measured against.
+    pub whole: Area,
+    pub line: Area,
+}
+
+@derive(Copy, Eq, Show)
+pub enum Way { Left, Right, Up, Down }
+
+pub const GAP: f32 = 1.0
+priv const SHARE_MIN: f32 = 0.08
+
+priv fn halves(a: Area, down: bool, share: f32, gap: f32) -> (Area, Area) {
+    if down {
+        let first: f32 = std.f32.max(1.0, (a.h - gap) * share)
+        return (
+            Area { x: a.x, y: a.y, w: a.w, h: first },
+            Area { x: a.x, y: a.y + first + gap, w: a.w, h: std.f32.max(1.0, a.h - first - gap) },
+        )
+    }
+    let first: f32 = std.f32.max(1.0, (a.w - gap) * share)
+    (
+        Area { x: a.x, y: a.y, w: first, h: a.h },
+        Area { x: a.x + first + gap, y: a.y, w: std.f32.max(1.0, a.w - first - gap), h: a.h },
+    )
+}
+
+pub fn placed(slots: Vec<Slot>, whole: Area, gap: f32) -> Vec<Placed> {
+    let out: Vec<Placed> = []
+    let left: Vec<Area> = [whole]
+    for s in slots {
+        let n: u64 = left.len()
+        if n == 0u64 { break }
+        let a: Area = left[n - 1u64]
+        left.truncate(n - 1u64)
+        match s {
+            .Cut { down, share } => {
+                let (first, second): (Area, Area) = halves(a, down, share, gap)
+                left.push(second)
+                left.push(first)
+            }
+            .Leaf(pane) => out.push(Placed { pane, area: a }),
+        }
+    }
+    out
+}
+
+pub fn dividers(slots: Vec<Slot>, whole: Area, gap: f32) -> Vec<Divider> {
+    let out: Vec<Divider> = []
+    let left: Vec<Area> = [whole]
+    for i in 0..slots.len() {
+        let n: u64 = left.len()
+        if n == 0u64 { break }
+        let a: Area = left[n - 1u64]
+        left.truncate(n - 1u64)
+        if slots[i] is .Cut { down, share } {
+            let (first, second): (Area, Area) = halves(a, down, share, gap)
+            let line: Area = if down {
+                Area { x: a.x, y: first.y + first.h, w: a.w, h: gap }
+            } else {
+                Area { x: first.x + first.w, y: a.y, w: gap, h: a.h }
+            }
+            out.push(Divider { slot: i, down, whole: a, line })
+            left.push(second)
+            left.push(first)
+        }
+    }
+    out
+}
+
+/// Where the part that begins at `at` ends.
+priv fn end_of(slots: Vec<Slot>, at: u64) -> u64 {
+    let open: u64 = 1u64
+    let i: u64 = at
+    while i < slots.len() && open > 0u64 {
+        if slots[i] is .Cut { .. } { open += 1u64 } else { open -= 1u64 }
+        i += 1u64
+    }
+    i
+}
+
+priv fn leaf_at(slots: Vec<Slot>, pane: u64) -> Option<u64> {
+    for i in 0..slots.len() {
+        if slots[i] is .Leaf(p) && p == pane { return .Some(i) }
+    }
+    .None
+}
+
+/// Cuts `pane`'s room in two and gives the second half to `new`.
+pub fn cut(slots: Vec<Slot>, pane: u64, new: u64, down: bool) -> Vec<Slot> {
+    let out: Vec<Slot> = []
+    for s in slots {
+        if s is .Leaf(p) && p == pane {
+            out.push(Slot.Cut { down, share: 0.5 })
+            out.push(Slot.Leaf(p))
+            out.push(Slot.Leaf(new))
+        } else {
+            out.push(s)
+        }
+    }
+    out
+}
+
+/// Takes `pane` away. Its other half takes the room.
+pub fn without(slots: Vec<Slot>, pane: u64) -> Vec<Slot> {
+    let .Some(gone) = leaf_at(slots, pane) else { return slots.clone() }
+    let parent: Option<u64> = .None
+    for i in 0..gone {
+        if slots[i] is .Cut { .. } && (i + 1u64 == gone || end_of(slots, i + 1u64) == gone) { parent = .Some(i) }
+    }
+    let out: Vec<Slot> = []
+    for i in 0..slots.len() {
+        if i != gone && parent != .Some(i) { out.push(slots[i]) }
+    }
+    out
+}
+
+/// Puts `part`, a pane or a whole arrangement of them, beside `pane` on one side.
+pub fn beside(slots: Vec<Slot>, part: Vec<Slot>, pane: u64, way: Way) -> Vec<Slot> {
+    let out: Vec<Slot> = []
+    let first: bool = way == Way.Left || way == Way.Up
+    for s in slots {
+        if s is .Leaf(p) && p == pane {
+            out.push(Slot.Cut { down: way == Way.Up || way == Way.Down, share: 0.5 })
+            if first {
+                for q in part { out.push(q) }
+            }
+            out.push(s)
+            if !first {
+                for q in part { out.push(q) }
+            }
+        } else {
+            out.push(s)
+        }
+    }
+    out
+}
+
+/// Moves a pane to a side of another. One already there keeps the sizes the user
+/// gave the two.
+pub fn moved(slots: Vec<Slot>, pane: u64, to: u64, way: Way) -> Vec<Slot> {
+    if pane == to || leaf_at(slots, to) is .None { return slots.clone() }
+    let out: Vec<Slot> = beside(without(slots, pane), [Slot.Leaf(pane)], to, way)
+    if same_shape(slots, out) { slots.clone() } else { out }
+}
+
+priv fn same_shape(a: Vec<Slot>, b: Vec<Slot>) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() {
+        let same: bool = match a[i] {
+            .Cut { down, .. } => match b[i] { .Cut { down: other, .. } => down == other, .Leaf(_) => false },
+            .Leaf(p) => match b[i] { .Leaf(q) => p == q, .Cut { .. } => false },
+        }
+        if !same { return false }
+    }
+    true
+}
+
+/// Two arrangements as one, side by side.
+pub fn joined(a: Vec<Slot>, b: Vec<Slot>) -> Vec<Slot> {
+    let out: Vec<Slot> = [Slot.Cut { down: false, share: 0.5 }]
+    for s in a { out.push(s) }
+    for s in b { out.push(s) }
+    out
+}
+
+/// Where in a pane a drop falls: near an edge, or in the middle of it.
+pub fn Area.edge_at(a: Area, x: f32, y: f32, middle: bool) -> Option<Way> {
+    let fx: f32 = (x - a.x) / std.f32.max(1.0, a.w)
+    let fy: f32 = (y - a.y) / std.f32.max(1.0, a.h)
+    let way: Way = Way.Left
+    let near: f32 = fx
+    if 1.0 - fx < near {
+        near = 1.0 - fx
+        way = .Right
+    }
+    if fy < near {
+        near = fy
+        way = .Up
+    }
+    if 1.0 - fy < near {
+        near = 1.0 - fy
+        way = .Down
+    }
+    if middle && near > 0.28 { .None } else { .Some(way) }
+}
+
+/// The half of a pane that something dropped at its edge would have.
+pub fn Area.half(a: Area, way: Way) -> Area {
+    match way {
+        .Left => Area { w: a.w / 2.0, ..a },
+        .Right => Area { x: a.x + a.w / 2.0, w: a.w / 2.0, ..a },
+        .Up => Area { h: a.h / 2.0, ..a },
+        .Down => Area { y: a.y + a.h / 2.0, h: a.h / 2.0, ..a },
+    }
+}
+
+/// Swaps two panes, so that one can be moved without closing anything.
+pub fn swapped(slots: Vec<Slot>, a: u64, b: u64) -> Vec<Slot> {
+    let out: Vec<Slot> = []
+    for s in slots {
+        out.push(if s is .Leaf(p) { Slot.Leaf(if p == a { b } else if p == b { a } else { p }) } else { s })
+    }
+    out
+}
+
+pub fn Divider.share_at(d: Divider, x: f32, y: f32) -> f32 {
+    let part: f32 = if d.down { (y - d.whole.y) / d.whole.h } else { (x - d.whole.x) / d.whole.w }
+    if !std.f32.is_finite(part) { return 0.5 }
+    std.f32.max(SHARE_MIN, std.f32.min(1.0 - SHARE_MIN, part))
+}
+
+/// The nearest pane that way: the one touching this one's edge that shares
+/// most of it.
+pub fn toward(all: Vec<Placed>, pane: u64, way: Way) -> Option<u64> {
+    let .Some(at) = all.find_index(|p| p.pane == pane) else { return .None }
+    let a: Area = all[at].area
+    let best: Option<u64> = .None
+    let best_score: f32 = 0.0
+    for p in all {
+        let b: Area = p.area
+        let (gap, shared): (f32, f32) = match way {
+            .Left => (a.x - (b.x + b.w), overlap(a.y, a.h, b.y, b.h)),
+            .Right => (b.x - (a.x + a.w), overlap(a.y, a.h, b.y, b.h)),
+            .Up => (a.y - (b.y + b.h), overlap(a.x, a.w, b.x, b.w)),
+            .Down => (b.y - (a.y + a.h), overlap(a.x, a.w, b.x, b.w)),
+        }
+        if p.pane != pane && gap > -0.5 && gap < 40.0 && shared > best_score {
+            best_score = shared
+            best = .Some(p.pane)
+        }
+    }
+    best
+}
+
+priv fn overlap(a: f32, an: f32, b: f32, bn: f32) -> f32 { std.f32.min(a + an, b + bn) - std.f32.max(a, b) }
+
+/// The tree as words, panes by their place in the tab: `r50 0 d30 1 2`.
+pub fn layout_text(slots: Vec<Slot>, order: Vec<u64>) -> str {
+    let out: Vec<str> = []
+    for s in slots {
+        match s {
+            .Cut { down, share } => {
+                let part: u64 = (share * 100.0 + 0.5).to_u64()
+                out.push(if down { "d$part" } else { "r$part" })
+            }
+            .Leaf(pane) => {
+                let at: u64 = order.find_index(|p| p == pane) ?? 0u64
+                out.push("$at")
+            }
+        }
+    }
+    std.text.join(out, " ")
+}
+
+/// Reads one back over panes `order`, or nothing unless each is in it once.
+pub fn read_layout(text: str, order: Vec<u64>) -> Option<Vec<Slot>> {
+    let out: Vec<Slot> = []
+    let seen: Vec<u64> = []
+    for word in std.text.split_whitespace(text) {
+        let down: bool = word.starts_with("d")
+        if down || word.starts_with("r") {
+            let part: u64 = std.num.parse_u64(word[1u64..].clone()) ?? 0u64
+            if part < 1u64 || part > 99u64 { return .None }
+            out.push(Slot.Cut { down, share: part.to_f32() / 100.0 })
+        } else {
+            let at: u64 = std.num.parse_u64(word) ?? order.len()
+            if at >= order.len() || seen.contains(at) { return .None }
+            seen.push(at)
+            out.push(Slot.Leaf(order[at]))
+        }
+    }
+    if out.is_empty() || seen.len() != order.len() || end_of(out, 0u64) != out.len() { return .None }
+    .Some(out)
+}

@@ -1,0 +1,186 @@
+/// A theme's colours, read from the same files the Mac app uses
+/// (`docs/themes.md`). Its fonts, sprites and effects are `skin.blood`'s.
+namespace scry
+
+pub struct Palette {
+    pub name: str,
+    /// Which half of it this is, for programs that ask.
+    pub light: bool = false,
+    pub page: u32,
+    pub raised: u32,
+    pub line: u32,
+    pub text: u32,
+    pub dim: u32,
+    pub accent: u32,
+    pub good: u32,
+    pub warn: u32,
+    pub bad: u32,
+    /// The tab bar has colours of its own: some themes keep it dark by day.
+    pub bar: u32,
+    pub bar_text: u32,
+    pub tab: u32,
+    pub tab_text: u32,
+    pub cursor_text: u32,
+    pub selection: u32,
+    pub ansi: [u32; 16],
+    /// Whether the 240 colours after those are made from them.
+    pub makes_cube: bool = true,
+    /// Text that is selected, where it has a colour of its own.
+    pub selected: Option<u32> = .None,
+    /// What Find has found, and the one it is at; and links.
+    pub found: Option<u32> = .None,
+    pub found_now: Option<u32> = .None,
+    pub link: Option<u32> = .None,
+}
+
+/// What Scry looks like when a theme file is missing or not one.
+pub fn Palette.plain() -> Palette {
+    Palette {
+        name: "Scry", page: 0x16151Du32, raised: 0x1F1D29u32, line: 0x302D3Du32,
+        text: 0xE4E2ECu32, dim: 0xA19DAEu32, accent: 0xA690FFu32,
+        good: 0x7FD88Fu32, warn: 0xF2C46Du32, bad: 0xF0707Au32,
+        bar: 0x111017u32, bar_text: 0xB4B1C2u32, tab: 0x1F1D29u32, tab_text: 0xF3F1FAu32,
+        cursor_text: 0x16151Du32, selection: 0x3A3456u32,
+        ansi: [
+            0x2B2935u32, 0xF0707Au32, 0x7FD88Fu32, 0xF2C46Du32, 0x74A7F8u32, 0xC792EAu32, 0x6FD6D0u32, 0xC9C7D4u32,
+            0x5F5C6Eu32, 0xFF8A93u32, 0x9CE6A8u32, 0xFFD78Au32, 0x94BCFFu32, 0xD9AEF5u32, 0x8CE8E2u32, 0xF4F3F8u32,
+        ],
+    }
+}
+
+/// `text` read over `base`, the theme it imports, which may be empty.
+pub fn Palette.read(base: str, text: str, light: bool) -> Option<Palette> { Palette.of(Sheet.read(base, text, "", light)) }
+
+pub fn Palette.of(s: Sheet) -> Option<Palette> {
+    let .Some(page) = s.colour(s.value("terminal", "background") ?? "", 0u64) else { return .None }
+    let .Some(ink_colour) = s.colour(s.value("terminal", "color") ?? "", 0u64) else { return .None }
+    let p: Palette = Palette.plain()
+    p.name = untrusted_text(s.value("@", "@theme") ?? "Theme", 40u64)
+    p.light = s.light
+    p.page = page
+    p.text = ink_colour
+    // One that cares for the first eight need not spell out the bright ones.
+    let given: Vec<u32> = s.colours(["terminal"], "palette")
+    for i in 0..std.num.min(given.len(), 16u64) { p.ansi[i] = given[i] }
+    p.makes_cube = s.word(["terminal"], "palette-generate", "true") != "false"
+    p.found = s.ink(["search"], "background")
+    p.found_now = s.ink(["search:selected", "search"], "background")
+    p.link = s.ink(["cell.hyperlink"], "color")
+    p.raised = mix(page, ink_colour, 0.07)
+    p.line = mix(page, ink_colour, 0.16)
+    p.dim = stand(mix(page, ink_colour, 0.58), page, 4.5)
+    p.accent = stand(s.of("cursor", "background", ink_colour), page, 3.0)
+    p.cursor_text = s.of("cursor", "color", page)
+    // With neither said, what is selected has its text and its page the other way round.
+    let (sel, sel_ink): (Option<u32>, Option<u32>) = (s.ink(["selection"], "background"), s.ink(["selection"], "color"))
+    p.selection = sel ?? (if sel_ink is .Some(_) { page } else { p.text })
+    p.selected = if sel is .None && sel_ink is .None { .Some(page) } else { sel_ink }
+    p.bad = stand(p.ansi[1], page, 3.0)
+    p.good = stand(p.ansi[2], page, 3.0)
+    p.warn = stand(p.ansi[3], page, 3.0)
+    p.bar = s.of("tabbar", "background", mix(page, 0u32, 0.2))
+    p.tab = s.of("tab:active", "background", p.raised)
+    p.bar_text = stand(s.of("tab", "color", p.dim), p.bar, 4.5)
+    p.tab_text = stand(s.of("tab:active", "color", ink_colour), p.tab, 4.5)
+    .Some(p)
+}
+
+// ---- colours
+
+priv fn part(c: u32, shift: u32) -> f32 { ((c >> shift) & 255u32).to_f32() }
+
+pub fn mix(a: u32, b: u32, much: f32) -> u32 {
+    let out: u32 = 0u32
+    for shift in [16u32, 8u32, 0u32] {
+        let v: f32 = part(a, shift) + (part(b, shift) - part(a, shift)) * much
+        out = out | ((v + 0.5).to_u32() << shift)
+    }
+    out
+}
+
+priv fn brightness(c: u32) -> f32 {
+    let total: f32 = 0.0
+    for (shift, weight) in [(16u32, 0.2126f32), (8u32, 0.7152f32), (0u32, 0.0722f32)] {
+        let v: f32 = part(c, shift) / 255.0
+        total += (if v <= 0.04045 { v / 12.92 } else { std.f32.pow((v + 0.055) / 1.055, 2.4) }) * weight
+    }
+    total
+}
+
+pub fn contrast(a: u32, b: u32) -> f32 {
+    let x: f32 = brightness(a)
+    let y: f32 = brightness(b)
+    (std.f32.max(x, y) + 0.05) / (std.f32.min(x, y) + 0.05)
+}
+
+/// `c`, moved only as far as it takes to be read on `on`.
+pub fn stand(c: u32, on: u32, least: f32) -> u32 {
+    let to: u32 = if brightness(on) < 0.18 { 0xFFFFFFu32 } else { 0u32 }
+    let out: u32 = c
+    for step in 1..=20u64 {
+        if contrast(out, on) >= least { return out }
+        out = mix(c, to, step.to_f32() / 20.0)
+    }
+    out
+}
+
+pub fn Palette.mood(p: Palette, m: Mood) -> u32 {
+    match m {
+        .Idle => p.dim,
+        .Done => p.good,
+        .Working => p.accent,
+        .Failed => p.bad,
+        .Waiting => p.warn,
+    }
+}
+
+/// An agent's own colour: none of the three that already mean waiting, done
+/// and failed.
+pub fn Palette.agent(p: Palette, mark: u64) -> u32 {
+    match mark % 6u64 {
+        0u64 => p.ansi[6],
+        1u64 => p.ansi[5],
+        2u64 => p.ansi[4],
+        3u64 => mix(p.ansi[1], p.ansi[3], 0.5),
+        4u64 => mix(p.ansi[5], p.ansi[1], 0.5),
+        _ => mix(p.ansi[4], p.ansi[6], 0.5),
+    }
+}
+
+pub fn srgb(c: u32) -> vt.Rgb {
+    vt.Rgb {
+        r: ((c >> 16u32) & 255u32).to_u8(),
+        g: ((c >> 8u32) & 255u32).to_u8(),
+        b: (c & 255u32).to_u8(),
+    }
+}
+
+pub fn ink(c: u32, alpha: f32) -> ui.Color { ui.terminal.srgb_to_ui(srgb(c), alpha) }
+
+/// The colours go on the terminal, so a theme changes what "red" means to a
+/// program rather than painting over what it chose.
+pub fn Palette.terminal(p: Palette) -> ui.terminal.Theme {
+    let ansi: [vt.Rgb; 16] = [
+        srgb(p.ansi[0]), srgb(p.ansi[1]), srgb(p.ansi[2]), srgb(p.ansi[3]),
+        srgb(p.ansi[4]), srgb(p.ansi[5]), srgb(p.ansi[6]), srgb(p.ansi[7]),
+        srgb(p.ansi[8]), srgb(p.ansi[9]), srgb(p.ansi[10]), srgb(p.ansi[11]),
+        srgb(p.ansi[12]), srgb(p.ansi[13]), srgb(p.ansi[14]), srgb(p.ansi[15]),
+    ]
+    ui.terminal.Theme {
+        fg: srgb(p.text),
+        bg: srgb(p.page),
+        cursor: srgb(p.accent),
+        cursor_text: srgb(p.cursor_text),
+        selection_bg: srgb(p.selection),
+        selection_alpha: 1.0,
+        match_bg: srgb(p.found ?? p.line),
+        active_match_bg: srgb(p.found_now ?? p.warn),
+        link_color: srgb(stand(p.link ?? p.ansi[12], p.page, 3.0)),
+        ansi,
+    }
+}
+
+/// A mark's one colour in the tones its keys stand for, on the bar.
+pub fn Palette.tones(p: Palette, c: u32) -> Vec<(u8, u32)> {
+    [('x', c), ('a', c), ('b', mix(p.bar, c, 0.65)), ('c', mix(p.bar, c, 0.4)), ('d', mix(p.bar, c, 0.2))]
+}

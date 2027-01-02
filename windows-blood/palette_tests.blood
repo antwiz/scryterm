@@ -1,0 +1,39 @@
+namespace scry
+
+priv const SHEET: str = r#"/* a { b: c; } */
+@theme "Test; One";
+:root { --page: light-dark(#ffffff, #101010); --ink: light-dark(#111, #eee); --hot: #ff0000; }
+terminal { background: var(--page); color: var(--ink);
+  palette: #000000 var(--hot) #00ff00 #ffff00 #0000ff #ff00ff #00ffff #cccccc
+           #000001 #000002 #000003 #000004 #000005 #000006 #000007 #000008; }
+cursor { background: var(--hot); color: var(--page); }
+tabbar { background: #202020; }
+@media (prefers-color-scheme: light) { cursor { background: #0000aa; } tabbar { background: #303030; } }
+"#
+
+test "a theme's day and night are read from one file" {
+    let .Some(night) = Palette.read("", SHEET, false) else { assert false; return }
+    let .Some(day) = Palette.read("", SHEET, true) else { assert false; return }
+    assert night.name == "Test; One"
+    assert night.page == 0x101010u32 && night.text == 0xEEEEEEu32 && night.ansi[1] == 0xFF0000u32 && night.ansi[8] == 1u32
+    assert day.page == 0xFFFFFFu32 && day.text == 0x111111u32 && day.accent == 0x0000AAu32
+    assert night.bar == 0x202020u32 && day.bar == 0x303030u32
+    assert day.light && !night.light
+}
+
+test "a theme can build on another, and nonsense is not a theme" {
+    let .Some(p) = Palette.read(SHEET, "@theme \"Two\"; terminal { background: #000044; }", false) else { assert false; return }
+    assert p.name == "Two" && p.page == 0x000044u32 && p.ansi[2] == 0x00FF00u32
+    assert Palette.read("", "terminal { background: var(--a); } :root { --a: var(--a); }", false) is .None
+    assert Palette.read("", "hello", false) is .None
+    assert theme_base("@import \"cyberpunk.css\";") == .Some("cyberpunk.css")
+    assert theme_base("@import \"..\\\\secret.css\";") == .None
+}
+
+test "words stay readable on what they are drawn on" {
+    for page in [0x000000u32, 0xFFFFFFu32, 0x808080u32, 0xF6ECDCu32] {
+        assert contrast(stand(0x777777u32, page, 4.5), page) >= 4.5
+    }
+    let p: Palette = Palette.plain()
+    assert contrast(p.text, p.page) >= 7.0 && contrast(p.dim, p.page) >= 4.5 && contrast(p.bar_text, p.bar) >= 4.5
+}

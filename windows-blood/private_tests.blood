@@ -1,0 +1,505 @@
+namespace scry
+
+priv fn mac() -> Keeper { Keeper.new([], [], "/Users/me") }
+
+priv fn ran(line: str, output: str) -> Ran { Ran { line: .Some(line.clone()), output: .Some(output.clone()), code: .Some(0i64), ended: .Some(1u64) } }
+
+test "commands the rules name are withheld" {
+    let k: Keeper = mac()
+    let missed: Vec<str> = []
+    for line in [
+        r#"export GITHUB_TOKEN=abc"#,
+        r#"export"#,
+        r#"  export X=1"#,
+        r#"typeset -x SECRET=1"#,
+        r#"typeset -gx A=b"#,
+        r#"declare -x A=b"#,
+        r#"setenv API_KEY 123"#,
+        r#"env"#,
+        r#"env | grep AWS"#,
+        r#"printenv"#,
+        r#"printenv HOME"#,
+        r#"set"#,
+        r#"history"#,
+        r#"fc -l"#,
+        r#"security find-generic-password -s x -w"#,
+        r#"security find-internet-password -a me"#,
+        r#"gh auth token"#,
+        r#"gh auth status --show-token"#,
+        r#"op read op://vault/item/field"#,
+        r#"pass show email"#,
+        r#"vault read secret/db"#,
+        r#"aws configure get aws_secret_access_key"#,
+        r#"gcloud auth print-access-token"#,
+        r#"kubectl get secrets -o yaml"#,
+        r#"kubectl get secret db -o json"#,
+        r#"heroku auth:token"#,
+        r#"sudo -E printenv"#,
+        r#"time env"#,
+        r#"/usr/bin/env"#,
+        r#"FOO=1 printenv"#,
+        r#"ls && env"#,
+        r#"echo $(gh auth token)"#,
+        r#"x=`printenv`"#,
+        r#"docker login -u me"#,
+        r#"TOKEN=abc"#,
+        r#"A=1 B=2"#,
+        r#"ls; PASS=x"#,
+    ] {
+        let why: str = k.why(line)
+        if !(!why.is_empty()) { missed.push("line: $line | why: $why") }
+    }
+    assert std.text.join(missed, "\n") == ""
+}
+
+test "commands naming secret files are withheld" {
+    let k: Keeper = mac()
+    let missed: Vec<str> = []
+    for line in [
+        r#"cat .env"#,
+        r#"less .env.local"#,
+        r#"bat config/.env.production"#,
+        r#"head -3 ~/.aws/credentials"#,
+        r#"cat /Users/me/.aws/config"#,
+        r#"cat $HOME/.ssh/id_ed25519"#,
+        r#"source .envrc"#,
+        r#"cp .netrc /tmp"#,
+        r#"openssl rsa -in server.key"#,
+        r#"cat cert.pem"#,
+        r#"docker run --env-file=.env app"#,
+        r#"cat < .env"#,
+        r#"cat ~/.docker/config.json"#,
+        r#"kubectl --kubeconfig ~/.kube/config get pods"#,
+        r#"cat ~/.git-credentials"#,
+        r#"jq . credentials.json"#,
+    ] {
+        let why: str = k.why(line)
+        if !(why.starts_with("names a file")) { missed.push("line: $line | why: $why") }
+    }
+    assert std.text.join(missed, "\n") == ""
+}
+
+test "printing a secret variable is withheld" {
+    let k: Keeper = mac()
+    let missed: Vec<str> = []
+    for line in [
+        r#"echo $GITHUB_TOKEN"#,
+        r#"print -r -- ${OPENAI_API_KEY}"#,
+        r#"printf '%s' "$DB_PASSWORD""#,
+        r#"curl -H "Authorization: Bearer $API_TOKEN" x"#,
+        r#"echo $awsSecretKey"#,
+        r#"echo "$CLIENT_SECRET""#,
+    ] {
+        let why: str = k.why(line)
+        if !(why.starts_with("expands $$")) { missed.push("line: $line | why: $why") }
+    }
+    assert std.text.join(missed, "\n") == ""
+}
+
+test "commands inside double quotes are withheld" {
+    let k: Keeper = mac()
+    let missed: Vec<str> = []
+    for line in [
+        r#"echo "$(cat .env)""#,
+        r#"echo "$(op read op://v/i)""#,
+        r#"echo "`cat .env`""#,
+        r#"echo "`printenv`""#,
+        r#"echo "a $(ls; cat .env) b""#,
+        r#"echo "$(cat "$(ls .env)")""#,
+        r#"echo "$( (cd x); cat .env)""#,
+        r#"echo $(echo "$(gh auth token)")"#,
+        r#"echo "$(date)" "$(cat .env)""#,
+        r#"echo "$(date)"; cat .env"#,
+        r#"echo "$(cat .env"#,
+        r#"echo "${X:-$(cat .env)}""#,
+        r#"echo "$(echo ')'; cat .env)""#,
+    ] {
+        let why: str = k.why(line)
+        if !(!why.is_empty()) { missed.push("line: $line | why: $why") }
+    }
+    assert std.text.join(missed, "\n") == ""
+}
+
+test "ordinary commands are shared" {
+    let k: Keeper = mac()
+    let missed: Vec<str> = []
+    for line in [
+        r#"echo "$(date)""#,
+        r#"git commit -m "$(cat message.txt)""#,
+        r#"echo "built `date` ok""#,
+        r#"echo "$((1 + 2))""#,
+        r#"echo '$(cat .env)'"#,
+        r#"echo "\`printenv\`""#,
+        r#"ls -la"#,
+        r#"git status"#,
+        r#"npm test"#,
+        r#"echo $PATH"#,
+        r#"echo $HOME $PWD"#,
+        r#"cat README.md"#,
+        r#"make build"#,
+        r#"NODE_ENV=test npm test"#,
+        r#"gh pr list"#,
+        r#"git log --author=me"#,
+        r#"settings"#,
+        r#"envsubst < template"#,
+        r#"kubectl get pods"#,
+        r#"aws s3 ls"#,
+        r#"echo $AUTHOR"#,
+        r#"echo $KEYBOARD_LAYOUT"#,
+        r#"ssh -p 22 host"#,
+        r#"mkdir -p dir"#,
+    ] {
+        let why: str = k.why(line)
+        if !(why.is_empty()) { missed.push("line: $line | why: $why") }
+    }
+    assert std.text.join(missed, "\n") == ""
+}
+
+test "options between a rule's words are seen through" {
+    let k: Keeper = mac()
+    let missed: Vec<str> = []
+    for line in [
+        r#"kubectl -n prod get secret x -o yaml"#,
+        r#"kubectl --context=a -n prod get secrets"#,
+        r#"aws --profile prod configure get aws_secret_access_key"#,
+        r#"op --account x read op://v/i/f"#,
+        r#"gh auth status -t"#,
+        r#"gh auth status --hostname github.com --show-token"#,
+        r#"gpg --armor --export-secret-keys"#,
+        r#"sudo -u postgres printenv"#,
+    ] {
+        let why: str = k.why(line)
+        if !(why.starts_with("matches")) { missed.push("line: $line | why: $why") }
+    }
+    assert std.text.join(missed, "\n") == ""
+}
+
+test "commands handed to another shell are withheld" {
+    let k: Keeper = mac()
+    let missed: Vec<str> = []
+    for line in [
+        r#"bash -c 'cat .env'"#,
+        r#"sh -c printenv"#,
+        r#"zsh -lc "cat .env""#,
+        r#"sudo bash -c 'env'"#,
+        r#"ssh host 'cat .env'"#,
+        r#"ssh -p 22 me@host printenv"#,
+        r#"ssh host 'bash -c "cat .env"'"#,
+        r#"eval 'cat .env'"#,
+        r#"eval printenv"#,
+        r#"docker exec -it web printenv"#,
+        r#"docker exec web sh -c 'cat .env'"#,
+        r#"kubectl exec pod -- env"#,
+        r#"watch -n 1 'gh auth token'"#,
+        r#"bash -c 'export TOKEN=abc'"#,
+    ] {
+        let why: str = k.why(line)
+        if !(!why.is_empty()) { missed.push("line: $line | why: $why") }
+    }
+    assert std.text.join(missed, "\n") == ""
+}
+
+test "globs that could name a secret file are withheld" {
+    let k: Keeper = mac()
+    let missed: Vec<str> = []
+    for line in [
+        r#"cat .e*"#,
+        r#"cat .en?"#,
+        r#"cat .[e]nv"#,
+        r#"cat .en{v,x}"#,
+        r#"head ~/.aw*/cred*"#,
+        r#"cat .*"#,
+        r#"cat ~/.ssh/id*"#,
+        r#"cat cred*.json"#,
+    ] {
+        let why: str = k.why(line)
+        if !(why.starts_with("names a file")) { missed.push("line: $line | why: $why") }
+    }
+    assert std.text.join(missed, "\n") == ""
+}
+
+test "the same shapes without secrets are shared" {
+    let k: Keeper = mac()
+    let missed: Vec<str> = []
+    for line in [
+        r#"kubectl -n prod get pods"#,
+        r#"aws --profile prod s3 ls"#,
+        r#"gh auth status"#,
+        r#"gh pr list --state open"#,
+        r#"bash -c 'npm test'"#,
+        r#"bash build.sh"#,
+        r#"ssh host uptime"#,
+        r#"ssh host 'ls -la'"#,
+        r#"docker history img"#,
+        r#"kubectl set image deploy/x y=z"#,
+        r#"docker exec web ls"#,
+        r#"ls *"#,
+        r#"ls src/*"#,
+        r#"cat *.json"#,
+        r#"rm -rf build*"#,
+        r#"git add Sources/*.swift"#,
+        r#"grep '.*error' log.txt"#,
+        r#"eval 'ls -la'"#,
+        r#"xargs rm"#,
+        r#"sudo -u www ls"#,
+    ] {
+        let why: str = k.why(line)
+        if !(why.is_empty()) { missed.push("line: $line | why: $why") }
+    }
+    assert std.text.join(missed, "\n") == ""
+}
+
+test "what PowerShell and Command Prompt call the same is withheld" {
+    let k: Keeper = mac()
+    let missed: Vec<str> = []
+    for line in [
+        r#"$env:GITHUB_TOKEN = "abc""#,
+        r#"$env:GITHUB_TOKEN="abc""#,
+        r#"$x = gh auth token"#,
+        r#"$env:GITHUB_TOKEN"#,
+        r#"echo "$env:API_KEY""#,
+        r#"echo "${env:API_KEY}""#,
+        r#"Get-ChildItem env:"#,
+        r#"dir env:"#,
+        r#"gci Env:\"#,
+        r#"ls env:*"#,
+        r#"Set-Item env:FOO bar"#,
+        r#"Get-Content .env"#,
+        r#"gc .\config\.env.local"#,
+        r#"type C:\Users\me\.aws\credentials"#,
+        r#"Get-Content -Path:.env"#,
+        r#"gc a.txt,.env"#,
+        r#"Get-Content $env:USERPROFILE\.ssh\id_ed25519"#,
+        r#"GH.EXE auth token"#,
+        r#"& "C:\Program Files\GitHub CLI\gh.exe" auth token"#,
+        r#"if ($true) { gh auth token }"#,
+        r#"1..3 | % { Get-Content .env }"#,
+        r#"powershell -Command "Get-Content .env""#,
+        r#"pwsh -c gh auth token"#,
+        r#"powershell -enc ZwBoAA=="#,
+        r#"cmd /c type .env"#,
+        r#"cmd /c echo %GITHUB_TOKEN%"#,
+        r#"cmd /cset"#,
+        r#"wsl cat .env"#,
+        r#"wsl -d Ubuntu -- printenv"#,
+        r#"iex "gh auth token""#,
+        r#"Invoke-Expression "cat .env""#,
+        r#"[Environment]::GetEnvironmentVariable("X")"#,
+        r#"[System.Environment]::SetEnvironmentVariable("X", "y")"#,
+        r#"[IO.File]::ReadAllText(".env")"#,
+        r#"setx API_KEY abc"#,
+        r#"Get-History"#,
+        r#"h"#,
+        r#"cmdkey /list"#,
+        r#"Get-Clipboard"#,
+        r#"gh “auth” token"#,
+        r#"echo "\$(cat .env)""#,
+        r#"netsh wlan show profile name=home key=clear"#,
+        r#"Start-Process powershell -ArgumentList "-c gh auth token""#,
+        r#"echo "$(gh auth token)""#,
+        r#"gh auth tok`en"#,
+        r#"notepad $env:APPDATA\Microsoft\Windows\PowerShell\PSReadLine\ConsoleHost_history.txt"#,
+    ] {
+        let why: str = k.why(line)
+        if !(!why.is_empty()) { missed.push("line: $line | why: $why") }
+    }
+    assert std.text.join(missed, "\n") == ""
+}
+
+test "ordinary PowerShell is shared" {
+    let k: Keeper = mac()
+    let missed: Vec<str> = []
+    for line in [
+        r#"Get-ChildItem"#,
+        r#"dir"#,
+        r#"cd C:\src\app"#,
+        r#"npm test"#,
+        r#"cargo build --release"#,
+        r#"Get-Content README.md"#,
+        r#"echo $env:PATH"#,
+        r#"echo $env:USERPROFILE"#,
+        r#"Get-Process | Where-Object { $_.CPU -gt 10 }"#,
+        r#"git commit -m "it's done""#,
+        r#".\build.ps1 -Test"#,
+        r#"powershell -ExecutionPolicy Bypass -File build.ps1"#,
+        r#"cmd /c dir"#,
+        r#"wsl ls -la"#,
+        r#"Remove-Item build -Recurse"#,
+        r#"& "C:\Program Files\Git\bin\git.exe" status"#,
+        r#"python -c "print(1)""#,
+        r#"Get-Help dir"#,
+        r#"gh pr view 12"#,
+        r#"dotnet test --filter Name=One"#,
+        r#"1..3 | % { echo $_ }"#,
+        r#"echo C:\new\env2"#,
+    ] {
+        let why: str = k.why(line)
+        if !(why.is_empty()) { missed.push("line: $line | why: $why") }
+    }
+    assert std.text.join(missed, "\n") == ""
+}
+
+test "the known shapes of secrets are blanked" {
+    let k: Keeper = mac()
+    let b: Blanks = Blanks.new()
+    assert b.is_whole()
+    let missed: Vec<str> = []
+    for (input, want) in [
+        (r#"ghp_0123456789abcdefghijABCDEFGHIJ"#, r#"[redacted]"#),
+        (r#"github_pat_11ABCDEFG0123456789_abcdefghijklmnop"#, r#"[redacted]"#),
+        (r#"glpat-abcdefghij0123456789"#, r#"[redacted]"#),
+        (r#"sk-ant-api03-abcdefghijklmnopqrstuvwx"#, r#"[redacted]"#),
+        (r#"sk-proj-abcdefghijklmnopqrstuvwx"#, r#"[redacted]"#),
+        (r#"sk_live_abcdefghijklmnop1234"#, r#"[redacted]"#),
+        (r#"AKIAIOSFODNN7EXAMPLE"#, r#"[redacted]"#),
+        (r#"xoxb-1234567890-abcdefghij"#, r#"[redacted]"#),
+        (r#"AIzaSyA-abcdefghijklmnopqrstuvwxyz012345"#, r#"[redacted]"#),
+        (r#"eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U"#, r#"[redacted]"#),
+        (r#"postgres://app:hunter2pw@db.internal:5432/x"#, r#"postgres://app:[redacted]@db.internal:5432/x"#),
+        (r#"Authorization: Bearer abc.def.ghi"#, r#"Authorization: Bearer [redacted]"#),
+        (r#"x-api-key: 12345"#, r#"x-api-key: [redacted]"#),
+        (r#"DB_PASSWORD=hunter2"#, r#"DB_PASSWORD=[redacted]"#),
+        (r#""apiKey": "abc123""#, r#""apiKey": "[redacted]""#),
+        (r#"client_secret: s3cr3t"#, r#"client_secret: [redacted]"#),
+        (r#"--password=hunter2"#, r#"--password=[redacted]"#),
+        (r#"--token abc"#, r#"--token [redacted]"#),
+        (r#"note: DB_PASSWORD=hunter2"#, r#"note: DB_PASSWORD=[redacted]"#),
+        (r#"$env:API_TOKEN="x1""#, r#"$env:API_TOKEN="[redacted]""#),
+        (r#"Password : hunter2"#, r#"Password : [redacted]"#),
+    ] {
+        let got: str = k.blank(b, input, false)
+        if got != want { missed.push("got: $got | want: $want") }
+    }
+    assert std.text.join(missed, "\n") == ""
+    for same in [r#"author: someone"#, r#"AUTHOR=me"#, r#"keyboard=us"#, r#"PWD=/tmp"#, r#"monkey=3"#, r#"passed: 12 tests"#, r#"https://example.com/path"#, r#"-pthread"#, r#"build/key-value-store.o"#, r#"time 12:30"#] { assert k.blank(b, same, false) == same }
+    let key: str = "before\n-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXk\nAAAA\n-----END OPENSSH PRIVATE KEY-----\nafter"
+    assert k.blank(b, key, false) == "before\n[redacted private key]\nafter"
+}
+
+test "passwords given on a command line are blanked" {
+    let k: Keeper = mac()
+    let b: Blanks = Blanks.new()
+    let missed: Vec<str> = []
+    for (input, want) in [
+        (r#"curl -u me:hunter2 https://x"#, r#"curl -u me:[redacted] https://x"#),
+        (r#"curl -s --user 'me:hunter2' x"#, r#"curl -s --user 'me:[redacted]' x"#),
+        (r#"curl -sSu me:hunter2 x"#, r#"curl -sSu me:[redacted] x"#),
+        (r#"sshpass -p hunter2 ssh me@host"#, r#"sshpass -p [redacted] ssh me@host"#),
+        (r#"curl -s http://localhost:8080/a"#, r#"curl -s http://localhost:8080/a"#),
+        (r#"docker run -u 1000:1000 img"#, r#"docker run -u 1000:1000 img"#),
+        (r#"mysql -u root -phunter2 db"#, r#"mysql -u root -p[redacted] db"#),
+        (r#"curl.exe -u me:hunter2 https://x"#, r#"curl.exe -u me:[redacted] https://x"#),
+        (r#"ConvertTo-SecureString 'hunter2' -AsPlainText -Force"#, r#"ConvertTo-SecureString [redacted] -AsPlainText -Force"#),
+        (r#"Connect-It -Password hunter2 -Name x"#, r#"Connect-It -Password [redacted] -Name x"#),
+        (r#"net user me hunter2 /add"#, r#"net user me [redacted] /add"#),
+    ] {
+        let got: str = k.blank(b, input, true)
+        if got != want { missed.push("got: $got | want: $want") }
+    }
+    assert std.text.join(missed, "\n") == ""
+    assert k.blank(b, "cc -pthread main.c", false) == "cc -pthread main.c"
+}
+
+test "a leading space keeps a command private, even from its name" {
+    let k: Keeper = mac()
+    let s: Vec<Shared> = k.share([ran(" curl https://internal/thing", "secret page")])
+    assert s[0u64].why == SPACED && s[0u64].ran.line == .Some("") && s[0u64].ran.output is .None
+}
+
+test "a command nobody named is withheld" {
+    assert mac().why("") == UNNAMED
+    let k: Keeper = mac()
+    let r: Ran = ran("x", "secret")
+    r.line = .None
+    r.program = "node"
+    let s: Vec<Shared> = k.share([r])
+    assert s[0u64].why == UNNAMED && s[0u64].ran.output is .None && s[0u64].ran.program == ""
+}
+
+test "a withheld command tells its program and how it ended, and no more" {
+    let k: Keeper = mac()
+    let s: Vec<Shared> = k.share([ran("export GITHUB_TOKEN=ghp_abcdefghijklmnopqrstuvwxyz0123", ""), ran(r#"echo "$(cat .env)""#, "hunter2"), ran(r#"& "C:\bin\gh.exe" auth token"#, "x")])
+    assert s[0u64].ran.line == .Some("export") && s[0u64].ran.output is .None && s[0u64].ran.code == .Some(0i64) && s[0u64].why.contains("export")
+    assert s[1u64].ran.line == .Some("echo") && s[1u64].ran.output is .None
+    assert s[2u64].ran.line == .Some("gh") && s[2u64].ran.output is .None
+    let t: Vec<Shared> = k.share([ran(r#"$env:TOKEN = "k9Xq2mZpL7""#, "")])
+    assert !(t[0u64].ran.line ?? "").contains("k9X")
+    for line in ["$$x = abc", "$$env:PIN = '1234'", "$$env:PIN='1234'", "PIN=1234"] {
+        let u: Vec<Shared> = k.share([ran(line, "")])
+        assert u[0u64].why != "" && u[0u64].ran.line == .Some("")
+    }
+}
+
+test "a value assigned in one command is blanked in the others" {
+    let missed: Vec<str> = []
+    for line in ["export DEPLOY_HOOK=k9Xq2mZpL7", "$$env:DEPLOY_HOOK = 'k9Xq2mZpL7'", "$$env:DEPLOY_HOOK=\"k9Xq2mZpL7\"", "setx DEPLOY_HOOK k9Xq2mZpL7", "Set-Item env:DEPLOY_HOOK k9Xq2mZpL7", "[Environment]::SetEnvironmentVariable('DEPLOY_HOOK', 'k9Xq2mZpL7')"] {
+        let k: Keeper = mac()
+        let s: Vec<Shared> = k.share([ran(line, ""), ran("curl https://hooks.example.com/k9Xq2mZpL7/run", "posted to k9Xq2mZpL7")])
+        if s[1u64].ran.output != .Some("posted to [redacted]") { missed.push("line: $line") }
+    }
+    assert std.text.join(missed, "\n") == ""
+}
+
+test "what a withheld command printed is blanked everywhere" {
+    let missed: Vec<str> = []
+    let token: str = "q8RtYv2Lm4Nz7Ws1Xp0Kd3"
+    for (line, output) in [("gh auth token", token.clone()), ("dir env:", "Name                           Value\n----                           -----\nGITHUB_TOKEN                   $token"), ("printenv", "HOME=/x\nAPI_KEY=$token"), ("cat .env", "API_KEY=\"$token\"")] {
+        let k: Keeper = mac()
+        let s: Vec<Shared> = k.share([ran("curl -s api.example.com/me", "error for $token"), ran(line, output)])
+        if s[0u64].ran.output != .Some("error for [redacted]") { missed.push("line: $line") }
+    }
+    assert std.text.join(missed, "\n") == ""
+}
+
+test "paths and short values are not taken for secrets" {
+    let k: Keeper = mac()
+    let _ = k.share([ran("export JAVA_HOME=/Library/Java/Home EDITOR=nvim PATH=$$PATH:/opt/bin", ""), ran("printenv HOME", "/Users/me"), ran("$$env:JAVA_HOME = 'C:\\Java\\jdk'", "")])
+    assert k.known.is_empty()
+}
+
+test "a value put before a command is blanked where its name says secret" {
+    let k: Keeper = mac()
+    let s: Vec<Shared> = k.share([ran("API_TOKEN=zz81kq3m npm run deploy", "using zz81kq3m")])
+    assert s[0u64].why == "" && s[0u64].ran.line == .Some("API_TOKEN=[redacted] npm run deploy") && s[0u64].ran.output == .Some("using [redacted]")
+}
+
+test "the settings add rules and take built-in ones away" {
+    let k: Keeper = Keeper.new(["terraform output", "-env", "-  set "], ["*.tfvars", "-.envrc"], "C:\\Users\\me")
+    assert k.why("env") == "" && k.why("terraform output -json") != "" && k.why("cat prod.tfvars") != "" && k.why("source .envrc") == ""
+    let own: Keeper = Keeper.new([], ["~\\private\\*"], "C:\\Users\\me")
+    assert own.why("type C:\\Users\\me\\private\\x.txt") != "" && own.why("type C:\\other\\private2\\x.txt") == ""
+}
+
+test "every built-in rule matches what it names" {
+    let k: Keeper = mac()
+    let missed: Vec<str> = []
+    for rule in private_commands() { assert k.why(std.text.replace(rule, "*", "x")) != "" }
+    for rule in private_files() { assert k.why("cat ${std.text.replace(rule, "*", "x")}") != "" }
+}
+
+test "secret names go by their parts" {
+    for name in ["GITHUB_TOKEN", "apiKey", "db.password", "AWS_SECRET_ACCESS_KEY", "PASS", "authToken", "KEY"] { assert is_secret_name(name) }
+    for name in ["AUTHOR", "KEYBOARD", "PWD", "PATH", "passed", "MONKEY", "BYPASS_CACHE"] { assert !is_secret_name(name) }
+}
+
+test "however deep or long a line, reading it ends" {
+    let deep: str = "ls"
+    for _ in 0..12u64 { deep = "eval eval $deep" }
+    assert mac().why(deep) != ""
+    let long: str = ""
+    for _ in 0..300u64 { long.push("ssh ") }
+    assert mac().why("${long}ls") == ""
+    let nested: str = "echo "
+    for _ in 0..5000u64 { nested.push("\"$$(a ") }
+    assert commands_of("$nested\"$$(cat .env", false).len() == 5002u64
+}
+
+test "Command Prompt's own ways of writing a line hide nothing" {
+    let k: Keeper = Keeper.new([], [], "C:\\Users\\me")
+    for line in ["@set", "s^et", "set/p x=", "echo ' & type .env", "type,.env", "echo %GITHUB_TOKEN%", "doskey /history", "(set)", "dir & set", " dir"] {
+        if k.why_dos(line).is_empty() { assert line == "was shared" }
+    }
+    for line in ["dir /b", "cargo test", "git log --oneline", "type notes.txt", "echo it's fine"] {
+        if !k.why_dos(line).is_empty() { assert line == "was kept back" }
+    }
+}

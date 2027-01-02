@@ -1,0 +1,119 @@
+/// Opening what a pane links to. Link text is a program's, and a file or a
+/// message it prints may be anyone's, so what opens is limited to what is safe
+/// to open unseen: a web page, a mail, and the place of a file, never the file.
+namespace scry
+
+@derive(Eq, Show)
+pub enum Opening {
+    Nothing,
+    /// In the user's browser or mail program.
+    Address(str),
+    /// Selected in the Explorer.
+    Place(str),
+}
+
+priv const ADDRESS_MAX: u64 = 2048u64
+
+/// What a click on `target` does, in a pane whose shell is in `dir`.
+pub fn opening(target: ui.terminal.LinkTarget, dir: str) -> Opening {
+    match target {
+        .Url(uri) => {
+            if is_plain_address(uri) { return Opening.Address(uri.clone()) }
+            match file_of(uri) {
+                .Some(path) => place(path, ""),
+                .None => Opening.Nothing,
+            }
+        }
+        .File { path, .. } => place(path, dir),
+    }
+}
+
+priv fn place(path: str, dir: str) -> Opening {
+    if local_dir(path) is .Some(whole) { return Opening.Place(whole) }
+    // Some tools print the path of a `file:` address, slash and all.
+    if path.starts_with("/") && local_dir(path[1u64..].clone()) is .Some(whole) { return Opening.Place(whole) }
+    // A path from the root of no drive in particular, or from someone's home,
+    // is not one to guess at.
+    if path.is_empty() || dir.is_empty() || path.contains(":") { return Opening.Nothing }
+    let first: u8 = path.byte(0u64)
+    if first == '/' || first == '\\' || first == '~' { return Opening.Nothing }
+    let gap: str = if dir.ends_with("\\") { "" } else { "\\" }
+    match local_dir("$dir$gap$path") {
+        .Some(whole) => Opening.Place(whole),
+        .None => Opening.Nothing,
+    }
+}
+
+/// The path in a `file:` address on this PC. One that names a machine is
+/// refused: looking there would sign in to it.
+priv fn file_of(uri: str) -> Option<str> {
+    let lower: str = std.text.ascii_lower_str(uri)
+    let from: u64 = if lower.starts_with("file:///") {
+        8u64
+    } else if lower.starts_with("file://localhost/") {
+        17u64
+    } else {
+        return .None
+    }
+    let path: str = ""
+    try { std.url.decode_segment(uri[from..], mut path)?; .Some(path) } catch { std.Malformed { .. } => .None }
+}
+
+/// Windows puts an address on the command line of whatever opens it, so one
+/// with a quote in it could add arguments of its own. No real address holds a
+/// character refused here: they are written `%22`.
+pub fn is_plain_address(uri: str) -> bool {
+    if uri.is_empty() || uri.len() > ADDRESS_MAX { return false }
+    for i in 0..uri.len() {
+        let b: u8 = uri.byte(i)
+        if b <= 32u8 || b == 127u8 || b == '"' || b == '\\' || b == '<' || b == '>' || b == '^' || b == '`' || b == '|' { return false }
+    }
+    let lower: str = std.text.ascii_lower_str(uri)
+    if lower.starts_with("mailto:") { return uri.len() > 7u64 && uri.byte(7u64) != '/' }
+    if !lower.starts_with("https://") && !lower.starts_with("http://") { return false }
+    try { !std.url.parse_view(uri)?.host.is_empty() } catch { std.Malformed { .. } => false }
+}
+
+/// Starts a program, by its full path, in a life of its own.
+pub fn open_program(path: str) needs { WindowsShell } {
+    let verb: Vec<u16> = std.sys.utf8_to_utf16_nul("open")
+    let file: Vec<u16> = std.sys.utf8_to_utf16_nul(path)
+    let none: Vec<u16> = [0u16]
+    let _ = WindowsShell.shell_execute(0u64, verb, file, none, 0u64, SW_SHOWNORMAL)
+}
+
+/// Selects a file or folder in the Explorer, whatever it holds.
+pub fn show_in_explorer(path: str) needs { WindowsShell, std.sys.Env, std.sys.Fs } {
+    open_link(.File { path: path.clone(), line: .None, col: .None }, "")
+}
+
+/// Blood's own `ui.desktop` opens links too, but 0.0.26 refuses to link it on
+/// Windows.
+pub extern service WindowsShell {
+    fn shell_execute(window: u64, @ptr verb: [u16], @ptr file: [u16], @ptr args: [u16], dir: u64, show: i32) -> u64 = "ShellExecuteW"
+}
+
+priv const SW_SHOWNORMAL: i32 = 1i32
+
+pub fn open_link(target: ui.terminal.LinkTarget, dir: str) needs { WindowsShell, std.sys.Env, std.sys.Fs } {
+    let verb: Vec<u16> = std.sys.utf8_to_utf16_nul("open")
+    match opening(target, dir) {
+        .Nothing => {}
+        .Address(uri) => {
+            let file: Vec<u16> = std.sys.utf8_to_utf16_nul(uri)
+            let none: Vec<u16> = [0u16]
+            let _ = WindowsShell.shell_execute(0u64, verb, file, none, 0u64, SW_SHOWNORMAL)
+        }
+        .Place(path) => {
+            // For one that is gone the Explorer opens some other folder.
+            let there: bool = try { std.sys.Fs.exists(path)? } catch { std.sys.IoError { .. } => false }
+            if !there { return }
+            // By its full path, or a program of that name in the current folder
+            // would be run instead. A path from `local_dir` holds no quote.
+            let root: str = std.sys.Env.var_non_empty("SystemRoot") ?? "C:\\Windows"
+            let file: Vec<u16> = std.sys.utf8_to_utf16_nul("$root\\explorer.exe")
+            let args: Vec<u16> = std.sys.utf8_to_utf16_nul("/select,\"$path\"")
+            let _ = WindowsShell.shell_execute(0u64, verb, file, args, 0u64, SW_SHOWNORMAL)
+        }
+    }
+}

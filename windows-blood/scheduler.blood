@@ -1,0 +1,610 @@
+/// Runs the scheduled jobs: reads their files, starts what is due, follows each
+/// run in its pane and tidies up after it. What to do is decided in `jobs`; this
+/// does it. Only the first Scry open runs them, or two would each start every one.
+namespace scry
+
+pub extern service WindowsClock {
+    fn to_local(zone: u64, @ptr utc: [u16], @ptr mut local: [u16]) -> i32 = "SystemTimeToTzSpecificLocalTime"
+}
+
+pub struct JobFile {
+    pub name: str,
+    pub text: str,
+    /// What an approval of it would be of.
+    pub sum: str,
+    pub job: Option<Job> = .None,
+    /// What is wrong with it, if it could not be read.
+    pub why: str = "",
+    at: i64 = 0i64,
+}
+
+/// What the window shows of them.
+pub struct JobsUp {
+    pub on: bool = false,
+    /// Whether this Scry is the one that runs them.
+    pub ours: bool = false,
+    pub list: Vec<JobFile> = [],
+    pub ledger: Ledger = Ledger {},
+    pub zone: Zone = Zone { turns: [] },
+    /// Goes up with every change, so that each window knows to draw it.
+    pub rev: u64 = 0u64,
+}
+
+@derive(Copy, Eq)
+priv enum Phase { Login, Base, Worktree, Open }
+
+/// A run on its way to its pane.
+pub struct Launch {
+    id: str,
+    name: str,
+    job: Job,
+    phase: Phase,
+    dir: str,
+    /// The repository's top, for one that gets a worktree.
+    root: str = "",
+    tree: str = "",
+    /// An earlier run, taken up again.
+    again: bool = false,
+}
+
+/// A run in its pane.
+pub struct Followed {
+    id: str,
+    pane: u64,
+    began: i64,
+    seen: bool = false,
+    worked: bool = false,
+    was_busy: bool = false,
+}
+
+pub struct Scheduler {
+    launches: Vec<Launch> = [],
+    followed: Vec<Followed> = [],
+    loaded: bool = false,
+    next_look: u64 = 0u64,
+    next_zone: u64 = 0u64,
+    next_sweep: u64 = 0u64,
+    next_save: u64 = 0u64,
+    /// The worktree being looked at, to see whether anything in it would be lost.
+    sweeping: str = "",
+    pub dropping: str = "",
+}
+
+/// How long an agent has to show itself.
+priv const START_TIME: i64 = 75i64
+
+pub fn wall_now() -> i64 needs { std.sys.Clock } { std.time.wall_ns() / 1_000_000_000i64 }
+
+// ---- the clock
+
+priv fn ahead_at(utc: i64) -> i64 needs { WindowsClock } {
+    let c: Clock = Clock.at(utc)
+    let t: Vec<u16> = [c.year.to_u16(), c.month.to_u16(), 0u16, c.day.to_u16(), c.hour.to_u16(), c.minute.to_u16(), 0u16, 0u16]
+    let out: Vec<u16> = std.Vec.filled(8u64, 0u16)
+    if WindowsClock.to_local(0u64, t, mut out.view_of_mut()) == 0i32 { return 0i64 }
+    let l: Clock = Clock { year: out[0u64].to_i64(), month: out[1u64].to_i64(), day: out[3u64].to_i64(), hour: out[4u64].to_i64(), minute: out[5u64].to_i64() }
+    l.wall() - c.wall()
+}
+
+/// This PC's clock from a week ago to a year from now. Each change is found to
+/// the minute between two days that differ.
+pub fn read_zone(now: i64) -> Zone needs { WindowsClock } {
+    let at: i64 = now / 60i64 * 60i64 - 8i64 * 86_400i64
+    let was: i64 = ahead_at(at)
+    let z: Zone = Zone { turns: [(at, was)] }
+    for _ in 0..410u64 {
+        let next: i64 = at + 86_400i64
+        let is: i64 = ahead_at(next)
+        if is != was {
+            let (low, high): (i64, i64) = (at, next)
+            while high - low > 60i64 {
+                let mid: i64 = low + (high - low) / 120i64 * 60i64
+                if ahead_at(mid) == was { low = mid } else { high = mid }
+            }
+            z.turns.push((high, is))
+            was = is
+        }
+        at = next
+    }
+    z
+}
+
+// ---- files
+
+priv fn keep_ledger(mut app: App) needs { Desk } {
+    app.m.dirty = true
+    app.m.jobs.rev += 1u64
+    if app.m.jobs.ours { let _ = write_file(app.places.ledger, std.json.encode(app.m.jobs.ledger)) }
+}
+
+/// The history, or a new one. One that cannot be read is put aside, never lost,
+/// and with it goes every approval.
+priv fn load_ledger(mut app: App) needs { Desk } {
+    let text: str = read_file(app.places.ledger)
+    app.m.jobs.ledger = Ledger {}
+    if !text.is_empty() {
+        let got: Option<Ledger> = try { .Some(std.json.decode<Ledger>(text)?) } catch { std.json.Bad { .. } => .None }
+        if got is .Some(l) { app.m.jobs.ledger = l.clone() } else if app.m.jobs.ours {
+            let _ = try { std.sys.Fs.rename(app.places.ledger, "${app.places.ledger}.bad-${wall_now()}")?; true } catch { std.sys.IoError { .. } => false }
+            app.m.note = "The jobs' history could not be read. It was set aside, and each job needs your approval again"
+        }
+    }
+    if app.m.jobs.ours { app.m.jobs.ledger.close_all(wall_now()) }
+}
+
+/// Reads the files that changed. Says whether any did.
+priv fn read_jobs(mut app: App) -> bool needs { Desk } {
+    let entries: Vec<std.sys.DirEntry> = try { std.sys.Fs.list(app.places.jobs)? } catch { std.sys.IoError { .. } => [] }
+    let list: Vec<JobFile> = []
+    let changed: bool = false
+    for e in entries {
+        if !e.name.ends_with(".md") || list.len() >= 100u64 { continue }
+        let name: str = e.name[0u64..e.name.len() - 3u64].clone()
+        let path: str = "${app.places.jobs}\\${e.name}"
+        let at: i64 = written_at(path)
+        if app.m.jobs.list.find_index(|f| f.name == name && f.at == at) is .Some(i) {
+            list.push(app.m.jobs.list[i].clone())
+            continue
+        }
+        changed = true
+        let text: str = read_file(path)
+        let f: JobFile = JobFile { name: name.clone(), text: text.clone(), sum: digest(text), at }
+        if !is_job_name(name) { f.why = "A job's name is lower-case letters, digits and hyphens" } else {
+            match Job.read(name, text) {
+                .Ok(j) => { f.job = .Some(j.clone()) }
+                .Err(why) => { f.why = why.clone() }
+            }
+        }
+        list.push(f)
+    }
+    if list.len() != app.m.jobs.list.len() { changed = true }
+    list.sort_by_key(|f| f.name.clone())
+    if changed {
+        app.m.jobs.list = move list
+        app.m.jobs.rev += 1u64
+    }
+    changed
+}
+
+pub fn JobsUp.find(j: JobsUp, name: str) -> Option<u64> { j.list.find_index(|f| f.name == name) }
+
+pub fn JobsUp.history(j: JobsUp, name: str) -> History {
+    match j.ledger.jobs.find_index(|h| h.name == name) { .Some(i) => j.ledger.jobs[i].clone(), .None => History { name: name.clone() } }
+}
+
+pub fn JobsUp.is_approved(j: JobsUp, i: u64) -> bool { j.history(j.list[i].name).approved == j.list[i].sum }
+
+/// Writes a job's file and approves what was written: it came from the user.
+pub fn put_job(mut app: App, name: str, text: str) -> bool needs { Desk } {
+    if !is_job_name(name) || !write_file("${app.places.jobs}\\$name.md", text) { return false }
+    let i: u64 = app.m.jobs.ledger.of(name)
+    app.m.jobs.ledger.jobs[i].approved = digest(text)
+    app.m.jobs.ledger.jobs[i].checked = wall_now()
+    let _ = read_jobs(mut app)
+    keep_ledger(mut app)
+    true
+}
+
+/// Approves a file if it is still the one that was shown.
+pub fn approve(mut app: App, name: str, sum: str) -> bool needs { Desk } {
+    let _ = read_jobs(mut app)
+    let .Some(i) = app.m.jobs.find(name) else { return false }
+    if app.m.jobs.list[i].sum != sum || digest(read_file("${app.places.jobs}\\$name.md")) != sum { return false }
+    let h: u64 = app.m.jobs.ledger.of(name)
+    app.m.jobs.ledger.jobs[h].approved = sum.clone()
+    app.m.jobs.ledger.jobs[h].checked = wall_now()
+    keep_ledger(mut app)
+    true
+}
+
+/// Pauses a job or has it go on. An approval carries over only because the one
+/// line that differs is Scry's own.
+pub fn pause_job(mut app: App, name: str, on: bool) needs { Desk } {
+    let _ = read_jobs(mut app)
+    let .Some(i) = app.m.jobs.find(name) else { return }
+    let was: bool = app.m.jobs.is_approved(i)
+    let text: str = with_job_key(app.m.jobs.list[i].text, "paused", if on { "true" } else { "false" })
+    if was {
+        let _ = put_job(mut app, name, text)
+    } else if write_file("${app.places.jobs}\\$name.md", text) { let _ = read_jobs(mut app) }
+    app.m.dirty = true
+}
+
+/// Puts a job's file in the Recycle Bin. Its history stays, for one that is put
+/// back by the same name.
+pub fn recycle_job(mut app: App, name: str, now: u64) needs { Desk } {
+    if !is_job_name(name) { return }
+    let path: str = shell_word("${app.places.jobs}\\$name.md")
+    let line: str = "Add-Type -AssemblyName Microsoft.VisualBasic; [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($path, 'OnlyErrorDialogs', 'SendToRecycleBin')"
+    if !begin(mut app.errands, .JobBin, name, powershell(), ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", line], now) { app.m.note = "Could not remove the job's file" }
+}
+
+priv fn powershell() -> str needs { std.sys.Env } { "${std.sys.Env.var_non_empty("SystemRoot") ?? "C:\\Windows"}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" }
+
+// ---- starting a run
+
+priv fn set_run(mut app: App, id: str, how: str, why: str) needs { Desk } {
+    let .Some((i, k)) = app.m.jobs.ledger.find(id) else { return }
+    let r: Run = app.m.jobs.ledger.jobs[i].runs[k].clone()
+    if r.how == how && r.why == why { return }
+    r.how = how.clone()
+    r.why = why.clone()
+    r.ended = if r.is_live() { 0i64 } else { wall_now() }
+    app.m.jobs.ledger.jobs[i].runs[k] = r
+    keep_ledger(mut app)
+}
+
+/// Starts a job now, for a time it was due at. What it may do is what was read
+/// from the approved file, whatever the file says by the time it opens.
+pub fn start_job(mut app: App, i: u64, due: i64, late: bool, now: u64) needs { Desk } {
+    let .Some(j) = app.m.jobs.list[i].job else { return }
+    let job: Job = j.clone()
+    let raw: Vec<u8> = try { std.sys.Random.bytes(16u64)? } catch { _ => return }
+    let sixteen: [u8; 16] = [0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8]
+    for k in 0..16u64 { sixteen[k] = raw[k] }
+    let id: str = run_id(sixteen)
+    let dir: str = usable_dir(job.place(app.places.home) ?? "")
+    app.m.jobs.ledger.record(job.name, Run { id: id.clone(), due, started: wall_now(), how: "working", late, session: if job.agent == Helper.Claude { id.clone() } else { "" }, dir: dir.clone() })
+    keep_ledger(mut app)
+    let why: str = if dir.is_empty() { "its folder is not there" } else if !app.settings.integration { "it needs shell-integration, to know when the shell is ready" } else if job.prompt.len() > PROMPT_MAX { "its prompt is too long to give to an agent" } else { "" }
+    if !why.is_empty() {
+        set_run(mut app, id, "failed", why)
+        return
+    }
+    let l: Launch = Launch { id, name: job.name.clone(), job, phase: .Login, dir }
+    advance(mut app, move l, now)
+}
+
+/// Takes a run to its next step, or to its pane.
+priv fn advance(mut app: App, move l: Launch, now: u64) needs { Desk } {
+    if l.phase == Phase.Login {
+        if l.job.agent == Helper.Claude && !l.again && begin(mut app.errands, .JobLogin, l.id, powershell(), ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", "claude auth status --json"], now) {
+            app.sched.launches.push(move l)
+            return
+        }
+        l.phase = .Base
+    }
+    if l.phase == Phase.Base {
+        if l.job.tree && !l.again {
+            let .Some((root, git)) = find_repo(l.dir) else {
+                set_run(mut app, l.id, "failed", "its folder is not in a Git repository, so it cannot have a worktree")
+                return
+            }
+            l.root = root
+            if !exclude_scry(git) || !begin(mut app.errands, .JobTree, l.id, "git", git_args(l.root, ["rev-parse", "HEAD"]), now) {
+                set_run(mut app, l.id, "failed", "its worktree could not be made")
+                return
+            }
+            app.sched.launches.push(move l)
+            return
+        }
+        l.phase = .Open
+    }
+    open_run(mut app, move l, now)
+}
+
+priv fn open_run(mut app: App, move l: Launch, now: u64) needs { Desk } {
+    let .Some((i, k)) = app.m.jobs.ledger.find(l.id) else { return }
+    let line: Option<str> = .None
+    if l.again {
+        line = l.job.agent.resume(app.m.jobs.ledger.jobs[i].runs[k].session)
+    } else {
+        let file: str = "${app.places.prompts}\\${l.id}.txt"
+        if write_file(file, prompt_file(l.job.prompt)) { line = l.job.command(file, l.id) }
+    }
+    let .Some(command) = line else {
+        set_run(mut app, l.id, "failed", "its prompt could not be written")
+        return
+    }
+    clear_old(mut app, l.name, now)
+    let opened: Option<u64> = open_at(mut app, Start { dir: l.dir.clone(), first: "${untrusted_text(command, 8000u64)}\r" }, .None, !l.again, now)
+    let .Some(pane) = opened else {
+        set_run(mut app, l.id, "failed", "no tab could be opened")
+        return
+    }
+    app.m.jobs.ledger.jobs[i].runs[k].dir = l.dir.clone()
+    app.sched.followed.retain(|f| f.id != l.id)
+    app.sched.followed.push(Followed { id: l.id.clone(), pane, began: wall_now() })
+    keep_ledger(mut app)
+    // It has had its one time.
+    if l.job.when is .Once(_) && !l.again && !l.job.paused { pause_job(mut app, l.name, true) }
+}
+
+/// Closes the tabs of a job's earlier runs that finished and that the user has
+/// not written in, so that a job every hour does not fill the window.
+priv fn clear_old(mut app: App, name: str, now: u64) needs { Desk } {
+    let old: Vec<u64> = []
+    for f in app.sched.followed {
+        let .Some((i, k)) = app.m.jobs.ledger.find(f.id) else { continue }
+        if app.m.jobs.ledger.jobs[i].name != name || app.m.jobs.ledger.jobs[i].runs[k].how != "done" { continue }
+        let .Some((ti, pi)) = app.m.find(f.pane) else { continue }
+        if app.m.tabs[ti].panes.len() == 1u64 && !app.m.tabs[ti].panes[pi].touched && ti != app.m.active { old.push(f.pane) }
+    }
+    for pane in old { close_pane(mut app, pane, now) }
+}
+
+/// Takes up a run where it was, in its tab if that is still open. A worktree that
+/// was removed is made again, at the commit it was left at.
+pub fn reopen_run(mut app: App, name: str, k: u64, now: u64) needs { Desk } {
+    let h: History = app.m.jobs.history(name)
+    if k >= h.runs.len() { return }
+    let r: Run = h.runs[k].clone()
+    if app.sched.followed.find_index(|f| f.id == r.id) is .Some(f) && app.m.find(app.sched.followed[f].pane) is .Some((ti, pi)) {
+        go(mut app, ti, pi, now)
+        return
+    }
+    if app.sched.followed.find_index(|f| f.id == r.id) is .Some(f) && is_elsewhere(app, app.sched.followed[f].pane) {
+        app.wishes.push(.ShowPane(app.sched.followed[f].pane))
+        return
+    }
+    if app.sched.launches.find_index(|l| l.id == r.id) is .Some(_) { return }
+    let agent: Helper = match app.m.jobs.find(name) { .Some(i) => match app.m.jobs.list[i].job { .Some(j) => j.agent, .None => Helper.Claude }, .None => Helper.Claude }
+    if r.started == 0i64 || agent.resume(r.session) is .None || !app.m.jobs.ours {
+        app.m.note = if r.started == 0i64 { "This time did not run${if r.why.is_empty() { "" } else { ": ${r.why}" }}" } else { "This run cannot be taken up again from here" }
+        app.m.dirty = true
+        return
+    }
+    let job: Job = Job { name: name.clone(), prompt: "", agent, when: .Once(0i64), folder: r.dir.clone() }
+    let l: Launch = Launch { id: r.id.clone(), name: name.clone(), job, phase: .Open, dir: r.dir.clone(), tree: r.tree.clone(), again: true }
+    if r.tree_is == "removed" && !r.head.is_empty() && tree_root(r.tree) is .Some(root) {
+        l.root = root
+        l.phase = .Worktree
+        if begin(mut app.errands, .JobTree, l.id, "git", git_args(l.root, ["worktree", "add", "--detach", l.tree.clone(), r.head.clone()]), now) { app.sched.launches.push(move l) }
+        return
+    }
+    if usable_dir(r.dir).is_empty() {
+        app.m.note = "That run's folder is not there any more"
+        app.m.dirty = true
+        return
+    }
+    open_run(mut app, move l, now)
+}
+
+/// The repository a run's worktree is under.
+priv fn tree_root(tree: str) -> Option<str> {
+    let at: u64 = tree.find("\\.scry\\worktrees\\") ?? 0u64
+    if at == 0u64 { .None } else { .Some(tree[0u64..at].clone()) }
+}
+
+pub fn take_job(mut app: App, a: Answer, now: u64) needs { Desk } {
+    if a.kind == Errand.JobBin {
+        if !a.ok { app.m.note = "Could not remove the job's file" }
+        if read_jobs(mut app) { app.m.dirty = true }
+        return
+    }
+    if a.kind == Errand.JobLeft || a.kind == Errand.JobGone {
+        take_left(mut app, a, now)
+        return
+    }
+    let .Some(at) = app.sched.launches.find_index(|l| l.id == a.root) else { return }
+    let .Some(l) = app.sched.launches.try_remove(at) else { return }
+    let .Some((i, k)) = app.m.jobs.ledger.find(l.id) else { return }
+    match l.phase {
+        .Login => {
+            if is_signed_in(a.text) is .Some(false) {
+                set_run(mut app, l.id, "failed", "Claude Code is not signed in")
+                return
+            }
+            // Anything else it says leaves it to the agent itself to tell.
+            l.phase = .Base
+            advance(mut app, move l, now)
+        }
+        .Base => {
+            let base: str = a.text.trim().clone()
+            let local: Clock = Clock.at(app.m.jobs.zone.wall(wall_now()))
+            let second: i64 = wall_now() % 60i64
+            l.tree = "${l.root}\\.scry\\worktrees\\${l.name}\\${local.year}${two(local.month)}${two(local.day)}-${two(local.hour)}${two(local.minute)}${two(second)}"
+            if !a.ok || !is_hash(base) || !begin(mut app.errands, .JobTree, l.id, "git", git_args(l.root, ["worktree", "add", "--detach", l.tree.clone(), base.clone()]), now) {
+                set_run(mut app, l.id, "failed", "its worktree could not be made: the repository has no commit to start from")
+                return
+            }
+            app.m.jobs.ledger.jobs[i].runs[k].base = base
+            l.phase = .Worktree
+            app.sched.launches.push(move l)
+        }
+        .Worktree => {
+            if !a.ok {
+                set_run(mut app, l.id, if l.again { app.m.jobs.ledger.jobs[i].runs[k].how.clone() } else { "failed" }, "git could not make its worktree")
+                return
+            }
+            app.m.jobs.ledger.jobs[i].runs[k].tree = l.tree.clone()
+            app.m.jobs.ledger.jobs[i].runs[k].tree_is = ""
+            if !l.again {
+                // The same folder within the worktree as the job has in the repository.
+                let inside: str = if l.dir.len() > l.root.len() { l.dir[l.root.len()..].clone() } else { "" }
+                l.dir = usable_dir("${l.tree}$inside")
+                if l.dir.is_empty() { l.dir = l.tree.clone() }
+            }
+            l.phase = .Open
+            open_run(mut app, move l, now)
+        }
+        .Open => {}
+    }
+}
+
+// ---- following and tidying
+
+priv fn is_elsewhere(app: App, pane: u64) -> bool { app.elsewhere.find_index(|e| e.pane == pane) is .Some(_) }
+
+priv fn follow_runs(mut app: App, wall: i64) needs { Desk } {
+    let n: u64 = 0u64
+    while n < app.sched.followed.len() {
+        let id: str = app.sched.followed[n].id.clone()
+        let .Some((i, k)) = app.m.jobs.ledger.find(id) else {
+            let _ = app.sched.followed.try_remove(n)
+            continue
+        }
+        let live: bool = app.m.jobs.ledger.jobs[i].runs[k].is_live()
+        let .Some((ti, pi)) = app.m.find(app.sched.followed[n].pane) else {
+            if is_elsewhere(app, app.sched.followed[n].pane) {
+                n += 1u64
+                continue
+            }
+            let _ = app.sched.followed.try_remove(n)
+            forget_prompt(app, id)
+            if live { set_run(mut app, id, "stopped", "") }
+            continue
+        }
+        let p: view Pane = app.m.tabs[ti].panes[pi]
+        let (mood, here, busy): (Mood, bool, bool) = (p.turn.mood, p.agent is .Some(_), p.busy && !p.exited)
+        if busy { app.sched.followed[n].was_busy = true }
+        if here && !app.sched.followed[n].seen {
+            app.sched.followed[n].seen = true
+            forget_prompt(app, id)
+        }
+        if mood == Mood.Working { app.sched.followed[n].worked = true }
+        // An agent's title says that it rests before it has begun, too, and while
+        // it asks whether to trust the folder.
+        if mood == Mood.Done && !app.sched.followed[n].worked && !p.turn.reported { mood = .Idle }
+        let over: bool = app.sched.followed[n].was_busy && !busy
+        let verdict: Option<(str, str)> = judge(if here { mood } else { Mood.Idle }, app.sched.followed[n].seen, busy, over, wall - app.sched.followed[n].began > START_TIME)
+        // One that was done stays so when its agent is closed.
+        if verdict is .Some((how, why)) && !(over && !live) { set_run(mut app, id, how, why) }
+        n += 1u64
+    }
+}
+
+priv fn forget_prompt(app: App, id: str) needs { std.sys.Fs } {
+    if !is_session_id(id) { return }
+    let _ = try { std.sys.Fs.remove("${app.places.prompts}\\$id.txt")?; true } catch { std.sys.IoError { .. } => false }
+}
+
+/// Looks at one worktree that no run is using, to see whether it can go.
+priv fn sweep_trees(mut app: App, now: u64) needs { Desk } {
+    if !app.sched.sweeping.is_empty() { return }
+    for h in app.m.jobs.ledger.jobs {
+        for r in h.runs {
+            if r.tree.is_empty() || !r.tree_is.is_empty() || r.is_live() { continue }
+            if app.sched.launches.find_index(|l| l.id == r.id) is .Some(_) { continue }
+            let low: str = std.text.ascii_lower_str(r.tree)
+            let used: bool = app.elsewhere.find_index(|e| std.text.ascii_lower_str(e.dir).starts_with(low)) is .Some(_)
+            for t in app.m.tabs {
+                for p in t.panes {
+                    if std.text.ascii_lower_str(p.dir).starts_with(low) { used = true }
+                }
+            }
+            if used { continue }
+            if usable_dir(r.tree).is_empty() {
+                app.sched.sweeping = r.id.clone()
+                break
+            }
+            if begin(mut app.errands, .JobLeft, r.id, "git", git_args(r.tree, ["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all", "--ignored=matching"]), now) { app.sched.sweeping = r.id.clone() }
+            return
+        }
+    }
+    // Its folder has gone already: that is all there is to note.
+    if !app.sched.sweeping.is_empty() {
+        let id: str = std.mem.replace(mut app.sched.sweeping, "")
+        set_tree(mut app, id, "gone", "")
+    }
+}
+
+priv fn set_tree(mut app: App, id: str, is: str, head: str) needs { Desk } {
+    if app.m.jobs.ledger.find(id) is .Some((i, k)) {
+        app.m.jobs.ledger.jobs[i].runs[k].tree_is = is.clone()
+        if !head.is_empty() { app.m.jobs.ledger.jobs[i].runs[k].head = head.clone() }
+        keep_ledger(mut app)
+    }
+}
+
+/// Removes a worktree that holds nothing of its own. Git refuses by itself if
+/// something is written in it meanwhile, for it is never forced.
+priv fn take_left(mut app: App, a: Answer, now: u64) needs { Desk } {
+    let .Some((i, k)) = app.m.jobs.ledger.find(a.root) else {
+        app.sched.sweeping = ""
+        return
+    }
+    let r: Run = app.m.jobs.ledger.jobs[i].runs[k].clone()
+    if a.kind == Errand.JobGone {
+        app.sched.sweeping = ""
+        set_tree(mut app, a.root, if a.ok { "removed" } else { "kept" }, "")
+        return
+    }
+    let (spare, head): (bool, str) = read_left(a.text, r.base)
+    if !head.is_empty() { app.m.jobs.ledger.jobs[i].runs[k].head = head }
+    if a.ok && spare && tree_root(r.tree) is .Some(root) && begin(mut app.errands, .JobGone, a.root, "git", git_args(root, ["worktree", "remove", r.tree]), now) { return }
+    app.sched.sweeping = ""
+    set_tree(mut app, a.root, "kept", "")
+}
+
+// ---- once a turn
+
+pub fn tend_jobs(mut app: App, now: u64) needs { Desk } {
+    if !app.settings.jobs || app.places.jobs.is_empty() {
+        if app.m.jobs.on {
+            app.m.jobs.on = false
+            app.m.dirty = true
+        }
+        return
+    }
+    // Each window knows how the runs in its own panes go. The first does the rest.
+    if app.keeps_session && app.sched.loaded && now >= app.next_follow {
+        app.next_follow = now + 1000u64 * MS
+        follow_runs(mut app, wall_now())
+    }
+    if !app.first || now < app.sched.next_look { return }
+    app.sched.next_look = now + 1000u64 * MS
+    let wall: i64 = wall_now()
+    app.m.jobs.on = true
+    app.m.jobs.ours = app.keeps_session
+    if now >= app.sched.next_zone {
+        app.sched.next_zone = now + 600_000u64 * MS
+        app.m.jobs.zone = read_zone(wall)
+    }
+    if !app.sched.loaded || !app.m.jobs.ours {
+        // Another Scry runs them, and this one only shows how they go.
+        load_ledger(mut app)
+        if !app.sched.loaded && app.m.jobs.ours {
+            let _ = try { std.sys.Fs.remove_tree(app.places.prompts)?; true } catch { std.sys.IoError { .. } => false }
+        }
+        app.sched.loaded = true
+        app.m.dirty = true
+    }
+    if read_jobs(mut app) { app.m.dirty = true }
+    if !app.m.jobs.ours {
+        app.sched.next_look = now + 5000u64 * MS
+        return
+    }
+    start_due(mut app, wall, now)
+    if now >= app.sched.next_sweep {
+        app.sched.next_sweep = now + 3000u64 * MS
+        sweep_trees(mut app, now)
+    }
+    if now >= app.sched.next_save {
+        app.sched.next_save = now + 300_000u64 * MS
+        keep_ledger(mut app)
+    }
+}
+
+priv fn start_due(mut app: App, wall: i64, now: u64) needs { Desk } {
+    for i in 0..app.m.jobs.list.len() {
+        let name: str = app.m.jobs.list[i].name.clone()
+        let h: u64 = app.m.jobs.ledger.of(name)
+        let good: bool = app.m.jobs.is_approved(i)
+        let sum: str = app.m.jobs.list[i].sum.clone()
+        let what: Due = match app.m.jobs.list[i].job { .Some(j) => decide(j, app.m.jobs.ledger.jobs[h], good, wall, app.m.jobs.zone), .None => Due.Nothing }
+        // A clock that was a day ahead and is now right must not hold a job up.
+        let was: i64 = app.m.jobs.ledger.jobs[h].checked
+        app.m.jobs.ledger.jobs[h].checked = if was > wall + 86_400i64 { wall } else { std.num.max(was, wall) }
+        if !good && app.m.jobs.list[i].job is .Some(_) && app.m.jobs.ledger.jobs[h].told != sum {
+            app.m.jobs.ledger.jobs[h].told = sum
+            tell(mut app, "A scheduled job needs your approval", name)
+            keep_ledger(mut app)
+        }
+        match what {
+            .Nothing => {}
+            .Note { due, how } => {
+                app.m.jobs.ledger.record(name, Run { id: "${random_word()}", due, how: how.clone() })
+                keep_ledger(mut app)
+            }
+            .Run { due, late } => start_job(mut app, i, due, late, now),
+        }
+    }
+}
+
+priv fn tell(mut app: App, title: str, text: str) needs { Desk } {
+    app.m.note = "$title: $text"
+    app.m.dirty = true
+    let now: u64 = app.m.now
+    announce(mut app, title, text, 0u64, now)
+}

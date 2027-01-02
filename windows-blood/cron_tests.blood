@@ -1,0 +1,57 @@
+namespace scry
+
+priv fn next_times(line: str, from: str, z: Zone, n: u64) -> str {
+    let .Ok(c) = Cron.read(line) else { return "refused" }
+    let at: i64 = z.utc(read_moment(from) ?? 0i64)
+    let out: Vec<str> = []
+    for _ in 0..n {
+        let .Some(next) = c.next(at, z) else { break }
+        out.push(write_moment(z.wall(next)))
+        at = next
+    }
+    std.text.join(out, ", ")
+}
+
+priv fn flat() -> Zone { Zone { turns: [(0i64, 3600i64)] } }
+
+/// New York in 2026: forward on 8 March at 07:00 UTC, back on 1 November at 06:00.
+priv fn york() -> Zone { Zone { turns: [(0i64, -18_000i64), (1_772_953_200i64, -14_400i64), (1_793_512_800i64, -18_000i64)] } }
+
+test "the next times of a schedule" {
+    assert next_times("30 9 * * 1-5", "2026-12-31 09:30", flat(), 3u64) == "2027-01-01 09:30, 2027-01-04 09:30, 2027-01-05 09:30"
+    assert next_times("*/20 8 * * *", "2026-12-31 08:25", flat(), 3u64) == "2026-12-31 08:40, 2027-01-01 08:00, 2027-01-01 08:20"
+    assert next_times("0 0 29 2 *", "2026-01-01 00:00", flat(), 2u64) == "2028-02-29 00:00, 2032-02-29 00:00"
+    // Either kind of day is enough when both are given.
+    assert next_times("0 6 13 * FRI", "2026-11-10 00:00", flat(), 3u64) == "2026-11-13 06:00, 2026-11-20 06:00, 2026-11-27 06:00"
+    assert next_times("0 6 * jan 7", "2026-12-30 00:00", flat(), 1u64) == "2027-01-03 06:00"
+    assert next_times("@monthly", "2026-12-31 00:00", flat(), 1u64) == "2027-01-01 00:00"
+}
+
+test "clocks going forward and back" {
+    assert next_times("30 2 * * *", "2026-03-07 12:00", york(), 2u64) == "2026-03-08 03:30, 2026-03-09 02:30"
+    let .Ok(c) = Cron.read("30 1 * * *") else { assert false; return }
+    let .Some(first) = c.next(1_793_440_000i64, york()) else { assert false; return }
+    let .Some(second) = c.next(first, york()) else { assert false; return }
+    assert first == 1_793_511_000i64 && second - first == 25i64 * 3600i64
+}
+
+test "what is no schedule is refused, and says why" {
+    for bad in ["", "* * * *", "60 * * * *", "* 24 * * *", "0 0 0 * *", "0 0 31 2 *", "5-1 * * * *", "*/0 * * * *", "0 0 * foo *", "1,,2 * * * *"] {
+        assert Cron.read(bad) is .Err(why) && why.len() > 10u64
+    }
+}
+
+test "a schedule in words" {
+    for (line, want) in [
+        ("0 * * * *", "Every hour"), ("5 * * * *", "Every hour at :05"), ("*/15 * * * *", "Every 15 minutes"), ("0 9 * * *", "Every day at 9:00"),
+        ("30 16 * * 1-5", "Weekdays at 16:30"), ("0 16 * * 5", "Fridays at 16:00"), ("0 */6 * * *", "Every 6 hours"), ("0 9 1 * *", "0 9 1 * *"),
+    ] {
+        let .Ok(c) = Cron.read(line) else { assert false; return }
+        assert c.words() == want
+    }
+}
+
+test "a moment is written as it is read" {
+    for t in ["2026-12-05 09:00", "2028-02-29 23:59", "1999-12-31 00:00"] { assert write_moment(read_moment(t) ?? 0i64) == t }
+    for bad in ["2026-02-29 09:00", "2026-12-05", "2026-13-01 00:00", "2026-12-05 24:00", "abcd-12-05 09:00"] { assert read_moment(bad) is .None }
+}

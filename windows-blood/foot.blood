@@ -1,0 +1,230 @@
+/// Under the tabs down a side: the scheduled jobs, and at the foot what is new,
+/// help and settings. What is new is the newest part of the changelog that came
+/// with Scry, in a card beside its button.
+namespace scry
+
+priv const JOBS_LISTED: u64 = 6u64
+priv const JOB_H: f32 = 24.0
+pub const FOOT_ICON: f32 = 22.0
+priv const NEWS_W: f32 = 340.0
+priv const NEWS_MOST: f32 = 420.0
+priv const NEWS_HEAD: f32 = 36.0
+
+// ---- what is new
+
+pub struct News {
+    pub title: str,
+    pub page: TextPage,
+}
+
+/// The newest section of a changelog: what its heading says, and its text.
+pub fn newest_part(text: str) -> Option<(str, str)> {
+    let title: Option<str> = .None
+    let body: str = ""
+    for line in std.text.lines(text) {
+        if line.starts_with("## ") {
+            if title is .Some(_) { break }
+            title = .Some(std.text.replace(line[3u64..].trim(), " -- ", " · "))
+            continue
+        }
+        if title is .Some(_) { body = "$body$line\n" }
+    }
+    match title { .Some(t) => if t.is_empty() { .None } else { .Some((untrusted_text(t, 60u64), body)) }, .None => .None }
+}
+
+pub fn read_news(program: str) -> Vec<News> needs { std.sys.Fs } {
+    let .Some((title, body)) = newest_part(read_file("${folder_of(program)}\\CHANGELOG.md")) else { return [] }
+    let file: TextFile = TextFile { lines: cut_lines(body) }
+    [News { title, page: TextPage.new("", "CHANGELOG.md", move file, [], 0i64) }]
+}
+
+/// Opens or closes the card.
+pub fn show_news(mut app: App, on: bool) needs { Desk } {
+    if app.m.news.is_empty() { return }
+    app.m.news_up = on
+    app.m.dirty = true
+    if !on { return }
+    app.m.card = .None
+    app.m.pinned = false
+    app.m.news[0u64].page.top = 0.0
+    if !app.m.news[0u64].page.rows.is_empty() { return }
+    lay_out(mut app.m.news[0u64].page, app.sh, NEWS_W - 24.0 + READ_MARGIN * 2.0, 11.0)
+    // A card has less of an edge than a page.
+    for r in 0..app.m.news[0u64].page.rows.len() {
+        app.m.news[0u64].page.rows[r].y -= 14.0
+        app.m.news[0u64].page.rows[r].label_x -= READ_MARGIN - 12.0
+        for b in 0..app.m.news[0u64].page.rows[r].bits.len() { app.m.news[0u64].page.rows[r].bits[b].x -= READ_MARGIN - 12.0 }
+    }
+}
+
+/// Where the button is, and where its card goes.
+pub fn Model.news_button(m: Model) -> Area {
+    let a: Area = m.rooms().bar
+    Area { x: a.x + a.w - 6.0 - FOOT_ICON * 3.0 - 4.0, y: a.y + a.h - 32.0, w: FOOT_ICON, h: 26.0 }
+}
+
+pub fn Model.news_area(m: Model) -> Option<Area> {
+    if !m.news_up || m.news.is_empty() { return .None }
+    let a: Area = m.rooms().bar
+    let tall: f32 = std.f32.min(m.h - 16.0, NEWS_HEAD + std.f32.min(NEWS_MOST, m.news[0u64].page.tall - 30.0) + 10.0)
+    let (x, y): (f32, f32) = match m.look.tabs {
+        .Left => (a.x + a.w + 6.0, a.y + a.h - 6.0 - tall),
+        .Top => (m.w - NEWS_W - 8.0, a.y + a.h + 6.0),
+        .Bottom => (m.w - NEWS_W - 8.0, a.y - tall - 6.0),
+    }
+    .Some(Area { x: std.f32.max(8.0, std.f32.min(x, m.w - NEWS_W - 8.0)), y: std.f32.max(8.0, y), w: NEWS_W, h: tall })
+}
+
+pub fn scroll_news(mut app: App, by: f32) {
+    let .Some(a) = app.m.news_area() else { return }
+    let most: f32 = std.f32.max(0.0, app.m.news[0u64].page.tall - 30.0 - (a.h - NEWS_HEAD - 10.0))
+    app.m.news[0u64].page.top = std.f32.max(0.0, std.f32.min(most, app.m.news[0u64].page.top - by))
+    app.m.dirty = true
+}
+
+pub fn draw_news(m: Model, mut v: ui.View<Msg>) {
+    let .Some(a) = m.news_area() else { return }
+    let p: view Palette = m.palette
+    let card: ui.StyleId = v.style(ui.Style { bg: .Some(ink(p.page, 1.0)), border: .Some(ink(p.line, 1.0)), border_w: 1.0, radius: 9.0, clip_children: true })
+    let strong: ui.StyleId = words(mut v, p.text, 13.0, ui.FACE_SEMIBOLD)
+    let quiet: ui.StyleId = words(mut v, stand(p.dim, p.page, 4.5), 11.0, ui.FACE_REGULAR)
+    let inside: ui.StyleId = v.style(ui.Style { clip_children: true })
+    v.col("news", ui.Box { w: .Fill, h: .Fill, pad: at(a) }) { mut v =>
+        v.col("card", ui.Box { style: card, w: .Fixed { pt: a.w }, h: .Fixed { pt: a.h } }) { mut v =>
+            v.on_click(Msg.Nothing)
+            v.describe_dialog()
+            v.row("h", ui.Box { w: .Fill, h: .Fixed { pt: NEWS_HEAD }, align: .Center, pad: ui.Insets { left: 12.0, right: 12.0 } }) { mut v =>
+                v.text_box("t", "What's new", .Fill, .Hug, strong)
+                v.text("v", m.news[0u64].title, quiet)
+            }
+            v.row("b", ui.Box { style: inside, w: .Fill, h: .Fill }) { mut v =>
+                v.row("in", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 0.0, right: 0.0 } }) { mut v =>
+                    let _ = draw_reading(m, m.news[0u64].page, Area { x: 0.0, y: 0.0, w: a.w - 24.0 + READ_MARGIN * 2.0, h: a.h - NEWS_HEAD }, false, mut v)
+                }
+            }
+        }
+    }
+}
+
+// ---- the jobs
+
+/// What a job says of itself, in a word or two, and its mood. A run that failed
+/// stays red until the next; one that went well says nothing, as a tab at rest.
+pub fn JobsUp.said(j: JobsUp, i: u64, wall: i64) -> (str, Mood) {
+    let h: History = j.history(j.list[i].name)
+    let .Some(job) = j.list[i].job else { return ("file error", .Failed) }
+    if !j.is_approved(i) { return ("needs approval", .Waiting) }
+    if !h.runs.is_empty() && h.runs[0u64].is_live() { return if h.runs[0u64].how == "waiting" { ("waiting", .Waiting) } else { ("running", .Working) } }
+    if job.paused { return ("paused", .Idle) }
+    let mood: Mood = if !h.runs.is_empty() && h.runs[0u64].how == "failed" { Mood.Failed } else { Mood.Idle }
+    let when: str = match job.next(wall, j.zone) {
+        .Some(t) => "in ${how_long((t - wall).to_u64() * 1_000_000_000u64)}",
+        .None => if job.when is .Once(_) { "passed" } else { "never" },
+    }
+    (when, mood)
+}
+
+priv const AN_HOUR: i64 = 3600i64
+
+/// How far a job is from its last time to its next, in eighths.
+pub fn Job.eighths(j: Job, wall: i64, z: Zone) -> u64 {
+    if j.paused || j.when is .Once(_) { return 0u64 }
+    let .Some(next) = j.next(wall, z) else { return 0u64 }
+    let span: i64 = AN_HOUR
+    // Back in widening steps, to a little over a year: `@yearly` needs one.
+    while span < 400i64 * 24i64 * AN_HOUR {
+        if j.latest(wall - span, wall, z) is .Some(before) {
+            if next <= before { return 0u64 }
+            return (((wall - before) * 8i64 + (next - before) / 2i64) / (next - before)).to_u64() % 8u64
+        }
+        span *= 8i64
+    }
+    0u64
+}
+
+/// A clock of five pixels, its hand one of eight ways.
+priv fn clock_rows(eighths: u64) -> Vec<str> {
+    let rows: Vec<str> = [".xxx.", "x...x", "x.x.x", "x...x", ".xxx."]
+    let (x, y): (u64, u64) = match eighths % 8u64 { 0u64 => (2u64, 1u64), 1u64 => (3u64, 1u64), 2u64 => (3u64, 2u64), 3u64 => (3u64, 3u64), 4u64 => (2u64, 3u64), 5u64 => (1u64, 3u64), 6u64 => (1u64, 2u64), _ => (1u64, 1u64) }
+    rows[y] = "${rows[y][0u64..x]}x${rows[y][x + 1u64..]}"
+    rows
+}
+
+pub fn draw_scheduled(m: Model, w: f32, mut v: ui.View<Msg>) {
+    let n: u64 = m.jobs.list.len()
+    if !m.jobs.on || n == 0u64 { return }
+    let p: view Palette = m.palette
+    let wall: i64 = m.wall.to_i64()
+    let press: ui.StyleId = v.style(ui.Style { hover_bg: .Some(ink(p.tab, 1.0)), radius: 5.0, clip_children: true })
+    let line: ui.StyleId = words(mut v, p.bar_text, m.look.detail_size, ui.FACE_REGULAR)
+    let faint: ui.StyleId = words(mut v, stand(mix(p.bar_text, p.bar, 0.35), p.bar, 3.0), m.look.detail_size, ui.FACE_REGULAR)
+    let title: ui.StyleId = words(mut v, stand(mix(p.bar_text, p.bar, 0.2), p.bar, 4.5), 9.0, ui.FACE_SEMIBOLD)
+    v.row("jobs-head", ui.Box { w: .Fill, h: .Fixed { pt: 28.0 }, align: .End, pad: ui.Insets { left: 6.0, right: 6.0, bottom: 5.0 } }) { mut v =>
+        fill(mut v, 6.0, 5.0, w - 12.0, 1.0, ink(p.bar_text, 0.14))
+        v.on_click(Msg.JobSpot(n))
+        v.text("t", "SCHEDULED", title)
+    }
+    let shown: u64 = if n > JOBS_LISTED { JOBS_LISTED - 1u64 } else { n }
+    for i in 0..shown {
+        let (said, mood): (str, Mood) = m.jobs.said(i, wall)
+        let paused: bool = match m.jobs.list[i].job { .Some(j) => j.paused, .None => true }
+        let tint: u32 = if mood == Mood.Idle { p.bar_text } else { stand(p.mood(mood), p.bar, 4.5) }
+        let note: ui.StyleId = words(mut v, tint, m.look.detail_size, ui.FACE_REGULAR)
+        let name: str = untrusted_text(m.jobs.list[i].name, 80u64)
+        v.row_at("job", i, ui.Box { style: press, w: .Fill, h: .Fixed { pt: JOB_H }, align: .Center, gap: 6.0, pad: ui.Insets { left: 28.0, right: 8.0 } }) { mut v =>
+            v.on_click(Msg.JobSpot(i))
+            v.describe(0u8, "Scheduled job $name, $said")
+            let turn: u64 = match m.jobs.list[i].job { .Some(j) => j.eighths(wall, m.jobs.zone), .None => 0u64 }
+            paint_rows(clock_rows(turn), 16.0, JOB_H / 2.0, 1.5, if paused { mix(p.bar, p.bar_text, 0.4) } else { tint }, p.bar, mut v)
+            let noted: f32 = v.measure_text(said, ui.Font.sized(m.look.detail_size, ui.FACE_REGULAR)) + 2.0
+            v.text_box("n", ui.tokens.fit(name, letters(w - 44.0 - noted, m.look.detail_size), .Right), .Fill, .Hug, if paused { faint } else { line })
+            v.text("s", said, note)
+        }
+    }
+    if shown < n {
+        v.row("jobs-more", ui.Box { style: press, w: .Fill, h: .Fixed { pt: JOB_H }, align: .Center, pad: ui.Insets { left: 28.0, right: 8.0 } }) { mut v =>
+            v.on_click(Msg.JobSpot(n))
+            v.text("t", "${n - shown} more", faint)
+        }
+    }
+}
+
+/// A click on one of them: to its run if it has one going, or to the section.
+pub fn go_to_job(mut app: App, i: u64, now: u64) needs { Desk } {
+    if i < app.m.jobs.list.len() {
+        let name: str = app.m.jobs.list[i].name.clone()
+        if app.m.jobs.history(name).runs.find_index(|r| r.is_live()) is .Some(k) {
+            reopen_run(mut app, name, k, now)
+            return
+        }
+    }
+    if !(app.m.panel.open && app.m.panel.sections[JOBS]) { run_action(mut app, .Section(JOBS), now) }
+}
+
+// ---- the foot
+
+pub fn draw_foot_icons(m: Model, press: ui.StyleId, mut v: ui.View<Msg>) {
+    let p: view Palette = m.palette
+    let art: Vec<(str, str, Msg, Vec<str>)> = []
+    if !m.news.is_empty() { art.push(("new", "What's new", Msg.News, [".xx...xx.", ".x.x.x.x.", "..xxxxx..", "xxxxxxxxx", "x...x...x", "xxxxxxxxx", ".x..x..x.", ".x..x..x.", ".xxxxxxx."])) }
+    art.push(("help", "Report a problem on GitHub", Msg.Help, [".xxxx.", "xx..xx", "....xx", "...xx.", "..xx..", "......", "..xx.."]))
+    art.push(("gear", "Settings", Msg.Gear, ["..x..x..", ".xxxxxx.", "xxx..xxx", ".x....x.", ".x....x.", "xxx..xxx", ".xxxxxx.", "..x..x.."]))
+    for (key, name, msg, rows) in art {
+        v.row(key, ui.Box { style: press, w: .Fixed { pt: FOOT_ICON }, h: .Fixed { pt: FOOT_ICON } }) { mut v =>
+            v.on_click(msg)
+            v.describe(0u8, name)
+            paint_rows(rows, FOOT_ICON / 2.0, FOOT_ICON / 2.0, 4.0 / 3.0, p.bar_text, p.bar, mut v)
+        }
+    }
+}
+
+test "what is new is the newest part of the changelog" {
+    let .Some((title, body)) = newest_part("# Changelog\n\n## 0.2.0 -- 2027-01-01\n\n- One\n- Two\n\n## 0.1.0\n\n- Old\n") else { assert false; return }
+    assert title == "0.2.0 · 2027-01-01" && body == "\n- One\n- Two\n\n"
+    assert newest_part("# Changelog\n") is .None && newest_part("") is .None
+}
+
+test "a clock's hand goes round" {
+    assert clock_rows(0u64) == [".xxx.", "x.x.x", "x.x.x", "x...x", ".xxx."]
+    assert clock_rows(2u64)[2u64] == "x.xxx" && clock_rows(5u64)[3u64] == "xx..x"
+}

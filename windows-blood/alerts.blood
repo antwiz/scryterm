@@ -1,0 +1,389 @@
+/// What calls the user: why a pane wants them, the strip along it that says how
+/// it stands, and the notification that brings them back to it.
+namespace scry
+
+/// What has happened in a pane that nobody has looked at yet.
+pub struct Alarm {
+    pub bell: bool = false,
+    /// What its program had to say, and how a command ended.
+    pub said: str = "",
+    pub broke: str = "",
+    pub ended: str = "",
+    /// It has printed.
+    pub fresh: bool = false,
+    /// An agent's turn has ended.
+    pub turned: bool = false,
+    /// When it last called, and whether that has still to be told.
+    pub at: u64 = 0u64,
+    pub raised: bool = false,
+    /// A burst of five, and one more a second: a program that does nothing but
+    /// ring must not flash the taskbar for ever.
+    priv left: f32 = 5.0,
+    priv filled: u64 = 0u64,
+    priv last: str = "",
+    priv last_at: u64 = 0u64,
+}
+
+pub fn Alarm.raise(mut a: Alarm, now: u64) {
+    a.at = now
+    a.left = std.f32.min(5.0, a.left + since(a.filled, now).to_f32() / 1_000_000_000.0)
+    a.filled = now
+    if a.left < 1.0 { return }
+    a.left -= 1.0
+    a.raised = true
+}
+
+pub fn Alarm.ring(mut a: Alarm, now: u64) {
+    a.bell = true
+    a.raise(now)
+}
+
+/// A program's own notification. The same one again so soon is not news.
+pub fn Alarm.hear(mut a: Alarm, title: str, body: str, now: u64) {
+    let (head, rest): (str, str) = (untrusted_text(title, 128u64), untrusted_text(body, 400u64))
+    a.said = if head.is_empty() { rest } else if rest.is_empty() { head } else { "$head: $rest" }
+    a.at = now
+    if a.said == a.last && since(a.last_at, now) < 5u64 * A_SECOND { return }
+    a.last = a.said.clone()
+    a.last_at = now
+    a.raise(now)
+}
+
+/// A command has ended where nobody was looking.
+pub fn Alarm.finish(mut a: Alarm, what: str, code: i64, now: u64) {
+    let name: str = if what.is_empty() { "Command" } else { untrusted_text(what, 120u64) }
+    if code == 0i64 {
+        a.ended = "$name finished"
+        return
+    }
+    a.broke = "$name exited $code"
+    a.raise(now)
+}
+
+/// The user has looked.
+pub fn Alarm.seen(mut a: Alarm) -> bool {
+    let any: bool = a.bell || a.fresh || a.turned || a.raised || !a.said.is_empty() || !a.broke.is_empty() || !a.ended.is_empty()
+    if any { a = Alarm { at: a.at, left: a.left, filled: a.filled, last: a.last.clone(), last_at: a.last_at } }
+    any
+}
+
+/// Whether anything in a pane is waiting for the user, a subagent included.
+pub fn Pane.is_blocked(p: Pane) -> bool {
+    if p.turn.mood == Mood.Waiting { return true }
+    for s in p.subs { if s.mood == Mood.Waiting { return true } }
+    false
+}
+
+pub fn Pane.is_calling(p: Pane) -> bool {
+    p.is_blocked() || p.alarm.bell || !p.alarm.said.is_empty() || !p.alarm.broke.is_empty() || (p.alarm.turned && p.turn.mood == Mood.Failed)
+}
+
+/// Why a pane wants the user, in one line, the most urgent reason first.
+pub fn Pane.reason(p: Pane) -> str {
+    let who: str = match p.agent { .Some(a) => agent_label(a.name), .None => "Program" }
+    if p.is_blocked() {
+        let need: str = match p.need { "permission" => "needs permission", "question" => "has a question", "auth" => "needs you to sign in", _ => "is waiting for you" }
+        let more: str = if p.wants.is_empty() { p.alarm.said.clone() } else { p.wants.clone() }
+        return if more.is_empty() { "$who $need" } else { "$who $need: $more" }
+    }
+    if p.alarm.turned && p.turn.mood == Mood.Failed { return "$who stopped with an error" }
+    if !p.alarm.broke.is_empty() { return p.alarm.broke.clone() }
+    if !p.alarm.said.is_empty() { return p.alarm.said.clone() }
+    if p.alarm.bell { return "Bell" }
+    if p.alarm.turned { return "$who replied" }
+    p.alarm.ended.clone()
+}
+
+/// The pane that called last, and how many are calling.
+pub fn Model.calling(m: Model) -> (Option<(u64, u64)>, u64) {
+    let (best, at, n): (Option<(u64, u64)>, u64, u64) = (.None, 0u64, 0u64)
+    for ti in 0..m.tabs.len() {
+        for pi in 0..m.tabs[ti].panes.len() {
+            let p: view Pane = m.tabs[ti].panes[pi]
+            if !p.is_calling() { continue }
+            n += 1u64
+            let when: u64 = std.num.max(p.alarm.at, if p.is_blocked() { p.since } else { 0u64 })
+            if best is .None || when > at {
+                best = .Some((ti, pi))
+                at = when
+            }
+        }
+    }
+    (best, n)
+}
+
+// ---- how a pane stands
+
+/// How far a program says it is, by OSC 9;4 or its own report.
+@derive(Copy)
+pub struct Gauge {
+    pub state: vt.ProgressState,
+    /// From 0 to 1, where it says.
+    pub done: Option<f32> = .None,
+}
+
+/// The strip along a pane: what it says, since when, and when the work before
+/// that began.
+@derive(Copy)
+pub struct Strip {
+    pub mood: Mood = Mood.Idle,
+    pub at: u64 = 0u64,
+    pub flash: bool = false,
+    pub worked: u64 = 0u64,
+}
+
+pub fn Pane.gauge_now(p: Pane) -> Option<Gauge> {
+    if p.percent is .Some(n) { return .Some(Gauge { state: .Normal, done: .Some(n.to_f32() / 100.0) }) }
+    p.gauge
+}
+
+pub fn Pane.stands(p: Pane) -> Mood {
+    if p.is_blocked() { return Mood.Waiting }
+    if p.agent is .Some(_) { return p.turn.mood }
+    if p.turn.mood == Mood.Failed { return Mood.Failed }
+    if p.busy || p.turn.mood == Mood.Working || p.gauge_now() is .Some(_) { return Mood.Working }
+    match p.code { .Some(c) => if c == 0i64 { Mood.Done } else { Mood.Failed }, .None => p.turn.mood }
+}
+
+pub fn Strip.show(mut s: Strip, next: Mood, seen: bool, now: u64) -> bool {
+    if s.mood == next { return false }
+    let was: Mood = s.mood
+    s.mood = next
+    s.at = now
+    if next == Mood.Working {
+        s.worked = now
+        return true
+    }
+    // What the user watched happen in under a second is no news to them.
+    s.flash = (was != Mood.Idle || next == Mood.Failed) && !(next == Mood.Done && seen && s.worked != 0u64 && since(s.worked, now) < A_SECOND)
+    s.worked = 0u64
+    true
+}
+
+priv const FLASH: u64 = 600u64 * MS
+priv const FADE: u64 = 1_400u64 * MS
+priv const SWEEP: u64 = 1_300u64 * MS
+/// A step of the strip's movement.
+priv const STRIDE: u64 = 40u64 * MS
+
+pub fn Strip.is_moving(s: Strip, sweeps: bool, now: u64) -> bool {
+    match s.mood {
+        .Working => sweeps,
+        .Waiting => true,
+        .Done | .Failed => s.flash && since(s.at, now) < FLASH + FADE,
+        .Idle => false,
+    }
+}
+
+/// Along the top of whatever is being drawn.
+pub fn draw_strip(m: Model, p: Pane, w: f32, under: u32, mut v: ui.View<Msg>) {
+    let s: Strip = p.strip
+    let age: u64 = since(s.at, m.now)
+    let c: u32 = match s.mood { .Working => m.palette.accent, .Waiting => m.palette.warn, .Done => m.palette.good, _ => m.palette.bad }
+    let bar: f32 = 2.0
+    match s.mood {
+        .Idle => {}
+        .Working => {
+            if p.gauge_now() is .Some(g) && g.done is .Some(d) {
+                fill(mut v, 0.0, 0.0, w * std.f32.max(0.0, std.f32.min(1.0, d)), bar, ink(c, 1.0))
+                return
+            }
+            if m.calm {
+                fill(mut v, 0.0, 0.0, w, bar, ink(mix(under, c, 0.45), 1.0))
+                return
+            }
+            let t: f32 = (age % SWEEP).to_f32() / SWEEP.to_f32()
+            let eased: f32 = t * t * (3.0 - 2.0 * t)
+            let long: f32 = std.f32.max(40.0, w * 0.28)
+            let x: f32 = eased * (w + long) - long
+            let (from, to): (f32, f32) = (std.f32.max(0.0, x), std.f32.min(w, x + long))
+            if to > from { fill(mut v, from, 0.0, to - from, bar, ink(c, 1.0)) }
+        }
+        .Waiting => {
+            let t: f32 = (age % (1_800u64 * MS)).to_f32() / (900u64 * MS).to_f32()
+            let much: f32 = if m.calm { 1.0 } else { 1.0 - 0.75 * (if t < 1.0 { t } else { 2.0 - t }) }
+            fill(mut v, 0.0, 0.0, w, bar, ink(mix(under, c, much), 1.0))
+        }
+        .Done | .Failed => {
+            let rest: f32 = if s.mood == Mood.Failed { 0.35 } else { 0.0 }
+            let gone: f32 = if !s.flash { 1.0 } else if age < FLASH { 0.0 } else { std.f32.min(1.0, (age - FLASH).to_f32() / FADE.to_f32()) }
+            let much: f32 = 1.0 + (rest - 1.0) * gone
+            if much > 0.01 { fill(mut v, 0.0, 0.0, w, bar, ink(mix(under, c, much), 1.0)) }
+        }
+    }
+}
+
+/// The strips of panes with no header above them to draw them.
+pub fn draw_strips(m: Model, mut v: ui.View<Msg>) {
+    if m.look.heads && !m.look.heads_below { return }
+    for s in m.shown(m.active) {
+        let .Some(i) = m.tabs[m.active].panes.find_index(|q| q.id == s.pane) else { continue }
+        let p: view Pane = m.tabs[m.active].panes[i]
+        if !p.is_shell() || p.strip.mood == Mood.Idle { continue }
+        v.row_at("strip", s.pane, ui.Box { w: .Fill, h: .Fill, pad: at(s.area) }) { mut v =>
+            v.row("in", ui.Box { w: .Fixed { pt: s.area.w }, h: .Fixed { pt: 2.0 } }) { mut v => draw_strip(m, p, s.area.w, m.palette.page, mut v) }
+        }
+    }
+}
+
+/// How the theme draws how far a tab's work is, and how thick that is.
+@derive(Copy)
+pub struct Track {
+    pub colour: Option<u32> = .None,
+    pub ground: Option<u32> = .None,
+    pub thick: f32 = 2.0,
+    pub much: f32 = 1.0,
+}
+
+pub fn read_tracks(s: Sheet) -> [Track; 4] {
+    let out: [Track; 4] = [Track {}, Track {}, Track {}, Track {}]
+    let names: [str; 4] = ["progress", "progress:indeterminate", "progress:failed", "progress:paused"]
+    for i in 0..4u64 {
+        let rules: Vec<str> = [names[i].clone(), "progress"]
+        out[i] = Track {
+            colour: match s.ink(rules, "color") { .Some(c) => .Some(c), .None => if i == 2u64 { .Some(0xff3b30u32) } else if i == 3u64 { .Some(0xffcc00u32) } else { .None } },
+            ground: s.ink(rules, "background"),
+            thick: s.number(rules, "thickness", 2.0, 0.0, 8.0),
+            much: s.number(rules, "opacity", if i == 1u64 { 0.35 } else { 1.0 }, 0.0, 1.0),
+        }
+    }
+    out
+}
+
+pub fn Tab.gauge(t: Tab) -> Option<Gauge> {
+    for p in t.panes { if p.gauge_now() is .Some(g) { return .Some(g) } }
+    .None
+}
+
+pub fn draw_gauge(m: Model, t: Tab, w: f32, h: f32, under: u32, mut v: ui.View<Msg>) {
+    let .Some(g) = t.gauge() else { return }
+    let i: u64 = match g.state { .Hidden => return, .Normal => 0u64, .Indeterminate => 1u64, .Error => 2u64, .Paused => 3u64 }
+    let k: Track = m.skin.tracks[i]
+    if k.thick <= 0.0 { return }
+    let y: f32 = if m.look.tabs == Side.Bottom { 0.0 } else { h - k.thick }
+    if k.ground is .Some(c) { fill(mut v, 0.0, y, w, k.thick, ink(c, 1.0)) }
+    let done: f32 = if i == 1u64 { 1.0 } else { g.done ?? 1.0 }
+    fill(mut v, 0.0, y, w * std.f32.max(0.0, std.f32.min(1.0, done)), k.thick, ink(mix(under, k.colour ?? m.palette.accent, k.much), 1.0))
+}
+
+// ---- on every turn
+
+/// Follows each pane's strip, and draws again while one in view moves.
+pub fn follow_strips(mut app: App, now: u64) {
+    let moving: bool = false
+    for ti in 0..app.m.tabs.len() {
+        for pi in 0..app.m.tabs[ti].panes.len() {
+            let seen: bool = app.in_use(ti, pi)
+            let next: Mood = app.m.tabs[ti].panes[pi].stands()
+            if app.m.tabs[ti].panes[pi].strip.show(next, seen, now) { app.m.dirty = true }
+            if ti != app.m.active { continue }
+            let p: view Pane = app.m.tabs[ti].panes[pi]
+            let sweeps: bool = match p.gauge_now() { .Some(g) => g.done is .None, .None => true }
+            if p.is_shell() && p.strip.is_moving(sweeps, now) { moving = true }
+        }
+    }
+    if moving && !app.m.calm && !app.hidden && now / STRIDE != app.m.now / STRIDE { app.m.dirty = true }
+}
+
+// ---- notifications
+
+pub extern service Ears {
+    fn make(more: u32, @ptr class: [u16], name: u64, style: u32, x: i32, y: i32, w: i32, h: i32, parent: u64, menu: u64, module: u64, with: u64) -> u64 = "CreateWindowExW"
+    fn plain(window: u64, msg: u32, w: u64, l: i64) -> i64 = "DefWindowProcW"
+    fn end(window: u64) -> i32 = "DestroyWindow"
+    fn is_small(window: u64) -> i32 = "IsIconic"
+    fn show(window: u64, how: i32) -> i32 = "ShowWindow"
+    @c_symbol("scry_hears")
+    fn hears() -> std.ffi.CFn<fn(u64, u32, u64, i64) -> i64>
+}
+
+/// What Windows sends of a notification, or of the icon it hangs from.
+pub const NOTICE_MSG: u32 = 0x8001u32
+
+/// The window that hears of clicks on a notification. It keeps that there was
+/// one in the number Windows keeps for each window.
+@c_fn("scry_hears")
+pub fn hears(window: u64, msg: u32, w: u64, l: i64) -> i64 needs { Windows, Ears } {
+    if msg != NOTICE_MSG { return Ears.plain(window, msg, w, l) }
+    let what: i64 = l & 0xFFFFi64
+    if what == 0x405i64 || what == 0x202i64 { let _ = Windows.set_style(window, -21i32, 1i64) }
+    0i64
+}
+
+/// A window of no size, for messages alone.
+pub fn make_ear() -> u64 needs { Windows, Ears } {
+    let class: Vec<u16> = std.sys.utf8_to_utf16_nul("STATIC")
+    let ear: u64 = Ears.make(0u32, class, 0u64, 0u32, 0i32, 0i32, 0i32, 0i32, 0xFFFF_FFFF_FFFF_FFFDu64, 0u64, Windows.module(0u64), 0u64)
+    if ear != 0u64 { let _ = Windows.set_style(ear, -4i32, Ears.hears().raw().to_i64()) }
+    ear
+}
+
+/// Tells the user of something in a pane they are not looking at, or with no
+/// pane of something else. One at a time: the newest takes the place of the last.
+pub fn announce(mut app: App, title: str, text: str, pane: u64, now: u64) needs { Desk } {
+    if !app.settings.notify { return }
+    app.noticed_pane = pane
+    app.noticed_at = now
+    if app.headless {
+        app.m.noticed.push("$title | $text")
+        return
+    }
+    if app.window == 0u64 { return }
+    if !app.m.focused { let _ = Windows.flash(app.window, 1i32) }
+    if app.ear == 0u64 { app.ear = make_ear() }
+    show_notice(if app.ear == 0u64 { app.window } else { app.ear }, title, text)
+}
+
+pub fn drop_notice(mut app: App) needs { Desk } {
+    if app.noticed_at == 0u64 { return }
+    app.noticed_at = 0u64
+    app.noticed_pane = 0u64
+    if !app.headless { clear_notice(if app.ear == 0u64 { app.window } else { app.ear }) }
+}
+
+/// Brings forward the pane of a notification that was clicked.
+priv fn hear_click(mut app: App, now: u64) needs { Desk } {
+    if app.ear == 0u64 || Windows.style(app.ear, -21i32) == 0i64 { return }
+    let _ = Windows.set_style(app.ear, -21i32, 0i64)
+    let pane: u64 = app.noticed_pane
+    drop_notice(mut app)
+    if app.hidden {
+        app.hidden = false
+        app.sh.set_visible(true)
+    }
+    if app.window != 0u64 {
+        if Ears.is_small(app.window) != 0i32 { let _ = Ears.show(app.window, 9i32) }
+        let _ = Windows.come_forward(app.window)
+    }
+    if app.m.find(pane) is .Some((ti, pi)) { go(mut app, ti, pi, now) }
+}
+
+/// Tells of what has called since the last turn, and takes back what has been
+/// seen.
+pub fn heed_alarms(mut app: App, now: u64) needs { Desk } {
+    hear_click(mut app, now)
+    let tell: Option<(u64, str, str)> = .None
+    let found: bool = false
+    for ti in 0..app.m.tabs.len() {
+        for pi in 0..app.m.tabs[ti].panes.len() {
+            let seen: bool = app.in_use(ti, pi)
+            let id: u64 = app.m.tabs[ti].panes[pi].id
+            if id == app.noticed_pane { found = true }
+            if seen {
+                if app.m.tabs[ti].panes[pi].alarm.seen() { app.m.dirty = true }
+                if id == app.noticed_pane { drop_notice(mut app) }
+                continue
+            }
+            if !app.m.tabs[ti].panes[pi].alarm.raised { continue }
+            app.m.tabs[ti].panes[pi].alarm.raised = false
+            app.m.dirty = true
+            let p: view Pane = app.m.tabs[ti].panes[pi]
+            let why: str = p.reason()
+            if !why.is_empty() { tell = .Some((id, why, if p.dir.is_empty() { p.name() } else { short_dir(p.dir, 80u64) })) }
+        }
+    }
+    if tell is .Some((id, why, place)) { announce(mut app, why, place, id, now) } else if app.noticed_at != 0u64 {
+        let gone: bool = app.noticed_pane != 0u64 && !found
+        if gone || (app.noticed_pane == 0u64 && app.m.focused && since(app.noticed_at, now) > 10u64 * A_SECOND) { drop_notice(mut app) }
+    }
+}

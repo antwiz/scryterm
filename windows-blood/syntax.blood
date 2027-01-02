@@ -1,0 +1,411 @@
+/// Colours for source, a line at a time: a table of how each language writes
+/// comments and strings and which words are its own, and a scanner, not a
+/// parser. The rare construct it misreads stays readable, since nothing but
+/// colour depends on it.
+namespace scry
+
+@derive(Copy, Eq, Show)
+pub enum Ink { Comment, Text, Number, Keyword, Literal, Kind, Attribute, Property, Heading, Emphasis, Strong, Code, Link, Marker, Quote }
+
+@derive(Copy, Eq, Show)
+pub struct Token {
+    pub from: u64,
+    pub to: u64,
+    pub ink: Ink,
+}
+
+@derive(Copy, Eq, Show)
+pub enum Family { Code, Markdown, Data, Markup }
+
+/// Something with a beginning and an end: a block comment or a string.
+pub struct Delim {
+    open: str,
+    close: str,
+    comment: bool,
+    escapes: bool,
+    /// Whether it may run past the end of a line.
+    long: bool,
+}
+
+pub struct Language {
+    pub name: str,
+    pub family: Family = .Code,
+    lines: Vec<str>,
+    /// Longest opener first, so that `"""` is not an empty string.
+    delims: Vec<Delim>,
+    /// With a space around each.
+    words: str = "",
+    literals: str = "",
+    /// Whether a capitalised word is a type.
+    types: bool = false,
+    sigils: str = "",
+    /// Whether a comment begins only after a space, as in a shell.
+    spaced: bool = false,
+    /// Whether its words are the same in any case.
+    any_case: bool = false,
+}
+
+pub const COLOUR_MAX: u64 = 2_000_000u64
+
+priv const C_WORDS: str = " auto break case char const continue default do double else enum extern float for goto if inline int long register restrict return short signed sizeof static struct switch typedef union unsigned void volatile while bool class namespace template typename public private protected virtual override new delete this using constexpr noexcept nullptr try catch throw operator friend explicit mutable static_cast dynamic_cast reinterpret_cast const_cast self super id instancetype "
+priv const SWIFT_WORDS: str = " actor any as associatedtype async await break case catch class consume continue convenience default defer deinit didSet do dynamic else enum extension fallthrough fileprivate final for func get guard if import in indirect init inout internal is isolated lazy let mutating nonisolated nonmutating open operator optional override package precedencegroup private protocol public repeat required rethrows return self Self set some static struct subscript super switch throw throws try typealias unowned var weak where while willSet "
+priv const JS_WORDS: str = " async await break case catch class const continue debugger default delete do else export extends finally for from function get if import in instanceof let new of return set static super switch this throw try typeof var void while with yield as type interface enum implements private protected public readonly declare namespace abstract keyof satisfies infer is "
+priv const PYTHON_WORDS: str = " and as assert async await break class continue def del elif else except finally for from global if import in is lambda match case nonlocal not or pass raise return try while with yield self cls "
+priv const GO_WORDS: str = " break case chan const continue default defer else fallthrough for func go goto if import interface map package range return select struct switch type var any error string int int64 int32 uint uint64 byte rune bool float64 float32 "
+priv const RUST_WORDS: str = " as async await break const continue crate dyn else enum extern fn for if impl in let loop match mod move mut pub ref return self Self static struct super trait type unsafe use where while i8 i16 i32 i64 u8 u16 u32 u64 usize isize f32 f64 bool char str "
+priv const BLOOD_WORDS: str = " as bundle catch const defer else enum extern fails fn for from if in interface is let loop match move mut namespace needs priv provide pub requires return service struct test try type view while with i8 i16 i32 i64 u8 u16 u32 u64 f32 f64 bool str "
+priv const JAVA_WORDS: str = " abstract boolean break byte case catch char class const continue default do double else enum extends final finally float for if implements import instanceof int interface long native new package private protected public return short static super switch synchronized this throw throws try void volatile while var val fun object when is in data sealed override open companion suspend lateinit "
+priv const CSHARP_WORDS: str = " abstract as async await base bool break byte case catch char checked class const continue decimal default delegate do double else enum event explicit extern finally fixed float for foreach get if implicit in init int interface internal is lock long namespace new object operator out override params partial private protected public readonly record ref required return sbyte sealed set short sizeof static string struct switch this throw try typeof uint ulong unchecked unsafe ushort using value var virtual void volatile when where while with yield "
+priv const RUBY_WORDS: str = " alias and begin break case class def do else elsif end ensure for if in module next not or redo rescue retry return self super then undef unless until when while yield require attr_reader attr_accessor private protected public "
+priv const SHELL_WORDS: str = " if then else elif fi case esac for while until do done in function return local export readonly declare typeset unset set source alias exit shift trap eval exec echo printf cd test "
+priv const POWER_WORDS: str = " begin break catch class continue data do dynamicparam else elseif end enum exit filter finally for foreach from function hidden if in param process return static switch throw trap try until using while "
+priv const BATCH_WORDS: str = " call cd choice cls copy del dir do echo else endlocal errorlevel exist exit for goto if in md mkdir move not pause popd pushd rd ren rmdir set setlocal shift start title type "
+priv const PHP_WORDS: str = " abstract and array as break case catch class clone const continue declare default do echo else elseif enum extends final finally fn for foreach function global if implements include instanceof interface match namespace new or private protected public readonly require require_once return static switch throw trait try use var while yield "
+priv const SQL_WORDS: str = " select from where insert into values update set delete create table drop alter add index join left right inner outer on as and or not null is in group by order having limit offset primary key foreign references default unique distinct union case when then else end begin commit rollback with returning "
+priv const LUA_WORDS: str = " and break do else elseif end for function goto if in local not or repeat return then until while "
+priv const ZIG_WORDS: str = " const var fn pub return if else while for switch struct enum union error try catch defer errdefer comptime inline export extern test break continue orelse and or usingnamespace anytype void bool u8 u16 u32 u64 usize i32 i64 f32 f64 "
+priv const MAKE_WORDS: str = " include ifeq ifneq ifdef ifndef else endif define endef export "
+priv const CSS_WORDS: str = " important media import supports keyframes font-face root hover focus active before after "
+
+priv fn block(open: str, close: str) -> Delim { Delim { open: open.clone(), close: close.clone(), comment: true, escapes: false, long: true } }
+
+priv fn quote(mark: str, escapes: bool, long: bool) -> Delim { Delim { open: mark.clone(), close: mark.clone(), comment: false, escapes, long } }
+
+priv fn slashes(name: str, words: str, strings: Vec<Delim>) -> Language {
+    let delims: Vec<Delim> = [block("/*", "*/")]
+    for d in strings { delims.push(Delim { open: d.open.clone(), close: d.close.clone(), ..d }) }
+    Language { name: name.clone(), lines: ["//"], delims, words: words.clone(), literals: " true false null nil undefined None Some Ok Err NULL nullptr YES NO NaN Infinity iota ", types: true, sigils: "@#" }
+}
+
+priv fn hashes(name: str, words: str, strings: Vec<Delim>) -> Language {
+    let l: Language = slashes(name, words, strings)
+    l.lines = ["#"]
+    let _ = l.delims.try_remove(0u64)
+    l
+}
+
+pub fn plain_language() -> Language { Language { name: "Plain text", lines: [], delims: [] } }
+
+/// The language of a file, by its name, or of a fence in Markdown, by its hint.
+pub fn language_of(file: str) -> Language {
+    let low: str = std.text.ascii_lower_str(file)
+    let dot: u64 = std.text.rfind(low, ".") ?? low.len()
+    let ext: str = if dot < low.len() { low[dot + 1u64..].clone() } else { low.clone() }
+    let both: Vec<Delim> = [quote("\"", true, false), quote("'", true, false)]
+    match ext {
+        "swift" => return slashes("Swift", SWIFT_WORDS, [quote("\"\"\"", true, true), quote("\"", true, false)]),
+        "c" | "h" | "cc" | "cpp" | "cxx" | "hpp" | "hh" | "hxx" | "m" | "mm" | "metal" | "hlsl" | "glsl" | "c++" => return slashes("C", C_WORDS, both),
+        "js" | "jsx" | "mjs" | "cjs" | "ts" | "tsx" | "mts" | "cts" | "javascript" | "typescript" => return slashes("JavaScript", JS_WORDS, [quote("`", true, true), quote("\"", true, false), quote("'", true, false)]),
+        "go" | "golang" => return slashes("Go", GO_WORDS, [quote("`", false, true), quote("\"", true, false), quote("'", true, false)]),
+        "rs" | "rust" => return slashes("Rust", RUST_WORDS, [quote("\"", true, true)]),
+        "blood" => return slashes("Blood", BLOOD_WORDS, [quote("\"", true, false)]),
+        "java" | "kt" | "kts" | "kotlin" => return slashes("Java", JAVA_WORDS, [quote("\"\"\"", true, true), quote("\"", true, false), quote("'", true, false)]),
+        "cs" | "csx" | "csharp" => return slashes("C#", CSHARP_WORDS, both),
+        "php" => return slashes("PHP", PHP_WORDS, both),
+        "zig" | "zon" => return slashes("Zig", ZIG_WORDS, both),
+        "css" | "scss" | "sass" | "less" => {
+            let l: Language = slashes("CSS", CSS_WORDS, both)
+            l.types = false
+            l.sigils = "@$"
+            return l
+        }
+        "json" | "jsonc" | "jsonl" | "json5" => {
+            let l: Language = slashes("JSON", "", [quote("\"", true, false)])
+            l.family = .Data
+            l.types = false
+            return l
+        }
+        "py" | "pyi" | "python" => return hashes("Python", PYTHON_WORDS, [quote("\"\"\"", true, true), quote("'''", true, true), quote("\"", true, false), quote("'", true, false)]),
+        "rb" | "rake" | "gemspec" | "ruby" | "gemfile" | "rakefile" => return hashes("Ruby", RUBY_WORDS, both),
+        "sh" | "bash" | "zsh" | "fish" | "ksh" | "shell" | "console" | "dockerfile" | "env" | "gitignore" | "gitattributes" | "bashrc" | "zshrc" | "profile" => {
+            let l: Language = hashes("Shell", SHELL_WORDS, [quote("\"", true, true), quote("'", false, true)])
+            l.types = false
+            l.sigils = "$"
+            l.spaced = true
+            return l
+        }
+        "ps1" | "psm1" | "psd1" | "powershell" => {
+            let l: Language = hashes("PowerShell", POWER_WORDS, [quote("\"", false, true), quote("'", false, true)])
+            try { l.delims.insert(0u64, block("<#", "#>"))? } catch { std.NotFound { .. } => {} }
+            l.types = false
+            l.sigils = "$"
+            l.any_case = true
+            return l
+        }
+        "bat" | "cmd" => return Language { name: "Batch", lines: ["::", "rem ", "REM "], delims: [quote("\"", false, false)], words: BATCH_WORDS, sigils: "%", any_case: true },
+        "yaml" | "yml" => return Language { name: "YAML", family: .Data, lines: ["#"], delims: both, literals: " true false null yes no on off ", spaced: true },
+        "toml" | "ini" | "cfg" | "conf" | "config" | "editorconfig" => return Language { name: "TOML", family: .Data, lines: ["#", ";"], delims: [quote("\"\"\"", true, true), quote("'''", false, true), quote("\"", true, false), quote("'", false, false)], literals: " true false ", spaced: true },
+        "html" | "htm" | "xml" | "svg" | "xaml" | "csproj" | "plist" | "vue" | "svelte" => return Language { name: "HTML", family: .Markup, lines: [], delims: [block("<!--", "-->")] },
+        "sql" => return Language { name: "SQL", lines: ["--"], delims: [block("/*", "*/"), quote("'", false, true)], words: SQL_WORDS, literals: " true false ", any_case: true },
+        "lua" => return Language { name: "Lua", lines: ["--"], delims: [block("--[[", "]]"), quote("\"", true, false), quote("'", true, false)], words: LUA_WORDS, literals: " true false nil " },
+        "makefile" | "mk" | "make" | "gnumakefile" => {
+            let l: Language = hashes("Makefile", MAKE_WORDS, both)
+            l.types = false
+            l.sigils = "$"
+            l.spaced = true
+            return l
+        }
+        "md" | "markdown" | "mdx" | "mdown" => return Language { name: "Markdown", family: .Markdown, lines: [], delims: [] },
+        _ => {}
+    }
+    plain_language()
+}
+
+/// The end of a delimited run whose inside begins at `from`, and whether it
+/// closes on this line.
+priv fn close_of(line: str, from: u64, d: Delim) -> (u64, bool) {
+    let i: u64 = from
+    while i < line.len() {
+        if d.escapes && line.byte(i) == '\\' {
+            i += 2u64
+            continue
+        }
+        if std.text.matches_at(line, i, d.close) { return (i + d.close.len(), true) }
+        i += 1u64
+    }
+    (line.len(), false)
+}
+
+priv fn is_start(b: u8) -> bool { is_word_byte(b) && !(b >= '0' && b <= '9') }
+
+/// Reads one line. `state` is what it begins inside, 0 for nothing, and what
+/// the next begins inside comes back. `out` gets the colours if `paint`.
+pub fn read_line(l: Language, line: str, state: u8, paint: bool, mut out: Vec<Token>) -> u8 {
+    if l.family == Family.Markdown { return read_markdown(line, state, paint, mut out) }
+    let n: u64 = line.len()
+    let i: u64 = 0u64
+    let inside: u8 = state
+    if inside > 0u8 && inside.to_u64() <= l.delims.len() {
+        let d: view Delim = l.delims[inside.to_u64() - 1u64]
+        let (end, closed): (u64, bool) = close_of(line, 0u64, d)
+        if paint && end > 0u64 { out.push(Token { from: 0u64, to: end, ink: if d.comment { .Comment } else { .Text } }) }
+        if !closed { return inside }
+        i = end
+    }
+    let tag: bool = false
+    while i < n {
+        let b: u8 = line.byte(i)
+        let hit: Option<u64> = .None
+        for k in 0..l.delims.len() {
+            if hit is .None && std.text.matches_at(line, i, l.delims[k].open) { hit = .Some(k) }
+        }
+        // An apostrophe inside a word is English.
+        if b == '\'' && i > 0u64 && is_word_byte(line.byte(i - 1u64)) && (l.family != Family.Code || l.spaced) { hit = .None }
+        if hit is .Some(k) {
+            let d: view Delim = l.delims[k]
+            let (end, closed): (u64, bool) = close_of(line, i + d.open.len(), d)
+            if paint {
+                let after: u64 = end
+                while after < n && (line.byte(after) == ' ' || line.byte(after) == '\t') { after += 1u64 }
+                let key: bool = l.family == Family.Data && d.open == "\"" && after < n && line.byte(after) == ':'
+                out.push(Token { from: i, to: end, ink: if d.comment { .Comment } else if key { .Property } else { .Text } })
+            }
+            if !closed && d.long { return (k + 1u64).to_u8() }
+            i = end
+            continue
+        }
+        let comment: bool = false
+        for m in l.lines {
+            if std.text.matches_at(line, i, m) && (!l.spaced || i == 0u64 || line.byte(i - 1u64) == ' ' || line.byte(i - 1u64) == '\t') { comment = true }
+        }
+        if comment {
+            if paint { out.push(Token { from: i, to: n, ink: .Comment }) }
+            break
+        }
+        if !paint {
+            i += 1u64
+            continue
+        }
+        if l.family == Family.Markup {
+            if b == '<' {
+                tag = true
+                let from: u64 = i
+                i += 1u64
+                if i < n && (line.byte(i) == '/' || line.byte(i) == '!' || line.byte(i) == '?') { i += 1u64 }
+                let name: u64 = i
+                while i < n && (is_word_byte(line.byte(i)) || line.byte(i) == '-' || line.byte(i) == ':' || line.byte(i) == '.') { i += 1u64 }
+                if i > name { out.push(Token { from, to: i, ink: .Keyword }) }
+                continue
+            }
+            if b == '>' { tag = false }
+            if b == '"' && tag {
+                let from: u64 = i
+                i += 1u64
+                while i < n && line.byte(i) != '"' { i += 1u64 }
+                i = std.num.min(n, i + 1u64)
+                out.push(Token { from, to: i, ink: .Text })
+                continue
+            }
+            if is_start(b) {
+                let from: u64 = i
+                while i < n && (is_word_byte(line.byte(i)) || line.byte(i) == '-' || line.byte(i) == ':') { i += 1u64 }
+                if i < n && line.byte(i) == '=' { out.push(Token { from, to: i, ink: .Property }) }
+                continue
+            }
+            i += 1u64
+            continue
+        }
+        if b >= '0' && b <= '9' && (i == 0u64 || !is_word_byte(line.byte(i - 1u64))) {
+            let from: u64 = i
+            while i < n && (is_word_byte(line.byte(i)) || (line.byte(i) == '.' && i + 1u64 < n && line.byte(i + 1u64) >= '0' && line.byte(i + 1u64) <= '9')) { i += 1u64 }
+            out.push(Token { from, to: i, ink: .Number })
+            continue
+        }
+        let next: u8 = if i + 1u64 < n { line.byte(i + 1u64) } else { 0u8 }
+        if b < 128u8 && l.sigils.contains(std.text.from_scalar(b.to_u32())) && (is_start(next) || (b == '$' && next == '{')) {
+            let from: u64 = i
+            i += 1u64
+            if line.byte(i) == '{' {
+                while i < n && line.byte(i) != '}' { i += 1u64 }
+                i = std.num.min(n, i + 1u64)
+            } else {
+                while i < n && is_word_byte(line.byte(i)) { i += 1u64 }
+            }
+            out.push(Token { from, to: i, ink: .Attribute })
+            continue
+        }
+        if is_start(b) {
+            let from: u64 = i
+            while i < n && (is_word_byte(line.byte(i)) || (l.family == Family.Data && (line.byte(i) == '-' || line.byte(i) == '.'))) { i += 1u64 }
+            let word: str = line[from..i].clone()
+            if l.any_case { word = std.text.ascii_lower_str(word) }
+            let gap: u64 = i
+            while gap < n && line.byte(gap) == ' ' { gap += 1u64 }
+            if l.family == Family.Data && gap < n && (line.byte(gap) == ':' || line.byte(gap) == '=') && only_dashes(line, from) {
+                out.push(Token { from, to: i, ink: .Property })
+            } else if l.words.contains(" $word ") {
+                out.push(Token { from, to: i, ink: .Keyword })
+            } else if l.literals.contains(" $word ") {
+                out.push(Token { from, to: i, ink: .Literal })
+            } else if l.types && word.len() > 1u64 && word.byte(0u64) >= 'A' && word.byte(0u64) <= 'Z' {
+                out.push(Token { from, to: i, ink: .Kind })
+            }
+            continue
+        }
+        if l.family == Family.Data && b == '[' && line[0u64..i].trim().is_empty() && line.trim().ends_with("]") && l.name == "TOML" {
+            out.push(Token { from: i, to: n, ink: .Heading })
+            break
+        }
+        i += 1u64
+    }
+    0u8
+}
+
+/// Whether a line has only spaces and a list's dashes before `to`.
+priv fn only_dashes(line: str, to: u64) -> bool {
+    for i in 0..to {
+        if line.byte(i) != ' ' && line.byte(i) != '-' { return false }
+    }
+    true
+}
+
+// ---- Markdown
+
+/// How many `#` a heading has, or 0.
+pub fn heading_of(line: str) -> u64 {
+    let n: u64 = 0u64
+    while n < line.len() && line.byte(n) == '#' { n += 1u64 }
+    if n > 0u64 && n <= 6u64 && (n == line.len() || line.byte(n) == ' ') { n } else { 0u64 }
+}
+
+pub fn is_fence(line: str) -> bool {
+    let t: str = line.trim()
+    t.starts_with("```") || t.starts_with("~~~")
+}
+
+/// Where a list item's marker is, and where its text begins.
+pub fn item_of(line: str) -> Option<(u64, u64)> {
+    let i: u64 = 0u64
+    while i < line.len() && (line.byte(i) == ' ' || line.byte(i) == '\t') { i += 1u64 }
+    let from: u64 = i
+    if i < line.len() && (line.byte(i) == '-' || line.byte(i) == '*' || line.byte(i) == '+') { i += 1u64 } else {
+        while i < line.len() && line.byte(i) >= '0' && line.byte(i) <= '9' { i += 1u64 }
+        if i == from || i >= line.len() || (line.byte(i) != '.' && line.byte(i) != ')') { return .None }
+        i += 1u64
+    }
+    if i >= line.len() || line.byte(i) != ' ' { return .None }
+    .Some((from, i + 1u64))
+}
+
+/// A part of a line with a look of its own, and the marks around it that only
+/// say so: `**bold**` is from 2 to 6 of 0 to 8.
+@derive(Copy, Eq, Show)
+pub struct Span {
+    pub from: u64,
+    pub to: u64,
+    pub inner: u64,
+    pub inner_end: u64,
+    pub ink: Ink,
+}
+
+priv fn run_of(line: str, at: u64, mark: str, ink: Ink) -> Option<Span> {
+    if !std.text.matches_at(line, at, mark) { return .None }
+    let inner: u64 = at + mark.len()
+    if inner >= line.len() || line.byte(inner) == ' ' || line.byte(inner) == mark.byte(0u64) { return .None }
+    // `snake_case_names` are not emphasis.
+    if mark.byte(0u64) == '_' && at > 0u64 && is_word_byte(line.byte(at - 1u64)) { return .None }
+    let end: u64 = std.text.find_from(line, mark, inner) ?? line.len()
+    if end == line.len() || line.byte(end - 1u64) == ' ' { return .None }
+    if mark.byte(0u64) == '_' && end + mark.len() < line.len() && is_word_byte(line.byte(end + mark.len())) { return .None }
+    .Some(Span { from: at, to: end + mark.len(), inner, inner_end: end, ink })
+}
+
+pub fn spans_of(line: str, from: u64) -> Vec<Span> {
+    let out: Vec<Span> = []
+    let i: u64 = from
+    while i < line.len() {
+        let b: u8 = line.byte(i)
+        let hit: Option<Span> = .None
+        if b == '\\' {
+            i += 2u64
+            continue
+        }
+        if b == '`' {
+            let end: u64 = std.text.find_from(line, "`", i + 1u64) ?? line.len()
+            if end < line.len() && end > i + 1u64 { hit = .Some(Span { from: i, to: end + 1u64, inner: i + 1u64, inner_end: end, ink: .Code }) }
+        } else if b == '*' || b == '_' {
+            let two: str = if b == '*' { "**" } else { "__" }
+            hit = run_of(line, i, two, .Strong)
+            if hit is .None { hit = run_of(line, i, if b == '*' { "*" } else { "_" }, .Emphasis) }
+        } else if b == '[' || (b == '!' && i + 1u64 < line.len() && line.byte(i + 1u64) == '[') {
+            let open: u64 = if b == '!' { i + 1u64 } else { i }
+            let mid: u64 = std.text.find_from(line, "](", open) ?? line.len()
+            let end: u64 = if mid < line.len() { std.text.find_from(line, ")", mid) ?? line.len() } else { line.len() }
+            if end < line.len() && mid > open + 1u64 { hit = .Some(Span { from: i, to: end + 1u64, inner: open + 1u64, inner_end: mid, ink: .Link }) }
+        } else if b == '<' && (std.text.matches_at(line, i + 1u64, "http://") || std.text.matches_at(line, i + 1u64, "https://")) {
+            let end: u64 = std.text.find_from(line, ">", i) ?? line.len()
+            if end < line.len() { hit = .Some(Span { from: i, to: end + 1u64, inner: i + 1u64, inner_end: end, ink: .Link }) }
+        }
+        if hit is .Some(s) {
+            out.push(s)
+            i = s.to
+        } else {
+            i += 1u64
+        }
+    }
+    out
+}
+
+priv fn read_markdown(line: str, state: u8, paint: bool, mut out: Vec<Token>) -> u8 {
+    let n: u64 = line.len()
+    if is_fence(line) || state == 1u8 {
+        if paint && n > 0u64 { out.push(Token { from: 0u64, to: n, ink: .Code }) }
+        return if is_fence(line) { 1u8 - state } else { state }
+    }
+    if !paint { return 0u8 }
+    if heading_of(line) > 0u64 {
+        out.push(Token { from: 0u64, to: n, ink: .Heading })
+        return 0u8
+    }
+    if line.trim().starts_with(">") {
+        out.push(Token { from: 0u64, to: n, ink: .Quote })
+        return 0u8
+    }
+    let from: u64 = 0u64
+    if item_of(line) is .Some((a, b)) {
+        out.push(Token { from: a, to: b - 1u64, ink: .Marker })
+        from = b
+    }
+    for s in spans_of(line, from) { out.push(Token { from: s.from, to: s.to, ink: s.ink }) }
+    0u8
+}

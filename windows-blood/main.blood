@@ -1,0 +1,1697 @@
+/// Scry for Windows: the window, what the keys and the mouse do in it, and the
+/// loop that runs it. The panes themselves are in `desk.blood`, and what goes on
+/// around them in `follow.blood`.
+///
+/// Everything runs on one thread. Each turn waits a few milliseconds for the
+/// user, then asks every pane and everything else for news.
+namespace scry
+
+priv const FRAME: u64 = 8u64 * MS
+priv const BEAT: u64 = 180u64 * MS
+pub const IME_BYTES: u64 = 4096u64
+/// How much of what a pane printed is kept for the next time.
+priv const KEPT_ROWS: u64 = 2000u64
+
+priv extern service Console {
+    fn set_ctrl_handler(handler: Option<std.ffi.CFn<fn(u32) -> i32>>, add: i32) -> i32 = "SetConsoleCtrlHandler"
+}
+
+priv struct Options {
+    starts: Vec<Start>,
+    dir: str = "",
+    theme: str = "",
+    light: bool = false,
+    panel: bool = false,
+    unfold: bool = false,
+    tabs: Option<Side> = .None,
+    shot: str = "",
+    drive: str = "",
+    width: f32 = 1180.0,
+    height: f32 = 740.0,
+    wait_ms: u64 = 2500u64,
+    error: str = "",
+    /// Settings for this time only, as lines of the file, and another file.
+    over: str = "",
+    config: str = "",
+}
+
+/// The Mac app's own flags that say what a setting does.
+priv fn flag_setting(name: str) -> str {
+    match name {
+        "--theme" => "theme",
+        "--appearance" => "appearance",
+        "--font" => "font-family",
+        "--size" => "font-size",
+        "--columns" => "window-width",
+        "--rows" => "window-height",
+        "--glow" => "recency-glow",
+        "--glow-decay" => "recency-decay",
+        "--min-contrast" => "minimum-contrast",
+        "--pixel-scale" => "pixel-scale",
+        "--bdf" => "bitmap-font",
+        "--sprite-scale" => "sprite-scale",
+        "--tab-font" => "tab-font-family",
+        "--tab-font-size" => "tab-font-size",
+        "--tab-detail-font-size" => "tab-detail-font-size",
+        _ => "",
+    }
+}
+
+priv fn warn(text: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln("scry: $text") }
+
+/// The shell the settings name, in a tab or beside the pane in front.
+pub fn open_usual(mut app: App, split: bool, down: bool, now: u64) needs { Desk } {
+    let cmd_shell: bool = app.settings.cmd_shell
+    let command: str = app.settings.command.clone()
+    open(mut app, Start { cmd_shell, command, split, down }, now)
+}
+
+// ---- what is kept between runs
+
+priv fn keep_setting(mut app: App, key: str, value: str) needs { std.sys.Fs } {
+    if app.headless && !app.driven { return }
+    if !app.places.keep(key, value) {
+        app.m.note = "Could not save to the settings file"
+        app.m.dirty = true
+    }
+    app.config_at = written_at(app.places.config)
+}
+
+/// Where a pane's scrollback is kept: by its window, its tab and its place.
+priv fn scroll_file(p: Places, wi: u64, ti: u64, pi: u64) -> str { "${p.scrollback}\\${if wi == 0u64 { "" } else { "w$wi-" }}$ti-$pi.txt" }
+
+/// Keeps what each pane had printed, in the order the session has them.
+pub fn save_scrollback(app: App, wi: u64) needs { std.sys.Fs } {
+    if app.places.scrollback.is_empty() || !app.settings.scrollback || !app.settings.restore { return }
+    let ti: u64 = 0u64
+    for t in app.m.tabs {
+        let pi: u64 = 0u64
+        for p in t.panes {
+            if p.exited || !p.is_shell() { continue }
+            let text: str = p.state.term.format_vt(KEPT_ROWS)
+            if text.len() < 900_000u64 { let _ = write_file(scroll_file(app.places, wi, ti, pi), text) }
+            pi += 1u64
+        }
+        if pi > 0u64 { ti += 1u64 }
+    }
+}
+
+pub fn restore(mut app: App, s: Saved, wi: u64, now: u64) needs { Desk } {
+    for ti in 0..s.tabs.len() {
+        let t: view SavedTab = s.tabs[ti]
+        let ids: Vec<u64> = []
+        let first_id: u64 = app.next_id
+        for i in 0..t.panes.len() { ids.push(first_id + i) }
+        for i in 0..t.panes.len() {
+            // The file may have been edited, and a folder in it is looked at.
+            let dir: str = local_dir(t.panes[i].dir) ?? ""
+            let before: str = if app.settings.scrollback { read_file(scroll_file(app.places, wi, ti, i)) } else { "" }
+            let first: str = match app.settings.resume {
+                .Off => "",
+                .Type => resume_command(t.panes[i]),
+                .Run => as_typed(resume_command(t.panes[i])),
+            }
+            open(mut app, Start { cmd_shell: t.panes[i].cmd, split: i > 0u64, dir, before, first }, now)
+        }
+        let at: u64 = app.m.active
+        if read_layout(t.layout, ids) is .Some(slots) { app.m.tabs[at].slots = slots }
+        if t.focus < app.m.tabs[at].panes.len() { app.m.tabs[at].focus = t.focus }
+        app.m.tabs[at].open = t.open
+        for i in 0..std.num.min(t.panes.len(), app.m.tabs[at].panes.len()) {
+            if t.panes[i].companion && app.m.tabs[at].companion() is .None { app.m.tabs[at].panes[i].companion = true }
+        }
+    }
+    let to: u64 = if s.active < app.m.tabs.len() { s.active } else { 0u64 }
+    let pane: u64 = app.m.tabs[to].focus
+    go(mut app, to, pane, now)
+}
+
+priv fn resize_font(mut app: App, size: f32, now: u64) needs { Desk } {
+    app.settings.font = std.f32.max(FONT_MIN, std.f32.min(FONT_MAX, size))
+    restyle(mut app, now)
+    let text: str = std.text.show(app.settings.font)
+    keep_setting(mut app, "font-size", text)
+}
+
+// ---- commands
+
+/// What closing something would end, or nothing if only shells at rest.
+priv fn at_work(m: Model, tab: Option<u64>, pane: Option<u64>) -> str {
+    let found: Vec<str> = []
+    for t in m.tabs {
+        if tab is .Some(id) && id != t.id { continue }
+        for p in t.panes {
+            if pane is .Some(id) && id != p.id { continue }
+            if p.exited || !(p.agent is .Some(_) || p.busy) { continue }
+            found.push(p.who())
+        }
+    }
+    if found.is_empty() { return "" }
+    if found.len() == 1u64 { return "${found[0u64]} is still running." }
+    "${found.len()} programs are still running."
+}
+
+/// The panes with unsaved files that closing something would take along.
+priv fn unsaved(m: Model, then: Then) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for t in m.tabs {
+        for p in t.panes {
+            let goes: bool = match then { .ClosePane(id) => p.id == id, .CloseTab(id) => t.id == id, .Quit | .QuitAll => true, .DropJob | .PlainPane(_) | .AgentOut(_) | .Updates(_) | .RunLine | .FetchNew | .Renew => false }
+            if goes && p.is_text() && !p.text[0u64].buf.is_saved() { out.push(p.id) }
+        }
+    }
+    out
+}
+
+pub fn close_or_ask(mut app: App, then: Then, now: u64) needs { Desk } {
+    let edited: Vec<u64> = unsaved(app.m, then)
+    if !edited.is_empty() {
+        let name: str = match app.m.find(edited[0u64]) { .Some((t, p)) => app.m.tabs[t].panes[p].text[0u64].name.clone(), .None => "" }
+        let question: str = if edited.len() == 1u64 { "Save $name first?" } else { "Save ${edited.len()} files first?" }
+        app.m.chooser = .Some(Chooser.Ask { question, detail: "Edits that are not saved are lost.", yes: "", then, save: true })
+        arrange(mut app, now)
+        return
+    }
+    let (busy, question): (str, str) = match then {
+        .ClosePane(id) => (at_work(app.m, .None, .Some(id)), "Close this pane?"),
+        .CloseTab(id) => (at_work(app.m, .Some(id), .None), "Close this tab?"),
+        .Quit => (at_work(app.m, .None, .None), if app.m.windows > 1u64 { "Close this window?" } else { "Quit Scry?" }),
+        .QuitAll | .DropJob | .PlainPane(_) | .AgentOut(_) | .Updates(_) | .RunLine | .FetchNew | .Renew => (at_work(app.m, .None, .None), "Quit Scry?"),
+    }
+    if busy.is_empty() || !app.settings.confirm_close {
+        finish(mut app, then, now)
+        return
+    }
+    let yes: str = if question == "Quit Scry?" { "Quit" } else { "Close" }
+    app.m.chooser = .Some(Chooser.Ask { question, detail: busy, yes, then, save: false })
+    arrange(mut app, now)
+}
+
+priv fn finish(mut app: App, then: Then, now: u64) needs { Desk } {
+    match then {
+        .ClosePane(id) => close_pane(mut app, id, now),
+        .CloseTab(id) => close_tab(mut app, id, now),
+        .Quit => { app.quit = true }
+        .QuitAll => {
+            app.agreed = true
+            app.wishes.push(.QuitAll)
+        }
+        .PlainPane(id) => {
+            if app.m.find(id) is .Some((ti, pi)) { app.m.tabs[ti].panes[pi].retire() }
+            app.m.dirty = true
+        }
+        .AgentOut(id) => agent_out(mut app, id, now),
+        .Updates(yes) => {
+            app.settings.updates = yes
+            keep_setting(mut app, "update-checks", if yes { "true" } else { "false" })
+            if yes { look_for_new(mut app, false, now) }
+        }
+        .RunLine => run_line(mut app, now),
+        .FetchNew => fetch_new(mut app, now),
+        .Renew => {
+            let folder: str = app.renewal.ready.clone()
+            app.wishes.push(.Renew(folder))
+        }
+        .DropJob => {
+            let name: str = std.mem.replace(mut app.sched.dropping, "")
+            recycle_job(mut app, name, now)
+        }
+    }
+}
+
+pub fn focused_id(m: Model) -> u64 { m.tabs[m.active].panes[m.tabs[m.active].focus].id }
+
+priv fn show_section(mut app: App, i: u64, now: u64) needs { Desk } {
+    if app.m.panel.out[i] { return }
+    let was: bool = app.m.panel.open && app.m.panel.sections[i]
+    app.m.panel.by_hand = true
+    app.m.panel.open = true
+    app.m.panel.sections[i] = !was
+    app.due[i] = 0u64
+    if i == FILES { app.due[CHANGES] = 0u64 }
+    arrange(mut app, now)
+}
+
+/// A section asked for by name opens beside those that are open already, with
+/// something to say or not. Asked for again, the panel goes.
+priv fn only_section(mut app: App, i: u64, now: u64) needs { Desk } {
+    if i == JOBS && !app.settings.jobs {
+        new_job(mut app, now)
+        return
+    }
+    let again: bool = app.m.panel.open && app.m.panel.sections[i] && app.m.panel.asked == .Some(i)
+    app.m.panel.sections[i] = true
+    app.m.panel.asked = if again { .None } else { .Some(i) }
+    app.m.panel.by_hand = true
+    app.m.panel.open = !again
+    app.due[i] = 0u64
+    if i == FILES { app.due[CHANGES] = 0u64 }
+    arrange(mut app, now)
+}
+
+/// Opens the panel at a file, by its path from the top.
+pub fn show_file(mut app: App, path: str, now: u64) needs { Desk } {
+    // Even through a folder the user closed: this is asked for.
+    app.m.panel.shut.retain(|s| !path.starts_with("$s/"))
+    let _ = app.m.panel.open_to(path, false)
+    if !(app.m.panel.open && app.m.panel.sections[FILES]) { only_section(mut app, FILES, now) }
+    app.m.panel.files = read_tree(app.m.panel.root, app.m.panel.folders, app.m.panel.gone())
+    app.m.panel.picked = path.clone()
+    if app.m.panel.files.find_index(|r| r.path == path) is .Some(k) { show_row(mut app, k) }
+    app.m.dirty = true
+}
+
+/// The whole panel in a tab of its own, or that tab if there is one.
+priv fn show_board(mut app: App, now: u64) needs { Desk } {
+    for i in 0..app.m.tabs.len() {
+        if app.m.tabs[i].panes[app.m.tabs[i].focus].page is .Board {
+            go(mut app, i, app.m.tabs[i].focus, now)
+            return
+        }
+    }
+    // It is about the folder you came from, whatever tab is in front of it.
+    let p: Pane = page_pane(mut app, .Board, "Dashboard", now)
+    let id: u64 = p.id
+    if app.m.active < app.m.tabs.len() {
+        let t: view Tab = app.m.tabs[app.m.active]
+        p.dir = t.panes[t.focus].dir.clone()
+        place_pane(mut p)
+    }
+    app.m.tabs.push(Tab { id, panes: [move p], slots: [Slot.Leaf(id)] })
+    let at: u64 = app.m.tabs.len() - 1u64
+    for i in 0..SECTIONS { app.due[i] = 0u64 }
+    go(mut app, at, 0u64, now)
+}
+
+/// A theme chosen here is chosen in the file.
+priv fn wear_theme(mut app: App, name: str, now: u64) needs { Desk } {
+    app.settings.theme = name.clone()
+    load_theme(mut app)
+    restyle(mut app, now)
+    keep_setting(mut app, "theme", name)
+}
+
+pub fn run_action(mut app: App, action: Action, now: u64) needs { Desk } {
+    let n: u64 = app.m.tabs.len()
+    let at: u64 = app.m.active
+    let fi: u64 = app.m.tabs[at].focus
+    let id: u64 = app.m.tabs[at].panes[fi].id
+    match action {
+        .NewTab => open_usual(mut app, false, false, now),
+        .NewCmdTab => open(mut app, Start { cmd_shell: true }, now),
+        .NewWindow => {
+            let dir: str = app.m.tabs[at].panes[fi].dir.clone()
+            app.wishes.push(.NewWindow(dir))
+        }
+        .TabOut | .TabNext => {
+            let tab: u64 = app.m.tabs[at].id
+            if action == Action.TabNext && app.m.windows > 1u64 { app.wishes.push(.TabNext(tab)) } else { app.wishes.push(.TabOut(tab)) }
+        }
+        .SplitRight => open_usual(mut app, true, false, now),
+        .SplitDown => open_usual(mut app, true, true, now),
+        .ClosePane => close_or_ask(mut app, .ClosePane(id), now),
+        .CloseTab => {
+            let tab: u64 = app.m.tabs[at].id
+            close_or_ask(mut app, .CloseTab(tab), now)
+        }
+        .NextTab => {
+            let to: u64 = (at + 1u64) % n
+            go(mut app, to, app.m.tabs[to].focus, now)
+        }
+        .PrevTab => {
+            let to: u64 = (at + n - 1u64) % n
+            go(mut app, to, app.m.tabs[to].focus, now)
+        }
+        .GoToTab(i) => {
+            if i < n { go(mut app, i, app.m.tabs[i].focus, now) }
+        }
+        .MoveTab(down) => {
+            let to: u64 = if down { at + 1u64 } else { at.saturating_sub(1u64) }
+            if to < n && to != at {
+                if app.m.tabs.try_remove(at) is .Some(t) { try { app.m.tabs.insert(to, move t)? } catch { std.NotFound { .. } => {} } }
+                app.m.active = to
+                app.m.dirty = true
+            }
+        }
+        .OtherPane => {
+            let to: u64 = (fi + 1u64) % app.m.tabs[at].panes.len()
+            while to != fi && !app.m.tabs[at].panes[to].page.is_main() { to = (to + 1u64) % app.m.tabs[at].panes.len() }
+            go(mut app, at, to, now)
+        }
+        .FocusWay(way) => {
+            let all: Vec<Placed> = placed(app.m.tabs[at].slots, app.m.rooms().panes, app.m.look.gap)
+            if toward(all, id, way) is .Some(to) && app.m.find(to) is .Some((ti, pi)) {
+                app.m.tabs[at].zoom = false
+                go(mut app, ti, pi, now)
+            }
+        }
+        .SwapWay(way) => {
+            let all: Vec<Placed> = placed(app.m.tabs[at].slots, app.m.rooms().panes, app.m.look.gap)
+            if toward(all, id, way) is .Some(to) {
+                app.m.tabs[at].slots = swapped(app.m.tabs[at].slots, id, to)
+                arrange(mut app, now)
+            }
+        }
+        .Zoom => {
+            if app.m.tabs[at].panes.len() > 1u64 {
+                app.m.tabs[at].zoom = !app.m.tabs[at].zoom
+                arrange(mut app, now)
+            }
+        }
+        .NextPalette => {
+            let names: Vec<str> = app.places.theme_names()
+            if names.is_empty() { return }
+            let i: u64 = names.find_index(|x| x == app.settings.theme) ?? (names.len() - 1u64)
+            let name: str = names[(i + 1u64) % names.len()].clone()
+            wear_theme(mut app, name, now)
+        }
+        .NextAppearance => {
+            app.settings.half = if app.is_light() { Half.Dark } else { Half.Light }
+            load_theme(mut app)
+            restyle(mut app, now)
+            keep_setting(mut app, "appearance", if app.settings.half == Half.Light { "light" } else { "dark" })
+        }
+        .Bigger => {
+            let size: f32 = app.asked_size() + 1.0
+            resize_font(mut app, size, now)
+        }
+        .Smaller => {
+            let size: f32 = app.asked_size() - 1.0
+            resize_font(mut app, size, now)
+        }
+        .NormalSize => {
+            app.settings.font = 0.0
+            restyle(mut app, now)
+            keep_setting(mut app, "font-size", "theme")
+        }
+        .Jump => {
+            if app.m.calling().0 is .Some((ti, pi)) { go(mut app, ti, pi, now) }
+        }
+        .Activity => {
+            app.m.pinned = !app.m.pinned
+            app.m.dirty = true
+        }
+        .Unfold => {
+            app.m.tabs[at].open = !app.m.tabs[at].open
+            app.m.dirty = true
+        }
+        .UnfoldAll => {
+            let on: bool = !app.m.tabs[at].open
+            for i in 0..n { app.m.tabs[i].open = on }
+            app.m.dirty = true
+        }
+        .TabSide => {
+            let side: Side = match app.m.look.tabs { .Left => Side.Top, .Top => Side.Bottom, .Bottom => Side.Left }
+            app.settings.tabs = .Some(side)
+            app.look_for_skin()
+            arrange(mut app, now)
+            keep_setting(mut app, "tab-bar-position", match side { .Left => "left", .Top => "top", .Bottom => "bottom" })
+        }
+        .PrevPrompt => tell_pane(mut app, ui.terminal.PaneInput.JumpPrompt(-1i64), now),
+        .NextPrompt => tell_pane(mut app, ui.terminal.PaneInput.JumpPrompt(1i64), now),
+        .Find => if app.m.tabs[at].panes[fi].is_text() { find_in_page(mut app, at, fi) } else { tell_pane(mut app, ui.terminal.PaneInput.OpenFind, now) },
+        .OpenFile => choose_file(mut app, now),
+        .Save => {
+            if app.m.tabs[at].panes[fi].is_text() { let _ = save_page(mut app, at, fi, now) }
+        }
+        .Reading => {
+            if app.m.tabs[at].panes[fi].is_text() { turn_page(mut app, at, fi) }
+        }
+        .FileDiff => {
+            if app.m.tabs[at].panes[fi].is_text() && in_repo(app.m.tabs[at].panes[fi].text[0u64].path) is .Some((_, rel)) { show_diff(mut app, rel, app.m.tabs[at].panes[fi].text[0u64].new_file, now) }
+        }
+        .ClearHistory => {
+            say(mut app.m.tabs[at].panes[fi], "\x1b[3J", now)
+            app.m.dirty = true
+        }
+        .Panel => {
+            app.m.panel.by_hand = true
+            app.m.panel.open = !app.m.panel.open
+            for i in 0..SECTIONS { app.due[i] = 0u64 }
+            arrange(mut app, now)
+        }
+        .Section(i) => only_section(mut app, i, now),
+        .SectionPane(i) => {
+            let tab: u64 = app.m.tabs[at].id
+            section_out(mut app, i, tab, .None, now)
+        }
+        .Board => show_board(mut app, now),
+        .NewJob => new_job(mut app, now),
+        .PaneAlone => pane_alone(mut app, id, now),
+        .NewCompanion => new_companion(mut app, now),
+        .Companion => toggle_companion(mut app, at, fi),
+        .Commands => {
+            app.m.themes = []
+            for name in app.places.theme_names() { app.m.themes.push((name.clone(), app.places.theme_title(name))) }
+            app.m.chooser = .Some(Chooser.Commands { query: "", at: 0u64 })
+            arrange(mut app, now)
+        }
+        .Settings => show_sheets(mut app),
+        .SettingsFile => sheets_file(mut app, 0u64, now),
+        .Welcome => app.wishes.push(.Welcome),
+        .LookForNew => look_for_new(mut app, true, now),
+        .Quit => app.wishes.push(.QuitAll),
+        .CloseWindow => close_or_ask(mut app, .Quit, now),
+        .QuickTerminal => app.wishes.push(.Toggle),
+        .WhatsNew => {
+            app.news_near = true
+            show_news(mut app, true)
+        }
+        .Theme(i) => if i < app.m.themes.len() {
+            let name: str = app.m.themes[i].0.clone()
+            wear_theme(mut app, name, now)
+        },
+        .Reload => {
+            reread(mut app, now)
+            if app.m.note.is_empty() { app.m.note = "The settings were read again" }
+            app.m.dirty = true
+        }
+        .DevServer => {
+            // The focused pane's page, or the tab's if it has only one.
+            look_at_network(mut app, now)
+            let mine: Option<u64> = app.m.page_of(app.m.tabs[at].panes[app.m.tabs[at].focus].id)
+            let all: Vec<u64> = []
+            for p in app.m.tabs[at].panes { if app.m.page_of(p.id) is .Some(i) { all.push(i) } }
+            let page: str = if mine is .Some(i) { app.m.panel.served[i].url.clone() } else if all.len() == 1u64 { app.m.panel.served[all[0u64]].url.clone() } else { "" }
+            if page.is_empty() { app.m.note = if all.is_empty() { "No server is running in this tab" } else { "This tab runs several servers. Choose one under Running in the side panel" } }
+            open_page(mut app, page)
+            app.m.dirty = true
+        }
+        .AllSections(out) => {
+            if out {
+                let tab: u64 = app.m.tabs[at].id
+                let shown: [bool; 8] = app.m.panel.sections
+                let any: bool = false
+                for i in 0..SECTIONS { any = any || (shown[i] && !app.m.panel.out[i]) }
+                // With none open there, all of them are meant.
+                for i in 0..SECTIONS {
+                    if (any && !shown[i]) || !app.m.has(i) { continue }
+                    section_out(mut app, i, tab, .None, now)
+                }
+            } else {
+                let gone: Vec<u64> = []
+                for t in app.m.tabs { for p in t.panes { if p.page is .Section(_) { gone.push(p.id) } } }
+                for p in gone { close_pane(mut app, p, now) }
+                app.m.panel.open = true
+                arrange(mut app, now)
+            }
+        }
+        .Issues => follow_link(mut app, .Url("https://github.com/antwiz/scryterm/issues"), ""),
+        .About => {
+            app.m.note = "Scry $VERSION for Windows, written in Blood. MIT licence. scryterm.com"
+            app.m.dirty = true
+        }
+        .FindStep(back) => if app.m.tabs[at].panes[fi].is_text() {
+            press_key(mut app, ui.engine.HOST_KEY_F3, if back { 2u32 } else { 0u32 }, now)
+        } else if app.m.tabs[at].panes[fi].is_shell() {
+            app.m.tabs[at].panes[fi].state.find_next(if back { -1i64 } else { 1i64 })
+            app.m.dirty = true
+        },
+        .PageKey(key) => if app.m.tabs[at].panes[fi].is_text() { press_key(mut app, key, 1u32, now) },
+    }
+}
+
+/// As if the key had been pressed: a command of an editor pane's own.
+priv fn press_key(mut app: App, key: i32, mods: u32, now: u64) needs { Desk } {
+    typed(mut app, ui.engine.HostEvent { kind: ui.engine.EV_KEY, mods, a: key, b: 0i32, t_ns: now }, "", now)
+}
+
+pub fn tell_pane(mut app: App, move input: ui.terminal.PaneInput, now: u64) needs { Desk } {
+    let ti: u64 = app.m.active
+    let pi: u64 = app.m.tabs[ti].focus
+    if !app.m.tabs[ti].panes[pi].is_shell() { return }
+    let id: u64 = app.m.tabs[ti].panes[pi].id
+    let actions: Vec<ui.terminal.PaneAction> = []
+    app.m.tabs[ti].panes[pi].state.handle_input(input, now, mut actions)
+    act(mut app, id, mut actions, now)
+    app.m.dirty = true
+}
+
+/// Runs a git command that only shows something, in a pane that closes with it.
+pub fn show_git(mut app: App, rest: Vec<str>, now: u64) needs { Desk } {
+    let root: str = app.m.panel.root.clone()
+    let command: str = git_line(root, rest)
+    if command.is_empty() {
+        app.m.note = "That file's name cannot be put in a command safely"
+        app.m.dirty = true
+        return
+    }
+    // Beside the pane you are in, or below it when half of that is too narrow
+    // for a line of code.
+    let down: bool = false
+    let here: u64 = app.m.tabs[app.m.active].panes[app.m.tabs[app.m.active].focus].id
+    for s in placed(app.m.tabs[app.m.active].slots, app.m.rooms().panes, app.m.look.gap) {
+        if s.pane == here { down = s.area.w < 760.0 && s.area.h > 300.0 }
+    }
+    open(mut app, Start { command, split: true, down, dir: root }, now)
+}
+
+/// Opens a file with the lines a commit wrote in it lit. One that has since gone
+/// has only what the commit did to it to show.
+priv fn show_written(mut app: App, hash: str, path: str, now: u64) needs { Desk } {
+    if !is_hash(hash) { return }
+    let root: str = app.m.panel.root.clone()
+    let whole: str = "$root\\${std.text.replace(path, "/", "\\")}"
+    if app.settings.file_links && is_file(whole) && edit_file(mut app, whole, .None, .None, false, now).is_empty() {
+        for c in app.m.panel.past.log { if c.hash == hash { ask_who(mut app, hash, c.subject, root, path, whole, now) } }
+        return
+    }
+    show_git(mut app, ["show", "--no-ext-diff", "--no-textconv", hash.clone(), "--", path.clone()], now)
+}
+
+pub fn show_diff(mut app: App, path: str, made: bool, now: u64) needs { Desk } {
+    if made {
+        show_git(mut app, ["diff", "--no-ext-diff", "--no-textconv", "--no-index", "--", "/dev/null", path.clone()], now)
+    } else {
+        show_git(mut app, ["diff", "--no-ext-diff", "--no-textconv", "HEAD", "--", path.clone()], now)
+    }
+}
+
+/// Opens a changed file at its first change. One that is gone, or is not text,
+/// has only a diff to show.
+priv fn show_change(mut app: App, i: u64, now: u64) needs { Desk } {
+    if i >= app.m.panel.changes.len() { return }
+    let path: str = app.m.panel.changes[i].path.clone()
+    if app.settings.file_links {
+        let whole: str = "${app.m.panel.root}\\${std.text.replace(path, "/", "\\")}"
+        if is_file(whole) && edit_file(mut app, whole, .None, .None, true, now).is_empty() { return }
+    }
+    show_diff(mut app, path, app.m.panel.changes[i].kind == Change.New, now)
+}
+
+/// Asks for a file by name, of those Git knows or would take.
+priv fn started_in() -> str needs { std.sys.FsSys } {
+    let dir: str = try { std.sys.cwd()? } catch { std.sys.IoError { .. } => "" }
+    local_dir(dir) ?? ""
+}
+
+priv fn choose_file(mut app: App, now: u64) needs { Desk } {
+    let t: view Tab = app.m.tabs[app.m.active]
+    let dir: str = t.panes[t.focus].dir.clone()
+    let root: str = if t.panes[t.focus].root.is_empty() { dir } else { t.panes[t.focus].root.clone() }
+    let all: Vec<str> = []
+    let asked: bool = !t.panes[t.focus].root.is_empty() && begin(mut app.errands, .Listing, root, "git", git_args(root, ["ls-files", "-z", "--cached", "--others", "--exclude-standard"]), now)
+    if !asked && !root.is_empty() { all = list_files(root) }
+    app.m.chooser = .Some(Chooser.Files { query: "", at: 0u64, root, all })
+    arrange(mut app, now)
+}
+
+pub fn take_listing(mut app: App, a: Answer) {
+    let asking: Option<(str, u64)> = match app.m.chooser {
+        .Some(Chooser.Files { query, at, root, .. }) => if root == a.root { .Some((query.clone(), at)) } else { .None },
+        _ => .None,
+    }
+    let .Some((query, at)) = asking else { return }
+    let all: Vec<str> = []
+    for p in std.text.split(a.text, "\0") {
+        if !p.is_empty() { all.push(p.clone()) }
+    }
+    app.m.chooser = .Some(Chooser.Files { query, at, root: a.root.clone(), all })
+    app.m.dirty = true
+}
+
+/// Opens what was picked from the list of files, or a whole path typed there.
+priv fn open_choice(mut app: App, root: str, name: str, now: u64) needs { Desk } {
+    app.m.chooser = .None
+    arrange(mut app, now)
+    let path: str = match local_dir(name) { .Some(whole) => whole, .None => "$root\\${std.text.replace(name, "/", "\\")}" }
+    let why: str = if is_file(path) { edit_file(mut app, path, .None, .None, false, now) } else { "There is no file ${untrusted_text(name, 80u64)}" }
+    if !why.is_empty() {
+        app.m.note = why
+        app.m.dirty = true
+    }
+}
+
+pub fn clicked(mut app: App, msg: Msg, now: u64) needs { Desk } {
+    match msg {
+        .Open => open_usual(mut app, false, false, now),
+        .Close(id) => close_or_ask(mut app, .CloseTab(id), now),
+        .Select(id) => {
+            if app.m.tabs.find_index(|t| t.id == id) is .Some(i) { go(mut app, i, app.m.tabs[i].focus, now) }
+        }
+        .Unfold(id) => {
+            if app.m.tabs.find_index(|t| t.id == id) is .Some(i) { app.m.tabs[i].open = !app.m.tabs[i].open }
+        }
+        .CardPane(id) => {
+            app.m.pinned = false
+            app.m.card = .None
+            app.card_touched = 0u64
+            app.over = .None
+            if app.m.find(id) is .Some((ti, pi)) { go(mut app, ti, pi, now) }
+        }
+        .Focus(id) => {
+            if app.m.find(id) is .Some((ti, pi)) { go(mut app, ti, pi, now) }
+        }
+        .SplitRight(id) | .SplitDown(id) => {
+            if app.m.find(id) is .Some((ti, pi)) {
+                go(mut app, ti, pi, now)
+                open_usual(mut app, true, msg is .SplitDown(_), now)
+            }
+        }
+        .ShutPane(id) => close_or_ask(mut app, .ClosePane(id), now),
+        .Panel => run_action(mut app, .Panel, now),
+        .Section(i) => show_section(mut app, i, now),
+        .SectionOut(i) => run_action(mut app, .SectionPane(i), now),
+        .ChangedRow(i) => show_change(mut app, i, now),
+        .FileRow(i) => {
+            if i >= app.m.panel.files.len() { return }
+            let path: str = app.m.panel.files[i].path.clone()
+            if app.m.panel.files[i].folder {
+                if app.m.panel.folders.contains(path) {
+                    app.m.panel.folders.retain(|f| f != path)
+                    app.m.panel.shut.push(path.clone())
+                } else {
+                    app.m.panel.shut.retain(|f| f != path)
+                    app.m.panel.folders.push(path.clone())
+                }
+                let t: view Tab = app.m.tabs[app.m.active]
+                let top: str = if app.m.panel.root.is_empty() { t.panes[t.focus].dir.clone() } else { app.m.panel.root.clone() }
+                app.m.panel.picked = path
+                app.m.panel.files = read_tree(top, app.m.panel.folders, app.m.panel.gone())
+            } else if app.m.panel.changes.find_index(|c| c.path == path) is .Some(c) {
+                app.m.panel.picked = path
+                show_change(mut app, c, now)
+            } else if app.m.panel.picked != path || since(app.m.panel.picked_at, now) > 500u64 * MS {
+                // Once picks it, and twice opens it.
+                app.m.panel.picked = path
+                app.m.panel.picked_at = now
+            } else {
+                let t: view Tab = app.m.tabs[app.m.active]
+                let top: str = if app.m.panel.root.is_empty() { t.panes[t.focus].dir.clone() } else { app.m.panel.root.clone() }
+                follow_link(mut app, .File { path: std.text.replace(path, "/", "\\"), line: .None, col: .None }, top)
+            }
+        }
+        .TreeRow(i) => {
+            if i >= app.m.panel.trees.len() { return }
+            // To whoever is in it, and to the next of them each time.
+            let people: Vec<(u64, u64)> = app.m.people_in(app.m.panel.trees[i].path)
+            if people.is_empty() { return }
+            let here: (u64, u64) = (app.m.active, app.m.tabs[app.m.active].focus)
+            let (t, p): (u64, u64) = people[match people.find_index(|q| q == here) { .Some(k) => (k + 1u64) % people.len(), .None => 0u64 }]
+            go(mut app, t, p, now)
+        }
+        .TreeFold => { app.m.panel.all_trees = !app.m.panel.all_trees }
+        .CommitRow(i) => {
+            if i >= app.m.panel.past.log.len() { return }
+            let hash: str = app.m.panel.past.log[i].hash.clone()
+            app.m.panel.past.pick(hash)
+        }
+        .CommitColumn(i) => {
+            if i >= app.m.panel.past.log.len() { return }
+            app.m.panel.past.picked = app.m.panel.past.log[i].hash.clone()
+            show_commit(mut app, i)
+        }
+        .CommitFile(k) => if app.m.panel.past.picked_files() is .Some(at) {
+            if k >= app.m.panel.past.files[at].1.len() { return }
+            let (hash, path): (str, str) = (app.m.panel.past.picked.clone(), app.m.panel.past.files[at].1[k].path.clone())
+            show_written(mut app, hash, path, now)
+        },
+        .CommitAll => {
+            let hash: str = app.m.panel.past.picked.clone()
+            app.m.panel.past.all.push(hash)
+        }
+        .CommitWhole => {
+            let hash: str = app.m.panel.past.picked.clone()
+            if is_hash(hash) { show_git(mut app, ["show", "--stat", "--patch", "--no-ext-diff", "--no-textconv", hash], now) }
+        }
+        .CommitHash => {
+            let hash: str = app.m.panel.past.picked.clone()
+            copy_out(mut app, hash)
+        }
+        .Uncommitted => if !(app.m.panel.open && app.m.panel.sections[CHANGES]) || app.m.panel.out[CHANGES] { only_section(mut app, CHANGES, now) },
+        .CiRow(i) => {
+            if i < app.m.panel.ci.pipes.len() { open_page(mut app, app.m.panel.ci.pipes[i].url.clone()) }
+        }
+        .CiJobDot(i, k) => if i < app.m.panel.ci.pipes.len() && k < app.m.panel.ci.pipes[i].jobs.len() {
+            app.m.panel.ci.picked = app.m.panel.ci.pipes[i].jobs[k].id.clone()
+            app.m.dirty = true
+        },
+        .CiTick(c) => press_tick(mut app, c, now),
+        .CiReview => {
+            let page: str = match app.m.panel.ci.review { .Some(r) => r.url.clone(), .None => "" }
+            open_page(mut app, page)
+        }
+        .PortRow(i) => {
+            if i < app.m.panel.served.len() { open_page(mut app, app.m.panel.served[i].url.clone()) }
+        }
+        .PortFar(i) => {
+            let page: str = far_url(app.m, i)
+            open_page(mut app, page)
+        }
+        .HostsFold => {
+            app.m.panel.hosts_open = !app.m.panel.hosts_open
+            app.m.dirty = true
+        }
+        .ImagesRow => {}
+        .ContainerRow(i) => {
+            // The id is letters and digits only: `read_containers` saw to that.
+            if i < app.m.panel.containers.len() {
+                let command: str = "docker logs --tail 200 -f ${app.m.panel.containers[i].id}"
+                open(mut app, Start { command, split: true, down: true }, now)
+            }
+        }
+        .Commands => run_action(mut app, .Commands, now),
+        .Opt(row, what) => sheets_choose(mut app, row, what, now),
+        .OptPage(i) => sheets_page(mut app, i),
+        .OptFile(i) => sheets_file(mut app, i, now),
+        .JobDo(i, what) => job_do(mut app, i, what, now),
+        .JobRun(i, r) => if i < app.m.jobs.list.len() {
+            let name: str = app.m.jobs.list[i].name.clone()
+            reopen_run(mut app, name, r, now)
+        },
+        .JobCard(what, part) => card_press(mut app, what, part, now),
+        .NewJob => new_job(mut app, now),
+        .DropNote => { app.m.note = "" }
+        .Crumb(id, part) => if app.m.find(id) is .Some((ti, pi)) {
+            let all: Vec<Crumb> = crumbs_of(app.m.tabs[ti].panes[pi].dir, app.m.home)
+            if part < all.len() { reveal(mut app, all[part].path.clone()) }
+        },
+        .PaneLink(id) => if app.m.page_of(id) is .Some(i) { open_page(mut app, app.m.panel.served[i].url.clone()) },
+        .PaneBuild(id) => if app.m.find(id) is .Some((ti, pi)) {
+            go(mut app, ti, pi, now)
+            if !(app.m.panel.open && app.m.panel.sections[CI]) { only_section(mut app, CI, now) }
+        },
+        .Overlap(id) => if app.m.find(id) is .Some((ti, pi)) {
+            let (others, files): (Vec<(u64, u64)>, Vec<str>) = app.m.sharing(app.m.tabs[ti].panes[pi])
+            if !files.is_empty() {
+                go(mut app, ti, pi, now)
+                show_file(mut app, files[0u64].clone(), now)
+            } else if !others.is_empty() {
+                if app.m.find(others[0u64].0) is .Some((t, q)) { go(mut app, t, q, now) } else { app.wishes.push(.ShowPane(others[0u64].0)) }
+            }
+        },
+        .JobSpot(i) => go_to_job(mut app, i, now),
+        .News => show_news(mut app, true),
+        .Help => run_action(mut app, .Issues, now),
+        .Gear => run_action(mut app, .Settings, now),
+        .Nothing | .Greet(_, _) => {}
+        .DropRecap(id) => if app.m.find(id) is .Some((ti, pi)) { drop_recap(mut app.m, ti, pi) },
+        .Choose(i) => {
+            if app.m.chooser is .Some(Chooser.Menu(_)) {
+                choose_entry(mut app, i, now)
+                return
+            }
+            let file: Option<(str, str)> = match app.m.chooser {
+                .Some(Chooser.Files { root, all, .. }) => if i < all.len() { .Some((root.clone(), all[i].clone())) } else { .None },
+                _ => .None,
+            }
+            if file is .Some((root, name)) {
+                open_choice(mut app, root, name, now)
+                return
+            }
+            app.m.chooser = .None
+            let all: Vec<Command> = palette_commands(app.m)
+            arrange(mut app, now)
+            if i < all.len() { run_action(mut app, all[i].action, now) }
+        }
+        .Yes => answer_yes(mut app, false, now),
+        .SaveThen => answer_yes(mut app, true, now),
+        .Companion(id) => explain(mut app, id, now),
+        .Other => {
+            let then: Option<Then> = match app.m.chooser { .Some(Chooser.Ask { other: .Some((_, t)), .. }) => .Some(t), _ => .None }
+            app.m.chooser = .None
+            arrange(mut app, now)
+            if then is .Some(t) { finish(mut app, t, now) }
+        }
+        .OpenFile => choose_file(mut app, now),
+        .Reading(id) => {
+            if app.m.find(id) is .Some((ti, pi)) { turn_page(mut app, ti, pi) }
+        }
+        .PageTheirs(id) => {
+            if app.m.find(id) is .Some((ti, pi)) { use_theirs(mut app, ti, pi) }
+        }
+        .PageMine(id) => {
+            if app.m.find(id) is .Some((ti, pi)) { use_mine(mut app, ti, pi) }
+        }
+        .WroteOff(id) => if app.m.find(id) is .Some((ti, pi)) && app.m.tabs[ti].panes[pi].is_text() {
+            app.m.tabs[ti].panes[pi].text[0u64].wrote = ""
+            app.m.tabs[ti].panes[pi].text[0u64].wrote_lines = []
+        },
+        .PageFindOff(id) => {
+            if app.m.find(id) is .Some((ti, pi)) {
+                app.m.tabs[ti].panes[pi].text[0u64].find = .None
+                app.m.dirty = true
+            }
+        }
+        .No => {
+            if app.m.chooser is .Some(Chooser.Ask { then: .QuitAll, .. }) { app.wishes.push(.StayOpen) }
+            app.m.chooser = .None
+            arrange(mut app, now)
+        }
+    }
+}
+
+/// Does what the card asked about, after saving if `save`. A file that cannot
+/// be saved stops it, and its pane says why.
+priv fn answer_yes(mut app: App, save: bool, now: u64) needs { Desk } {
+    let then: Option<Then> = match app.m.chooser { .Some(Chooser.Ask { then, .. }) => .Some(then), _ => .None }
+    app.m.chooser = .None
+    arrange(mut app, now)
+    let .Some(t) = then else { return }
+    if save {
+        for id in unsaved(app.m, t) {
+            if app.m.find(id) is .Some((ti, pi)) && !save_page(mut app, ti, pi, now) {
+                go(mut app, ti, pi, now)
+                return
+            }
+        }
+    }
+    finish(mut app, t, now)
+}
+
+/// Keys while a card is up. None of them reaches a pane.
+priv fn chooser_key(mut app: App, ev: ui.engine.HostEvent, now: u64) needs { Desk } {
+    let key: bool = ev.kind == ui.engine.EV_KEY
+    if key && ev.a == ui.engine.HOST_KEY_ESCAPE {
+        clicked(mut app, .No, now)
+        return
+    }
+    if app.m.chooser is .Some(Chooser.Sheets(_)) {
+        sheets_key(mut app, ev, now)
+        return
+    }
+    if app.m.chooser is .Some(Chooser.Menu(_)) {
+        menu_key(mut app, ev, now)
+        return
+    }
+    if app.m.chooser is .Some(Chooser.Job(_)) {
+        card_key(mut app, ev, now)
+        return
+    }
+    let enter: bool = key && ev.a == ui.engine.HOST_KEY_ENTER
+    let asking: Option<(str, u64)> = match app.m.chooser {
+        .Some(Chooser.Commands { query, at }) => .Some((query.clone(), at)),
+        _ => .None,
+    }
+    app.m.dirty = true
+    let files: Option<(str, u64, str, Vec<str>)> = match app.m.chooser {
+        .Some(Chooser.Files { query, at, root, all }) => .Some((query.clone(), at, root.clone(), all.clone())),
+        _ => .None,
+    }
+    if files is .Some((was, picked, root, all)) {
+        let (what, pick): (str, u64) = (was.clone(), picked)
+        if enter {
+            let fit: Vec<u64> = found_files(all, what)
+            if pick < fit.len() { open_choice(mut app, root, all[fit[pick]], now) } else if !what.is_empty() { open_choice(mut app, root, what, now) }
+            return
+        }
+        if key && ev.a == ui.engine.HOST_KEY_DOWN {
+            if pick + 1u64 < found_files(all, what).len() { pick += 1u64 }
+        } else if key && ev.a == ui.engine.HOST_KEY_UP {
+            pick = pick.saturating_sub(1u64)
+        } else if key && ev.a == ui.engine.HOST_KEY_BACKSPACE {
+            what = drop_last(what)
+            pick = 0u64
+        } else if ev.kind == ui.engine.EV_TEXT && ev.b >= 32i32 && ev.b != 127i32 {
+            what.push(std.text.from_scalar(ev.b.to_u32()))
+            pick = 0u64
+        } else { return }
+        app.m.chooser = .Some(Chooser.Files { query: what, at: pick, root, all })
+        return
+    }
+    let .Some((query, at)) = asking else {
+        let save: bool = app.m.chooser is .Some(Chooser.Ask { save: true, .. })
+        if enter { answer_yes(mut app, save, now) } else if save && ev.kind == ui.engine.EV_TEXT && (ev.b == 100i32 || ev.b == 68i32) { answer_yes(mut app, false, now) }
+        return
+    }
+    let hits: Vec<u64> = found(palette_commands(app.m), query)
+    if enter {
+        if at < hits.len() { clicked(mut app, .Choose(hits[at]), now) }
+        return
+    }
+    if key && ev.a == ui.engine.HOST_KEY_DOWN {
+        if at + 1u64 < hits.len() { at += 1u64 }
+    } else if key && ev.a == ui.engine.HOST_KEY_UP {
+        at = at.saturating_sub(1u64)
+    } else if key && ev.a == ui.engine.HOST_KEY_BACKSPACE {
+        if !query.is_empty() { query = query[0u64..query.len() - 1u64].clone() }
+        at = 0u64
+    } else if ev.kind == ui.engine.EV_TEXT && ev.b >= 32i32 && ev.b < 127i32 {
+        // Every command is named in ASCII.
+        query.push_byte(ev.b.to_u8())
+        at = 0u64
+    }
+    app.m.chooser = .Some(Chooser.Commands { query, at })
+}
+
+// ---- keys and mouse
+
+priv fn to_pane(mut app: App, ti: u64, pi: u64, ev: ui.engine.HostEvent, ime: str, now: u64) needs { Desk } {
+    if ti >= app.m.tabs.len() || pi >= app.m.tabs[ti].panes.len() { return }
+    let id: u64 = app.m.tabs[ti].panes[pi].id
+    let a: Area = app.m.text_area(ti, id)
+    let placed_event: bool = ev.kind == ui.engine.EV_DOWN || ev.kind == ui.engine.EV_UP || ev.kind == ui.engine.EV_MOVE
+    // Positions arrive in sixteenths of a point.
+    let local: ui.engine.HostEvent = ui.engine.HostEvent {
+        a: if placed_event { ev.a - (a.x * 16.0).to_i32() } else { ev.a },
+        b: if placed_event { ev.b - (a.y * 16.0).to_i32() } else { ev.b },
+        t_ns: now,
+        ..ev
+    }
+    app.m.tabs[ti].panes[pi].state.flush_snapshot()
+    let ctx: ui.terminal.InputContext = ui.terminal.InputContext {
+        overlay_open: !(app.m.tabs[ti].panes[pi].state.overlay is ui.terminal.Overlay.None),
+        has_selection: app.m.tabs[ti].panes[pi].state.selection is .Some(_),
+        platform: ui.terminal.HostPlatform.Other,
+    }
+    let grid: vt.GridSize = app.m.tabs[ti].panes[pi].state.term.size()
+    if ui.terminal.translate_host_event(local, app.metrics, grid, app.px - a.x, app.py - a.y, ctx, ime, mut app.tracker) is .Some(input) {
+        let actions: Vec<ui.terminal.PaneAction> = []
+        app.m.tabs[ti].panes[pi].state.handle_input(input, now, mut actions)
+        act(mut app, id, mut actions, now)
+    }
+}
+
+pub fn typed(mut app: App, ev: ui.engine.HostEvent, ime: str, now: u64) needs { Desk } {
+    if app.m.news_up && ev.kind == ui.engine.EV_KEY {
+        show_news(mut app, false)
+        if ev.a == ui.engine.HOST_KEY_ESCAPE { return }
+    }
+    if app.m.carry is .Some(_) {
+        if ev.kind == ui.engine.EV_KEY && ev.a == ui.engine.HOST_KEY_ESCAPE {
+            app.hold = .Nothing
+            carry_off(mut app, now)
+        }
+        return
+    }
+    if app.m.chooser is .Some(Chooser.Job(_)) && !ime.is_empty() {
+        card_text(mut app, ime)
+        return
+    }
+    if app.m.chooser is .Some(_) {
+        chooser_key(mut app, ev, now)
+        return
+    }
+    let mods: vt.KeyMods = ui.terminal.mods_from_host_for(ev.mods, ui.terminal.HostPlatform.Other)
+    if ev.kind == ui.engine.EV_KEY {
+        if app.m.pinned && app.m.card is .Some(_) && ev.a == ui.engine.HOST_KEY_ESCAPE {
+            app.m.pinned = false
+            return
+        }
+        if shortcut(ev.a, mods.ctrl, mods.shift, mods.alt) is .Some(action) {
+            run_action(mut app, action, now)
+            return
+        }
+    }
+    let ti: u64 = app.m.active
+    let pi: u64 = app.m.tabs[ti].focus
+    if app.m.tabs[ti].panes[pi].is_text() {
+        type_page(mut app, ti, pi, ev, ime, now)
+        return
+    }
+    if !app.m.tabs[ti].panes[pi].is_shell() { return }
+    if app.m.tabs[ti].panes[pi].exited {
+        if ev.kind == ui.engine.EV_KEY && ev.a == ui.engine.HOST_KEY_ENTER {
+            let id: u64 = app.m.tabs[ti].panes[pi].id
+            close_pane(mut app, id, now)
+        }
+        return
+    }
+    let was: Mood = app.m.tabs[ti].panes[pi].turn.mood
+    if ev.kind == ui.engine.EV_KEY || ev.kind == ui.engine.EV_TEXT || ev.kind == ui.engine.EV_COMMIT {
+        app.m.tabs[ti].panes[pi].turn.typed()
+        app.m.tabs[ti].panes[pi].touched = true
+        drop_recap(mut app.m, ti, pi)
+        tell_reflowed(mut app, ti, pi, now, true)
+        begin_input(mut app.m.tabs[ti].panes[pi], now)
+        if ev.a == ui.engine.HOST_KEY_ENTER && ev.kind == ui.engine.EV_KEY { entered(mut app.m.tabs[ti].panes[pi], now) }
+        if app.m.tabs[ti].panes[pi].turn.mood != was { app.m.dirty = true }
+        let id: u64 = app.m.tabs[ti].panes[pi].id
+        if ev.kind != ui.engine.EV_KEY { spark(mut app, id, .Typing, now) } else if ev.a == ui.engine.HOST_KEY_ENTER { spark(mut app, id, .Enter, now) } else if ev.a == ui.engine.HOST_KEY_BACKSPACE { spark(mut app, id, .Erase, now) }
+    }
+    to_pane(mut app, ti, pi, ev, ime, now)
+}
+
+/// Lets the tabs, the panel, a header or a card have an event.
+priv fn to_chrome(mut app: App, ev: ui.engine.HostEvent, now: u64) needs { Desk } {
+    if ui.engine.HostEvent.input(ev, app.px, app.py) is .Some(input) {
+        app.scene.input_with(mut app.m, input, draw, on)
+    }
+    app.m.dirty = true
+    let clicks: Vec<Msg> = std.mem.replace(mut app.m.clicks, [])
+    // A row's click is also its tab's or its card's; the innermost is meant,
+    // and comes first.
+    if clicks.is_empty() { return }
+    clicked(mut app, clicks[0u64], now)
+}
+
+/// The right and middle buttons are the program's over a shell. Elsewhere the
+/// right one opens a menu and the middle one does nothing. True if that was all.
+priv fn right_click(mut app: App, ev: ui.engine.HostEvent, now: u64) -> bool needs { Desk } {
+    if !(app.hold is .Nothing) { return !(app.hold is .Text(_)) }
+    if app.m.chooser is .Some(Chooser.Menu(_)) && ev.kind == ui.engine.EV_DOWN {
+        app.m.chooser = .None
+        arrange(mut app, now)
+    }
+    let at: Hold = under(app)
+    if at is .Text(_) { return false }
+    if ev.kind != ui.engine.EV_DOWN || !(ui.engine.button_from_mods(ev.mods) is .Right) { return true }
+    if at is .Page(id) {
+        if app.m.find(id) is .Some((ti, pi)) { go(mut app, ti, pi, now) }
+        pop_up(mut app, page_entries(), now)
+        return true
+    }
+    if app.m.chooser is .Some(_) { return true }
+    // What a click there would be is asked of the scene, and not done.
+    app.scene.input_with(mut app.m, ui.Input.Cancel, draw, on)
+    app.m.clicks = []
+    for kind in [ui.engine.EV_DOWN, ui.engine.EV_UP] {
+        let same: ui.engine.HostEvent = ui.engine.HostEvent { kind, mods: 0u32, a: ev.a, b: ev.b, t_ns: ev.t_ns }
+        if ui.engine.HostEvent.input(same, app.px, app.py) is .Some(input) { app.scene.input_with(mut app.m, input, draw, on) }
+    }
+    let clicks: Vec<Msg> = std.mem.replace(mut app.m.clicks, [])
+    for c in clicks {
+        let entries: Vec<Entry> = entries_of(app.m, c)
+        if !entries.is_empty() {
+            pop_up(mut app, entries, now)
+            break
+        }
+    }
+    app.m.dirty = true
+    true
+}
+
+/// What is under the pointer.
+priv fn under(app: App) -> Hold {
+    if app.m.chooser is .Some(_) { return .Chrome }
+    if app.m.news_area() is .Some(a) && a.contains(app.px, app.py) { return .Chrome }
+    if app.m.card_area() is .Some(a) && a.contains(app.px, app.py) { return .Chrome }
+    let r: Rooms = app.m.rooms()
+    if app.m.look.tabs == Side.Left && app.px >= r.bar.x + r.bar.w - 3.0 && app.px < r.bar.x + r.bar.w + 3.0 { return .Edge }
+    if !r.panes.contains(app.px, app.py) { return .Chrome }
+    let ti: u64 = app.m.active
+    if !app.m.tabs[ti].zoom {
+        for d in dividers(app.m.tabs[ti].slots, r.panes, app.m.look.gap) {
+            let a: Area = d.line
+            if app.px >= a.x - 3.0 && app.px < a.x + a.w + 3.0 && app.py >= a.y - 3.0 && app.py < a.y + a.h + 3.0 { return .Between(d.slot) }
+        }
+    }
+    for s in app.m.shown(ti) {
+        if !s.area.contains(app.px, app.py) { continue }
+        if app.m.find(s.pane) is .Some((t, p)) && !app.m.tabs[t].panes[p].is_shell() {
+            return if app.m.tabs[t].panes[p].is_text() && app.m.page_body(t, s.pane).contains(app.px, app.py) { .Page(s.pane) } else { .Chrome }
+        }
+        if !app.m.look.body(s.area).contains(app.px, app.py) { return .Chrome }
+        return .Text(s.pane)
+    }
+    .Nothing
+}
+
+priv fn point(mut app: App, at: Hold) needs { ui.WindowHost } {
+    let want: ui.PointerCursor = match at {
+        .Edge => ui.PointerCursor.ResizeEW,
+        .Between(slot) => if app.m.tabs[app.m.active].slots[slot] is .Cut { down: true, .. } { ui.PointerCursor.ResizeNS } else { ui.PointerCursor.ResizeEW },
+        .Text(_) | .Page(_) => ui.PointerCursor.Text,
+        _ => ui.PointerCursor.Default,
+    }
+    if want != app.cursor {
+        app.cursor = want
+        let _ = app.sh.set_cursor(want)
+    }
+}
+
+priv fn drag(mut app: App, ev: ui.engine.HostEvent, ime: str, now: u64) needs { Desk } {
+    let ti: u64 = app.m.active
+    match app.hold {
+        .Text(id) => {
+            if app.m.find(id) is .Some((t, p)) { to_pane(mut app, t, p, ev, ime, now) }
+        }
+        .Page(id) => {
+            if app.m.find(id) is .Some((t, p)) { point_page(mut app, t, p, ev, now) }
+        }
+        .Between(slot) => {
+            for d in dividers(app.m.tabs[ti].slots, app.m.rooms().panes, app.m.look.gap) {
+                if d.slot != slot { continue }
+                let share: f32 = d.share_at(app.px, app.py)
+                if app.m.tabs[ti].slots[slot] is .Cut { down, .. } { app.m.tabs[ti].slots[slot] = Slot.Cut { down, share } }
+                arrange(mut app, now)
+                break
+            }
+        }
+        .Edge => {
+            let w: f32 = std.f32.max(TAB_WIDTH_MIN, std.f32.min(TAB_WIDTH_MAX, app.px - app.m.look.frame[0]))
+            app.m.look.tab_width = w
+            app.settings.tab_width = w
+            arrange(mut app, now)
+        }
+        .Carried => {
+            carry_on(mut app, app.px, app.py, now)
+            if ev.kind == ui.engine.EV_UP { carry_drop(mut app, now) }
+        }
+        _ => {
+            if app.grip is .Some(g) && ev.kind == ui.engine.EV_MOVE && g.is_dragged(app.px, app.py) {
+                // So that letting go is not a click too.
+                app.scene.input_with(mut app.m, ui.Input.Cancel, draw, on)
+                app.m.clicks = []
+                app.grip = .None
+                app.hold = .Carried
+                let home: u64 = app.m.tabs[ti].id
+                app.m.carry = .Some(Carry { cargo: g.cargo, x: app.px, y: app.py, slot: Area { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }, home })
+                carry_on(mut app, app.px, app.py, now)
+                return
+            }
+            to_chrome(mut app, ev, now)
+        }
+    }
+}
+
+pub fn handle(mut app: App, ev: ui.engine.HostEvent, ime: str, now: u64) needs { Desk } {
+    let k: u32 = ev.kind
+    if app.m.is_greeting() {
+        if !app.quit { greet_event(mut app, ev, now) }
+        return
+    }
+    if k == ui.engine.EV_QUIT {
+        if app.m.tabs.is_empty() { app.quit = true } else { close_or_ask(mut app, .Quit, now) }
+        return
+    }
+    if app.quit || app.m.tabs.is_empty() { return }
+    if k == ui.engine.EV_DOWN || k == ui.engine.EV_SCROLL || k == ui.engine.EV_KEY { drop_tip(mut app) }
+    if k == ui.engine.EV_HOTKEY {
+        app.wishes.push(.Toggle)
+        return
+    }
+    if k == ui.engine.EV_RESIZE {
+        let w: f32 = ev.a.to_f32() / 16.0
+        let h: f32 = ev.b.to_f32() / 16.0
+        if w <= 0.0 || h <= 0.0 { return }
+        app.m.w = w
+        app.m.h = h
+        app.scene.input_with(mut app.m, ui.Input.Resize { width: w, height: h }, draw, on)
+        // The window may have moved to a display of another scale.
+        restyle(mut app, now)
+        return
+    }
+    if k == ui.engine.EV_FOCUS || k == ui.engine.EV_BLUR {
+        app.m.focused = k == ui.engine.EV_FOCUS
+        if app.m.focused {
+            if app.window == 0u64 { app.window = Windows.active_window() }
+            // Windows may have gone from light to dark meanwhile.
+            if app.settings.half == Half.System && app.is_light() != app.m.palette.light {
+                load_theme(mut app)
+                restyle(mut app, now)
+            }
+        }
+        app.tracker = ui.terminal.InputTracker.new()
+        app.hold = .Nothing
+        app.over = .None
+        carry_off(mut app, now)
+        arrange(mut app, now)
+        return
+    }
+    if k == ui.engine.EV_KEY || k == ui.engine.EV_TEXT || k == ui.engine.EV_COMMIT || k == ui.engine.EV_PREEDIT
+        || k == ui.engine.EV_KEY_UP || k == ui.engine.EV_MODS
+    {
+        if k != ui.engine.EV_MODS { app.last_active = now }
+        typed(mut app, ev, ime, now)
+        return
+    }
+    if k == ui.engine.EV_DOWN || k == ui.engine.EV_UP || k == ui.engine.EV_MOVE {
+        app.px = ev.a.to_f32() / 16.0
+        app.py = ev.b.to_f32() / 16.0
+    } else if k != ui.engine.EV_SCROLL {
+        return
+    }
+    if (k == ui.engine.EV_DOWN || k == ui.engine.EV_UP) && !(ui.engine.button_from_mods(ev.mods) is .Left) && right_click(mut app, ev, now) { return }
+    let at: Hold = under(app)
+    if k == ui.engine.EV_SCROLL {
+        let over_news: bool = match app.m.news_area() { .Some(a) => a.contains(app.px, app.py), .None => false }
+        if !over_news && !(at is .Text(_)) && slide_section(mut app, ev.b.to_f32() / 16.0, now) { return }
+        match at {
+            .Text(id) => {
+                if app.m.find(id) is .Some((ti, pi)) { to_pane(mut app, ti, pi, ev, ime, now) }
+            }
+            .Page(id) => {
+                if app.m.find(id) is .Some((ti, pi)) { scroll_page(mut app, ti, pi, ev) }
+            }
+            _ => if app.m.news_area() is .Some(a) && a.contains(app.px, app.py) { scroll_news(mut app, ev.b.to_f32() / 16.0) } else { to_chrome(mut app, ev, now) },
+        }
+        return
+    }
+    if !(app.hold is .Nothing) {
+        // A drag belongs to where it began, wherever the pointer goes.
+        drag(mut app, ev, ime, now)
+        if k == ui.engine.EV_UP {
+            if app.hold is .Edge {
+                let text: str = std.text.show(app.m.look.tab_width.to_u64())
+                keep_setting(mut app, "tab-bar-width", text)
+            }
+            app.hold = .Nothing
+        }
+        return
+    }
+    point(mut app, at)
+    let over: Option<u64> = if at is .Chrome && app.m.chooser is .None { tab_under(app, app.px, app.py) } else { .None }
+    if over != app.over {
+        app.over = over
+        app.m.over = over
+        app.m.dirty = true
+        app.over_since = now
+    }
+    let near: bool = app.m.look.tabs == Side.Left && app.m.chooser is .None && app.m.news_button().contains(app.px, app.py)
+    if app.m.news_area() is .Some(a) && a.contains(app.px, app.py) { near = true }
+    if near != app.news_near {
+        app.news_near = near
+        app.news_since = now
+    }
+    if k == ui.engine.EV_DOWN && app.m.news_up && !near { show_news(mut app, false) }
+    if k == ui.engine.EV_DOWN && at is .Edge {
+        if app.edge_at != 0u64 && since(app.edge_at, now) < 450u64 * MS {
+            // Twice on the edge puts the tabs back as wide as they were made.
+            app.edge_at = 0u64
+            app.settings.tab_width = Settings {}.tab_width
+            app.look_for_skin()
+            if !app.headless || app.driven { let _ = app.places.rewrite(.Unset("tab-bar-width")) }
+            app.config_at = written_at(app.places.config)
+            arrange(mut app, now)
+            return
+        }
+        app.edge_at = now
+    }
+    if k == ui.engine.EV_DOWN {
+        // A sprite is in front of whatever it stands on.
+        if app.m.chooser is .None && poke(mut app, now) { return }
+        app.hold = at
+        app.grip = if at is .Chrome && app.m.chooser is .None { grip_at(app, app.px, app.py) } else { .None }
+        app.over = .None
+    }
+    match at {
+        .Text(id) => {
+            let .Some((ti, pi)) = app.m.find(id) else { return }
+            if k == ui.engine.EV_DOWN && pi != app.m.tabs[ti].focus { go(mut app, ti, pi, now) }
+            to_pane(mut app, ti, pi, ev, ime, now)
+        }
+        .Page(id) => {
+            let .Some((ti, pi)) = app.m.find(id) else { return }
+            if k == ui.engine.EV_DOWN && pi != app.m.tabs[ti].focus { go(mut app, ti, pi, now) }
+            point_page(mut app, ti, pi, ev, now)
+        }
+        .Chrome => to_chrome(mut app, ev, now),
+        _ => {}
+    }
+}
+
+// ---- frames
+
+priv fn name_window(mut app: App) needs { ui.WindowHost } {
+    if app.m.active >= app.m.tabs.len() { return }
+    let t: view Tab = app.m.tabs[app.m.active]
+    let place: str = if app.m.look.folder_in_title && t.focus < t.panes.len() { short_dir(t.panes[t.focus].dir, 60u64) } else { "" }
+    // Why the last that called did so is worth more than where this pane is, and
+    // the taskbar shows how many there are.
+    let (who, count): (Option<(u64, u64)>, u64) = app.m.calling()
+    let all: u64 = count + app.m.calling_elsewhere
+    if who is .Some((ti, pi)) { place = ui.tokens.fit(app.m.tabs[ti].panes[pi].reason(), 90u64, .Right) }
+    let title: str = "${if all == 0u64 { "" } else { "($all) " }}${t.name()}${if place.is_empty() { "" } else { " — $place" }} — Scry"
+    if title != app.shown_title {
+        let _ = app.sh.set_title(title)
+        app.shown_title = move title
+    }
+}
+
+priv fn place_ime(mut app: App) needs { ui.WindowHost } {
+    let ti: u64 = app.m.active
+    let pi: u64 = app.m.tabs[ti].focus
+    if app.m.tabs[ti].panes[pi].is_text() {
+        let b: Area = app.m.page_body(ti, app.m.tabs[ti].panes[pi].id)
+        let t: view TextPage = app.m.tabs[ti].panes[pi].text[0u64]
+        let (cw, ch): (f32, f32) = (app.metrics.cell_w, app.metrics.cell_h)
+        let (x, y): (f32, f32) = if t.formatted { (t.caret_at.x, t.caret_at.y) } else { (t.gutter(cw) - t.left + col_of(t.buf.lines[t.caret.line].text, t.caret.at).to_f32() * cw, t.caret.line.to_f32() * ch) }
+        let _ = app.sh.set_ime_cursor(ui.ImeCursor.at(ui.Rect.new(b.x + x, b.y + y - t.top, cw, ch), 0u32, 0u32))
+        return
+    }
+    let a: Area = app.m.text_area(ti, app.m.tabs[ti].panes[pi].id)
+    let m: ui.terminal.CellMetrics = app.metrics
+    match app.m.tabs[ti].panes[pi].state.snap.cursor {
+        .Visible { row, col, .. } => {
+            let at: ui.Rect = ui.Rect.new(a.x + m.pad_x + col.to_f32() * m.cell_w, a.y + m.pad_y + row.to_f32() * m.cell_h, m.cell_w, m.cell_h)
+            let _ = app.sh.set_ime_cursor(ui.ImeCursor.at(at, 0u32, 0u32))
+        }
+        .Hidden | .ScrolledAway => {}
+    }
+}
+
+/// Draws if there is anything new, and no oftener than the display shows.
+pub fn frame(mut app: App, now: u64) needs { ui.WindowHost, std.sys.Clock, Gdi, Shaping } {
+    if app.m.active >= app.m.tabs.len() || app.hidden { return }
+    if !app.headless && since(app.last_frame, now) < FRAME { return }
+    let ti: u64 = app.m.active
+    let need: bool = app.m.dirty
+    app.m.now = now
+    for pi in 0..app.m.tabs[ti].panes.len() {
+        app.m.tabs[ti].panes[pi].state.flush_snapshot()
+        // A program may have said what it wants of its own.
+        if app.m.tabs[ti].panes[pi].state.selection_fg_override is .None && app.m.tabs[ti].panes[pi].state.selection_bg_override is .None {
+            let c: Option<u32> = match app.m.tabs[ti].panes[pi].own { .Some(o) => o.selected, .None => app.m.palette.selected }
+            if c is .Some(ink_of) { app.m.tabs[ti].panes[pi].state.selection_fg_override = .Some(srgb(ink_of)) }
+        }
+        if app.m.tabs[ti].panes[pi].state.dirty && app.m.tabs[ti].panes[pi].is_shell() {
+            watch_cells(mut app.m, ti, pi, now)
+            dress_parts(mut app.m, ti, pi)
+            lift_emoji(mut app, ti, pi, now)
+        }
+        if app.m.tabs[ti].panes[pi].state.has_pending_media_sync() {
+            app.m.tabs[ti].panes[pi].state.sync_gpu_media(mut app.sh)
+        }
+        if app.m.tabs[ti].panes[pi].state.dirty {
+            app.m.tabs[ti].panes[pi].state.dirty = false
+            need = true
+        }
+    }
+    let kind: ui.engine.FrameKind = ui.engine.FrameKind.Idle
+    if need {
+        app.m.dirty = false
+        ready_pages(mut app)
+        ready_emoji(mut app, now)
+        ready_titles(mut app, now)
+        let _ = set_stage(mut app, now)
+        app.m.wall = (std.time.wall_ns() / 1_000_000_000i64).to_u64()
+        app.scene.invalidate()
+        kind = app.scene.step_host_with(app.m, mut app.sh, draw)
+    }
+    if kind is ui.engine.FrameKind.Idle && !app.sh.has_pending_submit() { return }
+    app.last_frame = now
+    if app.headless {
+        let _ = app.sh.present_offscreen(mut app.scene, kind, false)
+        return
+    }
+    let _ = app.sh.present(mut app.scene, kind, app.scene.wants_frame())
+    if !app.sh.has_pending_submit() {
+        for pi in 0..app.m.tabs[ti].panes.len() { app.m.tabs[ti].panes[pi].state.mark_presented() }
+    }
+    if need {
+        let _ = app.sh.flush_a11y()
+        if app.m.is_greeting() { return }
+        name_window(mut app)
+        place_ime(mut app)
+    }
+}
+
+/// How long a note stays up.
+priv const NOTE_TIME: u64 = 30_000u64 * MS
+
+pub fn tick(mut app: App, now: u64) needs { Desk } {
+    let drawn: bool = app.m.skin.draws_marks()
+    if drawn && app.m.any_working() && app.m.step != now / (STEP * MS) {
+        app.m.step = now / (STEP * MS)
+        app.m.dirty = true
+    }
+    if app.m.any_working() && app.m.beat != now / BEAT {
+        app.m.beat = now / BEAT
+        app.m.dirty = true
+    }
+    let ids: Vec<u64> = []
+    for t in app.m.tabs {
+        for p in t.panes { ids.push(p.id) }
+    }
+    for id in ids {
+        if app.m.find(id) is .Some((ti, pi)) {
+            let actions: Vec<ui.terminal.PaneAction> = []
+            let was: Option<Topmost> = if app.m.tabs[ti].panes[pi].resizing { topmost(app.m.tabs[ti].panes[pi].state.term) } else { .None }
+            let sized: vt.GridSize = app.m.tabs[ti].panes[pi].state.term.size()
+            if was is .Some(_) {
+                let spoken: Vec<Spoken> = app.m.tabs[ti].panes[pi].spoken.clone()
+                note_spoken(app.m.tabs[ti].panes[pi].state, mut spoken)
+                app.m.tabs[ti].panes[pi].spoken = spoken
+            }
+            app.m.tabs[ti].panes[pi].state.tick(now, mut actions)
+            if app.m.tabs[ti].panes[pi].state.term.size() != sized {
+                app.m.tabs[ti].panes[pi].resizing = false
+                if was is .Some(top) { reseat(mut app.m.tabs[ti].panes[pi].state, top, now) }
+            }
+            act(mut app, id, mut actions, now)
+            tell_reflowed(mut app, ti, pi, now, false)
+        }
+    }
+    look_around(mut app, now)
+    if app.m.is_greeting() { return }
+    lift_veil(mut app, now)
+    if app.news_near != app.m.news_up && since(app.news_since, now) > (if app.m.news_up { 300u64 } else { 250u64 }) * MS {
+        show_news(mut app, app.news_near)
+        if app.m.news.is_empty() { app.news_near = false }
+    }
+    // How long until each job is counted in minutes.
+    if app.m.jobs.on && !app.m.jobs.list.is_empty() && (std.time.wall_ns() / 60_000_000_000i64).to_u64() != app.m.wall / 60u64 { app.m.dirty = true }
+    ask_about_updates(mut app, now)
+    // A note has been read by then. What is wrong with the settings stays wrong.
+    if app.m.note != app.noted {
+        app.noted = app.m.note.clone()
+        app.noted_at = now
+    } else if !app.noted.is_empty() && app.m.focused && since(app.noted_at, now) > NOTE_TIME && app.m.note != app.settings.problem {
+        app.m.note = ""
+        app.m.dirty = true
+    }
+    play(mut app, now)
+}
+
+pub fn read_ime(sh: ui.Window, kind: u32, mut scratch: buf<u8>) -> str needs { ui.WindowHost } {
+    if kind != ui.engine.EV_PREEDIT && kind != ui.engine.EV_COMMIT { return "" }
+    let got: u64 = {
+        let into: [u8] = std.buf.slice_u8_mut(mut scratch, 0u64, IME_BYTES)
+        if kind == ui.engine.EV_PREEDIT { sh.ime_preedit(mut into) } else { sh.ime_commit(mut into) }
+    }
+    std.bytes.to_str(std.buf.slice<u8>(scratch, 0u64, got)) ?? ""
+}
+
+/// Runs the panes for a while with no window and saves what one would show.
+/// It is how the app is looked at without taking over the screen.
+priv fn take_shot(mut h: House, path: str, wait_ms: u64) -> bool needs { Desk } {
+    let begun: u64 = std.sys.Clock.now()
+    loop {
+        let now: u64 = std.sys.Clock.now()
+        h.turn(0u64, now)
+        if h.apps[0].quit { return false }
+        if since(begun, now) > wait_ms * MS { break }
+        std.sys.Clock.sleep(std.time.millis(5i64))
+    }
+    h.apps[0].m.dirty = true
+    frame(mut h.apps[0], std.sys.Clock.now())
+    h.apps[0].sh.screenshot(path)
+}
+
+// ---- starting up
+
+priv fn read_options(args: Vec<str>) -> Options {
+    let o: Options = Options { starts: [] }
+    let i: u64 = 0u64
+    while i < args.len() {
+        // Start-Process in Windows PowerShell leaves a space after the last one.
+        let name: str = args[i].trim()
+        i += 1u64
+        if name.is_empty() { continue }
+        if name == "--light" || name == "--panel" || name == "--unfold" {
+            // For looking at a picture of them, with `--shot`.
+            match name {
+                "--light" => { o.light = true }
+                "--panel" => { o.panel = true }
+                _ => { o.unfold = true }
+            }
+            continue
+        }
+        if name == "--no-watch" || name == "--pixelize" {
+            o.over.push(if name == "--no-watch" { "theme-watch = false\n" } else { "pixel-mode = threshold\n" })
+            continue
+        }
+        if name == "--" {
+            // The rest is a program to run instead of the shell.
+            let words: Vec<str> = []
+            while i < args.len() {
+                words.push(args[i].clone())
+                i += 1u64
+            }
+            if !words.is_empty() { o.starts.push(Start { command: shell_line(words, false) }) }
+            break
+        }
+        if name == "--cmd" {
+            o.starts.push(Start { cmd_shell: true })
+            continue
+        }
+        if i >= args.len() {
+            o.error = "unknown option, or one missing its value: ${untrusted_text(name, 80u64)}"
+            return o
+        }
+        let value: str = args[i].clone()
+        i += 1u64
+        let key: str = flag_setting(name)
+        if !key.is_empty() {
+            let line: str = "$key = ${value.trim()}"
+            if !Settings.read(line).problem.is_empty() {
+                o.error = "$name does not take ${untrusted_text(value, 60u64)}"
+                return o
+            }
+            if name == "--theme" { o.theme = value.trim() }
+            o.over.push("$line\n")
+            continue
+        }
+        match name {
+            "--config" => o.config = local_dir(value.trim()) ?? "",
+            "--capture" => o.shot = move value,
+            "--run" => o.starts.push(Start { command: move value }),
+            "--split" => o.starts.push(Start { command: move value, split: true }),
+            "--below" => o.starts.push(Start { command: move value, split: true, down: true }),
+            "--cmd-run" => o.starts.push(Start { command: move value, cmd_shell: true }),
+            "--dir" => o.dir = move value,
+            "--shot" => o.shot = move value,
+            "--drive" => o.drive = move value,
+            "--tabs" => o.tabs = .Some(match value.trim() { "top" => Side.Top, "bottom" => Side.Bottom, _ => Side.Left }),
+            "--width" => o.width = std.num.min(std.num.max(std.num.parse_u64(value.trim()) ?? 1180u64, 360u64), 4000u64).to_f32(),
+            "--wait" => o.wait_ms = std.num.min(std.num.parse_u64(value.trim()) ?? 2500u64, 60_000u64),
+            _ => {
+                o.error = "unknown option: ${untrusted_text(name, 80u64)}"
+                return o
+            }
+        }
+    }
+    o
+}
+
+/// Makes a window the size the settings give in columns and rows.
+pub fn size_to_cells(mut app: App, now: u64) needs { Desk } {
+    if app.settings.columns == 0u64 && app.settings.rows == 0u64 { return }
+    let room: Area = app.m.look.body(app.m.rooms().panes)
+    let (w, h): (f32, f32) = (app.m.w, app.m.h)
+    if app.settings.columns > 0u64 { w += app.settings.columns.to_f32() * app.metrics.cell_w + app.metrics.pad_x * 2.0 + 1.0 - room.w }
+    if app.settings.rows > 0u64 { h += app.settings.rows.to_f32() * app.metrics.cell_h + app.metrics.pad_y * 2.0 + 1.0 - room.h }
+    w = std.f32.min(4000.0, std.f32.max(360.0, std.f32.ceil(w)))
+    h = std.f32.min(3000.0, std.f32.max(200.0, std.f32.ceil(h)))
+    if !app.headless { app.sh.set_logical_size(w.to_u32(), h.to_u32()) }
+    handle(mut app, ui.engine.HostEvent { kind: ui.engine.EV_RESIZE, mods: 0u32, a: (w * 16.0).to_i32(), b: (h * 16.0).to_i32(), t_ns: now }, "", now)
+}
+
+priv fn run(o: Options, places: Places, keeps: bool) -> u8 needs { Desk, std.sys.Stdio, std.sys.FsSys } {
+    let driven: bool = !o.drive.is_empty()
+    let headless: bool = driven || !o.shot.is_empty()
+    let settings: Settings = if headless && !driven { Settings { control: false } } else { places.settings() }
+    if !o.theme.is_empty() { settings.theme = o.theme.clone() }
+    if o.light { settings.half = .Light }
+    if o.tabs is .Some(side) { settings.tabs = .Some(side) }
+    let opens: bool = !(keeps && settings.restore) || places.begin_restoring()
+    let before: SavedSession = if keeps && settings.restore && opens { SavedSession.read(read_file(places.session)) } else { SavedSession { windows: [] } }
+    let h: House = House {
+        apps: [],
+        control: if settings.control { Control.open(Processes.own_id()) } else { Control.closed() },
+        keeps, headless, driven,
+        places: places.clone(),
+        program: program_path(),
+    }
+    if settings.control_all { h.open_up() }
+    // Where a shell starts when it is given no folder, so that what is asked of
+    // the first pane before its shell has spoken is about the right one.
+    let dir: str = if o.dir.is_empty() { started_in() } else { o.dir.clone() }
+    let now: u64 = std.sys.Clock.now()
+    let greeted: bool = keeps && before.windows.is_empty() && is_new_here(h.places) && h.welcome(true, now)
+    if !greeted {
+        let n: u64 = std.num.max(1u64, before.windows.len())
+        for i in 0..n {
+            let (w, tall): (f32, f32) = if i < before.windows.len() {
+                (std.num.min(std.num.max(before.windows[i].width, 360u64), 4000u64).to_f32(), std.num.min(std.num.max(before.windows[i].height, 200u64), 3000u64).to_f32())
+            } else { (o.width, o.height) }
+            if !h.make(w, tall, settings, dir, now) {
+                if i > 0u64 { break }
+                warn("could not open a window")
+                h.end()
+                return 1u8
+            }
+            if i < before.windows.len() { restore(mut h.apps[i], before.windows[i], i, now) } else {
+                size_to_cells(mut h.apps[i], now)
+                if o.starts.is_empty() { open_usual(mut h.apps[i], false, false, now) }
+            }
+        }
+        for s in o.starts { open(mut h.apps[0], s, now) }
+        if o.starts.len() > 1u64 { go(mut h.apps[0], 0u64, h.apps[0].m.tabs[0].focus, now) }
+        if o.unfold { h.apps[0].m.tabs[0].open = true }
+        if o.panel {
+            h.apps[0].m.panel.open = true
+            h.apps[0].m.panel.by_hand = true
+            h.apps[0].m.panel.sections = [true, true, true, true, true, true, true, true]
+        }
+        let front: u64 = if before.front < h.apps.len() { before.front } else { 0u64 }
+        for i in 0..h.apps.len() {
+            if i != front { h.show(i, if i < before.windows.len() { before.windows[i].spot() } else { .None }) }
+        }
+        h.show(front, if front < before.windows.len() { before.windows[front].spot() } else { .None })
+        h.apps[front].asks_updates = true
+        h.bring_drafts(now)
+        if !opens { h.apps[front].m.note = "Scry stopped twice while reopening your last session, so it started fresh. That session is kept in ${h.places.aside()}" }
+        if keeps && channel(h.apps[front]) is .Some(_) {
+            let how: str = after_swap(h.program)
+            if !how.is_empty() { h.apps[front].m.note = how }
+        }
+    }
+    let ok: bool = true
+    if driven { ok = drive(mut h, o.drive) } else if headless {
+        ok = take_shot(mut h, o.shot, o.wait_ms)
+        if !ok { warn("could not save the picture") }
+    } else { h.run() }
+    let renew: str = h.renew.clone()
+    h.end()
+    if !renew.is_empty() {
+        // Whether or not the new one is in place, one of them opens again.
+        let _ = swap_in(renew)
+        if !headless { return RESTART }
+    }
+    if ok { 0u8 } else { 1u8 }
+}
+
+pub fn main() -> u8 {
+    provide {
+        std.sys.SystemEnv,
+        std.sys.SystemProcess,
+        std.sys.Random.Live,
+        std.sys.SystemStdio,
+        std.sys.Clock.Live,
+        std.sys.FsSys,
+        std.sys.SystemFs,
+        std.os.Libc,
+        pty.PtySys,
+        ui.WindowHost,
+        WindowsShell,
+        Processes,
+        Pipes,
+        Windows,
+        WindowsClock,
+        Crypt,
+        Sockets,
+        Ears,
+        Gdi,
+        Shaping,
+        Console,
+    } {
+        // A process can be started ignoring Ctrl+C, as some tools start theirs,
+        // and passes that on. Every shell here would then be deaf to it.
+        let _ = Console.set_ctrl_handler(.None, 0i32)
+        let o: Options = read_options(std.os.args())
+        if !o.error.is_empty() {
+            warn(o.error)
+            return 2u8
+        }
+        let at: Places = Places.find(program_path())
+        at.over = o.over.clone()
+        if !o.config.is_empty() { at.config = o.config.clone() }
+        // The session belongs to the plain app, and to the first one open: a
+        // second window would open the same tabs and then save over them.
+        let plain: bool = o.starts.is_empty() && o.dir.is_empty() && o.shot.is_empty() && !at.lock.is_empty()
+        // Asked for one folder, the Scry that is open shows it, if one is.
+        if !o.dir.is_empty() && o.starts.is_empty() && o.shot.is_empty() && o.drive.is_empty() && ring_bell(at.lock, o.dir) { return 0u8 }
+        if !plain || !make_parent(at.lock) { return restarted(run(o, at, false)) }
+        // The next Scry opens once this one has let go of the session.
+        restarted(try {
+            std.sys.Fs.with_lock(at.lock, std.os.FlockMode.ExclusiveNonBlocking, || run(o, at, true))?
+        } catch {
+            std.sys.IoError { .. } => {
+                // One is open: the window is that one's to open, beside its own.
+                if o.drive.is_empty() && ring_bell(at.lock, started_in()) { return 0u8 }
+                run(o, at, false)
+            }
+        })
+    }
+}
+
+/// What `run` ends with when Scry is to open again, as its new self.
+priv const RESTART: u8 = 75u8
+
+priv fn restarted(code: u8) -> u8 needs { Windows, WindowsShell } {
+    if code != RESTART { return code }
+    open_program(program_path())
+    0u8
+}

@@ -1,0 +1,59 @@
+namespace scry
+
+priv fn all_of(k: vt.SemanticKind, n: u64) -> Vec<vt.SemanticKind> {
+    let out: Vec<vt.SemanticKind> = []
+    for _ in 0..n { out.push(k) }
+    out
+}
+
+test "what was noted of a prompt counts over what the terminal says" {
+    let known: Vec<Spoken> = [Spoken { prompt: "C> ", typed: "" }, Spoken { prompt: "C> ", typed: "echo one" }]
+    // Written out again, all of it looks like a prompt.
+    assert tell_apart(known, "C> echo one      ", all_of(.Prompt, 17u64), false) == .Some((3u64, 8u64))
+    assert tell_apart(known, "C> dir           ", all_of(.Prompt, 17u64), false) == .Some((3u64, 0u64))
+    assert tell_apart(known, "one              ", all_of(.Prompt, 17u64), false) is .None
+    // More typed at the last one since.
+    let kinds: Vec<vt.SemanticKind> = all_of(.Prompt, 3u64)
+    for _ in 0..4u64 { kinds.push(.Input) }
+    for _ in 0..3u64 { kinds.push(.None) }
+    assert tell_apart(known, "C> dir x  ", kinds, true) == .Some((3u64, 4u64))
+}
+
+test "light is added to each colour and stops at white" {
+    assert lit_up(0xff2e88u32, 0.4) == 0xff94eeu32 && lit_up(0x102030u32, 0.0) == 0x102030u32
+}
+
+test "the cube's corners are a theme's own colours" {
+    let p: Palette = Palette.plain()
+    let cube: Vec<u32> = cube_of(p)
+    assert cube.len() == 240u64
+    for (i, want) in [(0u64, p.page), (180u64, p.ansi[1]), (30u64, p.ansi[2]), (210u64, p.ansi[3]), (5u64, p.ansi[4]), (185u64, p.ansi[5]), (35u64, p.ansi[6]), (215u64, p.text)] {
+        for shift in [0u32, 8u32, 16u32] {
+            let (a, b): (i64, i64) = (((cube[i] >> shift) & 255u32).to_i64(), ((want >> shift) & 255u32).to_i64())
+            assert a - b <= 1i64 && b - a <= 1i64
+        }
+    }
+}
+
+test "what is which is known after Windows writes the screen out again" {
+    let s: ui.terminal.PaneState = ui.terminal.PaneState.new(8u64, 20u64, ui.terminal.ThemeKind.Dark)
+    let ignored: Vec<ui.terminal.PaneAction> = []
+    s.feed(std.bytes.of_str("\x1b]133;A\x07C> \x1b]133;B\x07echo one\r\n\x1b]133;C\x07one\r\n\x1b]133;D;0\x07\x1b]133;A\x07C> \x1b]133;B\x07"), 1u64, mut ignored)
+    let known: Vec<Spoken> = []
+    note_spoken(s, mut known)
+    assert known.len() == 2u64
+    assert known[0u64].prompt == "C> " && known[0u64].typed == "echo one"
+    s.feed(std.bytes.of_str("\x1b[HC> echo one\x1b[K\r\none\x1b[K\r\nC> "), 2u64, mut ignored)
+    let rows: Vec<Vec<(u64, u64)>> = known_rows(s, known)
+    assert part_at(s.term, rows, 0u64, 1u64) == 0u64 && part_at(s.term, rows, 0u64, 4u64) == 1u64
+    assert part_at(s.term, rows, 1u64, 1u64) == 2u64 && part_at(s.term, rows, 2u64, 1u64) == 0u64
+}
+
+test "added light is brighter than either, and nothing added is the colour itself" {
+    assert with_light(0xff2e88u32, 0u32) == 0xff2e88u32 && with_light(0x808080u32, 0x808080u32) == 0xb0b0b0u32 || with_light(0x808080u32, 0x808080u32) == 0xb1b1b1u32
+}
+
+test "a theme can ask for letters as pixels" {
+    let k: Sheet = Sheet.read("", "terminal { pixel-mode: bitmap; bitmap-font: \"fonts/a.bdf\"; pixel-scale: 3; }", "D:\\t", false)
+    assert k.value("terminal", "bitmap-font") == .Some("D:\\t\\fonts\\a.bdf")
+}

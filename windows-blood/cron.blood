@@ -1,0 +1,284 @@
+/// When a scheduled job runs: a crontab(5) line in this PC's own time, or one
+/// moment. Each field is a set of bits, so the next time is found by skipping
+/// whole months, days and hours, not by trying every minute.
+///
+/// When both the day of the month and the day of the week are given, either is
+/// enough. A time that is skipped as clocks go forward comes as much later, and
+/// one that comes twice as they go back counts once.
+namespace scry
+
+/// How far ahead of UTC this PC's clock is, in seconds, and from when: in order.
+pub struct Zone { pub turns: Vec<(i64, i64)> }
+
+pub struct Clock { pub year: i64, pub month: i64, pub day: i64, pub hour: i64, pub minute: i64 }
+
+pub struct Cron {
+    pub text: str,
+    minutes: u64,
+    hours: u64,
+    days: u64,
+    months: u64,
+    weekdays: u64,
+    some_days: bool,
+    some_weekdays: bool,
+}
+
+pub const DAY_NAMES: [str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+pub const MONTH_NAMES: [str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+
+priv fn floor_div(a: i64, b: i64) -> i64 {
+    let q: i64 = a / b
+    if a % b < 0i64 { q - 1i64 } else { q }
+}
+
+/// Days since 1970 of a date, and back (Howard Hinnant's method).
+priv fn day_number(y: i64, m: i64, d: i64) -> i64 {
+    let yy: i64 = if m <= 2i64 { y - 1i64 } else { y }
+    let era: i64 = floor_div(yy, 400i64)
+    let of_era: i64 = yy - era * 400i64
+    let of_year: i64 = (153i64 * (m + (if m > 2i64 { -3i64 } else { 9i64 })) + 2i64) / 5i64 + d - 1i64
+    era * 146_097i64 + of_era * 365i64 + of_era / 4i64 - of_era / 100i64 + of_year - 719_468i64
+}
+
+pub fn Clock.wall(c: Clock) -> i64 { day_number(c.year, c.month, c.day) * 86_400i64 + c.hour * 3600i64 + c.minute * 60i64 }
+
+pub fn Clock.at(wall: i64) -> Clock {
+    let days: i64 = floor_div(wall, 86_400i64)
+    let left: i64 = wall - days * 86_400i64
+    let z: i64 = days + 719_468i64
+    let era: i64 = floor_div(z, 146_097i64)
+    let doe: i64 = z - era * 146_097i64
+    let yoe: i64 = (doe - doe / 1460i64 + doe / 36_524i64 - doe / 146_096i64) / 365i64
+    let doy: i64 = doe - (365i64 * yoe + yoe / 4i64 - yoe / 100i64)
+    let mp: i64 = (5i64 * doy + 2i64) / 153i64
+    let month: i64 = if mp < 10i64 { mp + 3i64 } else { mp - 9i64 }
+    Clock { year: yoe + era * 400i64 + (if month <= 2i64 { 1i64 } else { 0i64 }), month, day: doy - (153i64 * mp + 2i64) / 5i64 + 1i64, hour: left / 3600i64, minute: left % 3600i64 / 60i64 }
+}
+
+/// 0 is Sunday.
+priv fn weekday(y: i64, m: i64, d: i64) -> i64 {
+    let n: i64 = day_number(y, m, d) + 4i64
+    n - floor_div(n, 7i64) * 7i64
+}
+
+priv fn month_days(y: i64, m: i64) -> i64 {
+    match m {
+        2i64 => if (y % 4i64 == 0i64 && y % 100i64 != 0i64) || y % 400i64 == 0i64 { 29i64 } else { 28i64 },
+        4i64 | 6i64 | 9i64 | 11i64 => 30i64,
+        _ => 31i64,
+    }
+}
+
+priv fn ahead(z: Zone, utc: i64) -> i64 {
+    let out: i64 = if z.turns.is_empty() { 0i64 } else { z.turns[0u64].1 }
+    for t in z.turns {
+        if t.0 <= utc { out = t.1 }
+    }
+    out
+}
+
+pub fn Zone.wall(z: Zone, utc: i64) -> i64 { utc + ahead(z, utc) }
+
+/// When this PC's clock says `wall`: the first time, or when it has gone past it.
+pub fn Zone.utc(z: Zone, wall: i64) -> i64 {
+    if z.turns.is_empty() { return wall }
+    for i in 0..z.turns.len() {
+        let t: i64 = wall - z.turns[i].1
+        let over: i64 = if i + 1u64 < z.turns.len() { z.turns[i + 1u64].0 } else { std.i64.MAX }
+        if t < over {
+            return t
+        }
+        // In the hour that is skipped: as much later as it was into it.
+        if i + 1u64 < z.turns.len() && wall - z.turns[i + 1u64].1 < over { return t }
+    }
+    wall - z.turns[z.turns.len() - 1u64].1
+}
+
+/// A moment as a job's file has it: `2026-12-05 09:00`.
+pub fn read_moment(text: str) -> Option<i64> {
+    let t: str = text.trim().clone()
+    if t.len() != 16u64 || t.byte(4u64) != '-' || t.byte(7u64) != '-' || t.byte(10u64) != ' ' || t.byte(13u64) != ':' { return .None }
+    let n: Vec<i64> = []
+    for (a, b) in [(0u64, 4u64), (5u64, 7u64), (8u64, 10u64), (11u64, 13u64), (14u64, 16u64)] {
+        let out: i64 = 0i64
+        for i in a..b {
+            if t.byte(i) < '0' || t.byte(i) > '9' { return .None }
+            out = out * 10i64 + (t.byte(i) - '0').to_i64()
+        }
+        n.push(out)
+    }
+    if n[0u64] < 1970i64 || n[1u64] < 1i64 || n[1u64] > 12i64 || n[2u64] < 1i64 || n[2u64] > month_days(n[0u64], n[1u64]) || n[3u64] > 23i64 || n[4u64] > 59i64 { return .None }
+    .Some(Clock { year: n[0u64], month: n[1u64], day: n[2u64], hour: n[3u64], minute: n[4u64] }.wall())
+}
+
+pub fn two(n: i64) -> str { if n < 10i64 { "0$n" } else { "$n" } }
+
+pub fn write_moment(wall: i64) -> str {
+    let c: Clock = Clock.at(wall)
+    "${c.year}-${two(c.month)}-${two(c.day)} ${two(c.hour)}:${two(c.minute)}"
+}
+
+priv fn bits(text: str, field: str, low: u64, high: u64, names: str) -> Result<u64, str> {
+    let bad: str = "“${untrusted_text(text, 40u64)}” is not a valid $field"
+    let out: u64 = 0u64
+    for part in std.text.split(text, ",") {
+        let pieces: Vec<str> = std.text.split(part, "/")
+        if pieces.len() > 2u64 || pieces[0u64].is_empty() { return .Err(bad) }
+        let step: u64 = 1u64
+        if pieces.len() == 2u64 {
+            step = std.num.parse_u64(pieces[1u64]) ?? 0u64
+            if step == 0u64 || step > 1000u64 { return .Err(bad) }
+        }
+        let (from, to): (u64, u64) = (low, high)
+        if pieces[0u64] != "*" {
+            let ends: Vec<str> = std.text.split(pieces[0u64], "-")
+            if ends.len() > 2u64 { return .Err(bad) }
+            let got: Vec<u64> = []
+            for e in ends {
+                let n: u64 = std.num.parse_u64(e) ?? 99u64
+                if n == 99u64 && e.len() == 3u64 && !names.is_empty() {
+                    let at: u64 = names.find(std.text.ascii_lower_str(e)) ?? 99u64
+                    if at % 3u64 == 0u64 { n = low + at / 3u64 }
+                }
+                if n < low || n > high { return .Err(bad) }
+                got.push(n)
+            }
+            from = got[0u64]
+            to = if got.len() == 2u64 { got[1u64] } else if pieces.len() == 2u64 { high } else { from }
+            if from > to { return .Err(bad) }
+        }
+        let n: u64 = from
+        while n <= to {
+            out = out | (1u64 << n)
+            n += step
+        }
+    }
+    .Ok(out)
+}
+
+pub fn Cron.read(raw: str) -> Result<Cron, str> {
+    let text: str = raw.trim().clone()
+    let whole: str = match std.text.ascii_lower_str(text) {
+        "@yearly" | "@annually" => "0 0 1 1 *",
+        "@monthly" => "0 0 1 * *",
+        "@weekly" => "0 0 * * 0",
+        "@daily" | "@midnight" => "0 0 * * *",
+        "@hourly" => "0 * * * *",
+        _ => text.clone(),
+    }
+    let f: Vec<str> = []
+    for w in std.text.split(std.text.replace(whole, "\t", " "), " ") {
+        if !w.is_empty() { f.push(w.clone()) }
+    }
+    if f.len() != 5u64 { return .Err("A schedule has five fields: minute, hour, day, month, weekday. This has ${f.len()}") }
+    let sets: Vec<u64> = []
+    for (i, field, low, high, names) in [
+        (0u64, "minute", 0u64, 59u64, ""), (1u64, "hour", 0u64, 23u64, ""), (2u64, "day of the month", 1u64, 31u64, ""),
+        (3u64, "month", 1u64, 12u64, "janfebmaraprmayjunjulaugsepoctnovdec"), (4u64, "day of the week", 0u64, 7u64, "sunmontuewedthufrisat"),
+    ] {
+        match bits(f[i], field, low, high, names) {
+            .Ok(b) => sets.push(b),
+            .Err(why) => return .Err(why.clone()),
+        }
+    }
+    let days: u64 = if (sets[4u64] & 128u64) != 0u64 { (sets[4u64] | 1u64) & 127u64 } else { sets[4u64] }
+    let c: Cron = Cron {
+        text, minutes: sets[0u64], hours: sets[1u64], days: sets[2u64], months: sets[3u64], weekdays: days,
+        some_days: !f[2u64].starts_with("*"), some_weekdays: !f[4u64].starts_with("*"),
+    }
+    // Nine years, so that a 29 February on a given weekday is found.
+    if c.search(Clock { year: 2026i64, month: 1i64, day: 1i64, hour: 0i64, minute: 0i64 }) is .None { return .Err("No date matches this schedule, so it would never run") }
+    .Ok(c)
+}
+
+priv fn next_bit(set: u64, from: i64) -> Option<i64> {
+    for i in from..64i64 {
+        if (set & (1u64 << i.to_u64())) != 0u64 { return .Some(i) }
+    }
+    .None
+}
+
+priv fn Cron.on_day(c: Cron, y: i64, m: i64, d: i64) -> bool {
+    let by_day: bool = (c.days & (1u64 << d.to_u64())) != 0u64
+    let by_week: bool = (c.weekdays & (1u64 << weekday(y, m, d).to_u64())) != 0u64
+    if c.some_days && c.some_weekdays { by_day || by_week } else { by_day && by_week }
+}
+
+/// The first time at or after `from`, as the clock on the wall says it.
+priv fn Cron.search(c: Cron, from: Clock) -> Option<Clock> {
+    let (y, m, d, h, n): (i64, i64, i64, i64, i64) = (from.year, from.month, from.day, from.hour, from.minute)
+    let last: i64 = y + 9i64
+    while y <= last {
+        let .Some(month) = next_bit(c.months, m) else {
+            y += 1i64
+            m = 1i64
+            d = 1i64
+            h = 0i64
+            n = 0i64
+            continue
+        }
+        if month != m {
+            m = month
+            d = 1i64
+            h = 0i64
+            n = 0i64
+        }
+        if d > month_days(y, m) {
+            m += 1i64
+            d = 1i64
+            h = 0i64
+            n = 0i64
+            continue
+        }
+        let hour: i64 = if c.on_day(y, m, d) { next_bit(c.hours, h) ?? 99i64 } else { 99i64 }
+        if hour == 99i64 {
+            d += 1i64
+            h = 0i64
+            n = 0i64
+            continue
+        }
+        if hour != h {
+            h = hour
+            n = 0i64
+        }
+        let .Some(minute) = next_bit(c.minutes, n) else {
+            h += 1i64
+            n = 0i64
+            continue
+        }
+        return .Some(Clock { year: y, month: m, day: d, hour: h, minute })
+    }
+    .None
+}
+
+/// The first time after `utc`.
+pub fn Cron.next(c: Cron, utc: i64, z: Zone) -> Option<i64> {
+    let from: Clock = Clock.at(z.wall(utc) + 60i64)
+    for _ in 0..4u64 {
+        let .Some(found) = c.search(from) else { return .None }
+        let at: i64 = z.utc(found.wall())
+        if at > utc { return .Some(at) }
+        from = Clock.at(found.wall() + 60i64)
+    }
+    .None
+}
+
+/// Every hour, every day at a time, weekdays, or one weekday: in words. Anything
+/// else is its own line.
+pub fn Cron.words(c: Cron) -> str {
+    let f: Vec<str> = std.text.split(c.text, " ")
+    if f.len() != 5u64 || f[2u64] != "*" || f[3u64] != "*" { return c.text.clone() }
+    let minute: i64 = (std.num.parse_u64(f[0u64]) ?? 99u64).to_i64()
+    let hour: i64 = (std.num.parse_u64(f[1u64]) ?? 99u64).to_i64()
+    if f[4u64] == "*" {
+        if f[1u64] == "*" && f[0u64] == "*" { return "Every minute" }
+        if f[1u64] == "*" && minute == 0i64 { return "Every hour" }
+        if f[1u64] == "*" && minute < 60i64 { return "Every hour at :${two(minute)}" }
+        if f[1u64] == "*" && f[0u64].starts_with("*/") { return "Every ${f[0u64][2u64..]} minutes" }
+        if f[1u64].starts_with("*/") && minute < 60i64 { return "Every ${f[1u64][2u64..]} hours${if minute == 0i64 { "" } else { ", at :${two(minute)}" }}" }
+    }
+    if minute > 59i64 || hour > 23i64 { return c.text.clone() }
+    let at: str = "$hour:${two(minute)}"
+    let day: u64 = std.num.parse_u64(f[4u64]) ?? 99u64
+    if f[4u64] == "*" { "Every day at $at" } else if f[4u64] == "1-5" { "Weekdays at $at" } else if day <= 7u64 { "${DAY_NAMES[day % 7u64]}s at $at" } else { c.text.clone() }
+}

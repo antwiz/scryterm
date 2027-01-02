@@ -1,0 +1,485 @@
+/// Emoji in colour. Blood draws every letter in one, so the pictures are made
+/// here from Windows' own emoji font, whose letters are stacks of flat shapes,
+/// and laid over the cells that the letters are taken out of.
+namespace scry
+
+pub extern service Shaping {
+    fn itemize(@ptr text: [u16], n: i32, most: i32, control: u64, state: u64, @ptr mut items: [u32], @ptr mut count: [i32]) -> i32 = "ScriptItemize"
+    fn shape(dc: u64, @ptr mut cache: [u64], @ptr text: [u16], n: i32, most: i32, @ptr mut how: [u32], @ptr mut glyphs: [u16], @ptr mut clusters: [u16], @ptr mut looks: [u16], @ptr mut count: [i32]) -> i32 = "ScriptShape"
+    fn place(dc: u64, @ptr mut cache: [u64], @ptr glyphs: [u16], n: i32, @ptr looks: [u16], @ptr mut how: [u32], @ptr mut steps: [i32], @ptr mut off: [i32], @ptr mut abc: [i32]) -> i32 = "ScriptPlace"
+    fn free_cache(@ptr mut cache: [u64]) -> i32 = "ScriptFreeCache"
+    fn font_data(dc: u64, table: u32, at: u32, @ptr mut into: [u8], n: u32) -> u32 = "GetFontData"
+}
+
+/// A picture of one, which covers this many pixels.
+pub struct EmojiPic {
+    pub text: str,
+    pub w: u64,
+    pub h: u64,
+    /// None where the font has no picture, as it has none for countries' flags.
+    pub id: Option<ui.ImageId>,
+    pub used: u64,
+}
+
+/// One in a row of a pane, and the cells it has.
+pub struct EmojiSpot {
+    pub col: u64,
+    pub cols: u64,
+    pub text: str,
+    pub id: ui.ImageId,
+    pub dim: bool,
+}
+
+pub struct EmojiRow {
+    pub key: vt.RowKey,
+    pub spots: Vec<EmojiSpot>,
+}
+
+/// Blood holds 256 pictures for everything.
+priv const PICS_MAX: u64 = 120u64
+priv const SPOTS_MAX: u64 = 240u64
+
+/// What is an emoji without being told to be one, in order.
+priv const PICTURED: [(u32, u32); 74] = [
+    (0x231Au32, 0x231Bu32), (0x23E9u32, 0x23ECu32), (0x23F0u32, 0x23F0u32), (0x23F3u32, 0x23F3u32), (0x25FDu32, 0x25FEu32), (0x2614u32, 0x2615u32),
+    (0x2648u32, 0x2653u32), (0x267Fu32, 0x267Fu32), (0x2693u32, 0x2693u32), (0x26A1u32, 0x26A1u32), (0x26AAu32, 0x26ABu32), (0x26BDu32, 0x26BEu32),
+    (0x26C4u32, 0x26C5u32), (0x26CEu32, 0x26CEu32), (0x26D4u32, 0x26D4u32), (0x26EAu32, 0x26EAu32), (0x26F2u32, 0x26F3u32), (0x26F5u32, 0x26F5u32),
+    (0x26FAu32, 0x26FAu32), (0x26FDu32, 0x26FDu32), (0x2705u32, 0x2705u32), (0x270Au32, 0x270Bu32), (0x2728u32, 0x2728u32), (0x274Cu32, 0x274Cu32),
+    (0x274Eu32, 0x274Eu32), (0x2753u32, 0x2755u32), (0x2757u32, 0x2757u32), (0x2795u32, 0x2797u32), (0x27B0u32, 0x27B0u32), (0x27BFu32, 0x27BFu32),
+    (0x2B1Bu32, 0x2B1Cu32), (0x2B50u32, 0x2B50u32), (0x2B55u32, 0x2B55u32), (0x1F004u32, 0x1F004u32), (0x1F0CFu32, 0x1F0CFu32),
+    (0x1F18Eu32, 0x1F18Eu32), (0x1F191u32, 0x1F19Au32), (0x1F201u32, 0x1F201u32), (0x1F21Au32, 0x1F21Au32), (0x1F22Fu32, 0x1F22Fu32),
+    (0x1F232u32, 0x1F236u32), (0x1F238u32, 0x1F23Au32), (0x1F250u32, 0x1F251u32), (0x1F300u32, 0x1F320u32), (0x1F32Du32, 0x1F335u32),
+    (0x1F337u32, 0x1F37Cu32), (0x1F37Eu32, 0x1F393u32), (0x1F3A0u32, 0x1F3CAu32), (0x1F3CFu32, 0x1F3D3u32), (0x1F3E0u32, 0x1F3F0u32),
+    (0x1F3F4u32, 0x1F3F4u32), (0x1F3F8u32, 0x1F43Eu32), (0x1F440u32, 0x1F440u32), (0x1F442u32, 0x1F4FCu32), (0x1F4FFu32, 0x1F53Du32),
+    (0x1F54Bu32, 0x1F54Eu32), (0x1F550u32, 0x1F567u32), (0x1F57Au32, 0x1F57Au32), (0x1F595u32, 0x1F596u32), (0x1F5A4u32, 0x1F5A4u32),
+    (0x1F5FBu32, 0x1F64Fu32), (0x1F680u32, 0x1F6C5u32), (0x1F6CCu32, 0x1F6CCu32), (0x1F6D0u32, 0x1F6D2u32), (0x1F6D5u32, 0x1F6D7u32),
+    (0x1F6DCu32, 0x1F6DFu32), (0x1F6EBu32, 0x1F6ECu32), (0x1F6F4u32, 0x1F6FCu32), (0x1F7E0u32, 0x1F7EBu32), (0x1F7F0u32, 0x1F7F0u32),
+    (0x1F90Cu32, 0x1F93Au32), (0x1F93Cu32, 0x1F945u32), (0x1F947u32, 0x1F9FFu32), (0x1FA70u32, 0x1FAFFu32),
+]
+
+priv fn is_pictured(c: u32) -> bool {
+    if c < PICTURED[0].0 { return false }
+    let (lo, hi): (u64, u64) = (0u64, PICTURED.len())
+    while lo < hi {
+        let mid: u64 = (lo + hi) / 2u64
+        if c > PICTURED[mid].1 { lo = mid + 1u64 } else if c < PICTURED[mid].0 { hi = mid } else { return true }
+    }
+    false
+}
+
+priv fn scalar_end(text: str, i: u64) -> u64 { std.num.min(text.len(), i + std.num.max(1u64, std.text.scalar_len(text.byte(i)))) }
+
+/// Where the letter at `i` ends with all that belongs to it, and whether it is
+/// an emoji. One that is only so when told to be (U+FE0F) is not without.
+pub fn emoji_at(text: str, i: u64) -> (u64, bool) {
+    let c: u32 = std.text.scalar_at(text, i)
+    let end: u64 = scalar_end(text, i)
+    let yes: bool = is_pictured(c)
+    while end < text.len() {
+        let n: u32 = std.text.scalar_at(text, end)
+        match n {
+            0xFE0Fu32 => { yes = c >= 0x23u32 }
+            0xFE0Eu32 => { yes = false }
+            // A colour of skin, the box of a key, and the letters of a region.
+            x if (x >= 0x1F3FBu32 && x <= 0x1F3FFu32) || x == 0x20E3u32 || (x >= 0xE0020u32 && x <= 0xE007Fu32) => {}
+            0x200Du32 => {
+                let next: u64 = scalar_end(text, end)
+                if next >= text.len() { return (next, yes) }
+                end = scalar_end(text, next)
+                continue
+            }
+            _ => {
+                // Accents, which make no emoji, go with their letter.
+                if !(n >= 0x300u32 && n <= 0x36Fu32) { return (end, yes) }
+            }
+        }
+        end = scalar_end(text, end)
+    }
+    (end, yes)
+}
+
+/// Whether there may be one, asked of every row of every frame.
+pub fn may_have_emoji(text: str) -> bool {
+    for b in std.bytes.of_str(text) { if b >= 0xE2u8 { return true } }
+    false
+}
+
+// ---- making a picture
+
+priv fn be16(b: Vec<u8>, at: u64) -> u64 { if at + 2u64 > b.len() { 0u64 } else { b[at].to_u64() * 256u64 + b[at + 1u64].to_u64() } }
+priv fn be32(b: Vec<u8>, at: u64) -> u64 { be16(b, at) * 65_536u64 + be16(b, at + 2u64) }
+
+/// The parts of the font that say which shapes an emoji is made of, and in what
+/// colours.
+pub struct EmojiFont {
+    /// Letter, its first layer, and how many, in order of the letters.
+    bases: Vec<u8> = [],
+    layers: Vec<u8> = [],
+    colours: Vec<u8> = [],
+    pub tried: bool = false,
+}
+
+priv fn emoji_font(tall: i32) -> u64 needs { Gdi } {
+    let name: Vec<u16> = std.sys.utf8_to_utf16_nul("Segoe UI Emoji")
+    Gdi.create_font(0i32 - tall, 0i32, 0i32, 0i32, 400i32, 0u32, 0u32, 0u32, 1u32, 0u32, 0u32, 4u32, 0u32, name)
+}
+
+priv fn font_part(dc: u64, table: u32, at: u64, n: u64) -> Vec<u8> needs { Shaping } {
+    if n == 0u64 || n > 4_000_000u64 { return [] }
+    let out: Vec<u8> = std.Vec.filled(n, 0u8)
+    if Shaping.font_data(dc, table, at.to_u32(), mut out.view_of_mut(), n.to_u32()).to_u64() == n { out } else { [] }
+}
+
+priv const COLR: u32 = 0x524C4F43u32
+priv const CPAL: u32 = 0x4C415043u32
+
+priv fn EmojiFont.load(mut f: EmojiFont, dc: u64) needs { Shaping } {
+    f.tried = true
+    let head: Vec<u8> = font_part(dc, COLR, 0u64, 14u64)
+    let pal: Vec<u8> = font_part(dc, CPAL, 0u64, 14u64)
+    if head.is_empty() || pal.is_empty() { return }
+    f.bases = font_part(dc, COLR, be32(head, 4u64), be16(head, 2u64) * 6u64)
+    f.layers = font_part(dc, COLR, be32(head, 8u64), be16(head, 12u64) * 4u64)
+    f.colours = font_part(dc, CPAL, be32(pal, 8u64) + be16(pal, 12u64) * 4u64, be16(pal, 2u64) * 4u64)
+}
+
+/// The first layer of a letter and how many there are.
+priv fn EmojiFont.find(f: EmojiFont, glyph: u64) -> Option<(u64, u64)> {
+    let (lo, hi): (u64, u64) = (0u64, f.bases.len() / 6u64)
+    while lo < hi {
+        let mid: u64 = (lo + hi) / 2u64
+        let g: u64 = be16(f.bases, mid * 6u64)
+        if g == glyph { return .Some((be16(f.bases, mid * 6u64 + 2u64), be16(f.bases, mid * 6u64 + 4u64))) }
+        if g < glyph { lo = mid + 1u64 } else { hi = mid }
+    }
+    .None
+}
+
+/// How much finer than the screen it is drawn, so that shapes meet cleanly.
+priv const FINE: u64 = 4u64
+
+/// An emoji filling a box of pixels, or nothing if the font has no picture.
+pub fn EmojiFont.picture(mut f: EmojiFont, text: str, w: u64, h: u64) -> Option<Vec<u8>> needs { Gdi, Shaping } {
+    if w == 0u64 || h == 0u64 || w > 512u64 || h > 512u64 || text.len() > 128u64 { return .None }
+    let dc: u64 = Gdi.create_dc(0u64)
+    if dc == 0u64 { return .None }
+    let (bw, bh): (u64, u64) = (w * FINE, h * FINE)
+    // What is drawn of most is as tall and as wide as the font's size.
+    let em: f32 = std.f32.min(bw.to_f32() * 0.99, bh.to_f32() * 0.95)
+    let font: u64 = emoji_font(em.to_i32())
+    let old: u64 = Gdi.pick(dc, font)
+    if !f.tried { f.load(dc) }
+    let out: Option<Vec<u8>> = f.paint(dc, text, bw, bh, em)
+    let _ = Gdi.pick(dc, old)
+    let _ = Gdi.drop(font)
+    let _ = Gdi.delete_dc(dc)
+    let .Some(big) = move out else { return .None }
+    let small: Vec<u8> = []
+    let n: f32 = (FINE * FINE).to_f32()
+    for y in 0..h {
+        for x in 0..w {
+            let (r, g, b, a): (f32, f32, f32, f32) = (0.0, 0.0, 0.0, 0.0)
+            for j in 0..FINE {
+                let at: u64 = ((y * FINE + j) * bw + x * FINE) * 4u64
+                for i in 0..FINE {
+                    let k: u64 = at + i * 4u64
+                    let solid: f32 = big[k + 3u64].to_f32()
+                    r += big[k].to_f32() * solid
+                    g += big[k + 1u64].to_f32() * solid
+                    b += big[k + 2u64].to_f32() * solid
+                    a += solid
+                }
+            }
+            let by: f32 = std.f32.max(a, 1.0)
+            small.push((r / by + 0.5).to_u8())
+            small.push((g / by + 0.5).to_u8())
+            small.push((b / by + 0.5).to_u8())
+            small.push((a / n + 0.5).to_u8())
+        }
+    }
+    .Some(small)
+}
+
+priv fn EmojiFont.paint(f: EmojiFont, dc: u64, text: str, w: u64, h: u64, em: f32) -> Option<Vec<u8>> needs { Gdi, Shaping } {
+    let wide: Vec<u16> = std.sys.utf8_to_utf16_nul(text)
+    let n: i32 = wide.len().to_i32() - 1i32
+    let items: Vec<u32> = std.Vec.filled(64u64, 0u32)
+    let count: Vec<i32> = [0i32]
+    if Shaping.itemize(wide, n, 30i32, 0u64, 0u64, mut items.view_of_mut(), mut count.view_of_mut()) != 0i32 { return .None }
+    let how: Vec<u32> = [items[1u64]]
+    let cache: Vec<u64> = [0u64]
+    let glyphs: Vec<u16> = std.Vec.filled(256u64, 0u16)
+    let clusters: Vec<u16> = std.Vec.filled(256u64, 0u16)
+    let looks: Vec<u16> = std.Vec.filled(256u64, 0u16)
+    let ok: bool = Shaping.shape(dc, mut cache.view_of_mut(), wide, n, 250i32, mut how.view_of_mut(), mut glyphs.view_of_mut(), mut clusters.view_of_mut(), mut looks.view_of_mut(), mut count.view_of_mut()) == 0i32
+    let many: u64 = if ok { std.num.max(0i32, count[0u64]).to_u64() } else { 0u64 }
+    let steps: Vec<i32> = std.Vec.filled(256u64, 0i32)
+    let off: Vec<i32> = std.Vec.filled(512u64, 0i32)
+    let abc: Vec<i32> = [0i32, 0i32, 0i32]
+    let placed_ok: bool = many > 0u64 && Shaping.place(dc, mut cache.view_of_mut(), glyphs, many.to_i32(), looks, mut how.view_of_mut(), mut steps.view_of_mut(), mut off.view_of_mut(), mut abc.view_of_mut()) == 0i32
+    let _ = Shaping.free_cache(mut cache.view_of_mut())
+    if !placed_ok { return .None }
+    let total: i32 = 0i32
+    for i in 0..many {
+        if f.find(glyphs[i].to_u64()) is .None { return .None }
+        total += steps[i]
+    }
+    let canvas: Vec<u8> = std.Vec.filled(w * h * 4u64, 0u8)
+    let pen: i32 = (w.to_i32() - total) / 2i32
+    // Most are drawn about a line this far above the one they stand on.
+    let base: i32 = (h.to_f32() * 0.5 + em * 0.3525).to_i32()
+    let turn: Vec<i32> = [0x10000i32, 0i32, 0i32, 0x10000i32]
+    let into: Vec<u8> = std.Vec.filled((w + 64u64) * (h + 64u64) * 2u64, 0u8)
+    for i in 0..many {
+        let (first, layers): (u64, u64) = f.find(glyphs[i].to_u64()) ?? (0u64, 0u64)
+        for l in first..first + layers {
+            let size: Vec<i32> = [0i32, 0i32, 0i32, 0i32, 0i32]
+            // Sixty-four greys, by the glyph's number, as designed.
+            let got: u32 = Gdi.outline(dc, be16(f.layers, l * 4u64).to_u32(), 0x186u32, mut size.view_of_mut(), into.len().to_u32(), mut into.view_of_mut(), turn)
+            if got == 0u32 || got == 0xFFFF_FFFFu32 { continue }
+            let colour: u64 = be16(f.layers, l * 4u64 + 2u64)
+            let c: [u32; 4] = if colour * 4u64 + 4u64 <= f.colours.len() { [f.colours[colour * 4u64 + 2u64].to_u32(), f.colours[colour * 4u64 + 1u64].to_u32(), f.colours[colour * 4u64].to_u32(), f.colours[colour * 4u64 + 3u64].to_u32()] } else { [160u32, 160u32, 160u32, 255u32] }
+            let (gw, gh): (i32, i32) = (size[0u64], size[1u64])
+            let line: i32 = (gw + 3i32) / 4i32 * 4i32
+            let (left, top): (i32, i32) = (pen + off[i * 2u64] + size[2u64], base - off[i * 2u64 + 1u64] - size[3u64])
+            for y in 0i32..gh {
+                let cy: i32 = top + y
+                if cy < 0i32 || cy >= h.to_i32() { continue }
+                for x in 0i32..gw {
+                    let cx: i32 = left + x
+                    if cx < 0i32 || cx >= w.to_i32() { continue }
+                    let much: u32 = into[(y * line + x).to_u64()].to_u32() * c[3] / 64u32
+                    if much == 0u32 { continue }
+                    lay(mut canvas, (cy.to_u64() * w + cx.to_u64()) * 4u64, c, std.num.min(255u32, much))
+                }
+            }
+        }
+        pen += steps[i]
+    }
+    .Some(canvas)
+}
+
+/// A colour over what is there.
+priv fn lay(mut canvas: Vec<u8>, at: u64, c: [u32; 4], much: u32) {
+    if much == 255u32 {
+        for k in 0..3u64 { canvas[at + k] = c[k].to_u8() }
+        canvas[at + 3u64] = 255u8
+        return
+    }
+    let under: u32 = canvas[at + 3u64].to_u32() * (255u32 - much) / 255u32
+    let all: u32 = std.num.max(1u32, much + under)
+    for k in 0..3u64 { canvas[at + k] = ((c[k] * much + canvas[at + k].to_u32() * under) / all).to_u8() }
+    canvas[at + 3u64] = std.num.min(255u32, much + under).to_u8()
+}
+
+// ---- in the panes
+
+/// The picture of an emoji at a size, made the first time it is asked for.
+pub fn App.emoji(mut app: App, text: str, w: u64, h: u64, now: u64) -> Option<ui.ImageId> needs { ui.WindowHost, Gdi, Shaping } {
+    if app.emoji.find_index(|e| e.w == w && e.h == h && e.text == text) is .Some(i) {
+        app.emoji[i].used = now
+        return app.emoji[i].id
+    }
+    if app.emoji.len() >= PICS_MAX {
+        // The one longest unused goes, unless it is on the screen.
+        let old: u64 = 0u64
+        for i in 1..app.emoji.len() { if app.emoji[i].used < app.emoji[old].used { old = i } }
+        if app.emoji[old].used >= app.last_frame { return .None }
+        if app.emoji.try_remove(old) is .Some(e) && e.id is .Some(id) { app.sh.release_image(id) }
+    }
+    let id: Option<ui.ImageId> = match app.emoji_font.picture(text, w, h) {
+        .Some(rgba) => {
+            let id: ui.ImageId = app.sh.upload_image(rgba, w, h)
+            if id.raw == 0u32 { .None } else { .Some(id) }
+        }
+        .None => .None,
+    }
+    app.emoji.push(EmojiPic { text: text.clone(), w, h, id, used: now })
+    id
+}
+
+pub fn drop_emoji(mut app: App) needs { ui.WindowHost } {
+    for e in app.emoji { if e.id is .Some(id) { app.sh.release_image(id) } }
+    app.emoji = []
+}
+
+/// Has every picture about to be drawn be there, and at the size of the letters.
+pub fn ready_emoji(mut app: App, now: u64) needs { ui.WindowHost, Gdi, Shaping } {
+    let ti: u64 = app.m.active
+    for pi in 0..app.m.tabs[ti].panes.len() {
+        for r in 0..app.m.tabs[ti].panes[pi].emoji.len() {
+            for k in 0..app.m.tabs[ti].panes[pi].emoji[r].spots.len() {
+                let text: str = app.m.tabs[ti].panes[pi].emoji[r].spots[k].text.clone()
+                let (w, h): (u64, u64) = app.emoji_size(app.m.tabs[ti].panes[pi].emoji[r].spots[k].cols)
+                if app.emoji(text, w, h, now) is .Some(id) { app.m.tabs[ti].panes[pi].emoji[r].spots[k].id = id }
+            }
+        }
+    }
+}
+
+priv fn App.emoji_size(app: App, cols: u64) -> (u64, u64) {
+    let s: f32 = app.metrics.scale_factor
+    ((app.metrics.cell_w * s * cols.to_f32() + 0.5).to_u64(), (app.metrics.cell_h * s + 0.5).to_u64())
+}
+
+/// Takes the emoji out of what a pane is about to draw, and notes where their
+/// pictures go. A row that is as it was is not built again, so what was noted of
+/// it still holds.
+pub fn lift_emoji(mut app: App, ti: u64, pi: u64, now: u64) needs { ui.WindowHost, Gdi, Shaping } {
+    let before: Vec<EmojiRow> = std.mem.replace(mut app.m.tabs[ti].panes[pi].emoji, [])
+    let after: Vec<EmojiRow> = []
+    let room: u64 = SPOTS_MAX
+    for r in 0..app.m.tabs[ti].panes[pi].state.snap.rows.len() {
+        let key: vt.RowKey = app.m.tabs[ti].panes[pi].state.snap.rows[r].key
+        let spots: Vec<EmojiSpot> = []
+        for k in 0..app.m.tabs[ti].panes[pi].state.snap.rows[r].runs.len() {
+            if !may_have_emoji(app.m.tabs[ti].panes[pi].state.snap.rows[r].runs[k].text) { continue }
+            let text: str = app.m.tabs[ti].panes[pi].state.snap.rows[r].runs[k].text.clone()
+            let attrs: u16 = app.m.tabs[ti].panes[pi].state.snap.rows[r].runs[k].style.attrs
+            let col: u64 = app.m.tabs[ti].panes[pi].state.snap.rows[r].runs[k].start_col
+            let out: str = ""
+            let i: u64 = 0u64
+            let found: bool = false
+            while i < text.len() {
+                let (end, yes): (u64, bool) = emoji_at(text, i)
+                let cols: u64 = if app.m.tabs[ti].panes[pi].state.term.cell(r, col).width() is .Wide { 2u64 } else { 1u64 }
+                let pic: Option<ui.ImageId> = if yes && room > 0u64 && (attrs & vt.ATTR_HIDDEN) == 0u16 {
+                    let (w, h): (u64, u64) = app.emoji_size(cols)
+                    let one: str = text[i..end].clone()
+                    app.emoji(one, w, h, now)
+                } else { .None }
+                if pic is .Some(id) {
+                    spots.push(EmojiSpot { col, cols, text: text[i..end].clone(), id, dim: (attrs & vt.ATTR_DIM) != 0u16 })
+                    room -= 1u64
+                    found = true
+                    for _ in 0..cols { out.push_byte(' ') }
+                } else { out = "$out${text[i..end]}" }
+                col += cols
+                i = end
+            }
+            if found { app.m.tabs[ti].panes[pi].state.snap.rows[r].runs[k].text = out }
+        }
+        if spots.is_empty() && before.find_index(|e| e.key == key) is .Some(i) {
+            for e in before[i].spots { spots.push(EmojiSpot { col: e.col, cols: e.cols, text: e.text.clone(), id: e.id, dim: e.dim }) }
+            room = room.saturating_sub(spots.len())
+        }
+        if !spots.is_empty() { after.push(EmojiRow { key, spots: move spots }) }
+    }
+    app.m.tabs[ti].panes[pi].emoji = move after
+}
+
+pub fn draw_emoji(m: Model, mut v: ui.View<Msg>) {
+    let t: view Tab = m.tabs[m.active]
+    for p in t.panes {
+        if p.emoji.is_empty() || !p.is_shell() || (t.zoom && t.panes[t.focus].id != p.id) { continue }
+        let a: Area = m.text_area(m.active, p.id)
+        let faint: ui.StyleId = v.style(ui.Style { opacity: 0.5 })
+        let plain: ui.StyleId = v.style(ui.Style { opacity: 1.0 })
+        v.stack_at("emoji", p.id, ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            for r in 0..p.state.snap.rows.len() {
+                let .Some(e) = p.emoji.find_index(|e| e.key == p.state.snap.rows[r].key) else { continue }
+                let y: f32 = a.y + p.state.metrics.pad_y + r.to_f32() * m.look.cell_h
+                if y + m.look.cell_h > a.y + a.h + 1.0 { break }
+                for s in p.emoji[e].spots {
+                    let x: f32 = a.x + p.state.metrics.pad_x + s.col.to_f32() * m.look.cell_w
+                    let w: f32 = s.cols.to_f32() * m.look.cell_w
+                    if x + w > a.x + a.w + 1.0 { continue }
+                    v.row_at("e", r * 1000u64 + s.col, ui.Box { style: if s.dim { faint } else { plain }, w: .Fill, h: .Fill, pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0 } }) { mut v => v.image("i", ui.Size { w, h: m.look.cell_h }, s.id) }
+                }
+            }
+        }
+    }
+}
+
+// ---- in titles and files
+
+/// A picture and where it goes.
+pub struct Pasted { pub at: Area, pub id: ui.ImageId }
+
+pub fn pictured(list: Vec<(str, ui.ImageId)>, text: str) -> Option<ui.ImageId> {
+    for p in list { if p.0 == text { return .Some(p.1) } }
+    .None
+}
+
+priv fn App.want_emoji(mut app: App, text: str, cells: bool, now: u64) needs { ui.WindowHost, Gdi, Shaping } {
+    if !may_have_emoji(text) { return }
+    let side: u64 = (20.0 * app.metrics.scale_factor).to_u64()
+    let (w, h): (u64, u64) = if cells { app.emoji_size(2u64) } else { (side, side) }
+    let i: u64 = 0u64
+    while i < text.len() {
+        let (end, yes): (u64, bool) = emoji_at(text, i)
+        if yes {
+            let one: str = text[i..end].clone()
+            if pictured(if cells { app.m.cell_emoji } else { app.m.small_emoji }, one) is .None && app.emoji(one, w, h, now) is .Some(id) {
+                if cells { app.m.cell_emoji.push((one, id)) } else { app.m.small_emoji.push((one, id)) }
+            }
+        }
+        i = end
+    }
+}
+
+/// The emoji in the tabs' names and in the files on screen.
+pub fn ready_titles(mut app: App, now: u64) needs { ui.WindowHost, Gdi, Shaping } {
+    app.m.small_emoji = []
+    app.m.cell_emoji = []
+    let want: Vec<(str, bool)> = []
+    for t in app.m.tabs {
+        let name: str = t.name()
+        if may_have_emoji(name) { want.push((name, false)) }
+    }
+    for p in app.m.tabs[app.m.active].panes {
+        if !p.is_text() { continue }
+        let t: view TextPage = p.text[0u64]
+        let high: f32 = app.m.page_body(app.m.active, p.id).h
+        if t.formatted {
+            for r in t.rows {
+                if r.y + r.h < t.top || r.y > t.top + high { continue }
+                for b in r.bits {
+                    if b.line < t.buf.lines.len() && b.to <= t.buf.lines[b.line].text.len() && may_have_emoji(t.buf.lines[b.line].text) { want.push((t.buf.lines[b.line].text[b.from..b.to].clone(), false)) }
+                }
+            }
+        } else {
+            let first: u64 = (t.top / app.m.look.cell_h).to_u64()
+            for i in first..std.num.min(t.buf.lines.len(), first + (high / app.m.look.cell_h).to_u64() + 2u64) {
+                let l: view str = t.buf.lines[i].text
+                if l.len() < 4_000u64 && may_have_emoji(l) {
+                    let whole_line: str = t.buf.lines[i].text.clone()
+                    want.push((whole_line, true))
+                }
+            }
+        }
+    }
+    for (text, cells) in want { app.want_emoji(text, cells, now) }
+}
+
+/// A line of text that fills what is left of its row, its emoji in colour.
+pub fn title_box(m: Model, mut v: ui.View<Msg>, key: str, text: str, fills: bool, size: f32, style: ui.StyleId) {
+    if m.small_emoji.is_empty() || !may_have_emoji(text) {
+        if fills { v.text_box(key, text, .Fill, .Hug, style) } else { v.text(key, text, style) }
+        return
+    }
+    v.row(key, ui.Box { w: if fills { .Fill } else { .Hug }, h: .Hug, align: .Center }) { mut v =>
+        let (i, from, n): (u64, u64, u64) = (0u64, 0u64, 0u64)
+        while i <= text.len() {
+            let (end, pic): (u64, Option<ui.ImageId>) = if i == text.len() { (i + 1u64, .None) } else {
+                let (e, yes): (u64, bool) = emoji_at(text, i)
+                (e, if yes { pictured(m.small_emoji, text[i..e]) } else { .None })
+            }
+            if (pic is .Some(_) || i == text.len()) && i > from { v.row_at("w", n, ui.Box { w: .Hug, h: .Hug }) { mut v => v.text("t", text[from..i], style) } }
+            if pic is .Some(id) {
+                v.row_at("p", n, ui.Box { w: .Hug, h: .Hug }) { mut v => v.image("i", ui.Size { w: size * 1.3, h: size * 1.3 }, id) }
+                from = end
+            }
+            n += 1u64
+            i = end
+        }
+    }
+}
+
+/// Pictures over what has been painted, which Blood wants as things of their own.
+pub fn lay_placed(mut v: ui.View<Msg>, all: Vec<Pasted>) {
+    for i in 0..all.len() {
+        let a: Area = all[i].at
+        v.row_at("emoji", i, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: a.x, top: a.y, right: 0.0, bottom: 0.0 } }) { mut v => v.image("i", ui.Size { w: a.w, h: a.h }, all[i].id) }
+    }
+}

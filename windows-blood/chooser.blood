@@ -1,0 +1,179 @@
+/// The command palette, and the question asked before something is closed: both
+/// are a card over the window that takes the keys while it is up.
+namespace scry
+
+pub enum Chooser {
+    /// Every command by name, narrowed by what is typed.
+    Commands { query: str, at: u64 },
+    /// `then` is done if the user says yes.
+    /// Unsaved files can be saved first, if `save`.
+    Ask { question: str, detail: str, yes: str, then: Then, save: bool, other: Option<(str, Then)> = .None },
+    /// Every file below a folder, narrowed by what is typed.
+    Files { query: str, at: u64, root: str, all: Vec<str> },
+    /// The settings, or a new user's first screens.
+    Sheets(Sheets),
+    /// A scheduled job, to write or to approve.
+    Job(JobCard),
+    /// What a right click offers.
+    Menu(Popup),
+}
+
+@derive(Copy, Eq, Show)
+/// `Quit` closes this window, and `QuitAll` every one.
+pub enum Then { ClosePane(u64), CloseTab(u64), Quit, QuitAll, DropJob, PlainPane(u64), AgentOut(u64), Updates(bool), RunLine, FetchNew, Renew }
+
+pub struct Command {
+    pub name: str,
+    pub keys: str,
+    pub action: Action,
+}
+
+/// Whether the letters of `query` are in `name` in order, and how well: a word
+/// begun, and letters together, count for more. Higher is better.
+pub fn fits(name: str, query: str) -> Option<u64> {
+    let n: str = std.text.ascii_lower_str(name)
+    let q: str = std.text.ascii_lower_str(query)
+    let at: u64 = 0u64
+    let score: u64 = 1000u64
+    let last: Option<u64> = .None
+    for i in 0..q.len() {
+        let want: u8 = q.byte(i)
+        if want == ' ' { continue }
+        while at < n.len() && n.byte(at) != want { at += 1u64 }
+        if at == n.len() { return .None }
+        if at == 0u64 || n.byte(at - 1u64) == ' ' { score += 20u64 }
+        if last is .Some(l) && l + 1u64 == at { score += 10u64 }
+        last = .Some(at)
+        at += 1u64
+    }
+    .Some(score.saturating_sub(n.len()))
+}
+
+pub fn found(all: Vec<Command>, query: str) -> Vec<u64> {
+    let scored: Vec<(u64, u64)> = []
+    for i in 0..all.len() {
+        if fits(all[i].name, query) is .Some(s) { scored.push((i, if query.trim().is_empty() { 0u64 } else { s })) }
+    }
+    scored.sort_by(|a, b| if a.1 > b.1 { std.Ordering.Less } else if a.1 < b.1 { std.Ordering.Greater } else if a.0 < b.0 { std.Ordering.Less } else { std.Ordering.Greater })
+    let out: Vec<u64> = []
+    for s in scored { out.push(s.0) }
+    out
+}
+
+/// The files whose paths fit, the best first. A name that fits beats a folder.
+pub fn found_files(all: Vec<str>, query: str) -> Vec<u64> {
+    let scored: Vec<(u64, u64)> = []
+    for i in 0..all.len() {
+        let name: u64 = (std.text.rfind(all[i], "/") ?? 0u64)
+        let whole: Option<u64> = fits(all[i], query)
+        if whole is .None { continue }
+        let own: u64 = match fits(all[i][name..], query) { .Some(s) => s + 60u64, .None => 0u64 }
+        scored.push((i, if query.trim().is_empty() { 0u64 } else { std.num.max(whole ?? 0u64, own) }))
+    }
+    scored.sort_by(|a, b| if a.1 > b.1 { std.Ordering.Less } else if a.1 < b.1 { std.Ordering.Greater } else if a.0 < b.0 { std.Ordering.Less } else { std.Ordering.Greater })
+    let out: Vec<u64> = []
+    for s in scored { out.push(s.0) }
+    out
+}
+
+pub const CHOICES_SHOWN: u64 = 12u64
+
+pub fn draw_chooser(m: Model, c: Chooser, mut v: ui.View<Msg>) {
+    if c is .Sheets(s) {
+        draw_sheets(m, s, mut v)
+        return
+    }
+    if c is .Menu(p) {
+        draw_menu(m, p, mut v)
+        return
+    }
+    if c is .Job(j) {
+        draw_job_card(m, j, mut v)
+        return
+    }
+    let p: view Palette = m.palette
+    let wide: f32 = std.f32.min(520.0, m.w - 24.0)
+    let shade: ui.StyleId = v.style(ui.Style { bg: .Some(ink(0u32, 0.35)) })
+    let card: ui.StyleId = v.style(ui.Style { bg: .Some(ink(p.raised, 1.0)), border: .Some(ink(p.accent, 0.6)), border_w: 1.0, radius: 8.0, clip_children: true })
+    let line: ui.StyleId = words(mut v, stand(p.text, p.raised, 4.5), 13.0, ui.FACE_REGULAR)
+    let dim: ui.StyleId = words(mut v, stand(p.dim, p.raised, 4.5), 12.0, ui.FACE_REGULAR)
+    let strong: ui.StyleId = words(mut v, stand(p.text, p.raised, 4.5), 13.0, ui.FACE_SEMIBOLD)
+    let chosen: ui.StyleId = v.style(ui.Style { bg: .Some(ink(mix(p.raised, p.accent, 0.28), 1.0)), radius: 5.0 })
+    let plain: ui.StyleId = v.style(ui.Style { hover_bg: .Some(ink(p.line, 1.0)), radius: 5.0 })
+    v.col("chooser", ui.Box { style: shade, w: .Fill, h: .Fill, align: .Center, pad: ui.Insets { left: 0.0, right: 0.0, top: std.f32.max(12.0, m.h * 0.12), bottom: 0.0 } }) { mut v =>
+        v.on_click(Msg.No)
+        v.col("card", ui.Box { style: card, w: .Fixed { pt: wide }, gap: 2.0, pad: ui.Insets { left: 10.0, right: 10.0, top: 12.0, bottom: 10.0 } }) { mut v =>
+            v.describe_dialog()
+            match c {
+                .Commands { query, at: pick } => {
+                    v.row("query", ui.Box { w: .Fill, h: .Fixed { pt: 28.0 }, gap: 2.0, align: .Center, pad: ui.Insets { left: 8.0, right: 8.0 } }) { mut v =>
+                        if query.is_empty() { v.text("hint", "Type a command", dim) } else { v.text("q", query, strong) }
+                        v.text("caret", "▏", strong)
+                    }
+                    let all: Vec<Command> = palette_commands(m)
+                    let hits: Vec<u64> = found(all, query)
+                    if hits.is_empty() { v.text("none", "No command by that name", dim) }
+                    let from: u64 = if pick >= CHOICES_SHOWN { pick + 1u64 - CHOICES_SHOWN } else { 0u64 }
+                    for k in from..std.num.min(hits.len(), from + CHOICES_SHOWN) {
+                        let cmd: view Command = all[hits[k]]
+                        v.row_ix(hits[k], ui.Box { style: if k == pick { chosen } else { plain }, w: .Fill, h: .Fixed { pt: 26.0 }, align: .Center, pad: ui.Insets { left: 8.0, right: 8.0 } }) { mut v =>
+                            v.on_click(Msg.Choose(hits[k]))
+                            v.text_box("n", cmd.name, .Fill, .Hug, line)
+                            v.text("k", cmd.keys, dim)
+                        }
+                    }
+                }
+                .Files { query, at: pick, root, all } => {
+                    v.row("query", ui.Box { w: .Fill, h: .Fixed { pt: 28.0 }, gap: 2.0, align: .Center, pad: ui.Insets { left: 8.0, right: 8.0 } }) { mut v =>
+                        if query.is_empty() { v.text("hint", "Open a file in ${folder_name(root) ?? root}", dim) } else { v.text("q", ui.tokens.fit(query, 60u64, .Left), strong) }
+                        v.text("caret", "▏", strong)
+                    }
+                    let hits: Vec<u64> = found_files(all, query)
+                    if hits.is_empty() { v.text("none", if all.is_empty() { "Looking…" } else { "No file by that name. A whole path works too." }, dim) }
+                    let from: u64 = if pick >= CHOICES_SHOWN { pick + 1u64 - CHOICES_SHOWN } else { 0u64 }
+                    for k in from..std.num.min(hits.len(), from + CHOICES_SHOWN) {
+                        let path: view str = all[hits[k]]
+                        let cut: u64 = try { std.text.rfind(path, "/")? + 1u64 } catch { std.NotFound { .. } => 0u64 }
+                        let name: str = untrusted_text(path[cut..], 60u64)
+                        v.row_ix(hits[k], ui.Box { style: if k == pick { chosen } else { plain }, w: .Fill, h: .Fixed { pt: 26.0 }, gap: 8.0, align: .Center, pad: ui.Insets { left: 8.0, right: 8.0 } }) { mut v =>
+                            v.on_click(Msg.Choose(hits[k]))
+                            v.text("n", name, line)
+                            v.text_box("d", ui.tokens.fit(untrusted_text(path[0u64..cut.saturating_sub(1u64)], 300u64), 70u64.saturating_sub(name.char_count()), .Left), .Fill, .Hug, dim)
+                        }
+                    }
+                }
+                .Sheets(_) | .Job(_) | .Menu(_) => {}
+                .Ask { question, detail, yes, save, other, .. } => {
+                    v.row("q", ui.Box { w: .Fill, h: .Fixed { pt: 28.0 }, align: .Center, pad: ui.Insets { left: 8.0, right: 8.0 } }) { mut v => v.text("t", question, strong) }
+                    // A row each: text that wraps is measured as one line.
+                    let rows: Vec<(u64, u64)> = wrapped(detail, letters(wide - 36.0, 11.4))
+                    for i in 0..rows.len() {
+                        v.row_at("d", i, ui.Box { w: .Fill, h: .Fixed { pt: if rows.len() == 1u64 { 24.0 } else { 18.0 } }, align: .Center, pad: ui.Insets { left: 8.0, right: 8.0 } }) { mut v => v.text("t", detail[rows[i].0..rows[i].1], dim) }
+                    }
+                    v.row("buttons", ui.Box { w: .Fill, h: .Fixed { pt: 34.0 }, gap: 8.0, align: .Center, justify: .End }) { mut v =>
+                        v.row("no", ui.Box { style: plain, w: .Fixed { pt: 110.0 }, h: .Fixed { pt: 28.0 }, align: .Center, justify: .Center }) { mut v =>
+                            v.on_click(Msg.No)
+                            v.text("t", "Cancel (Esc)", line)
+                        }
+                        if save {
+                            v.row("save", ui.Box { style: chosen, w: .Fixed { pt: 110.0 }, h: .Fixed { pt: 28.0 }, align: .Center, justify: .Center }) { mut v =>
+                                v.on_click(Msg.SaveThen)
+                                v.text("t", "Save (Enter)", strong)
+                            }
+                        }
+                        if other is .Some((name, _)) {
+                            v.row("other", ui.Box { style: plain, w: .Fixed { pt: 130.0 }, h: .Fixed { pt: 28.0 }, align: .Center, justify: .Center }) { mut v =>
+                                v.on_click(Msg.Other)
+                                v.text("t", name, strong)
+                            }
+                        }
+                        v.row("yes", ui.Box { style: if save { plain } else { chosen }, w: .Fixed { pt: if yes.len() > 10u64 { 180.0 } else { 130.0 } }, h: .Fixed { pt: 28.0 }, align: .Center, justify: .Center }) { mut v =>
+                            v.on_click(Msg.Yes)
+                            v.text("t", if save { "Don't save (D)" } else { "$yes (Enter)" }, strong)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

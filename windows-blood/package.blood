@@ -1,0 +1,52 @@
+/// Scry for Windows, in Blood: a window of tabs and splits on Blood's own
+/// terminal pane (`ui.terminal`), with the agent status marks Scry is for.
+///
+/// `ui.terminal` can also attach to a remote session, so it brings an HTTP
+/// client and the build has to approve that client's access. `scry.main`
+/// provides no network service, so nothing here can open a connection.
+Package {
+    name: "scry"
+    entry: "scry.main"
+    // `build.ps1` makes the icon from the website's.
+    windows: Windows { icon: "scry.ico", product: "Scry", description: "Scry" }
+    toolchain: "0.0.26"
+    deps: [
+        Dep { name: "ui.terminal", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler], allow_ffi: true }
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+        Dep { name: "ui.tokens", source: .Blood }
+        Dep { name: "vt", source: .Blood }
+        Dep { name: "pty", source: .Blood, allow_ffi: true }
+        Dep { name: "regex", source: .Blood }
+    ]
+    // `std.os.Libc`, which a pane's pipes need, and what Scry asks Windows for:
+    // links, processes, the control pipe, alerts, and light or dark.
+    ffi: Ffi {
+        symbols: [
+            "SetConsoleCtrlHandler", "ShellExecuteW",
+            "CreateToolhelp32Snapshot", "Process32FirstW", "Process32NextW", "CloseHandle", "GetCurrentProcessId",
+            "CreateNamedPipeW", "ConnectNamedPipe", "DisconnectNamedPipe", "ReadFile", "WriteFile", "GetLastError",
+            "ConvertStringSecurityDescriptorToSecurityDescriptorW",
+            "GetModuleFileNameW", "GetActiveWindow", "SetForegroundWindow", "FlashWindow", "Shell_NotifyIconW",
+            "LoadIconW", "GetModuleHandleW", "RegGetValueW",
+            "CreateCompatibleDC", "DeleteDC", "CreateFontW", "SelectObject", "DeleteObject", "GetTextMetricsW", "GetTextFaceW", "GetGlyphIndicesW", "GetGlyphOutlineW",
+            "GetFontData", "ScriptItemize", "ScriptShape", "ScriptPlace", "ScriptFreeCache",
+            "GetWindowRect", "SystemParametersInfoW", "SetWindowPos", "MonitorFromRect", "GetCursorPos", "GetForegroundWindow", "FindWindowW", "MonitorFromPoint", "GetMonitorInfoW", "WindowFromPoint", "GetAncestor", "GetWindowLongPtrW", "SetWindowLongPtrW",
+            "CreateEventW", "OpenEventW", "SetEvent", "WaitForSingleObject", "AllowSetForegroundWindow",
+            "OpenProcess", "NtQueryInformationProcess", "SystemTimeToTzSpecificLocalTime",
+            "BCryptOpenAlgorithmProvider", "BCryptCloseAlgorithmProvider", "BCryptImportKeyPair", "BCryptDestroyKey", "BCryptVerifySignature", "BCryptHash",
+            "CreateWindowExW", "DefWindowProcW", "DestroyWindow", "IsIconic", "ShowWindow", "scry_hears",
+            "GetExtendedTcpTable", "GetIpAddrTable", "GetBestInterface",
+        ]
+        windows: Link {
+            libs: ["shell32", "user32", "advapi32", "gdi32", "usp10", "ntdll", "bcrypt", "iphlpapi"]
+            // A window, with no console of its own behind it.
+            ld_flags: ["-Wl,/SUBSYSTEM:WINDOWS"]
+        }
+    }
+    grants: [
+        Grant { via: ["ui.terminal", "http"], caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+        Grant { via: ["ui.terminal", "http", "schedule"], caps: [.Clock] }
+        Grant { via: ["ui.terminal", "http", "tls"], caps: [.Fs] }
+        Grant { via: ["ui.terminal", "http", "tls.io"], caps: [.Fs, .Net] }
+    ]
+}

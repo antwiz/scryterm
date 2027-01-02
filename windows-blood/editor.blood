@@ -1,0 +1,559 @@
+/// The editor: a file in a pane, to read and touch up what an agent wrote. This
+/// is its state, what keys do to it, and how it is drawn. Files are read and
+/// written in `editing.blood`.
+namespace scry
+
+@derive(Copy, Eq, Show)
+pub enum Trouble { No, Changed, Gone }
+
+pub struct TextPage {
+    pub path: str,
+    pub name: str,
+    pub buf: Buffer,
+    pub encoding: Encoding,
+    pub lang: Language,
+    pub caret: Spot = Spot { line: 0u64, at: 0u64 },
+    pub anchor: Spot = Spot { line: 0u64, at: 0u64 },
+    /// The column that going up and down keeps to.
+    pub goal: Option<f32> = .None,
+    pub top: f32 = 0.0,
+    pub left: f32 = 0.0,
+    /// The file as last read or written, and when it was then.
+    pub disk: Vec<u8>,
+    pub stamp: i64 = 0i64,
+    pub trouble: Trouble = .No,
+    /// The user chose their own text over the file's.
+    pub insist: bool = false,
+    /// As in the last commit; none outside a repository or before Git says.
+    pub base: Option<Vec<TextLine>> = .None,
+    pub new_file: bool = false,
+    pub base_due: bool = true,
+    pub log_stamp: i64 = 0i64,
+    pub marks: Against,
+    pub marked: Option<u64> = .None,
+    /// To go to the first change once it is known.
+    pub seek_change: bool = false,
+    /// What each line begins inside of, as far as it has been worked out.
+    pub states: Vec<u8>,
+    pub find: Option<str> = .None,
+    pub missed: bool = false,
+    /// Markdown as it reads. Its text is laid out for a width and a revision.
+    pub formatted: bool = false,
+    pub rows: Vec<ReadRow>,
+    pub laid_rev: u64 = 0u64,
+    pub laid_w: f32 = 0.0,
+    pub laid_font: f32 = 0.0,
+    pub tall: f32 = 0.0,
+    /// The caret in the formatted view.
+    pub caret_at: Area = Area { x: 0.0, y: 0.0, w: 0.0, h: 0.0 },
+    /// What an input method is composing at the caret.
+    pub composing: str = "",
+    pub note: str = "",
+    pub clicks: u64 = 0u64,
+    pub click_at: u64 = 0u64,
+    /// The commit whose lines are lit, what it says, the lines counted from
+    /// nought, and the revision they were counted in.
+    pub wrote: str = "",
+    pub wrote_says: str = "",
+    pub wrote_lines: Vec<u64> = [],
+    pub wrote_rev: u64 = 0u64,
+}
+
+pub const BANNER_H: f32 = 30.0
+pub const FIND_H: f32 = 30.0
+priv const PAGE_PAD: f32 = 6.0
+
+pub fn TextPage.new(path: str, name: str, move file: TextFile, move disk: Vec<u8>, stamp: i64) -> TextPage {
+    let TextFile { encoding, lines } = move file
+    let lang: Language = language_of(name)
+    TextPage {
+        path: path.clone(), name: name.clone(), buf: Buffer.new(move lines), encoding, disk: move disk, stamp,
+        marks: Against { lines: [], gone: [] }, states: [], rows: [], formatted: lang.family == Family.Markdown, lang: move lang,
+    }
+}
+
+pub fn TextPage.bars(t: TextPage) -> f32 {
+    (if t.trouble != Trouble.No || !t.note.is_empty() { BANNER_H } else { 0.0 }) + (if t.find is .Some(_) { FIND_H } else { 0.0 })
+}
+
+/// Where a page's text is, without its header, banner and find bar.
+pub fn Model.page_body(m: Model, ti: u64, id: u64) -> Area {
+    let a: Area = Area { x: 0.0, y: 0.0, w: 1.0, h: 1.0 }
+    for s in m.shown(ti) {
+        if s.pane == id { a = s.area }
+    }
+    let bars: f32 = HEAD_H
+    if m.find(id) is .Some((t, p)) && m.tabs[t].panes[p].is_text() { bars += m.tabs[t].panes[p].text[0u64].bars() }
+    Area { x: a.x, y: a.y + bars, w: a.w, h: std.f32.max(1.0, a.h - bars) }
+}
+
+/// Room for the line numbers, and the marks beside them.
+pub fn TextPage.gutter(t: TextPage, cell_w: f32) -> f32 {
+    let digits: u64 = 1u64
+    let n: u64 = t.buf.lines.len()
+    while n >= 10u64 {
+        digits += 1u64
+        n = n / 10u64
+    }
+    (std.num.max(digits, 3u64) + 2u64).to_f32() * cell_w + 6.0
+}
+
+pub fn TextPage.span(t: TextPage) -> (Spot, Spot) { if t.anchor.before(t.caret) { (t.anchor, t.caret) } else { (t.caret, t.anchor) } }
+
+pub fn TextPage.selected(t: TextPage) -> str {
+    let (a, b): (Spot, Spot) = t.span()
+    t.buf.between(a, b)
+}
+
+pub fn TextPage.full_height(t: TextPage, cell_h: f32) -> f32 { if t.formatted { t.tall } else { t.buf.lines.len().to_f32() * cell_h + PAGE_PAD * 2.0 } }
+
+pub fn TextPage.scroll_to(mut t: TextPage, top: f32, h: f32, cell_h: f32) {
+    // The last line can come up to the middle.
+    let most: f32 = std.f32.max(0.0, t.full_height(cell_h) - h * 0.5)
+    if t.full_height(cell_h) <= h { most = 0.0 }
+    t.top = std.f32.max(0.0, std.f32.min(most, top))
+}
+
+/// Scrolls as little as shows the caret, or brings it to a third of the way
+/// down when it was far off.
+pub fn TextPage.reveal(mut t: TextPage, w: f32, h: f32, cell_w: f32, cell_h: f32) {
+    let (y, tall): (f32, f32) = if t.formatted { (t.caret_at.y, t.caret_at.h) } else { (PAGE_PAD + t.caret.line.to_f32() * cell_h, cell_h) }
+    let top: f32 = t.top
+    if y < top - h || y > top + h * 2.0 { top = y - h / 3.0 } else if y < top + tall { top = y - tall } else if y + tall * 2.0 > top + h { top = y + tall * 2.0 - h }
+    t.scroll_to(top, h, cell_h)
+    if t.formatted { return }
+    let room: f32 = w - t.gutter(cell_w) - cell_w * 2.0
+    let x: f32 = col_of(t.buf.lines[t.caret.line].text, t.caret.at).to_f32() * cell_w
+    if x < t.left { t.left = std.f32.max(0.0, x - cell_w * 8.0) } else if x > t.left + room { t.left = x - room + cell_w * 8.0 }
+}
+
+/// The place in the text nearest a point, both within the page.
+pub fn TextPage.spot_at(t: TextPage, x: f32, y: f32, cell_w: f32, cell_h: f32) -> Spot {
+    let row: f32 = std.f32.max(0.0, (y + t.top - PAGE_PAD) / cell_h)
+    let line: u64 = std.num.min(row.to_u64(), t.buf.lines.len() - 1u64)
+    let col: f32 = std.f32.max(0.0, (x - t.gutter(cell_w) + t.left) / cell_w)
+    Spot { line, at: at_col(t.buf.lines[line].text, col) }
+}
+
+pub fn TextPage.put_caret(mut t: TextPage, to: Spot, keep: bool) {
+    t.caret = to
+    if !keep { t.anchor = to }
+    t.goal = .None
+    t.buf.joins = false
+}
+
+/// Puts `text` where the caret is, over what is selected.
+pub fn TextPage.insert(mut t: TextPage, text: str) {
+    let (a, b): (Spot, Spot) = t.span()
+    let caret: Spot = t.caret
+    let to: Spot = t.buf.replace(a, b, text, caret)
+    t.caret = to
+    t.anchor = to
+    t.goal = .None
+}
+
+priv fn TextPage.remove(mut t: TextPage, from: Spot, to: Spot) {
+    let caret: Spot = t.caret
+    let at: Spot = t.buf.replace(from, to, "", caret)
+    t.caret = at
+    t.anchor = at
+    t.goal = .None
+}
+
+/// What one more step in is, in this file.
+priv fn TextPage.tab(t: TextPage) -> str {
+    for i in 0..std.num.min(t.buf.lines.len(), 400u64) {
+        let l: view str = t.buf.lines[i].text
+        if l.starts_with("\t") { return "\t" }
+        if l.starts_with("  ") && !l.starts_with("   ") { return "  " }
+        if l.starts_with("    ") && l.len() > 4u64 && l.byte(4u64) != ' ' { return "    " }
+    }
+    "    "
+}
+
+/// Moves the selected lines in or out.
+priv fn TextPage.shift_lines(mut t: TextPage, out: bool) {
+    let (a, b): (Spot, Spot) = t.span()
+    let last: u64 = if b.at == 0u64 && b.line > a.line { b.line - 1u64 } else { b.line }
+    let step: str = t.tab()
+    let text: str = ""
+    for i in a.line..=last {
+        let l: str = t.buf.lines[i].text.clone()
+        if !out { text.push(if l.is_empty() { "" } else { "$step$l" }) } else if l.starts_with("\t") { text.push(l[1u64..]) } else {
+            let n: u64 = 0u64
+            while n < step.len() && n < l.len() && l.byte(n) == ' ' { n += 1u64 }
+            text.push(l[n..])
+        }
+        if i < last { text.push("\n") }
+    }
+    let caret: Spot = t.caret
+    let end: Spot = t.buf.replace(Spot { line: a.line, at: 0u64 }, Spot { line: last, at: t.buf.lines[last].text.len() }, text, caret)
+    if a.line == b.line && a.at == b.at {
+        t.caret = end
+        t.anchor = end
+    } else {
+        t.anchor = Spot { line: a.line, at: 0u64 }
+        t.caret = end
+    }
+}
+
+/// A new line, as far in as the last. In Markdown a list goes on, and ends at
+/// an item left empty.
+priv fn TextPage.new_line(mut t: TextPage) {
+    let (a, _): (Spot, Spot) = t.span()
+    let l: str = t.buf.lines[a.line].text.clone()
+    let n: u64 = 0u64
+    while n < a.at && (l.byte(n) == ' ' || l.byte(n) == '\t') { n += 1u64 }
+    let lead: str = l[0u64..n].clone()
+    if t.lang.family == Family.Markdown && item_of(l) is .Some((from, to)) && a.at >= to {
+        if l.trim().len() + from <= to - 1u64 {
+            t.remove(Spot { line: a.line, at: 0u64 }, Spot { line: a.line, at: l.len() })
+            return
+        }
+        let mark: str = l[from..to].clone()
+        let digits: u64 = 0u64
+        while digits < mark.len() && mark.byte(digits) >= '0' && mark.byte(digits) <= '9' { digits += 1u64 }
+        if digits > 0u64 { mark = "${(std.num.parse_u64(mark[0u64..digits]) ?? 0u64) + 1u64}${mark[digits..]}" }
+        lead = "$lead$mark"
+        if l[to..].starts_with("[ ] ") || l[to..].starts_with("[x] ") { lead.push("[ ] ") }
+    } else if t.formatted && !lead.starts_with(" ") && !l.trim().is_empty() && !t.in_fence(a.line) {
+        // A paragraph of its own, as it reads.
+        lead = "\n"
+    }
+    t.insert("\n$lead")
+}
+
+priv fn TextPage.in_fence(t: TextPage, line: u64) -> bool {
+    let on: bool = false
+    for i in 0..line { if is_fence(t.buf.lines[i].text) { on = !on } }
+    on
+}
+
+/// What a key asks for that the page cannot do alone.
+@derive(Copy, Eq, Show)
+pub enum Ask { Nothing, Unknown, Copy, Cut, Paste, Save, Vertical(i64, bool) }
+
+/// Does what a key does. `rows` is how many lines show at once.
+pub fn TextPage.press(mut t: TextPage, key: i32, ctrl: bool, shift: bool, alt: bool, rows: u64) -> Ask {
+    if alt && !(ctrl && shift) { return .Unknown }
+    let some: bool = t.caret != t.anchor
+    let (a, b): (Spot, Spot) = t.span()
+    let here: Spot = t.caret
+    match key {
+        ui.engine.HOST_KEY_LEFT => t.put_caret(if some && !shift { a } else if ctrl { t.buf.word_left(here) } else { t.buf.left(here) }, shift),
+        ui.engine.HOST_KEY_RIGHT => t.put_caret(if some && !shift { b } else if ctrl { t.buf.word_right(here) } else { t.buf.right(here) }, shift),
+        ui.engine.HOST_KEY_UP => return .Vertical(-1i64, shift),
+        ui.engine.HOST_KEY_DOWN => return .Vertical(1i64, shift),
+        ui.engine.HOST_KEY_PAGE_UP => return .Vertical(0i64 - rows.to_i64(), shift),
+        ui.engine.HOST_KEY_PAGE_DOWN => return .Vertical(rows.to_i64(), shift),
+        ui.engine.HOST_KEY_HOME => {
+            let l: view str = t.buf.lines[here.line].text
+            let n: u64 = 0u64
+            while n < l.len() && (l.byte(n) == ' ' || l.byte(n) == '\t') { n += 1u64 }
+            t.put_caret(if ctrl { Spot { line: 0u64, at: 0u64 } } else { Spot { line: here.line, at: if here.at == n { 0u64 } else { n } } }, shift)
+        }
+        ui.engine.HOST_KEY_END => t.put_caret(if ctrl { t.buf.last() } else { Spot { line: here.line, at: t.buf.lines[here.line].text.len() } }, shift),
+        ui.engine.HOST_KEY_BACKSPACE => if some { t.remove(a, b) } else {
+            let l: view str = t.buf.lines[here.line].text
+            let from: Spot = if ctrl { t.buf.word_left(here) } else { t.buf.left(here) }
+            // Spaces that stand for a tab go together.
+            if !ctrl && here.at > 0u64 && here.at % 4u64 == 0u64 && l[0u64..here.at].trim().is_empty() && l[0u64..here.at].ends_with("    ") && !l.starts_with("\t") { from = Spot { line: here.line, at: here.at - t.tab().len() } }
+            t.remove(from, here)
+        },
+        ui.engine.HOST_KEY_DELETE => if some { t.remove(a, b) } else { t.remove(here, if ctrl { t.buf.word_right(here) } else { t.buf.right(here) }) },
+        ui.engine.HOST_KEY_ENTER => t.new_line(),
+        ui.engine.HOST_KEY_TAB => {
+            if ctrl { return .Unknown }
+            if shift || a.line != b.line { t.shift_lines(shift) } else {
+                let step: str = t.tab()
+                if step != "\t" {
+                    let col: u64 = col_of(t.buf.lines[a.line].text, a.at)
+                    let n: u64 = step.len() - col % step.len()
+                    step = step[0u64..n].clone()
+                }
+                t.insert(step)
+            }
+        }
+        _ => {
+            if !ctrl { return .Unknown }
+            match key {
+                97i32 => { // A
+                    t.anchor = Spot { line: 0u64, at: 0u64 }
+                    t.caret = t.buf.last()
+                }
+                99i32 => return .Copy,
+                120i32 => return .Cut,
+                118i32 => return .Paste,
+                115i32 => return .Save,
+                122i32 => { // Z
+                    if t.buf.undo() is .Some(s) { t.put_caret(s, false) }
+                }
+                121i32 => { // Y
+                    if t.buf.redo() is .Some(s) { t.put_caret(s, false) }
+                }
+                _ => return .Unknown,
+            }
+        }
+    }
+    .Nothing
+}
+
+/// Up or down in the source. The formatted view has rows of its own.
+pub fn TextPage.vertical(mut t: TextPage, by: i64, keep: bool) {
+    let goal: f32 = t.goal ?? col_of(t.buf.lines[t.caret.line].text, t.caret.at).to_f32()
+    let last: u64 = t.buf.lines.len() - 1u64
+    let to: Spot = if by < 0i64 {
+        let n: u64 = (0i64 - by).to_u64()
+        if t.caret.line == 0u64 { Spot { line: 0u64, at: 0u64 } } else {
+            let line: u64 = t.caret.line.saturating_sub(n)
+            Spot { line, at: at_col(t.buf.lines[line].text, goal) }
+        }
+    } else if t.caret.line == last { t.buf.last() } else {
+        let line: u64 = std.num.min(last, t.caret.line + by.to_u64())
+        Spot { line, at: at_col(t.buf.lines[line].text, goal) }
+    }
+    t.put_caret(to, keep)
+    t.goal = .Some(goal)
+}
+
+/// Goes to what is looked for, from the caret or after it; `:12` is line 12.
+pub fn TextPage.seek(mut t: TextPage, back: bool, next: bool) {
+    let what: str = (t.find ?? "").clone()
+    t.missed = false
+    if what.is_empty() { return }
+    if what.starts_with(":") {
+        let n: u64 = std.num.parse_u64(what[1u64..]) ?? 0u64
+        if n > 0u64 { t.put_caret(Spot { line: std.num.min(n, t.buf.lines.len()) - 1u64, at: 0u64 }, false) }
+        return
+    }
+    let (a, b): (Spot, Spot) = t.span()
+    match t.buf.find(what, if next && !back { b } else { a }, back) {
+        .Some((from, to)) => {
+            t.put_caret(to, false)
+            t.anchor = from
+        }
+        .None => { t.missed = true }
+    }
+}
+
+/// Works out the colours down to a line.
+pub fn TextPage.colour_to(mut t: TextPage, line: u64) {
+    if t.buf.stale + 1u64 < t.states.len() { t.states.truncate(t.buf.stale + 1u64) }
+    t.buf.stale = 0xFFFF_FFFFu64
+    if t.states.is_empty() { t.states.push(0u8) }
+    let none: Vec<Token> = []
+    let to: u64 = std.num.min(line + 1u64, t.buf.lines.len())
+    while t.states.len() <= to {
+        let i: u64 = t.states.len() - 1u64
+        if i >= t.buf.lines.len() { return }
+        let next: u8 = read_line(t.lang, t.buf.lines[i].text, t.states[i], false, mut none)
+        t.states.push(next)
+    }
+}
+
+// ---- how it looks
+
+pub fn Palette.code(p: Palette, i: Ink) -> u32 {
+    let c: u32 = match i {
+        .Comment | .Quote => p.dim,
+        .Text => p.ansi[2],
+        .Number | .Literal => p.ansi[3],
+        .Keyword | .Marker => p.ansi[5],
+        .Kind | .Code => p.ansi[6],
+        .Attribute | .Property | .Link => p.ansi[4],
+        .Heading => p.accent,
+        .Emphasis | .Strong => p.text,
+    }
+    stand(c, p.page, 4.5)
+}
+
+pub fn write_at(mut v: ui.View<Msg>, text: str, x: f32, y: f32, w: f32, h: f32, colour: ui.Color, size: f32, face: u8) {
+    let _ = v.paint_text(text, ui.PaintText { at: ui.Rect.new(x, y, w, h), color: colour, font: ui.Font.sized(size, face) })
+}
+
+/// Draws part of a line, each run of plain letters together and everything else
+/// a character at a time, so that all of it keeps to the columns.
+priv fn draw_run(mut v: ui.View<Msg>, m: Model, mut pics: Vec<Pasted>, text: str, from: u64, to: u64, col: u64, x: f32, y: f32, look: Look, edge: (f32, f32), colour: ui.Color) -> u64 {
+    let at: u64 = from
+    let c: u64 = col
+    while at < to {
+        let b: u8 = text.byte(at)
+        let start: u64 = at
+        let was: u64 = c
+        if b >= 32u8 && b < 127u8 {
+            while at < to && text.byte(at) >= 32u8 && text.byte(at) < 127u8 {
+                at += 1u64
+                c += 1u64
+            }
+        } else {
+            if !m.cell_emoji.is_empty() {
+                let (end, yes): (u64, bool) = emoji_at(text, at)
+                if yes && pictured(m.cell_emoji, text[at..end]) is .Some(id) {
+                    c = c + col_of(text[at..end], end - at)
+                    at = end
+                    let left: f32 = x + was.to_f32() * look.cell_w
+                    if left >= edge.0 && left < edge.1 { pics.push(Pasted { at: Area { x: left, y, w: look.cell_w * 2.0, h: look.cell_h }, id }) }
+                    continue
+                }
+            }
+            let s: u32 = std.text.scalar_at(text, at)
+            at += std.num.max(1u64, std.text.scalar_len(b))
+            c += cols_of(s, c)
+            if s < 32u32 || s == 127u32 { continue }
+        }
+        let (left, right): (f32, f32) = (x + was.to_f32() * look.cell_w, x + c.to_f32() * look.cell_w)
+        if right < edge.0 || left > edge.1 { continue }
+        // Of a very long run only what shows.
+        let (lo, hi): (u64, u64) = (start, at)
+        if b >= 32u8 && b < 127u8 && at - start > 200u64 {
+            if left < edge.0 { lo = std.num.min(at, start + ((edge.0 - left) / look.cell_w).to_u64()) }
+            hi = std.num.min(at, lo + ((edge.1 - edge.0) / look.cell_w).to_u64() + 2u64)
+        }
+        write_at(mut v, text[lo..hi], x + (was + lo - start).to_f32() * look.cell_w, y, (hi - lo + 2u64).to_f32() * look.cell_w, look.cell_h, colour, look.font, look.mono)
+    }
+    c
+}
+
+priv fn draw_source(m: Model, t: TextPage, a: Area, on: bool, mut v: ui.View<Msg>) -> Vec<Pasted> {
+    let pics: Vec<Pasted> = []
+    let p: view Palette = m.palette
+    let look: Look = m.look
+    let gutter: f32 = t.gutter(look.cell_w)
+    let first: u64 = std.f32.max(0.0, (t.top - PAGE_PAD) / look.cell_h).to_u64()
+    let last: u64 = std.num.min(t.buf.lines.len(), first + (a.h / look.cell_h).to_u64() + 2u64)
+    let (from, to): (Spot, Spot) = t.span()
+    let (good, warn): (u32, u32) = (p.good, stand(p.ansi[4], p.page, 3.0))
+    let plain: ui.Color = ink(p.text, 1.0)
+    let number: ui.Color = ink(stand(mix(p.page, p.text, 0.42), p.page, 3.0), 1.0)
+    for i in first..last {
+        let y: f32 = PAGE_PAD + i.to_f32() * look.cell_h - t.top
+        let l: view str = t.buf.lines[i].text
+        let mark: Differs = if t.new_file { .New } else if i < t.marks.lines.len() { t.marks.lines[i] } else { .No }
+        if on && i == t.caret.line && from == to { fill(mut v, gutter - 4.0, y, a.w - gutter + 4.0, look.cell_h, ink(p.raised, 0.8)) }
+        if mark != Differs.No {
+            let c: u32 = if mark == Differs.New { good } else { warn }
+            fill(mut v, gutter - 4.0, y, a.w - gutter + 4.0, look.cell_h, ink(c, 0.10))
+        }
+        if !t.wrote.is_empty() && t.wrote_rev == t.buf.rev && t.wrote_lines.contains(i) { fill(mut v, gutter - 4.0, y, a.w - gutter + 4.0, look.cell_h, ink(mix(p.page, p.accent, 0.2), 1.0)) }
+        let x: f32 = gutter - t.left
+        if from != to && i >= from.line && i <= to.line {
+            let c0: f32 = if i == from.line { col_of(l, from.at).to_f32() } else { 0.0 }
+            let c1: f32 = if i == to.line { col_of(l, to.at).to_f32() } else { col_of(l, l.len()).to_f32() + 0.6 }
+            let (x0, x1): (f32, f32) = (std.f32.max(gutter, x + c0 * look.cell_w), x + c1 * look.cell_w)
+            if x1 > x0 { fill(mut v, x0, y, x1 - x0, look.cell_h, ink(p.accent, 0.30)) }
+        }
+        let tokens: Vec<Token> = []
+        if i < t.states.len() { let _ = read_line(t.lang, l, t.states[i], true, mut tokens) }
+        let edge: (f32, f32) = (gutter, a.w)
+        let at: u64 = 0u64
+        let col: u64 = 0u64
+        for k in tokens {
+            if k.from < at { continue }
+            col = draw_run(mut v, m, mut pics, l, at, k.from, col, x, y, look, edge, plain)
+            col = draw_run(mut v, m, mut pics, l, k.from, k.to, col, x, y, look, edge, ink(p.code(k.ink), 1.0))
+            at = k.to
+        }
+        let _ = draw_run(mut v, m, mut pics, l, at, l.len(), col, x, y, look, edge, plain)
+        if on && i == t.caret.line {
+            let cx: f32 = x + col_of(l, t.caret.at).to_f32() * look.cell_w
+            if !t.composing.is_empty() {
+                let wide: f32 = col_of(t.composing, t.composing.len()).to_f32() * look.cell_w
+                fill(mut v, cx, y, wide, look.cell_h, ink(p.raised, 1.0))
+                let _ = draw_run(mut v, m, mut pics, t.composing, 0u64, t.composing.len(), 0u64, cx, y, look, edge, plain)
+                fill(mut v, cx, y + look.cell_h - 1.5, wide, 1.0, ink(p.accent, 1.0))
+            } else if cx >= gutter - 1.0 { fill(mut v, cx - 0.5, y, 2.0, look.cell_h, ink(p.accent, 1.0)) }
+        }
+    }
+    // Over whatever was scrolled under it.
+    fill(mut v, 0.0, 0.0, gutter - 4.0, a.h, ink(p.page, 1.0))
+    for i in first..last {
+        let y: f32 = PAGE_PAD + i.to_f32() * look.cell_h - t.top
+        let text: str = "${i + 1u64}"
+        write_at(mut v, text, gutter - 14.0 - text.len().to_f32() * look.cell_w, y, 200.0, look.cell_h, if on && i == t.caret.line { plain } else { number }, look.font, look.mono)
+        let mark: Differs = if t.new_file { .New } else if i < t.marks.lines.len() { t.marks.lines[i] } else { .No }
+        if mark != Differs.No { fill(mut v, gutter - 8.0, y, 3.0, look.cell_h, ink(if mark == Differs.New { good } else { warn }, 1.0)) }
+        if !t.new_file && t.marks.gone.contains(i) { fill(mut v, gutter - 11.0, y - 1.0, 9.0, 2.0, ink(p.bad, 1.0)) }
+        if !t.new_file && i + 1u64 == t.buf.lines.len() && t.marks.gone.contains(i + 1u64) { fill(mut v, gutter - 11.0, y + look.cell_h - 1.0, 9.0, 2.0, ink(p.bad, 1.0)) }
+    }
+    pics
+}
+
+priv fn draw_thumb(m: Model, t: TextPage, a: Area, mut v: ui.View<Msg>) {
+    let full: f32 = t.full_height(m.look.cell_h)
+    if full <= a.h { return }
+    let size: f32 = std.f32.max(24.0, a.h * a.h / (full + a.h * 0.5))
+    let y: f32 = (a.h - size) * std.f32.min(1.0, t.top / std.f32.max(1.0, full - a.h * 0.5))
+    fill(mut v, a.w - 6.0, y, 4.0, size, ink(m.palette.text, 0.22))
+}
+
+priv fn draw_button(mut v: ui.View<Msg>, key: str, label: str, msg: Msg, wide: f32, style: ui.StyleId, text: ui.StyleId) {
+    v.row(key, ui.Box { style, w: .Fixed { pt: wide }, h: .Fixed { pt: 20.0 }, align: .Center, justify: .Center }) { mut v =>
+        v.on_click(msg)
+        v.describe(0u8, label)
+        v.text("t", label, text)
+    }
+}
+
+pub fn draw_text_page(m: Model, id: u64, t: TextPage, on: bool, w: f32, h: f32, mut v: ui.View<Msg>) {
+    let p: view Palette = m.palette
+    let back: ui.StyleId = v.style(ui.Style { bg: .Some(ink(if on { p.raised } else { p.page }, 1.0)), clip_children: true })
+    let press: ui.StyleId = v.style(ui.Style { hover_bg: .Some(ink(p.line, 1.0)), radius: 4.0 })
+    let title: ui.StyleId = words(mut v, stand(if on { p.text } else { p.dim }, p.raised, 4.5), 11.0, ui.FACE_MEDIUM)
+    let quiet: ui.StyleId = words(mut v, stand(p.dim, p.raised, 4.5), 11.0, ui.FACE_REGULAR)
+    let dot: ui.StyleId = words(mut v, stand(p.warn, p.raised, 3.0), 12.0, ui.FACE_SEMIBOLD)
+    v.row("head", ui.Box { style: back, w: .Fill, h: .Fixed { pt: HEAD_H }, gap: 8.0, align: .Center, pad: ui.Insets { left: 10.0, right: 4.0 } }) { mut v =>
+        fill(mut v, 0.0, 0.0, w, if on { 2.0 } else { 1.0 }, ink(if on { p.accent } else { p.line }, if on { 1.0 } else { 0.6 }))
+        v.on_click(Msg.Focus(id))
+        v.describe(0u8, if t.buf.is_saved() { t.name.clone() } else { "${t.name}, not saved" })
+        if !t.buf.is_saved() { v.text("u", "●", dot) }
+        v.text("n", ui.tokens.fit(t.name, letters(w - 150.0, 11.0), .Right), title)
+        let (added, rewritten): (u64, u64) = (0u64, 0u64)
+        for d in t.marks.lines {
+            if d == Differs.New { added += 1u64 } else if d == Differs.Rewritten { rewritten += 1u64 }
+        }
+        let about: str = if t.new_file { "new file" } else if added + rewritten > 0u64 { "+${added + rewritten}" } else { "" }
+        v.text_box("a", if w > 300.0 { if about.is_empty() { t.lang.name.clone() } else { "${t.lang.name} · $about" } } else { "" }, .Fill, .Hug, quiet)
+        if !t.wrote.is_empty() && w > 260.0 {
+            let many: str = if t.wrote_rev != t.buf.rev { "" } else if t.wrote_lines.is_empty() { ", no lines left" } else if t.wrote_lines.len() == 1u64 { ", 1 line" } else { ", ${t.wrote_lines.len()} lines" }
+            let said: str = ui.tokens.fit("${t.wrote[0u64..7u64].clone()} ${t.wrote_says}", letters(w * 0.4, 11.0), .Right)
+            draw_button(mut v, "wrote", "$said$many ×", .WroteOff(id), (said.char_count() + many.char_count() + 2u64).to_f32() * 6.0 + 14.0, press, quiet)
+        }
+        if t.lang.family == Family.Markdown { draw_button(mut v, "fmt", if t.formatted { "Source" } else { "Formatted" }, .Reading(id), 64.0, press, quiet) }
+        v.row("shut", ui.Box { style: press, w: .Fixed { pt: 20.0 }, h: .Fixed { pt: 20.0 }, align: .Center, justify: .Center }) { mut v =>
+            v.on_click(Msg.ShutPane(id))
+            v.describe(0u8, "Close ${t.name}")
+            v.text("x", "×", quiet)
+        }
+    }
+    if t.trouble != Trouble.No || !t.note.is_empty() {
+        let amber: u32 = mix(p.page, p.warn, 0.22)
+        let band: ui.StyleId = v.style(ui.Style { bg: .Some(ink(amber, 1.0)), clip_children: true })
+        let says: ui.StyleId = words(mut v, stand(p.text, amber, 4.5), 11.0, ui.FACE_REGULAR)
+        v.row("banner", ui.Box { style: band, w: .Fill, h: .Fixed { pt: BANNER_H }, gap: 6.0, align: .Center, pad: ui.Insets { left: 10.0, right: 6.0 } }) { mut v =>
+            let text: str = if !t.note.is_empty() { t.note.clone() } else if t.trouble == Trouble.Changed { "The file changed on disk, and you have edits here." } else { "The file is gone from disk. Saving puts it back." }
+            v.text_box("t", ui.tokens.fit(text, letters(w - 230.0, 10.4), .Right), .Fill, .Hug, says)
+            if t.note.is_empty() && t.trouble == Trouble.Changed {
+                draw_button(mut v, "theirs", "Use the file's", .PageTheirs(id), 92.0, press, says)
+                draw_button(mut v, "mine", "Keep mine", .PageMine(id), 74.0, press, says)
+            } else { draw_button(mut v, "ok", "OK", .PageMine(id), 40.0, press, says) }
+        }
+    }
+    if t.find is .Some(what) {
+        let bar: ui.StyleId = v.style(ui.Style { bg: .Some(ink(p.raised, 1.0)), clip_children: true })
+        let strong: ui.StyleId = words(mut v, stand(if t.missed { p.bad } else { p.text }, p.raised, 4.5), 12.0, ui.FACE_REGULAR)
+        v.row("find", ui.Box { style: bar, w: .Fill, h: .Fixed { pt: FIND_H }, gap: 6.0, align: .Center, pad: ui.Insets { left: 10.0, right: 6.0 } }) { mut v =>
+            v.text("l", "Find", quiet)
+            v.text_box("q", "$what▏", .Fill, .Hug, strong)
+            if w > 340.0 { v.text("h", if t.missed { "Not found" } else { "Enter next · Shift+Enter back · :12 for a line" }, quiet) }
+            draw_button(mut v, "x", "×", .PageFindOff(id), 20.0, press, quiet)
+        }
+    }
+    let body: ui.StyleId = v.style(ui.Style { bg: .Some(ink(p.page, 1.0)), clip_children: true })
+    let a: Area = Area { x: 0.0, y: 0.0, w, h: std.f32.max(1.0, h - HEAD_H - t.bars()) }
+    v.col("body", ui.Box { style: body, w: .Fill, h: .Fill }) { mut v =>
+        let pics: Vec<Pasted> = if t.formatted { draw_reading(m, t, a, on, mut v) } else { draw_source(m, t, a, on, mut v) }
+        draw_thumb(m, t, a, mut v)
+        v.describe(0u8, t.name)
+        if !pics.is_empty() { v.stack("pics", ui.Box { w: .Fill, h: .Fill }) { mut v => lay_placed(mut v, pics) } }
+    }
+}

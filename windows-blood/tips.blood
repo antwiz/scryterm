@@ -1,0 +1,115 @@
+/// A word on what is under the pointer: what a button does, or the whole of a
+/// line that had to be cut. It is what a screen reader would say of it, so the
+/// two cannot come to differ.
+namespace scry
+
+priv const TIP_AFTER: u64 = 600u64 * MS
+priv const TIP_FOR: u64 = 12u64 * A_SECOND
+priv const TIP_W: f32 = 360.0
+priv const TIP_LINE: f32 = 16.0
+
+/// What is shown, and where the pointer was.
+pub struct Tip {
+    pub text: str = "",
+    pub x: f32 = 0.0,
+    pub y: f32 = 0.0,
+}
+
+/// What the pointer has come to rest on, and since when.
+@derive(Copy)
+pub struct Resting {
+    on: ui.Id = ui.Id.none(),
+    since: u64 = 0u64,
+    told: bool = false,
+}
+
+/// What only repeats the words it stands on is no help to anyone who can see
+/// them: a section's name and whether it is open, a new tab.
+priv fn is_plain_to_see(text: str) -> bool { text == "New tab" || text.ends_with(", open") || text.ends_with(", closed") }
+
+priv fn told_of(app: App, id: ui.Id) -> str {
+    let (nodes, gone, bytes): (Vec<ui.engine.A11yNode>, Vec<u64>, Vec<u8>) = ([], [], [])
+    let _ = app.scene.a11y.pack_full(mut nodes, mut gone, mut bytes)
+    for n in nodes {
+        if n.id != id.bits { continue }
+        let (from, end): (u64, u64) = (n.value_at.to_u64(), n.value_at.to_u64() + n.value_len.to_u64())
+        return if end <= bytes.len() { std.text.from_utf8_lossy(bytes[from..end]).trim().clone() } else { "" }
+    }
+    ""
+}
+
+/// Puts a tip away, until the pointer goes to something else.
+pub fn drop_tip(mut app: App) {
+    app.resting.told = true
+    if app.m.tip.text.is_empty() { return }
+    app.m.tip.text = ""
+    app.m.dirty = true
+}
+
+pub fn rest_on_thing(mut app: App, now: u64) {
+    let may: bool = app.m.focused && app.m.chooser is .None && app.m.carry is .None && app.hold is .Nothing && app.m.card is .None && app.over is .None && !app.m.is_greeting()
+    let id: ui.Id = if may { app.scene.hovered() } else { ui.Id.none() }
+    if id != app.resting.on {
+        drop_tip(mut app)
+        app.resting = Resting { on: id, since: now }
+        return
+    }
+    if !app.m.tip.text.is_empty() {
+        if since(app.resting.since, now) > TIP_AFTER + TIP_FOR { drop_tip(mut app) }
+        return
+    }
+    if app.resting.told || id == ui.Id.none() || since(app.resting.since, now) < TIP_AFTER { return }
+    app.resting.told = true
+    let text: str = told_of(app, id)
+    if text.is_empty() || is_plain_to_see(text) { return }
+    app.m.tip = Tip { text, x: app.px, y: app.py }
+    app.m.dirty = true
+}
+
+/// Broken between words where it is too long for one line.
+pub fn tip_lines(text: str, most: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    let line: str = ""
+    for word in std.text.split(text, " ") {
+        if !line.is_empty() && line.char_count() + 1u64 + word.char_count() > most {
+            out.push(line.clone())
+            line = ""
+        }
+        if !line.is_empty() { line.push(" ") }
+        line.push(word)
+    }
+    if !line.is_empty() { out.push(line) }
+    if out.len() > 6u64 {
+        out.truncate(6u64)
+        out[5u64].push("…")
+    }
+    for i in 0..out.len() { out[i] = ui.tokens.fit(out[i], most, .Right) }
+    out
+}
+
+pub fn draw_tip(m: Model, mut v: ui.View<Msg>) {
+    if m.tip.text.is_empty() { return }
+    let p: view Palette = m.palette
+    let lines: Vec<str> = tip_lines(m.tip.text, 62u64)
+    let wide: f32 = 0.0
+    for l in lines { wide = std.f32.max(wide, v.measure_text(l, ui.Font.sized(11.5, ui.FACE_REGULAR))) }
+    let (w, h): (f32, f32) = (std.f32.min(TIP_W + 40.0, wide + 18.0), lines.len().to_f32() * TIP_LINE + 8.0)
+    let x: f32 = std.f32.max(4.0, std.f32.min(m.tip.x + 8.0, m.w - w - 4.0))
+    let y: f32 = if m.tip.y + 20.0 + h > m.h - 4.0 { m.tip.y - h - 6.0 } else { m.tip.y + 20.0 }
+    let ground: u32 = mix(p.bar, p.tab_text, 0.1)
+    let style: ui.StyleId = v.style(ui.Style { bg: .Some(ink(ground, 1.0)), border: .Some(ink(mix(ground, p.tab_text, 0.2), 1.0)), border_w: 1.0, radius: 5.0, blocks_input: false })
+    v.col("tip", ui.Box { w: .Fill, h: .Fill, pad: at(Area { x, y, w, h }) }) { mut v =>
+        v.col("in", ui.Box { style, w: .Fixed { pt: w }, h: .Fixed { pt: h } }) { mut v =>
+            for i in 0..lines.len() { let _ = put(mut v, lines[i], 9.0, 4.0 + TIP_LINE * (i.to_f32() + 0.5), w - 12.0, ink(stand(p.tab_text, ground, 4.5), 1.0), 11.5, ui.FACE_REGULAR) }
+        }
+    }
+}
+
+test "a long tip is broken between words, and a longer one is cut" {
+    assert tip_lines("Split right", 62u64).len() == 1u64
+    let three: Vec<str> = tip_lines("one two three", 7u64)
+    assert three.len() == 2u64 && three[0u64] == "one two" && three[1u64] == "three"
+    let long: str = ""
+    for _ in 0..100u64 { long.push("word ") }
+    assert tip_lines(long, 20u64).len() == 6u64
+}

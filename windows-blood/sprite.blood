@@ -1,0 +1,328 @@
+/// Pixel art written as text, in the Mac app's `.sprite` format
+/// (`docs/themes.md`): named animations, the particles they throw, and what a
+/// sprite says when it is clicked. Ornaments and icon sheets are the same file.
+namespace scry
+
+pub struct Emit {
+    /// Which of the sheet's emitters.
+    pub which: u64,
+    pub x: f32,
+    pub y: f32,
+}
+
+pub struct ArtFrame {
+    pub rows: Vec<str>,
+    pub emits: Vec<Emit>,
+}
+
+pub struct Anim {
+    pub name: str,
+    pub fps: f32,
+    pub w: u64,
+    pub h: u64,
+    pub frames: Vec<ArtFrame>,
+}
+
+@derive(Copy, Eq, Show)
+pub enum SparkShape { Square, Plus, Diamond, Star, Heart, Ring, Dot, Streak, Glow }
+
+/// How a burst flies. Lengths are the sprite's pixels, or for a theme's own
+/// bursts the height of a line.
+pub struct Emitter {
+    pub name: str,
+    pub inks: Vec<u32>,
+    pub count: u64 = 4u64,
+    pub life: (f32, f32),
+    pub speed: (f32, f32),
+    pub direction: f32 = 270.0,
+    pub spread: f32 = 30.0,
+    pub gravity: f32 = 0.0,
+    pub size: (f32, f32),
+    pub shape: SparkShape = .Square,
+    pub jitter: f32 = 0.0,
+    pub sway: f32 = 0.0,
+    pub drag: f32 = 0.0,
+    pub flicker: f32 = 0.0,
+    /// How uneven size and life are, for a theme's own bursts.
+    pub variation: f32 = 0.0,
+}
+
+pub fn Emitter.plain(name: str) -> Emitter {
+    Emitter { name: name.clone(), inks: [], life: (0.6f32, 0.6f32), speed: (8.0f32, 8.0f32), size: (1.0f32, 1.0f32) }
+}
+
+pub struct Art {
+    pub keys: str,
+    pub inks: Vec<u32>,
+    pub anims: Vec<Anim>,
+    pub emitters: Vec<Emitter>,
+    /// A line and the mood it is for.
+    pub says: Vec<(str, str)>,
+}
+
+priv const ART_MAX: u64 = 128u64
+
+pub fn Art.find(a: Art, name: str) -> Option<u64> { a.anims.find_index(|n| n.name == name) }
+
+pub fn Art.ink(a: Art, key: u8) -> Option<u32> {
+    for i in 0..a.keys.len() {
+        if a.keys.byte(i) == key { return .Some(a.inks[i]) }
+    }
+    .None
+}
+
+pub fn shape_named(w: str) -> Option<SparkShape> {
+    match w {
+        "square" => .Some(.Square),
+        "plus" => .Some(.Plus),
+        "diamond" => .Some(.Diamond),
+        "star" => .Some(.Star),
+        "heart" => .Some(.Heart),
+        "ring" => .Some(.Ring),
+        "dot" => .Some(.Dot),
+        "spark" => .Some(.Streak),
+        "glow" => .Some(.Glow),
+        _ => .None,
+    }
+}
+
+priv fn num(words: Vec<str>, i: u64, other: f32) -> f32 {
+    if i >= words.len() { return other }
+    let n: f64 = std.num.parse_f64(words[i]) ?? other.to_f64()
+    if n > -5000.0 && n < 5000.0 { n.to_f32() } else { other }
+}
+
+/// One number, or two for a range.
+priv fn span(words: Vec<str>, other: f32) -> (f32, f32) {
+    let a: f32 = num(words, 1u64, other)
+    (a, num(words, 2u64, a))
+}
+
+@derive(Copy, Eq)
+priv enum Part { Nothing, Colours, Drawing, Flying, Saying }
+
+/// Reads a sheet, or nothing when it is not one: half a drawing is worse than
+/// none.
+pub fn Art.read(text: str) -> Option<Art> {
+    let a: Art = Art { keys: "", inks: [], anims: [], emitters: [], says: [] }
+    let part: Part = .Nothing
+    let rows: Vec<str> = []
+    let emits: Vec<Emit> = []
+    let topic: str = ""
+    // An emitter may be used above where it is described.
+    let wanted: Vec<str> = []
+    let flying: Vec<str> = []
+    for raw in std.text.lines(text) {
+        let line: str = raw.trim().clone()
+        if line.starts_with("#") { continue }
+        let words: Vec<str> = std.text.split_whitespace(line)
+        let first: str = if words.is_empty() { "" } else { words[0u64].clone() }
+        let heads: bool = line == "colors" || first == "animation" || first == "particles" || (first == "says" && words.len() == 2u64)
+        if (heads || (part == .Drawing && line.is_empty())) && !rows.is_empty() {
+            let n: u64 = a.anims.len()
+            a.anims[n - 1u64].frames.push(ArtFrame { rows: move rows, emits: move emits })
+            rows = []
+            emits = []
+        }
+        if heads {
+            if line == "colors" { part = .Colours } else if words.len() < 2u64 { return .None } else if first == "animation" {
+                part = .Drawing
+                let fps: f32 = num(words, 2u64, 6.0)
+                if !(fps > 0.0 && fps <= 60.0) { return .None }
+                a.anims.push(Anim { name: words[1u64].clone(), fps, w: 0u64, h: 0u64, frames: [] })
+            } else if first == "particles" {
+                part = .Flying
+                a.emitters.push(Emitter.plain(words[1u64]))
+                flying.push("")
+            } else {
+                part = .Saying
+                topic = words[1u64].clone()
+            }
+            continue
+        }
+        if line.is_empty() { continue }
+        match part {
+            .Nothing => return .None,
+            .Colours => {
+                if words.len() != 2u64 || first.len() != 1u64 || first == "." { return .None }
+                let .Some(c) = hex(words[1u64]) else { return .None }
+                a.keys.push(first)
+                a.inks.push(c)
+            }
+            .Drawing => {
+                if first == "emit" && words.len() == 4u64 {
+                    let at: u64 = wanted.find_index(|w| w == words[1u64]) ?? wanted.len()
+                    if at == wanted.len() { wanted.push(words[1u64].clone()) }
+                    emits.push(Emit { which: at, x: num(words, 2u64, 0.0), y: num(words, 3u64, 0.0) })
+                } else {
+                    rows.push(line)
+                }
+            }
+            .Flying => {
+                let n: u64 = a.emitters.len() - 1u64
+                match first {
+                    "color" => { flying[n] = std.text.replace(line[5u64..].clone(), " ", "") }
+                    "count" => { a.emitters[n].count = std.f32.min(64.0, std.f32.max(1.0, num(words, 1u64, 4.0))).to_u64() }
+                    "life" => { a.emitters[n].life = span(words, 0.6) }
+                    "speed" => { a.emitters[n].speed = span(words, 8.0) }
+                    "size" => { a.emitters[n].size = span(words, 1.0) }
+                    "direction" => { a.emitters[n].direction = num(words, 1u64, 270.0) }
+                    "spread" => { a.emitters[n].spread = num(words, 1u64, 30.0) }
+                    "gravity" => { a.emitters[n].gravity = num(words, 1u64, 0.0) }
+                    "jitter" => { a.emitters[n].jitter = num(words, 1u64, 0.0) }
+                    "sway" => { a.emitters[n].sway = num(words, 1u64, 0.0) }
+                    "shape" => { a.emitters[n].shape = shape_named(if words.len() > 1u64 { words[1u64].clone() } else { "" }) ?? .Square }
+                    "behind" => {}
+                    _ => return .None,
+                }
+            }
+            .Saying => a.says.push((topic.clone(), line)),
+        }
+    }
+    if !rows.is_empty() {
+        let n: u64 = a.anims.len()
+        a.anims[n - 1u64].frames.push(ArtFrame { rows: move rows, emits: move emits })
+    }
+    for i in 0..a.emitters.len() {
+        for k in 0..flying[i].len() {
+            let .Some(c) = a.ink(flying[i].byte(k)) else { return .None }
+            a.emitters[i].inks.push(c)
+        }
+        if a.emitters[i].inks.is_empty() { return .None }
+    }
+    // From the order they were named in to the order they are kept in.
+    let order: Vec<u64> = []
+    for w in wanted {
+        let .Some(at) = a.emitters.find_index(|e| e.name == w) else { return .None }
+        order.push(at)
+    }
+    for i in 0..a.anims.len() {
+        if a.anims[i].frames.is_empty() { return .None }
+        let h: u64 = a.anims[i].frames[0u64].rows.len()
+        let w: u64 = 0u64
+        for r in a.anims[i].frames[0u64].rows { w = std.num.max(w, r.len()) }
+        if w > ART_MAX || h > ART_MAX { return .None }
+        a.anims[i].w = w
+        a.anims[i].h = h
+        for f in 0..a.anims[i].frames.len() {
+            for e in 0..a.anims[i].frames[f].emits.len() { a.anims[i].frames[f].emits[e].which = order[a.anims[i].frames[f].emits[e].which] }
+        }
+    }
+    if a.anims.is_empty() { return .None }
+    .Some(a)
+}
+
+/// A frame as picture bytes, each of its pixels `big` of the screen's, and as
+/// many copies across and down as fill `w` by `h` of them.
+pub fn Art.picture(a: Art, anim: u64, frame: u64, big: u64, w: u64, h: u64, back: bool) -> Vec<u8> {
+    let n: view Anim = a.anims[anim]
+    let out: Vec<u8> = std.Vec.filled(w * h * 4u64, 0u8)
+    if frame >= n.frames.len() || n.w == 0u64 || n.h == 0u64 { return out }
+    let rows: view Vec<str> = n.frames[frame].rows
+    for y in 0..n.h {
+        if y >= rows.len() { break }
+        for x in 0..n.w {
+            let from: u64 = if back { n.w - 1u64 - x } else { x }
+            if from >= rows[y].len() { continue }
+            let .Some(c) = a.ink(rows[y].byte(from)) else { continue }
+            let (r, g, b): (u8, u8, u8) = (((c >> 16u32) & 255u32).to_u8(), ((c >> 8u32) & 255u32).to_u8(), (c & 255u32).to_u8())
+            let ty: u64 = y * big
+            while ty < h {
+                for sy in ty..std.num.min(h, ty + big) {
+                    let tx: u64 = x * big
+                    while tx < w {
+                        for sx in tx..std.num.min(w, tx + big) {
+                            let at: u64 = (sy * w + sx) * 4u64
+                            out[at] = r
+                            out[at + 1u64] = g
+                            out[at + 2u64] = b
+                            out[at + 3u64] = 255u8
+                        }
+                        tx += n.w * big
+                    }
+                }
+                ty += n.h * big
+            }
+        }
+    }
+    out
+}
+
+// ---- what it does
+
+/// An animation for a mood. `rest` is how long it waits between plays; with no
+/// rest and no loop it plays once and holds its last frame.
+pub struct Act {
+    pub name: str,
+    pub loops: bool,
+    pub rest: f32,
+}
+
+/// Which frame shows `t` seconds after the act began.
+pub fn frame_at(n: u64, fps: f32, loops: bool, rest: f32, t: f32) -> u64 {
+    if n < 2u64 || !(t >= 0.0) { return 0u64 }
+    let long: f32 = n.to_f32() / fps
+    if loops { return (t * fps).to_u64() % n }
+    if rest <= 0.0 { return std.num.min(n - 1u64, (t * fps).to_u64()) }
+    let round: f32 = long + rest
+    let into: f32 = t - (t / round).to_u64().to_f32() * round
+    if into >= long { 0u64 } else { std.num.min(n - 1u64, (into * fps).to_u64()) }
+}
+
+// ---- what it says
+
+/// Lines for a sprite with none of its own.
+priv const PLAIN_SAYS: [(str, str); 12] = [
+    ("idle", "All quiet in {dir}."), ("idle", "Last ran {last}: exit {exit}."), ("idle", "{agent} is ready when you are."),
+    ("working", "{command} has been going for {elapsed}."), ("working", "{agent} has been at it for {elapsed}."),
+    ("waiting", "Something needs you: {status}."), ("waiting", "{agent} is asking for you."),
+    ("done", "{agent} replied. Your move."), ("done", "{last} finished cleanly."),
+    ("failed", "{last} failed with exit {exit}."), ("any", "Watching {dir}."), ("any", "Nothing to report."),
+]
+
+/// `line` with its facts in place, or nothing when one is not known. A name
+/// that is not a fact's is left as it is written.
+pub fn fill_facts(line: str, facts: Vec<(str, str)>) -> Option<str> {
+    let out: str = ""
+    let at: u64 = 0u64
+    while at < line.len() {
+        let open: u64 = std.text.find_from(line, "{", at) ?? line.len()
+        out.push(line[at..open])
+        if open == line.len() { break }
+        let shut: u64 = std.text.find_from(line, "}", open) ?? line.len()
+        if shut == line.len() {
+            out.push(line[open..])
+            break
+        }
+        let name: str = line[open + 1u64..shut].clone()
+        match facts.find_index(|f| f.0 == name) {
+            .Some(i) => {
+                if facts[i].1.is_empty() { return .None }
+                out.push(facts[i].1)
+            }
+            .None => out.push(line[open..shut + 1u64]),
+        }
+        at = shut + 1u64
+    }
+    .Some(out)
+}
+
+/// What to say in a mood. `turn` picks among the lines that fit. `factual`
+/// keeps those that tell something, for a tab's sprite.
+pub fn Art.speech(a: Art, mood: str, facts: Vec<(str, str)>, factual: bool, turn: u64) -> Option<str> {
+    for topic in [mood.clone(), "any"] {
+        let fit: Vec<str> = []
+        if a.says.is_empty() {
+            for (t, line) in PLAIN_SAYS {
+                if t == topic && fill_facts(line, facts) is .Some(said) { fit.push(said) }
+            }
+        } else {
+            for s in a.says {
+                if s.0 != topic || (factual && !s.1.contains("{")) { continue }
+                if fill_facts(s.1, facts) is .Some(said) { fit.push(said) }
+            }
+        }
+        if !fit.is_empty() { return .Some(fit[turn % fit.len()].clone()) }
+    }
+    .None
+}

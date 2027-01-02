@@ -1,0 +1,37 @@
+namespace scry
+
+test "a tab's name is the part worth reading" {
+    assert tab_name("C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe") == "PowerShell"
+    assert tab_name("C:\\Windows\\System32\\cmd.exe") == "Command Prompt"
+    assert tab_name("C:\\Windows\\System32\\cmd.exe - python  app.py") == "python  app.py"
+    assert tab_name("Administrator: C:\\Windows\\System32\\CMD.EXE") == "Command Prompt"
+    assert tab_name("◐ fix the build") == "fix the build"
+    assert tab_name("✳ fix the build") == "fix the build"
+    assert tab_name("  ") == "Terminal"
+    assert tab_name("vim notes.md") == "vim notes.md"
+}
+
+test "a shell at rest is named after its folder" {
+    assert folder_name("C:\\src\\scry") == .Some("scry")
+    assert folder_name("C:\\src\\scry\\") == .Some("scry")
+    assert folder_name("D:\\") == .Some("D:\\")
+    assert folder_name("") == .None
+}
+
+test "the end of a long path is what is kept" {
+    assert short_dir("C:\\src\\scry", 40u64) == "C:\\src\\scry"
+    assert short_dir("C:\\Users\\someone\\Projects\\scryterm\\windows-blood", 26u64) == "…\\scryterm\\windows-blood"
+}
+
+test "a command is found by its letters, words begun first" {
+    let all: Vec<Command> = commands()
+    let hits: Vec<u64> = found(all, "spd")
+    assert !hits.is_empty() && all[hits[0u64]].name == "Split down"
+    assert found(all, "zzz").is_empty()
+    assert found(all, "").len() == all.len() && found(all, "")[0u64] == 0u64
+}
+
+test "what other programs answer is read, and only what is safe is kept" {
+    let c: Vec<Container> = read_containers("{\"ID\":\"abc123def456\",\"Names\":\"db\",\"Image\":\"pg\",\"State\":\"running\",\"Status\":\"Up\",\"Ports\":\"x\"}\n{\"ID\":\"a; rm\",\"Names\":\"no\"}")
+    assert c.len() == 1u64 && c[0u64].up && c[0u64].name == "db"
+}
