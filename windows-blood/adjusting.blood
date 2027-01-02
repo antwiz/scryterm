@@ -219,7 +219,7 @@ pub fn ask_about_updates(mut app: App, now: u64) needs { Desk } {
     ask_when_quiet(mut app, now)
     if !app.asks_updates || !app.m.focused || app.m.chooser is .Some(_) || since(app.last_active, now) < ASK_AFTER { return }
     app.asks_updates = false
-    if !app.keeps_session || app.settings.updates_said || app.places.cache.is_empty() || app.m.is_greeting() { return }
+    if !app.keeps_session || app.settings.updates_said || !app.places.nightly.is_empty() || app.places.cache.is_empty() || app.m.is_greeting() { return }
     let asked: str = "${app.places.cache}\\asked-about-updates"
     if is_file(asked) || !write_file(asked, "") { return }
     app.m.chooser = .Some(Chooser.Ask {
@@ -282,6 +282,12 @@ pub fn is_newer(a: str, than: str) -> bool {
 /// goes with it but the asking.
 pub fn look_for_new(mut app: App, asked: bool, now: u64) needs { Desk } {
     app.asked_new = asked
+    if !app.places.nightly.is_empty() {
+        // Releases are older than it, and it has no way to fetch the next.
+        if asked { app.m.note = "This is a nightly, and does not update itself: unpack a newer one over it" }
+        app.m.dirty = true
+        return
+    }
     if asked && offer_ready(mut app, now) { return }
     if channel(app) is .Some(c) {
         let began: bool = ask_channel(mut app, c, now)
@@ -317,7 +323,7 @@ pub fn take_new(mut app: App, a: Answer, now: u64) needs { Desk } {
 
 /// Once a day, if the user has asked for that.
 pub fn look_daily(mut app: App, now: u64) needs { Desk } {
-    if !app.settings.updates || app.headless || app.places.cache.is_empty() { return }
+    if !app.settings.updates || !app.places.nightly.is_empty() || app.headless || app.places.cache.is_empty() { return }
     let file: str = "${app.places.cache}\\looked-for-new"
     let day: u64 = (std.time.wall_ns() / 1_000_000_000i64).to_u64() / A_DAY
     if (std.num.parse_u64(read_file(file).trim()) ?? 0u64) == day { return }

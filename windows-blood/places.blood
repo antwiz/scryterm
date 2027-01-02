@@ -22,39 +22,70 @@ pub struct Places {
     pub prompts: str = "",
     /// The user's own themes, then those that came with Scry.
     pub themes: Vec<str> = [],
+    /// Which commit a nightly was made from, or empty in any other Scry.
+    pub nightly: str = "",
     /// Settings given as Scry was started, as lines of the file: they are over it.
     pub over: str = "",
 }
 
 priv const FILE_MAX: u64 = 1_048_576u64
 
-pub fn Places.find(program: str) -> Places needs { std.sys.Env } {
+/// A nightly has a file beside it that says so, and folders of its own: two
+/// Scrys would save over one session and run one set of jobs twice.
+pub fn Places.find(program: str) -> Places needs { std.sys.Env, std.sys.Fs } {
+    let p: Places = Places.named(program, read_file("${folder_of(program)}\\nightly").trim().clone())
+    // Its first start has the settings of the Scry beside it, but for the key
+    // that only one program can answer to.
+    if !p.nightly.is_empty() && !p.config.is_empty() && !is_there(p.config) {
+        if std.sys.Env.var_non_empty("SCRY_HOME") is .None {
+            let theirs: str = read_file(Places.named(program, "").config)
+            if !theirs.is_empty() { let _ = write_file(p.config, without_key(theirs, "quick-terminal-hotkey")) }
+        }
+    }
+    p
+}
+
+pub fn without_key(text: str, key: str) -> str {
+    let kept: Vec<str> = []
+    for raw in std.text.split(text, "\n") {
+        let at: u64 = raw.find("=") ?? 0u64
+        if at == 0u64 || raw[0u64..at].trim() != key { kept.push(raw.clone()) }
+    }
+    std.text.join(kept, "\n")
+}
+
+pub fn Places.named(program: str, nightly: str) -> Places needs { std.sys.Env } {
+    let name: str = if nightly.is_empty() { "Scry" } else { "Scry-nightly" }
     let own: str = "${folder_of(program)}\\themes"
     // One folder for all of it, for trying Scry without touching the user's own.
     if std.sys.Env.var_non_empty("SCRY_HOME") is .Some(home) {
-        return Places { config: "$home\\config", session: "$home\\session.json", welcomed: "$home\\welcomed", drafts: "$home\\drafts", outside: "$home\\control", lock: "$home\\session.lock", scrollback: "$home\\scrollback", cache: "$home\\cache", jobs: "$home\\jobs", ledger: "$home\\jobs.json", prompts: "$home\\prompts", home: std.sys.Env.var_non_empty("USERPROFILE") ?? "", themes: ["$home\\themes", own] }
+        return Places { config: "$home\\config", session: "$home\\session.json", welcomed: "$home\\welcomed", drafts: "$home\\drafts", outside: "$home\\control", lock: "$home\\session.lock", scrollback: "$home\\scrollback", cache: "$home\\cache", jobs: "$home\\jobs", ledger: "$home\\jobs.json", prompts: "$home\\prompts", home: std.sys.Env.var_non_empty("USERPROFILE") ?? "", themes: ["$home\\themes", own], nightly: nightly.clone() }
     }
-    let p: Places = Places { home: std.sys.Env.var_non_empty("USERPROFILE") ?? "" }
+    let p: Places = Places { home: std.sys.Env.var_non_empty("USERPROFILE") ?? "", nightly: nightly.clone() }
     if std.sys.Env.var_non_empty("APPDATA") is .Some(roaming) {
-        p.config = "$roaming\\Scry\\config"
-        p.themes.push("$roaming\\Scry\\themes")
-        p.jobs = "$roaming\\Scry\\jobs"
+        p.config = "$roaming\\$name\\config"
+        p.themes.push("$roaming\\$name\\themes")
+        // Themes made for the Scry beside it are there to choose too.
+        if name != "Scry" { p.themes.push("$roaming\\Scry\\themes") }
+        p.jobs = "$roaming\\$name\\jobs"
     }
     p.themes.push(own)
     // The session names folders of this PC, so it stays on it.
     if std.sys.Env.var_non_empty("LOCALAPPDATA") is .Some(here) {
-        p.session = "$here\\Scry\\session.json"
-        p.welcomed = "$here\\Scry\\welcomed"
-        p.drafts = "$here\\Scry\\drafts"
-        p.outside = "$here\\Scry\\control"
-        p.lock = "$here\\Scry\\session.lock"
-        p.scrollback = "$here\\Scry\\scrollback"
-        p.cache = "$here\\Scry\\cache"
-        p.ledger = "$here\\Scry\\jobs.json"
-        p.prompts = "$here\\Scry\\prompts"
+        p.session = "$here\\$name\\session.json"
+        p.welcomed = "$here\\$name\\welcomed"
+        p.drafts = "$here\\$name\\drafts"
+        p.outside = "$here\\$name\\control"
+        p.lock = "$here\\$name\\session.lock"
+        p.scrollback = "$here\\$name\\scrollback"
+        p.cache = "$here\\$name\\cache"
+        p.ledger = "$here\\$name\\jobs.json"
+        p.prompts = "$here\\$name\\prompts"
     }
     p
 }
+
+pub fn Places.title(p: Places) -> str { if p.nightly.is_empty() { "Scry" } else { "Scry Nightly" } }
 
 pub fn read_file(path: str) -> str needs { std.sys.Fs } {
     if path.is_empty() { return "" }

@@ -1,0 +1,21 @@
+namespace scry
+
+test "a nightly keeps its own folders, beside a release's" {
+    provide { std.sys.SystemEnv } {
+        if std.sys.Env.var_non_empty("SCRY_HOME") is .None {
+            let plain: Places = Places.named("C:\\a\\Scry.exe", "")
+            let night: Places = Places.named("C:\\b\\Scry.exe", "nightly+1234567, 2027-01-02")
+            assert plain.title() == "Scry" && night.title() == "Scry Nightly"
+            assert plain.session.ends_with("\\Scry\\session.json") && night.session.ends_with("\\Scry-nightly\\session.json")
+            for (a, b) in [(plain.config, night.config), (plain.lock, night.lock), (plain.jobs, night.jobs), (plain.ledger, night.ledger), (plain.scrollback, night.scrollback), (plain.drafts, night.drafts), (plain.outside, night.outside)] { assert a != b }
+            // A theme made for the one is there in the other.
+            assert night.themes.contains(plain.themes[0]) && night.themes[0] != plain.themes[0]
+        }
+    }
+}
+
+test "one key is left out of settings that are copied" {
+    assert without_key("theme = cozy\nquick-terminal-hotkey = ctrl+grave\n# quick-terminal-hotkey =\nshell = cmd\n", "quick-terminal-hotkey") == "theme = cozy\n# quick-terminal-hotkey =\nshell = cmd\n"
+    assert without_key("é = 1\r\n = 2\r\n", "x") == "é = 1\r\n = 2\r\n"
+    assert without_key("", "x") == ""
+}

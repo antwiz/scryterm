@@ -528,7 +528,7 @@ pub fn run_action(mut app: App, action: Action, now: u64) needs { Desk } {
         }
         .Issues => follow_link(mut app, .Url("https://github.com/antwiz/scryterm/issues"), ""),
         .About => {
-            app.m.note = "Scry $VERSION for Windows, written in Blood. MIT licence. scryterm.com"
+            app.m.note = "${app.places.title()} $VERSION${if app.places.nightly.is_empty() { "" } else { " (${app.places.nightly})" }} for Windows, written in Blood. MIT licence. scryterm.com"
             app.m.dirty = true
         }
         .FindStep(back) => if app.m.tabs[at].panes[fi].is_text() {
@@ -1338,7 +1338,7 @@ priv fn name_window(mut app: App) needs { ui.WindowHost } {
     let (who, count): (Option<(u64, u64)>, u64) = app.m.calling()
     let all: u64 = count + app.m.calling_elsewhere
     if who is .Some((ti, pi)) { place = ui.tokens.fit(app.m.tabs[ti].panes[pi].reason(), 90u64, .Right) }
-    let title: str = "${if all == 0u64 { "" } else { "($all) " }}${t.name()}${if place.is_empty() { "" } else { " — $place" }} — Scry"
+    let title: str = "${if all == 0u64 { "" } else { "($all) " }}${t.name()}${if place.is_empty() { "" } else { " — $place" }} — ${app.places.title()}"
     if title != app.shown_title {
         let _ = app.sh.set_title(title)
         app.shown_title = move title

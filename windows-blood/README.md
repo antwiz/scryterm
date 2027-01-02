@@ -16,14 +16,10 @@ manifest pins the version; expect a newer one to need changes here.
 
 Windows x64, with Visual Studio's C++ Build Tools and a Windows SDK.
 
-1. Download the two archives that `scripts/versions.sh` pins, and check their
-   SHA-256 against it: `blood-<version>-windows-x86_64.zip` from Blood's
-   releases, and `clang+llvm-<version>-x86_64-pc-windows-msvc.tar.zst` from
-   LLVM's.
-2. Unzip Blood into `build\blood-toolchain\blood`, so that
-   `build\blood-toolchain\blood\bin\blood.exe` exists.
-3. `python -I windows-blood\unpack-llvm.py <the LLVM archive> build\blood-toolchain\llvm`
-4. `windows-blood\build.ps1 -Run`
+1. `windows-blood\toolchain.ps1`, which needs Python 3.14. It downloads the
+   Blood and LLVM that `scripts/versions.sh` pins, about 400 MB, checks their
+   SHA-256 and unpacks them in `build\blood-toolchain`.
+2. `windows-blood\build.ps1 -Run`
 
 Nothing is installed and `PATH` does not change. The first build downloads
 Blood's packages, verified against `package.lock`, into the cache Blood keeps in
@@ -240,6 +236,21 @@ To make one:
 
 To try an update, give it a key made for that, `-Version`, `-Out`, and a `-Feed`
 and `-Download` on `http://127.0.0.1:PORT`, the one address allowed without https.
+
+## Nightlies
+
+`release.ps1 -Nightly` makes one in `build\windows-nightly`, with no key. The
+`windows-nightly` workflow does the same on GitHub for each change here and, once it
+is on `main`, every night; the result is the run's `Scry-nightly-windows`
+artifact, which GitHub gives to anyone signed in. `try-package.ps1` runs it first,
+with no window.
+
+A nightly is called Scry Nightly in its title and names its commit in "About". It
+can run beside a release: its settings, tabs and jobs are in folders called
+`Scry-nightly`. Its first start copies the release's settings, but for the
+drop-down terminal's key, and it offers that one's themes too. It never updates
+itself: unpack a newer one over it. `scry-ctl` in a program outside its panes
+reaches the release, not the nightly.
 
 ## Limits
 

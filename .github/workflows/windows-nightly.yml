@@ -1,0 +1,66 @@
+name: Windows nightly
+
+# Scry for Windows as it is now: built, tested, and kept as an artifact for
+# trying out. It is not a release and nothing here publishes one.
+on:
+  schedule:
+    - cron: '20 7 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main, 'feature/windows-blood']
+    paths: ['windows-blood/**', 'themes/**', 'scripts/versions.sh', 'site/public/icon.png', '.github/workflows/windows-nightly.yml']
+  pull_request:
+    paths: ['windows-blood/**', 'themes/**', 'scripts/versions.sh', 'site/public/icon.png', '.github/workflows/windows-nightly.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-nightly-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  nightly:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      # LLVM's archive is zstd, which Python unpacks from 3.14 on.
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
+
+      # Keyed on the file that pins both, and on what unpacks them.
+      - uses: actions/cache@v6
+        with:
+          path: build/blood-toolchain
+          key: blood-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/versions.sh', 'windows-blood/toolchain.ps1', 'windows-blood/unpack-llvm.py') }}
+
+      - name: Fetch the pinned toolchain
+        shell: powershell
+        run: ./windows-blood/toolchain.ps1
+
+      - name: Test, build and package
+        shell: powershell
+        run: ./windows-blood/release.ps1 -Nightly
+
+      # A packaged Scry with no window, a shell in it and folders of its own.
+      - name: Try what was packaged
+        shell: powershell
+        run: ./windows-blood/try-package.ps1 build/windows-nightly/Scry
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: trial-pictures
+          path: build/try-package/*.png
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Scry-nightly-windows
+          path: build/windows-nightly/Scry
+          if-no-files-found: error
+          retention-days: 30

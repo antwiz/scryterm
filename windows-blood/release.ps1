@@ -11,6 +11,11 @@ it can give every copy of Scry a program to run. Keep it off this project, and a
 copy of it somewhere safe, since a lost one cannot be replaced in copies that
 are already out.
 
+  .\release.ps1 -Nightly                              what is here now, to try out
+
+A nightly needs no key: it has no notice, never updates itself, and keeps its
+settings and tabs in folders of its own, beside a release's.
+
 -Certificate takes the thumbprint of a code signing certificate in the user's
 store, and signs the programs with it. Without one, Windows warns about them.
 #>
@@ -24,6 +29,7 @@ param(
     [string]$Download,
     [string]$Version,
     [string]$Out,
+    [switch]$Nightly,
     [switch]$SkipTests,
     [switch]$SkipBuild
 )
@@ -47,16 +53,18 @@ if ($NewKey) {
     return
 }
 
+if (-not $Nightly) {
 if (-not $Key) { throw 'Name the key: -Key PATH, or make one with -NewKey PATH.' }
 $lines = @{}
 foreach ($line in Get-Content $Key) { if ($line -match '^(public|private) = ([0-9a-f]+)$') { $lines[$Matches[1]] = $Matches[2] } }
 if ($lines.public.Length -ne 128 -or $lines.private.Length -ne 64) { throw "$Key is not a key that -NewKey made." }
+}
 
 $source = Get-Content (Join-Path $PSScriptRoot 'adjusting.blood') -Raw
 if ($source -notmatch 'pub const VERSION: str = "([0-9.]+)"') { throw 'No VERSION in adjusting.blood.' }
 $own = $Matches[1]
 if (-not $Version) { $Version = $own }
-if (-not $Out) { $Out = Join-Path $root 'build\windows-release' }
+if (-not $Out) { $Out = Join-Path $root $(if ($Nightly) { 'build\windows-nightly' } else { 'build\windows-release' }) }
 
 if (-not $SkipBuild) { & (Join-Path $PSScriptRoot 'build.ps1') -SkipTests:$SkipTests }
 $built = Join-Path $root 'build\windows-blood'
@@ -75,8 +83,17 @@ $notices = foreach ($file in 'LICENSE', 'THIRD-PARTY-NOTICES.md', 'UNICODE-LICEN
     Get-Content (Join-Path $blood $file) -Raw -Encoding UTF8
 }
 [IO.File]::WriteAllText((Join-Path $stage 'THIRD_PARTY_NOTICES.txt'), ($notices -join "`n"))
-# What makes it a release: where to ask, and whom to believe.
-[IO.File]::WriteAllText((Join-Path $stage 'updates'), "feed = $Feed`nkey = $($lines.public)`n")
+if ($Nightly) {
+    # What makes it a nightly, and which.
+    $commit = (& git -C $root rev-parse --short=7 HEAD)
+    if ($LASTEXITCODE -ne 0) { throw 'A nightly is named for its commit, and git could not say which this is.' }
+    if (& git -C $root status --porcelain -- windows-blood themes) { $commit += '.modified' }
+    $commit = "nightly+$commit"
+    [IO.File]::WriteAllText((Join-Path $stage 'nightly'), "$commit, $([DateTime]::UtcNow.ToString('yyyy-MM-dd'))`n")
+} else {
+    # What makes it a release: where to ask, and whom to believe.
+    [IO.File]::WriteAllText((Join-Path $stage 'updates'), "feed = $Feed`nkey = $($lines.public)`n")
+}
 
 if ($Certificate) {
     $mine = Get-Item "Cert:\CurrentUser\My\$Certificate"
@@ -86,11 +103,13 @@ if ($Certificate) {
     }
 } else { Write-Warning 'The programs are not signed with a certificate, so Windows will warn about them.' }
 
-$name = "Scry-$Version-windows.zip"
+$name = if ($Nightly) { "Scry-nightly-windows.zip" } else { "Scry-$Version-windows.zip" }
 $zip = Join-Path $Out $name
 if (Test-Path $zip) { Remove-Item $zip -Force }
 & "$env:SystemRoot\System32\tar.exe" -a -cf $zip -C $stage .
 if ($LASTEXITCODE -ne 0) { throw "tar failed ($LASTEXITCODE)" }
+
+if ($Nightly) { "Made $zip, $commit"; return }
 
 if (-not $Download) { $Download = "https://github.com/antwiz/scryterm/releases/download/v$Version" }
 $offer = [ordered]@{
